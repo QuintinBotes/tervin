@@ -98,3 +98,27 @@ describe("a pane and an agent's event", () => {
     }
   });
 });
+
+// A `TerminalPane`'s cleanup closes its PTY, so a layout change that remounts one kills the
+// program in it. The element is the evidence: React keeps it for a mount it kept.
+describe("a pane and the columns around it", () => {
+  it("no_column_or_tab_position_remounts_a_pane", async () => {
+    await mountApp();
+    const pane = document.querySelector("[data-pane]");
+    expect(pane).not.toBeNull();
+    const set = useWorkspace.getState().setAppearance;
+    for (const change of [
+      { explorerVisible: true },
+      { explorerSide: "right" },
+      { explorerSide: "left" },
+      { explorerVisible: false },
+      { tabBarPosition: "left" },
+      { tabBarPosition: "right" },
+      { tabBarPosition: "bottom" },
+      { tabBarPosition: "top" },
+    ] as const) {
+      act(() => set(change));
+      expect(document.querySelector("[data-pane]"), JSON.stringify(change)).toBe(pane);
+    }
+  });
+});

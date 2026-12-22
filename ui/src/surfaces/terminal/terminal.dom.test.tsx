@@ -81,7 +81,7 @@ describe("the surface's three columns", () => {
     // The composer belongs to the centre column rather than to the window: it sends to the
     // pane above it. The status bar that stood under it went in spec 048's phase 3, each
     // field to the pane header it described, so the composer is the column's last child.
-    expect(composer.parentElement).toBe(stack.parentElement);
+    expect(composer.parentElement!.contains(stack)).toBe(true);
     expect(stack.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(composer.parentElement!.lastElementChild).toBe(composer);
     expect(container.querySelector('[data-testid="statusbar"]')).toBeNull();

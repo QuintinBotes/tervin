@@ -9,20 +9,21 @@
  */
 import { spawnSync } from "node:child_process";
 import { waitForWorkspace } from "./ipc";
-import { openTerminalSurface, paneIds, typeInNamedPane } from "./pane";
+import { blockOutput, openTerminalSurface, paneIds, runInNamedPane, typeInNamedPane, waitForBlock } from "./pane";
 import { setCssWidth, settle } from "./visual";
 
 const HEIGHT = 800;
 
 /** A ⌘ chord, dispatched in the page: a real key press needs the window to hold the keyboard. */
-const press = (key: string, code: string) =>
+const press = (key: string, code: string, shift = false) =>
   browser.execute(
-    (k: string, c: string) =>
+    (k: string, c: string, shiftKey: boolean) =>
       void document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: k, code: c, metaKey: true, bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", { key: k, code: c, metaKey: true, shiftKey, bubbles: true, cancelable: true }),
       ),
     key,
     code,
+    shift,
   );
 
 describe("what the window draws, measured", () => {
@@ -71,6 +72,21 @@ describe("what the window draws, measured", () => {
     });
     expect(offsets.length).toBeGreaterThan(4);
     expect(Math.max(...offsets)).toBeLessThan(1);
+  });
+
+  it("showing_the_file_explorer_leaves_the_shell_running", async () => {
+    // The pane was remounted, which closes its shell and whatever ran in it; a new one took its place.
+    const pane = (await paneIds())[0]!;
+    await runInNamedPane(pane, "KEPT=still-here");
+    const explorer = $('[data-testid="explorer-column"]');
+    await press("E", "KeyE", true);
+    await explorer.waitForExist();
+    await runInNamedPane(pane, 'echo "shell $KEPT"');
+    const block = await waitForBlock('echo "shell $KEPT"');
+    await browser.waitUntil(async () => (await blockOutput(block.id)).includes("shell"));
+    expect(await blockOutput(block.id)).toContain("shell still-here");
+    await press("E", "KeyE", true);
+    await explorer.waitForExist({ reverse: true });
   });
 
   it("a_narrow_pane_header_says_the_agents_state_in_full", async () => {

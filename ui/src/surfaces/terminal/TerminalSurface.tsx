@@ -211,21 +211,15 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
 
   // The strip and the panes in a row, in one order or the other, for the two positions the
   // band above cannot hold. The horizontal pair are drawn by the band itself.
-  const withTabs = !tabsVertical ? (
-    well
-  ) : (
+  //
+  // One element whichever position is chosen, with the strip in a slot on either side of the
+  // well: a wrapper that came and went would remount every pane, and a pane unmounted closes
+  // its shell.
+  const withTabs = (
     <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
-      {tabBarPosition === "left" ? (
-        <>
-          <TabStrip />
-          {well}
-        </>
-      ) : (
-        <>
-          {well}
-          <TabStrip />
-        </>
-      )}
+      {tabBarPosition === "left" && <TabStrip />}
+      {well}
+      {tabBarPosition === "right" && <TabStrip />}
     </div>
   );
 
@@ -242,21 +236,13 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
     </div>
   );
 
-  const middle = !explorerVisible ? (
-    centre
-  ) : (
+  // Slots rather than a wrapper for the reason given at `withTabs`: showing the explorer, or
+  // moving it to the other side, must not cost anybody a running program.
+  const middle = (
     <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
-      {explorerSide === "left" ? (
-        <>
-          <ExplorerColumn where="terminal" />
-          {centre}
-        </>
-      ) : (
-        <>
-          {centre}
-          <ExplorerColumn where="terminal" />
-        </>
-      )}
+      {explorerVisible && explorerSide === "left" && <ExplorerColumn where="terminal" />}
+      {centre}
+      {explorerVisible && explorerSide !== "left" && <ExplorerColumn where="terminal" />}
     </div>
   );
 
