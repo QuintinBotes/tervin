@@ -796,6 +796,10 @@ export default function App() {
       api.on<{ notice: string | null }>(api.CTL_REQUESTS_EVENT, (p) => {
         void store().refreshApprovals();
         if (p.notice) store().pushNotice(p.notice);
+      }).then((unlisten) => {
+        // One held before this window listened, or before it was reloaded, sends nothing more.
+        void store().refreshApprovals();
+        return unlisten;
       }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {

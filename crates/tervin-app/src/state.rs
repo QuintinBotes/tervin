@@ -3767,7 +3767,8 @@ impl Waiter {
 }
 
 impl Holds {
-    /// What tells the window that a request is held. The first one given is kept.
+    /// What tells the window that a request is held. The first one given is kept. It is called
+    /// inside the decision, so it has to return at once.
     pub fn set_tell(&self, tell: impl Fn() + Send + Sync + 'static) {
         let _ = self.tell.set(Box::new(tell));
     }

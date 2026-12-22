@@ -1315,7 +1315,13 @@ pub fn run() -> anyhow::Result<()> {
                 use tauri::Emitter;
                 let tell = handle.clone();
                 ctl_state.holds.set_tell(move || {
-                    let _ = tell.emit(ctl::REQUESTS_EVENT, serde_json::json!({ "notice": null }));
+                    let tell = tell.clone();
+                    // Off the decision: an emit takes the window's locks and runs its listeners,
+                    // and a hook's hold is counted in seconds.
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ =
+                            tell.emit(ctl::REQUESTS_EVENT, serde_json::json!({ "notice": null }));
+                    });
                 });
             }
             // A held sidecar launch goes on the approval sheet, and contributions to the
