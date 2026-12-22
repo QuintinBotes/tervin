@@ -125,11 +125,18 @@ its room is there from the first paint so that nothing arriving moves one.
 
 **`CommandCard.tsx`: a finished command, drawn as a card (spec 049).** A header band with the
 command and how it ended, a padded body of its output, and a fold. The body is runs of styled text
-read off the grid by `terminal/wellc.ts`, one element per logical line. The output's colours are
+read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes, one element per
+logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
+lines" control, and folds again once it is two column heights out of view. The output's colours are
 the program's own, written inline because they are data. Nothing on a card writes to a pane:
 there is no Rerun and no Insert, and Copy output reads the Block's stored text.
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
 durations.
+
+**`Lanes.tsx`: an arena's lanes, one row each (spec 031).** The Board's card and Review draw the
+same rows: the letter, who runs it, its state as a glyph and a word, its cost and port, and what
+became of it. A lane this window holds no Thread for draws no state. Review adds what git reports
+of each lane, its committed diff and the pick.
 
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added

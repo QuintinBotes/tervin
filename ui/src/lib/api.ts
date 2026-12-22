@@ -1760,6 +1760,30 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
+/** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
+export interface OutputPage {
+  /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */
+  start: number;
+  /** Lines of output above the page. */
+  linesAbove: number;
+  bytes: Uint8Array;
+  /** Only the pane it ran in can draw this output, and `bytes` is empty (`OutputPage::pane_only`). */
+  paneOnly: boolean;
+}
+
+/** The page ending at byte `before`, or the last one. Raw bytes: three `u64`s, then the page. */
+export async function blockOutputPage(blockId: string, before: number | null): Promise<OutputPage> {
+  const answer = await invoke<ArrayBuffer | number[]>("block_output_page", { blockId, before });
+  const wire = answer instanceof ArrayBuffer ? new Uint8Array(answer) : Uint8Array.from(answer);
+  const head = new DataView(wire.buffer, 0, 24);
+  return {
+    start: Number(head.getBigUint64(0, true)),
+    linesAbove: Number(head.getBigUint64(8, true)),
+    paneOnly: head.getBigUint64(16, true) !== 0n,
+    bytes: wire.subarray(24),
+  };
+}
+
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
 
@@ -6598,9 +6622,32 @@ export interface GateReview {
   /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
   tests: TestSummary | null;
   tests_command: string | null;
+  /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
+  arena?: ArenaReview | null;
+}
+
+export interface ArenaReview {
+  arena: Arena;
+  /** Null is "could not be read", never zero. */
+  lanes: {
+    letter: string;
+    /** The commit its branch is at. */
+    tip: string | null;
+    files: number | null;
+    /** Of those, files outside the open project's directory, which no diff here draws. */
+    outside: number | null;
+    uncommitted: number | null;
+    tests: TestSummary | null;
+    tests_command: string | null;
+  }[];
+  /** Every lane that ran committed the same content, and it is not the base's. */
+  converged: boolean;
 }
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
+
+/** Make one lane of an open arena the Task's own work, for the verdict to be about. */
+export const arenaPick = (taskId: string, lane: string) => invoke<Task>("arena_pick", { taskId, lane });
 
 /** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
 export type PrDestination =
@@ -6879,6 +6926,62 @@ export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
 export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
   invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+
+// ---------------------------------------------------------- review-voice (spec 020)
+
+/** One review-voice process: what it printed, and what was observed of its ending. */
+export interface VoiceOutput {
+  exit: number | null; stdout: string; stderr: string;
+  stoppedAfterSecs: number | null;
+  /** Set when stdout is not to be read as an answer. */
+  problem: string | null;
+}
+export interface VoiceBundle { node: string; path: string; version: string; nodeNote: string | null }
+export interface VoiceStatus {
+  bundle: VoiceBundle | null; absent: string | null;
+  store: string | null; noStore: string | null;
+  status: VoiceOutput | null; policies: VoiceOutput | null;
+}
+export type VoicePolicyRequest = { kind: "calibrate" } | { kind: "approve"; policyId: string };
+/** `review_voice::BUNDLE_KEY`, written through `settingsSet`. */
+export const REVIEW_VOICE_BUNDLE_KEY = "review_voice.bundle";
+/** What one review sends, built by review-voice from local commits with nothing sent. */
+export interface VoiceSheet {
+  id: string; command: string; version: string;
+  claude: string; claudeConfigDir: string | null;
+  repository: string; base: string; mergeBase: string; head: string;
+  diff: string; reviewed: string[]; leftOut: string[];
+  conventions: { path: string; content: string; truncated: boolean }[];
+  /** Convention documents review-voice found and left out, each with its reason. */
+  unread: string[];
+  store: string;
+}
+export interface VoiceReviewed {
+  output: VoiceOutput;
+  /** Whether the diff the run took is the sheet's; null when it left none to compare. */
+  asShown: boolean | null;
+  /** Set when the Ledger has no row for it. */
+  ledger: string | null;
+}
+export const reviewVoicePrepare = (root: string | null, base: string) =>
+  invoke<VoiceSheet>("review_voice_prepare", { root, base });
+/** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
+export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
+/** False when the review `id` started had already ended. */
+export const reviewVoiceStop = (id: string) => invoke<boolean>("review_voice_stop", { id });
+export const reviewVoiceDiscard = (id: string) => invoke<void>("review_voice_discard", { id });
+export type VoiceAction = "keep" | "dismiss" | "rewrite" | "raise_severity" | "lower_severity" | "repo_specific" | "never_flag";
+export interface VoiceFeedback {
+  runId: string; findingId: string; action: VoiceAction;
+  reason: string | null; replacement: string | null;
+}
+export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
+  invoke<VoiceOutput>("review_voice_feedback", { feedback });
+/** review-voice's printed account of a run, for a person to read. */
+export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
+export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
+export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
+  invoke<VoiceOutput>("review_voice_policy", { request });
 
 // -------------------------------------------------------------- insights (spec 011)
 
@@ -7368,6 +7471,42 @@ export interface TaskCard {
   open_questions?: number;
   /** Its Spec's file name, for "N open questions on <slug>". */
   spec_slug?: string | null;
+  /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
+  arena?: Arena | null;
+}
+
+/** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
+export interface Arena {
+  id: string;
+  task_id: string;
+  base_sha: string;
+  reserved_at: string;
+  /** A lane's letter, once a person picked it. */
+  picked: string | null;
+  picked_at: string | null;
+  /** Null while no verdict has ended it. */
+  closed_at: string | null;
+  verdict: Verdict | null;
+  lanes: ArenaLane[];
+}
+
+export interface ArenaLane {
+  letter: string;
+  thread_id: string;
+  profile_id: string;
+  profile_name: string;
+  runtime_id: string;
+  model: string | null;
+  effort: string | null;
+  branch: string;
+  worktree: string;
+  port: number | null;
+  prompt_sha256: string;
+  outcome: "claimed" | "running" | "failed" | "stopped";
+  claimed_at: string;
+  ended_at: string | null;
+  /** Why it did not start, or what became of its worktree, in the host's words. */
+  note: string | null;
 }
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
@@ -8085,6 +8224,38 @@ export interface RouteDecision {
 /** Opening the modal fetches before resolving the commit; its trigger says so. */
 export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
 export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });
+
+/** Who runs one lane of an arena: the only thing its lanes differ in (spec 031). */
+export type LaneDraft = Pick<LaunchDraft, "profileId" | "model" | "effort">;
+
+export interface ArenaDraft {
+  taskId: string;
+  lanes: LaneDraft[];
+  roleId?: string;
+  baseBranch?: string;
+  previewId?: string;
+}
+
+/** Mirrors `ArenaPreview` in `crates/tervin-app/src/work/arena.rs`. */
+export interface ArenaPreview {
+  preview_id: string;
+  max_lanes: number;
+  lanes: { letter: string; preview: LaunchPreview }[];
+  /** The bytes every lane is sent. */
+  prompt: string;
+  launch_unmet: string | null;
+}
+
+/** One lane's answer: `said` is why it did not start, or what went wrong after it did. */
+export interface LaneLaunched {
+  letter: string;
+  started: boolean;
+  said: string | null;
+}
+
+export const arenaPreview = (draft: ArenaDraft) => invoke<ArenaPreview>("arena_preview", { draft });
+export const arenaLaunch = (draft: ArenaDraft) =>
+  invoke<{ task: Task; lanes: LaneLaunched[] }>("arena_launch", { draft });
 
 /** Mirrors `agent_runtime::isolation::Probe`: what docker answered, and when. */
 interface IsolationProbe {

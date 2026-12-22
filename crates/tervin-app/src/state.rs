@@ -1123,6 +1123,8 @@ pub struct AppState {
     pub work: Arc<tervin_work::Store>,
     /// Host-owned launch snapshots; only their opaque tickets cross IPC.
     pub launches: crate::work::Launches,
+    /// Previewed arenas, each taken once (spec 031).
+    pub arenas: crate::work::arena::Arenas,
     /// Serializes verdict effects across awaits without holding the Thread registry.
     pub verdicts: tokio::sync::Mutex<()>,
     /// Owns the cleanup of containers whose removal was not confirmed, and names the
@@ -1581,6 +1583,7 @@ impl AppState {
             store,
             work,
             launches: crate::work::Launches::default(),
+            arenas: Default::default(),
             verdicts: tokio::sync::Mutex::new(()),
             containers: containers.clone(),
             isolation: RwLock::default(),

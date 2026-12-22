@@ -2,8 +2,9 @@
  * Find across a pane's finished commands and its grid, in one bar (spec 049, US3).
  *
  * Since the release, a finished command's rows are a card's and not the grid's, so the grid's
- * `SearchAddon` alone would find nothing a command already printed. The cards' text is in
- * memory; this matches it and steps through the matches oldest to newest, then the grid.
+ * `SearchAddon` alone would find nothing a command already printed. This matches the cards' lines,
+ * and the stored text of the lines a long command has not loaded, and steps through the matches
+ * oldest to newest, then the grid.
  *
  * shortcut: the grid is one stop. `SearchAddon` cycles inside it without saying when it
  * wrapped, so stepping forward from the grid goes back to the oldest card rather than through
@@ -11,7 +12,7 @@
  * common to search a long-running command's live output alongside finished ones.
  */
 
-import { bodyOf, type HistoryCard } from "./history";
+import { LINE_COUNT_BYTES, awaitsPage, bodyOf, linesAbove, paneHistory, historyCards, type HistoryCard } from "./history";
 
 export interface FindOptions {
   regex?: boolean;
@@ -19,7 +20,7 @@ export interface FindOptions {
   wholeWord?: boolean;
 }
 
-/** One line of one card that matched: `line` indexes the lines the card draws. */
+/** One line of one card that matched: `line` counts from the output's own first line. */
 export interface CardMatch {
   key: string;
   line: number;
@@ -40,14 +41,88 @@ export function patternOf(query: string, options: FindOptions): RegExp | null {
 
 const textOf = (row: { text: string }[]) => row.map((r) => r.text).join("");
 
+/**
+ * How far above a command's last line a find reads, in lines: what the grid held by default when
+ * it was all there was to search. Stepping to a match opens the card down from it, so this also
+ * bounds what one press can draw.
+ */
+export const FIND_LINES = 10_000;
+
+/** The text above what long commands have loaded, from line `from`, by Block id, while a find bar is open. */
+let texts = new Map<string, { from: number; lines: string[] }>();
+
+/** The first line of a card's output a find reaches, counted from the output's own first. */
+const reach = (card: HistoryCard): number =>
+  Math.min(linesAbove(card), (card.block && texts.get(card.block.id)?.from) ?? Infinity);
+
+/** Whether a card has output a find did not look at. */
+export const searchedInPart = (card: HistoryCard): boolean => card.trimmed || reach(card) > 0;
+
+/**
+ * Read the text of the commands whose first lines are not loaded, for {@link cardMatches} to
+ * search. True when there is something new to search. Read a page at a time and drawn as a card
+ * draws it, because the text alone does not say what a carriage return wrote over.
+ */
+export async function loadTexts(paneId: string): Promise<boolean> {
+  const into = texts;
+  const history = paneHistory(paneId);
+  let fresh = false;
+  for (const { key } of historyCards(paneId)) {
+    const now = () => historyCards(paneId).find((c) => c.key === key);
+    if (now() && awaitsPage(now()!)) {
+      await history?.readPage(key);
+      fresh = true;
+    }
+    if (texts !== into) return false;
+    const card = now();
+    if (!history || !card?.block || card.stored?.kind !== "pages" || into.has(card.block.id)) continue;
+    let { start, above: from } = card.stored;
+    if (from === 0 || card.block.output_total > LINE_COUNT_BYTES) continue;
+    const least = from + card.lines.length - FIND_LINES;
+    let lines: string[] = [];
+    while (from > 0 && from > least) {
+      // A page that will not read leaves the command searched in part, which the bar says.
+      const page = await history.readText(card.block.id, start).catch(() => null);
+      if (texts !== into) return false;
+      if (!page) break;
+      lines = [...page.lines, ...lines];
+      ({ start, above: from } = page);
+    }
+    into.set(card.block.id, { from, lines });
+    fresh = true;
+  }
+  return fresh;
+}
+
+/** The find bar closed: its texts go. */
+export function forgetTexts(): void {
+  texts = new Map();
+}
+
+/** Read a card's pages up to `line`, so the match on it can be drawn. */
+export async function reveal(paneId: string, { key, line }: CardMatch): Promise<void> {
+  for (;;) {
+    const card = historyCards(paneId).find((c) => c.key === key);
+    // Found in the screen's rows, which the first page is about to take the place of.
+    const waits = card !== undefined && awaitsPage(card);
+    if (!card || (!waits && (card.stored?.kind !== "pages" || linesAbove(card) <= line))) return;
+    await paneHistory(paneId)?.readPage(key);
+  }
+}
+
 /** Every line of every card that matches, oldest card first. */
 export function cardMatches(cards: readonly HistoryCard[], query: string, options: FindOptions): CardMatch[] {
   const pattern = query ? patternOf(query, options) : null;
   if (!pattern) return [];
   const out: CardMatch[] = [];
   for (const card of cards) {
-    bodyOf(card).forEach((row, line) => {
-      if (pattern.test(textOf(row))) out.push({ key: card.key, line });
+    const above = linesAbove(card);
+    const text = card.block ? texts.get(card.block.id) : undefined;
+    for (let line = reach(card); line < above; line++) {
+      if (pattern.test(text?.lines[line - text.from] ?? "")) out.push({ key: card.key, line });
+    }
+    bodyOf(card).forEach((row, i) => {
+      if (pattern.test(textOf(row))) out.push({ key: card.key, line: above + i });
     });
   }
   return out;

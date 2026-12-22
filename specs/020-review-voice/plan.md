@@ -7,6 +7,10 @@ and review-voice 1.25.0; re-read on 2026-11-19 against `aaad4352` (`origin/v3-p4
 `wave-5-020-review-voice`) and review-voice **1.27.0**, which is the contract now (see "The contract,
 pinned to 1.27.0").
 
+**Built since, on 2026-12-22, against review-voice 1.30.0**: US6 (`review_voice.rs`), US1 without
+posting (`review_voice_run.rs`) and US2. `review-gate.md`, "Round 4", says how each earlier finding was
+answered, and `tasks.md` what is left. What follows was written before that.
+
 ## Summary
 
 The design: Tervin spawns the review-voice bundle as a process and draws what it prints. A new

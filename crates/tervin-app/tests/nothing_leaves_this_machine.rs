@@ -150,6 +150,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          (Meta). Tervin spawns it by this absolute path inside the stack's install folder.",
     ),
     (
+        "REVIEW_VOICE_CLAUDE_BIN",
+        "the variable that names the Claude Code program review-voice runs its agents with. \
+         Setting it is asking review-voice to send code to Claude.",
+    ),
+    (
         "locate(\"scf-cli\")",
         "resolving SCF's command line to ask it for one read, which is asking a program to \
          reach the SCF server the person named. The spawn uses the absolute path this returns.",
@@ -249,6 +254,8 @@ struct Site {
 /// vendor, so it starts only from a sheet that names the vendor and what it is sent.
 /// The twenty-second is spec 042's SCF: one read through the person's own `scf-cli` or
 /// `forge-cli`, and one run's event stream followed, each on a press.
+/// The twenty-third is spec 020's review: review-voice sends a branch's diff to Claude, from
+/// the sheet that shows it.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -449,6 +456,19 @@ const OUTBOUND: &[Site] = &[
         carries: "the brief file, for a review the diff `<base>...HEAD`, and whatever the \
                   partner reads in the worktree; the sheet names all three. The wrapper \
                   appends one line per run to `<config>/stack/partner-ledger.jsonl`. \
+                  Tervin's own process opens no connection.",
+    },
+    Site {
+        path: "crates/tervin-app/src/review_voice_run.rs",
+        constructs: &["REVIEW_VOICE_CLAUDE_BIN"],
+        reaches: "Claude, through the person's own Claude Code, by the review-voice plugin's \
+                  `review`, started only by Run on a sheet built first from local commits.",
+        carries: "the diff and the convention documents the sheet shows whole, and what the \
+                  sheet says review-voice's agents may read: any file of that commit, and \
+                  everything in the review's folder: the changed files before it, ten commits \
+                  of history for each, who wrote the commits, its reports, its configuration \
+                  at the base commit, and excerpts of past reviews in its store, other \
+                  people's and other repositories' included. No API key and no GitHub token is passed. \
                   Tervin's own process opens no connection.",
     },
     Site {
@@ -930,7 +950,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 23] = [
+    const NUMERAL: [&str; 24] = [
         "Zero",
         "One",
         "Two",
@@ -954,6 +974,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty",
         "Twenty-one",
         "Twenty-two",
+        "Twenty-three",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

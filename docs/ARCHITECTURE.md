@@ -689,7 +689,7 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -896,7 +896,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 17 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 18 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1502,6 +1502,37 @@ Settings records is to what was on screen. Build image types a `docker build` li
 presses nothing; the line labels the image with that digest, and the image row says "labelled"
 where the label read back equals the digest consented to, never "built from".
 
+### An arena is several launches and one ordinary Task
+
+`tervin-app/src/work/arena.rs` gives one Task to two, three or four agents at once (spec 031). Each
+lane goes through the launch every Task gets, in a worktree on `task/<key>-<letter>`, and the
+verdict is the one every Task gets. What an arena adds is what happens between those two.
+
+**A lane carries its own claim.** `tasks.thread_id` names one Thread, so while nobody has picked it
+names none, and each `arena_lanes` row holds a Thread, a branch, a worktree and a port instead.
+`Store::reserve_arena` claims every lane in the transaction that compares the Task with its
+preview, so a refusal claims none. `Store::pick_arena_lane` copies the picked lane's four columns
+onto the Task, and from there it is an ordinary Task under review. That is why `give_verdict`, the
+squash and the approved cleanup take no arena argument.
+
+**One fetch, one base, one prompt.** The base is fetched and checked once for all lanes, and every
+lane is sent the same bytes. Two lines of the ordinary prompt would differ, the branch and the
+port, so an arena's prompt says where each agent finds its own. A preview whose lanes would be sent
+different prompts is refused: work done from two prompts is not a comparison.
+
+**The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
+losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
+unwritten verdict removes nothing. Removal is git's own and never forced: uncommitted work keeps
+its worktree and the lane says so, and every branch that ran is kept. A lane whose agent this
+window did not see stop keeps its worktree too, until the Task is archived.
+
+**`AppState::verdicts` is the one lock.** `arena_launch` holds it for each lane's start and
+registration, and a verdict holds it throughout, so a verdict finds every started lane registered
+and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
+window holds first, and refuses when a stop cannot be confirmed.
+
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -1521,7 +1552,7 @@ archiving it does not, because the card can return and must not share its record
 with another card. Exhaustion is a typed refusal rather than a collision.
 
 `Store::allocate_task_port` in `tervin-work` reads the port column directly across every
-project and archived Task, inside the same immediate transaction that writes the allocation.
+project, archived Task and arena lane, inside the same immediate transaction that writes the allocation.
 The board's default filter would hide archived owners. The transaction also serializes
 separate connections to the same database; a mutex on one Store would cover only that
 instance. Only the port and its edit timestamp are written, so this path cannot restore a
@@ -2799,7 +2830,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are eleven
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are fourteen
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2808,8 +2839,9 @@ answering (as `external tool "mcp"`, whoever the client was), a Board launch's c
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
-agent (spec 028), a connector test a person pressed (spec 015), and the end of an Orbit run or
-resume child (spec 018). A refused, failed,
+agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
+resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), a circuit-breaker
+command a person pressed (spec 022), and a review-voice review ending (spec 020). A refused, failed,
 possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
@@ -3168,6 +3200,39 @@ decaying average over up to a minute of real time, which is the argument for `MA
 machine, and one a second would be a readout spending 2.7% of a core to move the number it reports.
 The readout is drawn in the focused pane's header, under its switch in Settings, Readouts, since the
 status bar went in spec 048 phase 3.
+
+## review-voice is a program Tervin runs, not code it loads
+
+`tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
+as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
+directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
+`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
+path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
+the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
+created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and
+nothing runs. A file removed between that look and review-voice's own open would be made again by it.
+
+Three rules hold the process. A child is spawned and registered under one lock, which `stop_all` takes
+and closes on the way out, so none starts after the sweep. The bound stops the group and then the leader
+by pid, read with `waitid(WNOWAIT)` so a reaped pid is never signalled, and a child SIGKILL does not end
+is left to a thread that waits. And a press is bounded as a whole, its file lookups included, so a dead
+network mount costs a thread and not the press; what the command did is then said to be unknown, and
+a lookup that comes back after its press ended starts nothing.
+
+`tervin-app/src/review_voice_run.rs` is the one verb that sends anything. `review_voice_prepare` builds
+the sheet and `review_voice_run` runs that sheet once. review-voice reads `HEAD` more than once and an
+agent may be committing to the checkout, so it is run in a repository of Tervin's own that borrows the
+checkout's objects and has `HEAD` at the one commit; the diff on the sheet is `diff.patch` as
+review-voice itself wrote it there. That repository has no configuration, so no `textconv`, filter or
+hook runs, and a partial clone is refused because reading it would fetch. A review is stopped at 45
+minutes, by the person, or when Tervin quits, and a small shell in its process group ends it once
+Tervin is no longer its parent. Git calls and agents review-voice starts in process groups of their own
+are its to end. The programs and the store named on the sheet are compared again before the run. Each
+review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
+Tervin on the same database leaves it alone.
+
+An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
+version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
 
 ## A version has three answers, and two of them are not a number
 
@@ -4000,9 +4065,25 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
-- **Not built yet:** the redraw from stored bytes over a paged raw-output command (spec 049,
-  T011 to T013, under review). Until it lands a card is the screen's rows, and a Block whose head
-  the scrollback had trimmed says so instead of drawing it whole.
+- **The body is then the store's.** Once a card's record says the command finished, the last page
+  of its stored bytes takes the snapshot's place, parsed by a `Terminal` that is never opened
+  (`outputparse.ts`). `block_output_page` cuts pages from the end, because a fold shows the last
+  lines: at most 2,000 lines or 1 MiB, raw bytes over IPC, with the byte the page starts at, the
+  count of lines above it and the colour in effect there. That prefix is written from parsed
+  numbers and never copied out of the output, so it can style a page and do nothing else. The
+  pages above load as an opened card is scrolled to them, and go when it is folded or left far
+  behind. Output over 8 MiB is read only when somebody opens it, and its fold names the size.
+- **The screen's rows stay where the store would draw less.** A page is parsed on its own, so the
+  host judges the whole output before it cuts any: `OutputScan` lists the sequences known to stay
+  on their own line (colour, erasing in a line, moving along one, a short OSC) and answers
+  `pane_only` for output holding anything else, or a line longer than a page. A cursor-up lands by
+  the pane's height and the row the command began on, which nobody stored. A Block cut at the capture limit has lost the lines the screen still
+  has; and a page that will not read is said on the card. A page is an error, and not a shorter
+  answer, when the spill file is gone or holds less than the command wrote.
+- **⌘F reads what is not loaded.** The text of a long command is read by the page while the
+  find bar is open, drawn as a card draws it and kept as text, for its last 10,000 lines, and
+  stepping to a match loads the pages to it.
+  The bar says "1 long command searched in part" wherever it did not look at everything.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
@@ -4576,6 +4657,12 @@ same text written out again in TypeScript. There is no shared constant, no gener
 no test that the two spellings match. **A typo on either side compiles, passes every suite, and
 produces an event that silently never arrives.** The listener simply never fires, which looks
 exactly like a thing that did not happen.
+
+**The payload had the same gap, and that one was a defect.** The window typed both `block://` events
+as a `BlockSummary` while the host sent a whole `Block`, which has its size at `output.total_bytes`,
+so `output_total` was always undefined there. Both now send `BlockSummary::from(&block)`:
+`a_block_event_carries_the_summary_the_window_reads` holds the emits and
+`a_block_is_announced_as_the_store_would_read_it_back` holds the fields to the store's own read.
 
 That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
 with nothing binding them. It is recorded here rather than fixed because fixing it is a change

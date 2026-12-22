@@ -93,6 +93,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* A card moves the scroll itself when lines load above the reader (`CommandCard.tsx`). */
+    overflow-anchor: none;
     scrollbar-width: none;
     line-height: 1.55;
     color: var(--terminal-foreground);

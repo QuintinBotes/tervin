@@ -6,11 +6,11 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Thirteen moments, and no others
+//! ## Fourteen moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. This module owns the first two of the thirteen
-//! moments where an outcome becomes known, and the other eleven are named here so that this list is
+//! chain cannot survive a mutation. This module owns the first two of the fourteen moments
+//! where an outcome becomes known, and the other twelve are named here so that this list is
 //! the whole of them (spec 001's review gate, section D, read against every
 //! `append_run` call site on 2026-11-19, and the fifth with `gates.rs`):
 //!
@@ -67,8 +67,13 @@
 //!     command line as run and the exit as observed, `Unobserved` where Tervin stopped waiting.
 //!     `Actor::Human` and `ungated`: the press is the consent. What circuit-breaker logs in its own
 //!     session is never a row here.
+//! 14. **A review-voice review ends** (`review_voice_run.rs`, spec 020 US1). One row per review a
+//!     person's press started from its sheet, `Actor::Human` and `ungated`: the sheet is the
+//!     consent, and its agents ran under review-voice's limits. A review Tervin did not see the
+//!     end of is `Unobserved` at the next start, one it died while starting included. One it
+//!     saw not start has no row.
 //!
-//! Nothing else writes here; a fourteenth moment moves this list in the same commit. In
+//! Nothing else writes here; a fifteenth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
 //! when it finishes, as a Block, because until then there is no outcome to record and a
 //! row saying "allowed" would be a row about a decision rather than about a thing that

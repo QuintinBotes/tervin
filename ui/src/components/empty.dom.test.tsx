@@ -1347,6 +1347,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Sidecars are declared in the project's `.tervin/sidecars.toml`, not added here, so a " +
       "project without one reads as one plain line naming the project, with no control to offer.",
   },
+  "surfaces/settings/reviewvoice.tsx": {
+    sites: false,
+    because:
+      "Nothing is read until its press, and a store with no policy is one sentence about that " +
+      "store under the button that read it, which is not a place with nothing to do in it.",
+  },
   "surfaces/settings/reviewers.tsx": {
     sites: false,
     because:

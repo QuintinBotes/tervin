@@ -636,6 +636,75 @@ pub struct LineComment {
     pub created_at: Timestamp,
 }
 
+/// Two to four agents given one Task and one prompt, each in a worktree of its own (spec 031).
+///
+/// The Task's own launch columns stay empty until a person picks a lane, and then name that
+/// lane's work: from there it is an ordinary Task under review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arena {
+    pub id: String,
+    pub task_id: TaskId,
+    /// The one commit every lane's worktree was cut from.
+    pub base_sha: String,
+    pub reserved_at: Timestamp,
+    /// The picked lane's letter. Only a person's press writes it, and only once.
+    pub picked: Option<String>,
+    pub picked_at: Option<Timestamp>,
+    /// When a verdict was recorded, or when the last lane failed to start.
+    pub closed_at: Option<Timestamp>,
+    /// The verdict that closed it. `None` on a closed arena is one no lane started in.
+    pub verdict: Option<tervin_core::Verdict>,
+    /// In launch order, which is letter order.
+    pub lanes: Vec<ArenaLane>,
+}
+
+impl Arena {
+    /// The lanes whose work the Task does not carry: all of them before a pick.
+    pub fn unpicked(&self) -> impl Iterator<Item = &ArenaLane> {
+        self.lanes
+            .iter()
+            .filter(|lane| Some(&lane.letter) != self.picked.as_ref())
+    }
+}
+
+/// One agent of an [`Arena`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaLane {
+    pub letter: String,
+    pub thread_id: ThreadId,
+    pub profile_id: String,
+    /// The profile's name as it was at launch.
+    pub profile_name: String,
+    pub runtime_id: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub branch: String,
+    pub worktree: String,
+    pub port: Option<u16>,
+    /// Lowercase hex over the bytes sent, equal on every lane of one arena.
+    pub prompt_sha256: String,
+    pub outcome: LaneOutcome,
+    pub claimed_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    /// Why it did not start, or why its checkout was kept, in the words that said so.
+    pub note: Option<String>,
+}
+
+/// What the host has seen of a lane's process. Whether a running agent is still working is the
+/// window's observation and is never stored here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneOutcome {
+    /// Reserved, and no start has been recorded.
+    Claimed,
+    /// Its agent started.
+    Running,
+    /// Its agent did not start.
+    Failed,
+    /// Its agent was seen to stop, by a Stop or a verdict in the window that held it.
+    Stopped,
+}
+
 /// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
 /// Approve does, so it is kept here rather than asked for at the press.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

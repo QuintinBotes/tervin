@@ -543,6 +543,37 @@ executable, host paths that do not reach inside, so Container is not offered for
 profile until a Claude in a container has been observed asking through Tervin. A container
 limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
 
+### Two to four agents on one Task: an arena
+
+**Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four
+agents at once. You choose each lane's profile, model and effort; the Role and the base are the
+same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
+`task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
+Lanes are worktrees only, so a Task or a project set to
+launch in a container is refused one.
+
+The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
+lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
+committed. Pick one lane; the pick is yours and is made once. Approve and Send back are then about
+that lane's work. Reject needs no pick.
+
+- **Any verdict stops the other lanes' agents** that this window holds.
+- **Approve removes the other lanes' worktrees and keeps their branches.** A worktree with
+  uncommitted work is kept, and the lane says so. Files git ignores go with a worktree, as they do
+  for any Task, so an agent's only copy of something should not be in one.
+- **Approve is of the commit Review showed.** If the lane has moved since, nothing is merged and
+  Review asks to be read again.
+- **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
+  nothing uncommitted.
+
+The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+lane, and no lane's agent is held to one.
+
+If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in
+its menu, does that without another launch; then move it to Review.
+
+A Task takes one arena. After a Send back it is launched again as any other Task is.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
@@ -1440,6 +1471,28 @@ branch that merges through a queue has no Merge, because the queue could merge a
 the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
 neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
 waits: approving would merge here and delete a branch that may be under review there.
+
+## Review Voice
+
+Settings, Advanced, Review Voice runs your own code reviewer, the review-voice plugin (1.30.0 or newer).
+Tervin runs the `review-voice.mjs` whose path you save there, or with none saved the one enabled install
+a host lists. Opening the page runs nothing. Read review-voice's store shows its `status` and its policy
+versions in its own words, Propose rules runs its `calibrate` once, and Approve makes a pending version
+the active one. Approve is refused for a version that was approved before: going back to one is
+`/review-voice:policy`'s. Tervin never creates the store; `/review-voice:init` does.
+
+In Review, Review commits with Review Voice builds a sheet for the commits on the checkout against the branch you
+name. The sheet shows the exact diff, the convention documents and the command, and says what else
+review-voice's agents may read, which includes its stored reviews and its configuration; nothing is sent until you press Run. A review goes to Claude through your
+own Claude Code, on whichever account that is signed in to, which Tervin does not check. It covers commits and not uncommitted work, and is always of the
+commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
+reasons, are drawn as review-voice printed them. Keep, Dismiss,
+Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
+rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
+quitting Tervin ends a review.
+
+This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
+a running window.
 
 ## Driving Tervin from outside
 

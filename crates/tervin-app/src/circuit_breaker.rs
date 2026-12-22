@@ -72,7 +72,7 @@ struct Unrun {
 impl Breaker {
     /// `cb` on either PATH, or why it cannot be used. Never starts the login shell: the arbiter
     /// asks this with an agent waiting.
-    /// shortcut: PATH only; circuit-breaker's plugin install puts `cb` on no PATH, so a person
+    /// shortcut: PATH only; installing circuit-breaker's plugin puts `cb` on no PATH, so a person
     /// links it. The Claude host's plugin list (spec 004 US3) would find it, once it is cached.
     pub fn find() -> Result<Self, String> {
         let located = binaries::locate_without_probe("cb");

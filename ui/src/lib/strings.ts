@@ -2455,6 +2455,8 @@ export const STRINGS = {
     "The commands this project runs on a Task's branch when its agent finishes.",
   "settings.section.reviewers":
     "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
+  "settings.section.reviewVoice":
+    "Your code reviewer's own store: what it has recorded, and the rules it proposes from your feedback.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -3004,8 +3006,13 @@ export const STRINGS = {
   "card.copied": "Copied the output of {command}",
   "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
   "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
+  "card.fold.full": "Show the full output ({size})",
   "card.fold.fewer": "Show fewer lines",
   "card.fold.showing": "Showing the last {shown} of {total} lines",
+  "card.fold.showingLast": "Showing the last {shown} lines",
+  "card.earlier": "{n, plural, one {Show # earlier line} other {Show earlier lines, # above}}",
+  "card.stored.failed": "The stored output could not be read, so this is what the screen held: {detail}",
+  "card.stored.aboveFailed": "{n, plural, one {# line} other {# lines}} above could not be read from the stored output: {detail}",
   "card.ended": "Ended, no status reported yet",
   "card.interrupted": "Interrupted",
   "card.unknown": "No exit status reported",
