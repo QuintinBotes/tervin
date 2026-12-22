@@ -1572,6 +1572,11 @@ export const STRINGS = {
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
   "palette.broadcast.add": "Add this pane to the broadcast",
+  "palette.makeTask": "Make a Task from this pane's last Block",
+  "maketask.notice": "Make a Task",
+  "maketask.unfinished": "That Block has not finished, so there is nothing recorded to make a Task from yet.",
+  "maketask.none": "This pane has no finished Block to make a Task from.",
+  "maketask.unread": "The Block could not be read, so no Task was started: {reason}",
   "palette.fill.noPane": "There is no focused pane to put “{text}” in.",
   "palette.fill.noShell":
     "The focused pane has no shell this window can reach, so “{text}” was not sent.",

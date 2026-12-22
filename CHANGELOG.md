@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Make a Task from a command that failed
+
+- The command palette's **Make a Task from this pane's last Block**, and **Make a Task** on a
+  trigger's notice, open the New task sheet filled in: the command, its exit code, what its tests
+  counted and the errors it printed. Nothing is saved until you add it, and nothing is launched.
+
 ### Routines launch ready Tasks at a time you chose
 
 - **Settings, Advanced, Routines**: a name, a time, some days and an agent. While one is on and

@@ -29,6 +29,7 @@ import { Empty } from "../../design/tervin/Empty";
 import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { TokenLimitDialog } from "../../design/tervin/TokenLimit";
 import { PageHeader } from "../../design/tervin/PageHeader";
+import type { NewTaskFrom } from "../../lib/blocktask";
 import { NewTask } from "./NewTask";
 import { ScfView } from "./ScfView";
 import { SendBack } from "./SendBack";
@@ -68,6 +69,15 @@ export function BoardSurface() {
    */
   const here = useWorkspace((s) => s.environment?.project_root ?? "");
   const [newTaskAt, setNewTaskAt] = useState<string | null>(null);
+  /** What a Block filled the sheet with (spec 012 US5), taken from the store once. */
+  const asked = useWorkspace((s) => s.newTaskFrom);
+  const [from, setFrom] = useState<NewTaskFrom | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    setFrom(asked);
+    setNewTaskAt(asked.root);
+    useWorkspace.getState().newTaskShown();
+  }, [asked]);
   /** SCF's view is offered only once a server is named (spec 042 T009), and never mixed into a column. */
   const [scf, setScf] = useState(false);
   useEffect(() => {
@@ -87,7 +97,13 @@ export function BoardSurface() {
             </TabsList>
           </Tabs>
           {view === "tasks" && (
-            <Button size="sm" onClick={() => setNewTaskAt(here)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setFrom(null);
+                setNewTaskAt(here);
+              }}
+            >
               New task
             </Button>
           )}
@@ -98,6 +114,7 @@ export function BoardSurface() {
         <BoardTasks
           heading={heading}
           newTask={newTaskAt === here}
+          newTaskFrom={from}
           closeNewTask={() => setNewTaskAt(null)}
         />
       )}
@@ -108,10 +125,12 @@ export function BoardSurface() {
 function BoardTasks({
   heading,
   newTask,
+  newTaskFrom,
   closeNewTask,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   newTask: boolean;
+  newTaskFrom: NewTaskFrom | null;
   closeNewTask: () => void;
 }) {
   const board = useBoard();
@@ -252,7 +271,7 @@ function BoardTasks({
         </p>
       )}
 
-      {newTask && <NewTask onClose={closeNewTask} onFiled={board.reload} />}
+      {newTask && <NewTask key={newTaskFrom?.body} from={newTaskFrom} onClose={closeNewTask} onFiled={board.reload} />}
       {board.pendingSendBack && <SendBack asked={board.pendingSendBack} />}
 
       {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is

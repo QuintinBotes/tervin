@@ -1,8 +1,9 @@
 /**
  * New task: a title, its Spec, its Role and its acceptance criteria.
  *
- * No field for a Task's body: a launch sends an agent the title and the criteria and not the
- * body, and nothing draws one, so a box for it would take words nobody reads.
+ * No field for a Task's body unless a Block filled one in (spec 012 US5): a launch sends its
+ * agent the title and the criteria and not the body. What a Block gave is drawn and may be
+ * edited, because nothing is filed that the person was not shown.
  *
  * The host files the card and its criteria in one write and decides the status and the key,
  * so a refusal means no card, and the sheet stays open with what was typed.
@@ -22,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import * as api from "../../lib/api";
+import type { NewTaskFrom } from "../../lib/blocktask";
 import { describeError, useWorkspace } from "../../lib/store";
 
 const FIELD =
@@ -36,14 +38,23 @@ interface Choices {
 }
 const READING: Choices = { rows: [], problem: null };
 
-export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: () => void }) {
+export function NewTask({
+  from,
+  onClose,
+  onFiled,
+}: {
+  from: NewTaskFrom | null;
+  onClose: () => void;
+  onFiled: () => void;
+}) {
   const ids = useId();
   const projectKey = useWorkspace((s) => s.environment?.project_key ?? null);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   // The project this sheet was opened on. Sent rather than the current one, so a switch
   // while it is open is the host's to refuse.
   const [openedOn] = useState(projectKey);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(from?.title ?? "");
+  const [body, setBody] = useState(from?.body ?? "");
   const [criteria, setCriteria] = useState("");
   const [specId, setSpecId] = useState(NONE);
   const [roleId, setRoleId] = useState(NONE);
@@ -99,6 +110,7 @@ export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: ()
         openedOn,
         {
           title,
+          body: body || undefined,
           specId: specId || undefined,
           roleId: roleId || undefined,
         },
@@ -184,6 +196,28 @@ export function NewTask({ onClose, onFiled }: { onClose: () => void; onFiled: ()
                 onChange={(event) => setCriteria(event.target.value)}
               />
             </div>
+            {from !== null && (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <label htmlFor={`${ids}body`} className={CAPTION}>
+                  Notes from the Block
+                </label>
+                <textarea
+                  id={`${ids}body`}
+                  aria-describedby={`${ids}from`}
+                  className={FIELD}
+                  rows={6}
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                />
+                <p
+                  id={`${ids}from`}
+                  className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                >
+                  Ran in {from.cwd}. Kept on the Task. A launch does not send them to its agent; a
+                  Grill, an Orbit run and the pull request draft include them.
+                </p>
+              </div>
+            )}
           </fieldset>
           {problem !== null && (
             <p className="m-0 text-sm text-destructive [overflow-wrap:anywhere]" role="alert">
