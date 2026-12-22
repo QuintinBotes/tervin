@@ -1489,7 +1489,7 @@ rather than seen failing first.
     briefs), run on 2026-11-17 and recorded in `code-review-round1.md` to `code-review-round3.md`.
     It names no hook observation from T027 because the hook stays on `classify` and no caller passes
     `Observed`, so the lookup is not in any gate's path to review. Ticked 2026-12-18.
-- [ ] T021 [BLOCKED: posting the comment on #165 waits for the owner's OK; the draft is `docs/superpowers/plans/2026-11-19-handover-drafts/comment-165.md`] The spec.md half is done: "Approval fatigue" holds T016's measured counts and says they replace revision 1's estimate. Was: Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
+- [ ] T021 [BLOCKED: the owner, whether the two drafts are still posted. #165 and #166 closed on 2026-12-16, so "This issue stays open" in `docs/superpowers/plans/2026-11-19-handover-drafts/comment-165.md` is no longer true and has to change first; `comment-166.md` is beside it] The spec.md half is done: "Approval fatigue" holds T016's measured counts and says they replace revision 1's estimate. Was: Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
   #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
   `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's

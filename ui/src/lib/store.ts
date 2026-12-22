@@ -481,6 +481,12 @@ export interface Pane {
    */
   launchCwd?: string;
   /**
+   * Where this pane's shell starts if `cwd` has gone by then: the project root, set only on a
+   * pane that took its directory from the one it was opened beside (spec 051 T008). A Task's
+   * tab or a committed layout's pane has none, because the project is not what it asked for.
+   */
+  fallbackCwd?: string;
+  /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
    *

@@ -691,11 +691,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // built, so the directory is the focused pane's as it is now.
     const freshPane = () => {
       const now = useWorkspace.getState();
+      const profile = defaultPaneFields(now);
       return {
         id: crypto.randomUUID(),
         title: "Shell",
-        ...defaultPaneFields(now),
+        ...profile,
         cwd: newPaneCwd(now),
+        fallbackCwd: profile.cwd ? undefined : now.environment?.project_root,
         threadId: null,
         exited: false,
         exitCode: null,

@@ -4640,6 +4640,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       markPaneSupervisorLost(paneId, reason);
     };
 
+    /** Directories reported while a spawn is unanswered, by the host's pane id; null between. */
+    let earlyCwds: Map<string, string> | null = null;
+
     /**
      * Ask for a shell.
      *
@@ -4694,10 +4697,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (!handles.disposed) sayStarted?.();
         sayStarted = null;
       };
+      const reported = (earlyCwds = new Map<string, string>());
+      const fallbackCwd = pane?.fallbackCwd ?? null;
       void api
       .ptySpawn(
         {
           cwd: startIn,
+          fallback_cwd: fallbackCwd,
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
@@ -4732,6 +4738,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.
         if (pane?.supervisorLost) supervisorChanged();
+        // The shell's own report beats where it was started: a startup file can `cd`.
+        const at = reported.get(response.pane_id) ?? (response.fell_back ? fallbackCwd : null);
+        earlyCwds = null;
+        if (at) setPaneCwd(paneId, at);
+        if (response.fell_back && !handles.disposed) {
+          pushNotice(t("app.notice.directoryGone", { gone: startIn ?? "", root: fallbackCwd ?? "" }));
+        }
         // Integration is injected automatically, so this only fires when it
         // genuinely could not be — and then it says why.
         if (!response.integration_installed) {
@@ -4762,6 +4775,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       .catch((e) => {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
+        earlyCwds = null;
         setPaneConnecting(paneId, false);
         term.writeln(`\x1b[31mCould not start a shell: ${String(e)}\x1b[0m`);
       });
@@ -5440,8 +5454,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const cwdUnlisten = api.on<{ paneId: string; cwd: string; host: string | null }>(
       "pane://cwd",
       (payload) => {
-        if (payload.paneId !== handles.backendPaneId || payload.host) return;
-        setPaneCwd(paneId, payload.cwd);
+        if (payload.host) return;
+        // A shell can report before the spawn that names it has answered. Kept by the id it
+        // came with, because every pane's reports arrive here.
+        earlyCwds?.set(payload.paneId, payload.cwd);
+        if (payload.paneId === handles.backendPaneId) setPaneCwd(paneId, payload.cwd);
       },
     );
 

@@ -339,6 +339,11 @@ where
 #[derive(Debug, Deserialize)]
 pub struct SpawnRequest {
     pub cwd: Option<String>,
+    /// Where a shell starts instead when `cwd` has gone. Sent only for a pane that took its
+    /// directory from the pane it was opened beside; without it a missing `cwd` is left to
+    /// the pseudo-terminal, which starts the child in `$HOME`.
+    #[serde(default)]
+    pub fallback_cwd: Option<String>,
     pub cols: u16,
     pub rows: u16,
     /// Run this instead of the user's shell — the Tier 3 agent path.
@@ -361,6 +366,36 @@ pub struct SpawnResponse {
     /// Why integration is unavailable, when it is. Surfaced rather than leaving
     /// an empty Blocks list unexplained.
     pub integration_note: Option<String>,
+    /// Whether the shell was started in `fallback_cwd`, because `cwd` was not there.
+    pub fell_back: bool,
+}
+
+/// The directory a pane is started in, and whether that is the request's fallback.
+///
+/// `portable_pty` drops a directory that is not there and starts the child in `$HOME`, with no
+/// error and nothing said (spec 051 T007), so the question it asks is asked here first.
+///
+/// - Only a shell. A program acts where it is started: an agent asked for a worktree that has
+///   gone must not run in the person's own checkout.
+/// - Only absolute paths. The daemon has a working directory of its own, so a relative one
+///   can be there for this process and not for the one that spawns.
+/// - Only a fallback that can be entered, which looking at its `.` asks: `is_dir` on a
+///   directory without search permission is true, and the spawn would then fail outright.
+///
+/// A sample and not a hold: a directory removed between this and the spawn still lands the
+/// shell in `$HOME` unsaid.
+pub fn spawn_directory(request: &SpawnRequest, root: &Path) -> (String, bool) {
+    let Some(cwd) = &request.cwd else {
+        return (root.display().to_string(), false);
+    };
+    let gone =
+        request.program.is_none() && Path::new(cwd).is_absolute() && !Path::new(cwd).is_dir();
+    match request.fallback_cwd.as_deref().filter(|_| gone) {
+        Some(to) if Path::new(to).is_absolute() && Path::new(to).join(".").is_dir() => {
+            (to.to_string(), true)
+        }
+        _ => (cwd.clone(), false),
+    }
 }
 
 /// Open a terminal pane and start streaming its output.
@@ -373,10 +408,7 @@ pub async fn pty_spawn(
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<SpawnResponse> {
     let pane_id = PaneId::new();
-    let cwd = request
-        .cwd
-        .clone()
-        .unwrap_or_else(|| state.project_root().display().to_string());
+    let (cwd, fell_back) = spawn_directory(&request, &state.project_root());
 
     let mut config = match &request.program {
         Some(program) => PtyConfig::command(
@@ -515,6 +547,7 @@ pub async fn pty_spawn(
         shell,
         integration_installed: integration_active,
         integration_note,
+        fell_back,
     })
 }
 
