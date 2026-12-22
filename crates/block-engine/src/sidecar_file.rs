@@ -69,7 +69,8 @@ impl Sidecar {
     }
 }
 
-fn quote(word: &str) -> String {
+/// One word as a shell reads it back: single-quoted where it needs to be.
+pub fn quote(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()

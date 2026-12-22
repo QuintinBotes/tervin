@@ -1002,6 +1002,14 @@ const SITES: Site[] = [
     kind: "list",
     routes: [{ control: "Add rule" }],
   },
+  // Routines (spec 030): the same arrangement again, with `routines-unread` beside it.
+  {
+    file: "surfaces/settings/routines.tsx",
+    says: "No routines in this project",
+    testId: "routines-empty",
+    kind: "list",
+    routes: [{ control: "Add routine" }],
+  },
 
   // The Tasks surface had three sites here, its sequences list, its triggers column and
   // its background-work list, and they went with the surface in phase 2b. The background
@@ -1347,6 +1355,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Sidecars are declared in the project's `.tervin/sidecars.toml`, not added here, so a " +
       "project without one reads as one plain line naming the project, with no control to offer.",
   },
+  "surfaces/settings/reviewvoice.tsx": {
+    sites: false,
+    because:
+      "Nothing is read until its press, and a store with no policy is one sentence about that " +
+      "store under the button that read it, which is not a place with nothing to do in it.",
+  },
   "surfaces/settings/reviewers.tsx": {
     sites: false,
     because:
@@ -1365,6 +1379,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because:
       "Spec 015: the matrix is a fixed set of rows; an empty delivery log is one plain line " +
       "saying nothing has been sent, which has no route because a post follows an event.",
+  },
+  "surfaces/settings/acpregistry.tsx": {
+    sites: false,
+    because: "The ACP registry's list; an empty one is one plain line, with the button that reads it above.",
   },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
@@ -1390,6 +1408,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
+  "surfaces/settings/routines.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
   "surfaces/settings/orbit.tsx": {
     sites: false,

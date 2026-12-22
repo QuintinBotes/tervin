@@ -2701,6 +2701,62 @@ export interface ProofmeshReach {
 export const proofmeshReach = (root: string | null) =>
   invoke<ProofmeshReach>("proofmesh_reach", { root });
 
+/** Which `cb` Tervin would ask, or why it has none. Mirrors `circuit_breaker::Found`. */
+export interface BreakerFound {
+  path: string | null;
+  version: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerFound = () => invoke<BreakerFound>("circuit_breaker_found");
+
+/**
+ * circuit-breaker's session in one checkout (spec 022). Mirrors `circuit_breaker::Reading`.
+ * `status` is `cb status --json` as `cb` printed it, so every field in it is `cb`'s.
+ */
+export type BreakerReading =
+  | { kind: "none" }
+  | { kind: "unread"; reason: string }
+  | {
+    kind: "open";
+    version: string | null;
+    status: BreakerStatus;
+    check_stop: { exit: number; line: string; missing: string[] } | null;
+    check_stop_problem: string | null;
+    /** The Block Tervin saw run what a record names; a record not here is the agent's word. */
+    experiments_seen: Record<string, string>;
+    gates_seen: Record<string, string>;
+  };
+
+export interface BreakerStatus {
+  state: string;
+  since?: string;
+  treeNow?: string | null;
+  hypotheses?: { id: string; claim: string; blames?: string; cites?: string | null; undocumented?: string | null;
+    status?: string; verdict?: { verdict: string } | null; acknowledged?: unknown }[];
+  experiments?: { id: string; hypothesis?: string | null; command: string; exit: number; classification?: string }[];
+  verification?: { diffHash?: string | null;
+    gates?: Record<string, { result: string; evidence?: string | null; by?: string }> } | null;
+}
+
+/** `project` is the one drawn, refused if another is open; `root` null is that project; `message` is what the Thread there said last. */
+export const circuitBreakerSession = (project: string, root: string | null, message: string | null) =>
+  invoke<BreakerReading>("circuit_breaker_session", { project, root, message });
+
+/** Mirrors `circuit_breaker::Phase`; a null `state` is a session that could not be read. */
+export interface BreakerPhase {
+  thread_id: string;
+  state: string | null;
+  since: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
+
+/** What only a person may tell the session. Answers with what `cb` said. */
+export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
+  invoke<string>("circuit_breaker_verb", { project, root, verb, hypothesis });
+
 /**
  * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors
  * `unknot::UnknotMap`. Every Unknot row draws "per unknot <version> at <mapped_commit>", and a
@@ -3871,6 +3927,60 @@ export const threadHandoffSend = (snapshotId: string, text: string, target: Hand
 
 export const agentsAddAcp = (displayName: string, binary: string, args: string[]) =>
   invoke<Discovery>("agents_add_acp", { displayName, binary, args });
+
+/** A package an entry has `npx` or `uvx` fetch when it is launched. */
+export interface RegistryPackage {
+  package: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+/** One platform's archive. Tervin downloads none of them. */
+export interface RegistryBinary {
+  archive: string;
+  cmd: string;
+  args: string[];
+  env: Record<string, string>;
+  sha256: string | null;
+}
+
+export type RegistryDistribution =
+  | { kind: "npx" | "uvx"; value: RegistryPackage }
+  | { kind: "binary"; value: Record<string, RegistryBinary> }
+  | { kind: "other"; value: { kind: string; raw: unknown } };
+
+/** One agent as the ACP registry publishes it. Nothing about it was observed by Tervin. */
+export interface RegistryEntry {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  repository: string;
+  license: string;
+  license_url: string;
+  icon: string;
+  website: string | null;
+  authors: string[];
+  distributions: RegistryDistribution[];
+}
+
+export interface RegistryRead {
+  url: string;
+  /** RFC 3339 UTC, to the second, when the reply had arrived. */
+  read_at: string;
+  /** This machine, in the registry's own spelling (`darwin-aarch64`). Never sent. */
+  platform: string;
+  version: string;
+  entries: RegistryEntry[];
+  /** How many members of the index were not agents and are not in `entries`. */
+  unreadable: number;
+}
+
+/**
+ * One `GET` of the ACP registry's index, from the host. The host cannot tell a press from any
+ * other call, so the Settings button that names the address is the only caller there may be.
+ */
+export const acpRegistryRead = () => invoke<RegistryRead>("acp_registry_read");
 
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
@@ -6871,6 +6981,62 @@ export const reviewerRun = (runId: string, name: string, command: string[], root
   invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
 
+// ---------------------------------------------------------- review-voice (spec 020)
+
+/** One review-voice process: what it printed, and what was observed of its ending. */
+export interface VoiceOutput {
+  exit: number | null; stdout: string; stderr: string;
+  stoppedAfterSecs: number | null;
+  /** Set when stdout is not to be read as an answer. */
+  problem: string | null;
+}
+export interface VoiceBundle { node: string; path: string; version: string; nodeNote: string | null }
+export interface VoiceStatus {
+  bundle: VoiceBundle | null; absent: string | null;
+  store: string | null; noStore: string | null;
+  status: VoiceOutput | null; policies: VoiceOutput | null;
+}
+export type VoicePolicyRequest = { kind: "calibrate" } | { kind: "approve"; policyId: string };
+/** `review_voice::BUNDLE_KEY`, written through `settingsSet`. */
+export const REVIEW_VOICE_BUNDLE_KEY = "review_voice.bundle";
+/** What one review sends, built by review-voice from local commits with nothing sent. */
+export interface VoiceSheet {
+  id: string; command: string; version: string;
+  claude: string; claudeConfigDir: string | null;
+  repository: string; base: string; mergeBase: string; head: string;
+  diff: string; reviewed: string[]; leftOut: string[];
+  conventions: { path: string; content: string; truncated: boolean }[];
+  /** Convention documents review-voice found and left out, each with its reason. */
+  unread: string[];
+  store: string;
+}
+export interface VoiceReviewed {
+  output: VoiceOutput;
+  /** Whether the diff the run took is the sheet's; null when it left none to compare. */
+  asShown: boolean | null;
+  /** Set when the Ledger has no row for it. */
+  ledger: string | null;
+}
+export const reviewVoicePrepare = (root: string | null, base: string) =>
+  invoke<VoiceSheet>("review_voice_prepare", { root, base });
+/** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
+export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
+/** False when the review `id` started had already ended. */
+export const reviewVoiceStop = (id: string) => invoke<boolean>("review_voice_stop", { id });
+export const reviewVoiceDiscard = (id: string) => invoke<void>("review_voice_discard", { id });
+export type VoiceAction = "keep" | "dismiss" | "rewrite" | "raise_severity" | "lower_severity" | "repo_specific" | "never_flag";
+export interface VoiceFeedback {
+  runId: string; findingId: string; action: VoiceAction;
+  reason: string | null; replacement: string | null;
+}
+export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
+  invoke<VoiceOutput>("review_voice_feedback", { feedback });
+/** review-voice's printed account of a run, for a person to read. */
+export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
+export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
+export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
+  invoke<VoiceOutput>("review_voice_policy", { request });
+
 // -------------------------------------------------------------- insights (spec 011)
 
 /** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
@@ -6910,10 +7076,29 @@ export interface CycleTimes {
   unscoped: number;
 }
 
+/** What one routine came to in the window. `held`, `failed` and `unread` are some of `launched`, read now. */
+export interface RoutineOutcomes {
+  routine_id: string;
+  name: string;
+  fired: number;
+  missed: number;
+  /** Fires with no recorded end. */
+  unfinished: number;
+  launched: number;
+  held: number;
+  failed: number;
+  /** Launches whose Thread could not be read, so neither held nor failed is known of them. */
+  unread: number;
+  refused: number;
+  /** Launches that failed at the agent's start, which are not among `launched`. */
+  not_started: number;
+}
+
 export interface InsightsSeries {
   verdicts: InsightsMember<VerdictCounts>;
   gate_waits: InsightsMember<GateWaits>;
   cycle_times: InsightsMember<CycleTimes>;
+  routine_outcomes: InsightsMember<RoutineOutcomes[]>;
 }
 
 /**
@@ -7300,6 +7485,44 @@ export const boardRuleList = () => invoke<BoardRule[]>("board_rule_list");
  */
 export const boardRuleSave = (draft: BoardRuleDraft) =>
   invoke<BoardRule>("board_rule_save", { draft });
+
+export type RoutineDay = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** One routine as the host lists it (spec 030): Tasks that are ready, launched at a time on some days. */
+export interface RoutineRow {
+  id: string;
+  name: string;
+  /** Null where the stored one does not read, which `unreadable` says; such a routine never fires. */
+  schedule: { at: string; days: RoutineDay[]; profile_id: string } | null;
+  unreadable: string | null;
+  enabled: boolean;
+  /** Whose it is and what its newest date came to: the host's sentence. */
+  sub: string;
+}
+
+export interface RoutineList {
+  /** The project these are of, which a save sends back. */
+  project: string;
+  routines: RoutineRow[];
+  /** Every agent profile, with the sentence for why a routine may not launch it, or null. */
+  agents: { id: string; name: string; unmet: string | null }[];
+}
+
+/** What a person may say about a routine. The host owns the rest and refuses any other field. */
+export interface RoutineDraft {
+  id?: string;
+  name: string;
+  at: string;
+  days: RoutineDay[];
+  profileId: string;
+  enabled: boolean;
+}
+
+export const routineList = () => invoke<RoutineList>("routine_list");
+
+/** Create, change or turn a routine on or off. `routine_refused` carries the sentence to draw. */
+export const routineSave = (project: string, draft: RoutineDraft) =>
+  invoke<void>("routine_save", { project, draft });
 
 /**
  * Delete a Role, and be told what that actually cost.

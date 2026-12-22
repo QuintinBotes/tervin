@@ -12,9 +12,11 @@ import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
-import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { BreakerSection, ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
 import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
+import { useBreaker, useBreakerSession } from "./useBreaker";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useOverlap } from "./useOverlap";
@@ -22,6 +24,7 @@ import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
 import { useReviewMap } from "./useReviewMap";
 import { useReach } from "./useReach";
+import { useReviewVoice } from "./useReviewVoice";
 import { VerdictBar } from "./VerdictBar";
 
 /** The changes, or the git view the store names: the palette and a change set open one. */
@@ -37,10 +40,16 @@ export function ReviewSurface() {
   return <Changes />;
 }
 
+function Breaker({ session }: { session: ReturnType<typeof useBreakerSession> }) {
+  return <BreakerSection breaker={useBreaker(session)} />;
+}
+
 function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   const reach = useReach(review.root);
+  const breaker = useBreakerSession(review.root, review.loadedAt);
+  const voice = useReviewVoice(review.root);
   const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
@@ -68,9 +77,14 @@ function Changes() {
       }
       top={
         <>
-          <VerdictBar verdict={review.verdict} status={map.status} />
+          <VerdictBar verdict={review.verdict} status={map.status}
+            // Only of the chosen Task's own checkout, which choosing it puts on screen, and not of
+            // Orbit's candidate, which is a commit that session never saw.
+            breaker={!review.verdict.candidate && (review.verdict.chosen?.task.worktree ?? "") === review.root ? breaker.note : null} />
+          <Breaker key={breaker.here} session={breaker} />
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
+          <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
           {review.leftovers && (
             <div

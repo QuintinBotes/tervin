@@ -418,10 +418,17 @@ mod denial_first {
             } else {
                 arbiter.decide(request)
             };
-            let pending = std::future::poll_fn(|cx| {
-                std::task::Poll::Ready(std::future::Future::poll(asked.as_mut(), cx).is_pending())
-            });
-            assert!(pending.await);
+            // Driven until it is held: it first looks for a circuit-breaker session elsewhere.
+            let holding = async {
+                while ws.state.rules.pending_requests().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                _ = asked.as_mut() => panic!("answered with nobody asked"),
+                () = holding => {}
+                () = tokio::time::sleep(Duration::from_secs(10)) => panic!("nothing was held"),
+            }
             let held = ws.held();
             if let Some((outcome, result)) = pressed {
                 assert_eq!(ws.press(&held, outcome).join().unwrap()["result"], result);

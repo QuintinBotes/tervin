@@ -52,6 +52,29 @@ export function profileRows(profiles: readonly api.AgentProfile[]): ProfileRow[]
   });
 }
 
+/** The runner a program is, by its file name: its `--version` is its own and not the agent's. */
+export function runnerName(program: string | null | undefined): "npx" | "uvx" | null {
+  const name = program?.split("/").pop();
+  return name === "npx" || name === "uvx" ? name : null;
+}
+
+/**
+ * The runner discovery looked for in place of the agent, found or not. Read from the profile
+ * where the row has no path, because an `npx` that is missing is still not a missing agent.
+ */
+export function runnerOf(d: api.Discovery, profiles: readonly api.AgentProfile[]): "npx" | "uvx" | null {
+  return runnerName(d.path ?? profiles.find((p) => p.runtime_id === d.runtime_id)?.binary);
+}
+
+/** The id Add mints from a name: `slug(name)` and `-acp` in `commands.rs`, which replaces by it. */
+export function addedProfileId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${slug || "agent"}-acp`;
+}
+
 /**
  * What a shadowed row says when the pointer rests on it.
  *

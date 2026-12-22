@@ -817,6 +817,32 @@ fn file_of(ctx: &ActionContext) -> File {
     Some(Some(path.components().collect()))
 }
 
+/// Whether the file this action names is in circuit-breaker's session directory. An agent that
+/// may write there can rewrite the session that holds it, so no rule or grant answers for a
+/// person (spec 022 FR-007). Compared without case, as macOS opens it, and with `..` taken out
+/// of the text; a link elsewhere that leads there is not followed, for [`file_of`]'s reason.
+fn is_breaker_record(ctx: &ActionContext) -> bool {
+    // Not the kind: an ACP agent's `fs/write_text_file` arrives as a tool call (review round 1).
+    if ctx.terms.reads {
+        return false;
+    }
+    let Some(Some(path)) = file_of(ctx) else {
+        return false;
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            part => parts.push(part.as_os_str().to_string_lossy().to_lowercase()),
+        }
+    }
+    parts
+        .windows(2)
+        .any(|pair| pair[0] == ".claude" && pair[1] == "circuit-breaker")
+}
+
 /// The file `path` is on disk, links followed: canonical where it exists, and for one not there
 /// yet its canonical directory and its name. `None` for a link that leads nowhere, whose target
 /// can change without its path doing so, and for anything else that cannot be read.
@@ -1188,7 +1214,8 @@ impl RulesEngine {
         }
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
-        let human_once = human_once || changes || at_limit.is_some();
+        let record = is_breaker_record(ctx);
+        let human_once = human_once || changes || at_limit.is_some() || record;
 
         // 2. A rule that always asks overrides both grants and classification.
         let forced_prompt = rules
@@ -1334,6 +1361,9 @@ impl RulesEngine {
                  critical.",
                 overridden.as_deref().unwrap_or_default()
             ),
+            _ if record => "This is circuit-breaker's record of the session the agent is held \
+                            to, so a person decides each write to it."
+                .to_string(),
             _ if changes && (!risky || switched_off) => {
                 "This Thread's Role asks before anything that is not a read.".to_string()
             }
@@ -4055,6 +4085,53 @@ mod tests {
         rule.source = RuleSource::Project;
         rule.within = Some(std::fs::canonicalize(root).unwrap().display().to_string());
         rule
+    }
+
+    /// An agent's write to `path`, as the arbiter asks about one.
+    fn agent_write(e: &RulesEngine, path: &str) -> Decision {
+        let terms = Terms::default();
+        let ctx = ActionContext::agent("claude-code", "/p/src", ThreadId::new(), true, terms)
+            .naming_file(Some(path));
+        e.evaluate_with(
+            &format!("Write {path}"),
+            ActionKind::FileWrite,
+            &ctx,
+            tervin_core::Answering::Policy,
+        )
+    }
+
+    #[test]
+    fn an_agent_write_to_circuit_breakers_session_waits_for_a_person_whatever_a_rule_allows() {
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "writes",
+            Pattern::Prefix {
+                prefix: "Write".into(),
+            },
+            Effect::Allow,
+        ));
+        for path in [
+            "/p/.claude/circuit-breaker/state.json",
+            "../.claude/circuit-breaker/state.json",
+            "/p/.claude/x/../circuit-breaker/state.json",
+            "/p/.Claude/Circuit-Breaker/state.json",
+        ] {
+            let request = require(agent_write(&e, path));
+            assert!(request.reason.contains("circuit-breaker"), "{path}");
+            assert_eq!(request.available_scopes, [ApprovalScope::Once], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_write_beside_circuit_breakers_session_is_decided_as_before() {
+        let e = engine();
+        for path in [
+            "/p/.claude/settings.md",
+            "/p/circuit-breaker/a.md",
+            "/p/.claude/circuit-breaker/../a.md",
+        ] {
+            assert_eq!(word(&agent_write(&e, path)), "allow", "{path}");
+        }
     }
 
     #[test]

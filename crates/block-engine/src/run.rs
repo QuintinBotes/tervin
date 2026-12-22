@@ -679,7 +679,8 @@ impl Run {
     ///
     /// In the id because it is sealed as it stands. A change to the bytes a row is sealed
     /// over would have a Tervin still running from before it call every new row edited.
-    pub(crate) fn marked_id(&self) -> RunId {
+    /// Public for a caller asking whether a row it holds was written: this is its stored id.
+    pub fn marked_id(&self) -> RunId {
         let id = self.id.as_str();
         RunId::from_external(format!("{id}{MARK}{}", mark(id, &self.presence())))
     }

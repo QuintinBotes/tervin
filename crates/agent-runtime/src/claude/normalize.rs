@@ -990,11 +990,18 @@ impl Normalizer {
             return;
         }
 
-        // Exit 2 is the runtime's only blocking code.
-        if exit_code == 2 {
+        // Exit 2 is the runtime's only blocking code, and exit 0 blocks a call where the hook's
+        // JSON denies it. Tervin's client prints nothing on stdout, so that is never its answer.
+        let denied = (exit_code == 0 && value["hook_event"] == "PreToolUse")
+            .then(|| serde_json::from_str::<Value>(value["stdout"].as_str()?).ok())
+            .flatten()
+            .map(|said| said["hookSpecificOutput"].clone())
+            .filter(|said| said["permissionDecision"] == "deny");
+        if exit_code == 2 || denied.is_some() {
             let raw = self.stash_raw(value);
-            let reason = stderr
-                .clone()
+            let reason = denied
+                .and_then(|said| Some(said["permissionDecisionReason"].as_str()?.to_string()))
+                .or_else(|| stderr.clone())
                 .unwrap_or_else(|| format!("Blocked by your `{name}` hook."));
             self.denials.push(format!("{name}: {reason}"));
             out.push(
@@ -3228,6 +3235,41 @@ mod tests {
         }
         // And it shows up as a denial on the session, alongside the runtime's own.
         assert!(n.denials.iter().any(|d| d.contains("production")));
+    }
+
+    #[test]
+    fn a_hook_that_denies_in_its_json_is_a_provider_native_denial_too() {
+        // How circuit-breaker's plugin refuses: exit 0, and the answer on stdout. Tervin's own
+        // client never prints there, so a refusal read from it is somebody else's.
+        let said = |event: &str, decision: &str| {
+            serde_json::json!({
+                "type": "system", "subtype": "hook_response",
+                "hook_name": format!("{event}:Edit"), "hook_event": event,
+                "stdout": serde_json::json!({ "hookSpecificOutput": {
+                    "hookEventName": event, "permissionDecision": decision,
+                    "permissionDecisionReason": "OBSERVE is for looking.",
+                }}).to_string(),
+                "stderr": "", "exit_code": 0, "outcome": "success"
+            })
+        };
+        let mut n = normalizer();
+        let events = n.ingest(&said("PreToolUse", "deny"));
+        assert_eq!(events.len(), 1, "{events:?}");
+        match &events[0].payload {
+            EventPayload::PermissionDenied {
+                authority, reason, ..
+            } => {
+                assert_eq!(*authority, DecisionAuthority::ProviderNative);
+                assert_eq!(reason.as_deref(), Some("OBSERVE is for looking."));
+            }
+            other => panic!("got {other:?}"),
+        }
+        assert_eq!(n.denials, ["PreToolUse:Edit: OBSERVE is for looking."]);
+
+        // Neither another answer nor another event is a refusal of a call.
+        assert!(n.ingest(&said("PreToolUse", "defer")).is_empty());
+        assert!(n.ingest(&said("PreToolUse", "allow")).is_empty());
+        assert!(n.ingest(&said("PostToolUse", "deny")).is_empty());
     }
 
     #[test]

@@ -24,7 +24,7 @@ the coordinating session, which holds this spec's architecture decisions, took *
 switch with its protocol record (US3)** out of 033. This overrides the parts of this plan, `research.md`, `data-model.md`
 and `contracts/` that describe them; they stay as the record of what was planned.
 
-- **Reason.** ACP 2 is a draft: the spec's own Context reads it so from the migration and updates pages on 2026-11-04. No
+- **Reason.** ACP 2 was a draft then (in Preview, not frozen, since 2026-11-20; re-read 2026-12-22, `tasks.md`): the spec's own Context reads it so from the migration and updates pages on 2026-11-04. No
   agent Tervin can run speaks it: Muse Code 1.4.20, the one real ACP handshake on record on this machine, speaks ACP 1
   (spec 003 research R4). The spec's own input says nothing is claimed until observed against a real peer, and
   `CLAUDE.md`'s testing standard says to test against the real thing, so US2 and US3 could only be built against a
@@ -33,7 +33,7 @@ and `contracts/` that describe them; they stay as the record of what was planned
 - **Unblocks when** ACP 2 is published as stable and an installable agent speaks it. The coordinating session then
   re-plans from round 2's findings, which stay on record as the starting point: `reviews/acp-v2-gate-review-round2.md`
   against `reviews/us2-gate.md`, and `reviews/protocol-record-review-round2.md` against `reviews/us3-switch.md`.
-- **Tasks.** Every US2 and US3 task in `tasks.md` is marked "[DEFERRED: ACP 2 is a draft and no agent speaks it; unblocks
+- **Tasks.** Every US2 and US3 task in `tasks.md` is marked "[DEFERRED: ACP 2 is in Preview, not frozen, and no agent has been seen speaking it; unblocks
   when one does; the coordinating session re-plans from reviews/*-round2.md]", and so is T003, whose field exists only to
   request 2 and whose first reader is US2's T034.
 - **Documents.** `docs/AGENTS.md` keeps T011's paragraph, which says Tervin reads ACP version 1 only. The ACP 2 rewrite

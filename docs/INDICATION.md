@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 102 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 101 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 104 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 103 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 102 expressions and 101 controls, all of them accounted for in
+the tree, and it is current: 104 expressions and 103 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-102 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 102 are below: 101 controls and, as in §1's `.catch` count, one comment
+104 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 104 are below: 103 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -373,9 +373,11 @@ settles it, and nobody has done that hover.
 | `surfaces/board/SendBack.tsx` · the note, Cancel and Send back | the note is being sent, or it is empty | the empty field beside it, and nothing while it sends. Three expressions | added by spec 001, `feat-factory` |
 | `surfaces/settings/SettingsSurface.tsx` · Rules, try a command | the line is empty | a `title` that says to type a command line first; the field's own sentence says what trying does. One expression | added by `feat-rules-trial` (#101) |
 | `design/tervin/ReviewGit.tsx` · Reach | Proofmesh is being asked | the label changes to "Asking Proofmesh…" for as long as it is. *Not one of the 79*: `design/` is outside the scan | added by `feat-proofmesh-views` (#340) |
+| `design/tervin/ReviewVoice.tsx` · Review commits with Review Voice | the sheet is being built from local commits | the label changes to "Reading the commits…". A finding's presses and Why these findings dim, for the length of one read or write of review-voice's store. While a review runs its row counts minutes and seconds beside Stop. *Not one of the 79*: `design/` is outside the scan | added by spec 020 US1 (#115) |
 | `surfaces/settings/checks.tsx` · a project's checks | the list is being saved | nothing but the dim, for the length of one write to the board: the fieldset dims what it is saving. One expression | added by spec 001, `feat-factory` |
 | `surfaces/settings/hostplugins.tsx` · Install on a host, and Run under its listed lines | a sequence is running anywhere in the window, or the hosts are being read again after one | nothing but the dim, for the length of the run or the read: the run says where it is on the notice rail and, when it ends, in a sentence under the rows; the read ends with the rows redrawn, and an offer the new answer no longer makes disappears with its Run. Two expressions | added by spec 004 (`feat-plugins-004`) |
 | `surfaces/settings/stack.tsx` · Run stack-doctor | the doctor is running | nothing but the dim, for the length of one run: the lines it printed replace the old ones, under their exit, when it ends. One expression | added by spec 026 (`feat-stack-026`) |
+| `surfaces/settings/acpregistry.tsx` · Read the ACP registry, and an entry's own choice | the registry is being read; for a choice, an added agent is being saved | the first's label changes to say it is reading, for as long as it is; a choice dims while Add beside it says "Adding…". Two expressions | added by spec 033 US5 (#129) |
 | `surfaces/specs/SpecFiles.tsx` · Import tasks.md, Tick what is done in tasks.md | either of them is running | nothing but the dim: the count above them changes when it ends. Two expressions | added by spec 001, `feat-factory` |
 | `surfaces/specs/SpecFiles.tsx` · Save N answers to spec.md | the save, or anything else on the feature, is running | nothing but the dim: when it ends the control goes, or the reason it was refused is drawn beside it. One expression | added by spec 032 US2, `feat-decisions-032c` |
 | `surfaces/specs/SpecFiles.tsx` · File as GitHub issues… | an import or a tick is running | nothing but the dim, as the two beside it, whose count changes when it ends. One expression | added by spec 001 T015, `feat-001-008` |
