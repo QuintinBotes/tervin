@@ -13,8 +13,8 @@ One read-only Codex review (`gpt-6.3-astra`, high effort) of `origin/v3-p4-model
 | 8 | Find waits for a first page that is on its way, then counts and reveals again | `a_match_found_before_the_first_page_arrived_is_still_drawn_after_it` |
 | 9 | Find reads pages through the card's own parser, not `block_output` | `a_line_not_loaded_is_searched_as_the_terminal_draws_it` |
 | 13, pre-existing | Fixed: a success nobody gave a code says "Finished" | `a_command_whose_exit_code_nobody_reported_says_finished_and_no_number` |
-| 11, pre-existing | **Open.** Rows below the cursor at the prompt are cleared and in no card. The Block has the bytes | none |
-| 12, pre-existing | **Open.** A replay held by the image addon's gate can be parsed after the history resumes | none |
+| 11, pre-existing | Fixed 2026-12-22: the release counts and reads to the last row with content, below the cursor included | `rows_a_command_left_below_the_cursor_are_on_its_card`, `rows_that_were_below_the_cursor_before_a_command_are_not_called_its_output` |
+| 12, pre-existing | Fixed 2026-12-22: the boundary and the banner wait behind the reads the gate holds | `a write of Tervin's own meant to follow the output waits for the output held here` |
 | P3, spill validation | A read that ends early is now an error. A spill longer than the Block's total is still read whole | none for the short read |
 | P3, event and stored previews | Open: they differ for output holding a NUL or bytes that are not UTF-8 | none |
 | P3, replayed agent summaries | Open, pre-existing: the event can lack a stored bookmark or note | none |

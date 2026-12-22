@@ -146,7 +146,8 @@ function rules(name: string, css: string): Rule[] {
       out.push({
         where: `${at(name, css, i)} ${[...stack, prelude].join(" ")}`,
         selector: prelude,
-        context: [...stack],
+        // A cascade layer is not a condition: what is in one applies.
+        context: stack.filter((at) => !at.startsWith("@layer")),
         body: css.slice(i + 1, j - 1),
       });
       i = j - 1;
@@ -895,8 +896,7 @@ describe("what the stylesheet is allowed to animate", () => {
   it("reads_enough_of_the_stylesheet_that_a_broken_parse_cannot_pass_silently", () => {
     // Every assertion above is a filter over a set, and an empty set passes all of them.
     // The counts are the product's today and are equalities, because a transition or a
-    // keyframe arriving is what this file exists to notice: the button's ink, the column
-    // handle's fill and the switch between the two wells.
+    // keyframe arriving is what this file exists to notice: the column handle's fill and the switch between the two wells.
     expect(SHEETS.map((sheet) => sheet.name).sort()).toEqual([
       "design/app.css",
       "design/fonts.css",
@@ -907,8 +907,7 @@ describe("what the stylesheet is allowed to animate", () => {
       "design/theme.css",
     ]);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.map((d) => d.where.replace(/^\S+ /, ""))).toEqual([
-      ".btn",
+    expect(TRANSITIONS.map((d) => d.where.replace(/^\S+ (?:@layer \S+ )?/, ""))).toEqual([
       ".handle-col",
       ".terminal-surface",
     ]);

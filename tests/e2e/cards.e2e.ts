@@ -10,6 +10,7 @@
  * Every command runs in the throwaway profile. Nothing here is timed: a figure taken beside the
  * other builds this machine runs would be a figure about them.
  */
+import { spawnSync } from "node:child_process";
 import { Key } from "webdriverio";
 import { daemonCommand, relaunchApp } from "./app";
 import { ipc, waitForWorkspace } from "./ipc";
@@ -236,6 +237,45 @@ describe("Finished commands in the real window", () => {
     await browser.waitUntil(async () => (await hidden()) === false, { timeout: 40_000, timeoutMsg: "the cards did not come back" });
     const card = await cardOf(pane, "vim", (c) => c.text.includes("A full-screen program used this terminal."));
     expect(card.name).toMatch(/^vim -u NONE -N, exit 0, /);
+  });
+
+  it("gives_the_whole_pane_to_less_and_htop_and_brings_the_cards_back", async () => {
+    // htop is not on every machine; one that is absent has nothing to say here.
+    const installed = (program: string) => spawnSync("/bin/zsh", ["-lc", `command -v ${program}`]).status === 0;
+    for (const [program, command] of [["less", "seq 500 | less"], ["htop", "htop"]] as const) {
+      if (!installed(program)) continue;
+      await runInNamedPane(pane, command);
+      const hidden = () =>
+        browser.execute(
+          (id) => document.querySelector<HTMLElement>(`[data-pane="${id}"] .history-column`)?.hidden ?? null,
+          pane,
+        );
+      await browser.waitUntil(async () => (await hidden()) === true, { timeout: 40_000, timeoutMsg: `${program} did not take the pane` });
+      await typeInNamedPane(pane, "q");
+      await browser.waitUntil(async () => (await hidden()) === false, { timeout: 40_000, timeoutMsg: `the cards did not come back after ${program}` });
+      await cardOf(pane, command, (c) => c.text.includes("A full-screen program used this terminal."));
+    }
+  });
+
+  it("keeps_every_row_of_a_command_the_window_was_resized_under", async () => {
+    const size = await browser.getWindowSize();
+    const older = (await cardOf(pane, "seq 2,")).lines;
+    const command = "for i in $(seq 1 300); do echo row-$i; sleep 0.01; done";
+    try {
+      await runInNamedPane(pane, command);
+      // Narrower and shorter, then back, while it prints: the first re-wraps the grid and the
+      // second changes its height.
+      await browser.setWindowSize(size.width - 300, size.height - 200);
+      await browser.pause(1_000);
+      await browser.setWindowSize(size.width, size.height);
+      await cardOf(pane, "for i in", (c) => c.buttons.includes("Show 290 more lines"));
+      await press(pane, "for i in", "Show 290 more lines");
+      const open = await cardOf(pane, "for i in", (c) => c.lines.length > 10);
+      expect(open.lines).toEqual(Array.from({ length: 300 }, (_, i) => `row-${i + 1}`));
+      expect((await cardOf(pane, "seq 2,")).lines).toEqual(older);
+    } finally {
+      await browser.setWindowSize(size.width, size.height);
+    }
   });
 });
 

@@ -917,3 +917,21 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       and `--version` were read, to check the argv form), and anything in the window. open.
 - [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
       shadowed profile row that never takes effect. done, 2026-11-19.
+
+## Specs 010 and 048: what is not built, and what nobody has seen (2026-12-22)
+
+- [ ] 010: the Graph surface and its preview under a screen reader. Nobody has listened. open.
+- [ ] 010: frame time on a real fleet. `tests/e2e/fleet-scale.e2e.ts` draws a synthetic one, fifty finished
+      Threads and their tool calls, and has not been run (T050 needs an idle machine). open.
+- [ ] 010: a graph with handoff edges at scale. The synthetic fleet has none. open.
+- [ ] 048: a running command is drawn in the grid and becomes a card when it ends (049 Q6). open.
+- [ ] 048: an agent started outside Tervin has no row of its own on Agents. open.
+- [ ] 048: an MCP server that failed is said in Settings and not in the problem row. open.
+- [ ] 048: a pane whose directory is outside the project says no branch; the pane header's tooltip says why.
+      Decided, not a gap to fill without a host change.
+- [ ] 048: the window is created on the dark ground (`tauri.conf.json`), so a light theme may flash dark at
+      launch. Nobody has looked. open.
+- [ ] 048: the redrawn menu-bar mark has not been seen in a real menu bar. open.
+- [ ] 048: the dialogs and strips of T102 have been rendered in the `pnpm screens` harness only: the close
+      question and the lost-supervisor strip. The paste, open-path, scrollback, alternate-screen and
+      clipboard ones have been rendered nowhere. open.

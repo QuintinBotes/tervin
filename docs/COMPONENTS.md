@@ -25,7 +25,7 @@ run.
 | File | Base UI part it wraps | Drawn by |
 |---|---|---|
 | `badge.tsx` | `use-render` | counts and labels across the surfaces |
-| `button.tsx` | `button` | every redrawn button |
+| `button.tsx` | `button` | every button |
 | `card.tsx` | none | the Threads column's cards |
 | `command.tsx` | `dialog` (see below) | the command palette and the eight pickers drawn like it: saved commands, paste history, command history, directory jump, the key reference, workflows, notebooks and universal search |
 | `dialog.tsx` | `dialog` | the launch dialog, the workspace directory, Board's confirmations, and every `command.tsx` dialog |
@@ -171,10 +171,10 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |
 
-Three stylesheets sit beside them. `terminal.css` restyles the tab strip, which stays Tervin's own
-markup because reorder, rename, close and the strip's four positions are not in shadcn Tabs.
-`cards.css` restyles the command cards xterm draws as decorations. `app.css` is the page's element
-rules and the terminal's class names, below.
+Three stylesheets sit beside them. `terminal.css` draws the tab strip, which stays Tervin's own
+markup because reorder, rename, close and the strip's four positions are not in shadcn Tabs, and
+the pane, its strips and the overlays, below. `cards.css` draws the command cards xterm places as
+decorations. `app.css` is the page's element rules.
 
 ## The shell
 
@@ -205,31 +205,27 @@ rules and the terminal's class names, below.
 `shell/shell.dom.test.tsx` holds the frame: one place marked with More open or closed, a lost
 supervisor as a problem and never an exit, and both live regions.
 
-## The class names the terminal's files still write
+## What is styled by name
 
-`App.tsx`, `components/TerminalPane.tsx`, `components/PaneTree.tsx` and the files in
-`ui/src/terminal/` write class names that Tailwind does not read. `ui/src/design/tervin/app.css`
-styles them by name, in the `app` layer, every colour a theme token. They are kept because
-changing them would move what is on screen; each has the size and geometry the old sheet gave it.
+Tailwind reads all of `ui/src` (`design/redrawn.ts`), so layout, type and colour are utilities on
+the element. A few things are still styled by a name, in the `components` layer, because the rule
+hangs off a state attribute, a pseudo element or markup xterm.js owns:
 
-- The page's element rules: `body`, `a`, `button`, `input`, `textarea`, `select`, `kbd`,
-  `:focus-visible`, `:disabled`, the scrollbars, and the reduced-motion block.
-- Layout words: `.row`, `.col`, `.grow`, `.truncate`, `.selectable`, `.tabular`, `.mono`.
-- Type: `.title` at 16px, `.label` at 10.5px in capitals, `.meta` at 11.5px, `.dim`.
-- State: `.dot` and the `.tone-*` inks. A dot is never the only statement of a state;
-  `ui/src/design/dots.test.ts` requires every dot to say whether it is the state or only the
-  colour beside a word.
-- Controls: `.btn`, `.btn-xs`, `.btn-primary`, `.btn-danger`, `.panel-header`, `.handle-col`.
-- Overlays: `.overlay-scrim`, which fades in over 120ms, and `.overlay-surface`.
-- Inside a pane: `.well-strip`, `.well-mark`, `.terminal-surface` and its bell, file-drop and
-  secure-input rings, the focused pane's outline in a split, and the dashed attention ring on a
-  pane that wants you.
-- The command cards' boxes: `.block-card-*`, which `cards.css` restyles to the design.
+- In `terminal.css`: `.overlay-scrim`, which fades in over 120ms, and `.overlay-surface`;
+  `.handle-col`; `.well-strip` and `.well-mark`, the bars inside a pane; `.terminal-surface` and its
+  bell, file-drop and secure-input rings; the focused pane's outline in a split, and the dashed
+  attention ring on a pane that wants you; the tab band, `.tv-tabs` and `.tv-tab`.
+- In `cards.css`: `.block-card-*`, which `terminal/blockcards.ts` and `BlockHeader.tsx` write on
+  xterm's decorations, and the finished commands' column.
 
-The class names also bind Tailwind. A utility of the same name would restyle every element that
-still wears one, so `nothing_redrawn_reads_the_old_system` in `tailwind-usage.test.ts` fails on a
-redrawn file that asks for one of these names as a class, and `tailwind.css` refuses to emit
-`grow`, `truncate`, `visible`, `invisible` and `shadow` as utilities at all.
+`tervin/app.css` styles elements only: `body`, `a`, `button`, `input`, `textarea`, `select`, `kbd`,
+`:focus-visible`, `:disabled`, the scrollbars, and the reduced-motion block.
+
+A dot is never the only statement of a state; `ui/src/design/dots.test.ts` requires every dot to say
+whether it is the state or only the colour beside a word. xterm.js has class names of its own, and a
+utility outranks its sheet, so `tailwind.css` never emits `visible`, `invisible` or `shadow` and
+`no_component_asks_for_a_class_the_pages_own_sheets_define` in `tailwind-usage.test.ts` fails on a
+component that asks for one.
 
 ## What this document cannot say
 

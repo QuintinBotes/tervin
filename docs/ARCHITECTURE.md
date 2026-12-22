@@ -3923,13 +3923,12 @@ reveal and the inspector toggle to the right end of the Terminal's tab band.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
-surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads only the folders
-and files `ui/src/design/redrawn.ts` lists, because a utility emitted for a word in a file that
-still writes an old class name would restyle that element. The two themes are
-`ui/src/design/theme.css`, the only redrawn file that writes a colour, and `applyTheme` in
-`store.ts` puts `dark` and `terminal-dark` on the root. `ui/src/design/tervin/app.css` styles the
-class names `App.tsx`, `TerminalPane.tsx` and `ui/src/terminal/` still write, in a cascade layer
-between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
+surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads the folders
+and files `ui/src/design/redrawn.ts` lists, which is all of `ui/src`: a class only an unread file
+uses is never emitted, and nothing says so. The two themes are `ui/src/design/theme.css`, the only
+file that writes a colour of the interface's, and `applyTheme` in `store.ts` puts `dark` and
+`terminal-dark` on the root. `ui/src/design/tervin/app.css` holds the page's element rules, in a
+cascade layer between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
 `docs/DESIGN.md` the tokens and the rules.
 
 **A surface is fetched when it is opened, and two are not.** The switch is

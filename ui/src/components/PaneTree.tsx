@@ -201,7 +201,7 @@ function PaneLeaf({
         .filter(Boolean)
         .join(" ")}
       // The focused pane is marked by a hairline, not a glow or an elevation — and what that
-      // hairline is lives in `tervin/app.css`'s `[data-split] [data-pane][data-focused]` rule (an attribute
+      // hairline is lives in `tervin/terminal.css`'s `[data-split] [data-pane][data-focused]` rule (an attribute
       // selector, so it needs no class from this file), which carries the argument for its
       // weight, its offset and its colour. This is the state only.
       //
@@ -291,7 +291,7 @@ function PaneLeaf({
         />
       )}
       {/*
-        The focus hairline and the ring, drawn by `tervin/app.css` on this layer rather than
+        The focus hairline and the ring, drawn by `tervin/terminal.css` on this layer rather than
         on the pane itself. An outline on `[data-pane]` is painted before its positioned
         children, and `.terminal-surface` is positioned and opaque, so it covered both (#204).
         Last, so it is painted after the well and the dimming layer.

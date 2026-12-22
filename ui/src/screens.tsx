@@ -369,6 +369,14 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
     digest: "",
   }),
   blocks_query: () => [],
+  // The host's page: where it starts, the lines above it, whether only the pane holds the
+  // rest, then the bytes. Every transcript here fits one page.
+  block_output_page: ({ blockId }) => {
+    const bytes = new TextEncoder().encode(outputs.get(String(blockId)) ?? "");
+    const page = new Uint8Array(24 + bytes.length);
+    page.set(bytes, 24);
+    return page.buffer;
+  },
   tasks_list: () => [],
   terminal_profiles: () => ({ path: `${HOME}/.tervin/profiles.toml`, default_profile: null, profiles: [] }),
   threads_recent: () => [],
@@ -464,11 +472,15 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
 type OutputChannel = { onmessage: (message: ArrayBuffer) => void };
 const spawned: { backendId: string; channel: OutputChannel; transcript: Transcript }[] = [];
 const missing = new Set<string>();
+/** What the store would answer for each Block, by id. */
+const outputs = new Map<string, string>();
 
 // WebGL in the headless shell runs on SwiftShader and drew the grid without its text, so
 // the DOM renderer is pinned: the key Settings writes, and the last rung of the app's own
 // fallback ladder. Cell metrics match; glyph rasterisation is Chromium's, not WKWebView's.
 localStorage.setItem("tervin.renderer.force", "dom");
+// The first-run page would cover every screen: the key `closeWelcome` writes.
+localStorage.setItem("tervin.welcomed", "1");
 mockWindows("main");
 mockIPC(
   (cmd, args) => {
@@ -508,6 +520,7 @@ function startOf(t: Transcript, c: Command, i: number): number {
 
 function summary(paneId: string, t: Transcript, c: Command, i: number, finished: boolean): api.BlockSummary {
   const exit = finished ? c.exit : null;
+  outputs.set(paneId.startsWith("thread:") ? `agent_b${i}` : `${paneId}_b${i}`, c.out.replace(/\n/g, "\r\n") + "\r\n");
   return {
     id: `${paneId}_b${i}`,
     pane_id: paneId,

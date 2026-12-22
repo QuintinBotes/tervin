@@ -1632,3 +1632,35 @@ Composed, not drawn by the pack (013 T039 and 001 T042, as decided):
 
 None was opened in a running Tervin; jsdom holds them (`review.queue.dom.test.tsx`,
 `launchpad.dom.test.tsx`).
+
+## Spec 049, the store's body (2026-12-22)
+
+`pnpm screens Main TerminalSplit`, read beside each design PNG. Before this the harness showed
+neither: the first-run page covered every screen and no fixture answered `block_output_page`, so a
+card said its stored output could not be read. Both are fixed in `ui/src/screens.tsx`.
+
+- **Matches:** the two finished cards, their headers, order, spacing and state words, in a pane and in a
+  split; `npm test` folded, with the line that says how many lines are hidden.
+- **Differs, as decided:** the fold shows ten lines where the design draws four, so it says "Show 35 more
+  lines" and not 41; the running command is form A in the grid (Q6), so no nested card and no time.
+- **Not seen:** the real window.
+
+## The terminal's own files (T102, 2026-12-22)
+
+All twelve `pnpm screens` scenarios, before and after, compared row by row.
+
+- **A defect seen and fixed:** a running card's frame ran past the pane's right edge in Main, and past its
+  own header in TerminalSplit and Wide. It was a column count times xterm's cell width rounded to a
+  whole pixel, so the error grew with the columns. It is the grid's own width now.
+- **Classes that were never emitted:** six components, most of them in Settings, were not in Tailwind's list, so
+  a class only they used drew nothing (the two-column check form, a proposal's scroll limit, the issue
+  sheet's width). Settings is 40px shorter for it.
+- **Ligatures:** "Ligatures in the interface" reached only the old `.mono`. It reaches `font-mono` and the
+  cards now, so `--short` on a card is two hyphens while it is off, as the design draws it.
+- **Sizes:** key caps, a tab's mark and the pane's strips went from 10.5 and 11.5px to 12px.
+- Board and Review did not change by a pixel. What else moved is a spinner.
+- The close question and the lost-supervisor strip, which no scenario shows, were rendered once by
+  hand-set state. The key hint bar clipped its own Hide there, and no longer does.
+
+Not seen: the real window, and the paste, open-path, scrollback, alternate-screen and clipboard
+furniture anywhere.
