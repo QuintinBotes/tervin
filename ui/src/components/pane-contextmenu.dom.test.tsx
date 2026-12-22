@@ -140,6 +140,21 @@ describe("the pane's menu", () => {
     );
   });
 
+  // The menu leaves the keyboard with the terminal, so Escape is pressed there and the shell must
+  // not have it too.
+  it("escape_closes_the_menu_and_does_not_reach_the_shell", async () => {
+    const { view, a } = await twoPanes();
+    menuOn(view.container, a);
+    const shell = view.container.querySelector(`[data-pane="${a}"] .xterm-helper-textarea`)!;
+    const reached = vi.fn();
+    shell.addEventListener("keydown", reached);
+    await act(async () => {
+      fireEvent.keyDown(shell, { key: "Escape" });
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(reached).not.toHaveBeenCalled();
+  });
+
   it("a_second_right_click_hides_screen_reading_when_external_control_is_off", async () => {
     const { view, a } = await twoPanes();
     const status = vi

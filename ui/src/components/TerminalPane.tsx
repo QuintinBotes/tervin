@@ -2805,7 +2805,10 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
   }));
   const targets = hintTargets(rows);
   if (targets.length === 0) {
-    return { kind: "refused", reason: "Nothing on screen is a link, a path or a hash, so there is nothing to hint." };
+    return { kind: "refused", reason:
+        "No link, path or hash is at the prompt or in the running command. Hint mode does not " +
+        "read finished commands: click a link in one to open it.",
+    };
   }
   const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
   const marks = targets.map(({ row, match, label }) => {
@@ -6352,11 +6355,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    // In capture, since focus stays in the terminal: Escape closes the menu and goes no further.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    };
     window.addEventListener("click", close);
     window.addEventListener("resize", close);
+    window.addEventListener("keydown", key, true);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key, true);
     };
   }, [menu]);
 
