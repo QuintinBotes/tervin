@@ -1,11 +1,19 @@
 # Feature Specification: Checkpoints, a record per Block, and the view that rewinds to one
 
-**Feature Branch**: `017-checkpoints` | **Created**: 2026-11-03 | **Status**: Replay built; checkpoints deferred after review (see below)
+**Feature Branch**: `017-checkpoints` | **Created**: 2026-11-03 | **Status**: Built, except the owner's questions (T023, T025); see below
 **Input**: Parity finding 4 (`docs/research/2026-09-19-design-parity.md:377`); the design's
 checkpoint chip and `Rewind here` (`Tervin.dc.html:225-226`) and the Runs panels "Checkpoints on
 run_T1" and "Replay" (`:1338-1345`); `docs/superpowers/TODO.md:256-259`. Rewind's display half is
 `.superpowers/sdd/2026-09-19-design-fidelity/spec-rewind.md` and `plan-rewind.md`; this spec is the
 other half: what writes a checkpoint, its cost, its untracked-files rule, and the two Runs panels.
+
+## Status (2026-12-22)
+
+Checkpoints are built, in a store of Tervin's own and never in the project: before each prompt and
+after each command that finishes in an agent's worktree, with the chip, the Runs panel and a restore in
+Review. docs/ARCHITECTURE.md, "A checkpoint is taken before each prompt and after each command", is
+what the product does; [tasks.md](tasks.md) says where it departs from the sections below, which are the
+specification as first written. The next section is the record of why the first form was taken out.
 
 ## Status after review (2026-11-19)
 

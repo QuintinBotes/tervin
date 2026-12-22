@@ -381,13 +381,14 @@ fn finish(
     block
 }
 
-/// Persist and announce Block activity from an agent.
+/// Persist and announce Block activity from an agent. The answer is the command that finished
+/// just now, if one did: not one the host refused to run, nor one read again from a transcript.
 pub fn apply(
     store: &Store,
     watch: &crate::block_watch::BlockWatch,
     app: &tauri::AppHandle,
     update: BlockUpdate,
-) {
+) -> Option<Block> {
     use tauri::Emitter as _;
 
     // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
@@ -395,6 +396,10 @@ pub fn apply(
         watch.started(block);
         let _ = app.emit("block://started", BlockSummary::from(block));
     }
+    let new = update
+        .finished
+        .as_ref()
+        .is_some_and(|b| b.status != BlockStatus::Unknown && !replayed(store, b));
     persist_finished(store, &update);
     for block in &update.abandoned {
         if replayed(store, block) {
@@ -406,10 +411,10 @@ pub fn apply(
         watch.finished(block);
         let _ = app.emit("block://finished", BlockSummary::from(block));
     }
-    if let Some(block) = update.finished {
-        watch.finished(&block);
-        let _ = app.emit("block://finished", BlockSummary::from(&block));
-    }
+    let block = update.finished?;
+    watch.finished(&block);
+    let _ = app.emit("block://finished", BlockSummary::from(&block));
+    (new && !update.finished_refused).then_some(block)
 }
 
 /// Persist a finished agent Block, then its ledger row (#303).

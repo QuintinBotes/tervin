@@ -103,6 +103,9 @@ pub struct ThreadRuntime {
     /// A guess about who edited somebody's file is the guess this codebase least wants
     /// to make. See [`AppState::thread_locations`].
     pub placement: crate::commands::ThreadPlacement,
+    /// Its Task held against every other Tervin while this Thread is registered (#786).
+    /// `None` for a Thread no Task launched.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// A git worktree Tervin cut for one Thread, so two agents editing one repository

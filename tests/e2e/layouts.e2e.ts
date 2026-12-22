@@ -875,6 +875,28 @@ describe("Pane layouts in the real window (spec 051)", () => {
     claim(branch === task.branch, `the Task's shell is on ${branch}, not ${task.branch}`);
     claim((block.thread_id ?? null) === null, `the person's Block was counted as Thread ${block.thread_id}`);
     claim(title.includes(`T034 ${RUN}`), `the tab is called "${title}", not after the Task`);
+
+    // Spec 017 T022: a command that finished in the agent's copy of the repo has a
+    // checkpoint, its card names it, and Review lists that one. By its id and not the command:
+    // this one changed no file, so it is the checkpoint before it, listed by that one's name.
+    const chip = await $(`article[aria-label^="${line}"] [data-testid="card-checkpoint"]`);
+    await chip.waitForDisplayed({ timeout: 30_000, timeoutMsg: "the command's card never named a checkpoint" });
+    const named = await chip.getText();
+    claim(/^cp_[0-9a-f]{7}$/.test(named), `the chip reads "${named}"`);
+    await chip.click();
+    const listed = () =>
+      browser.execute(
+        (sha: string) =>
+          [...document.querySelectorAll('[data-testid="checkpoint-row"]')]
+            .map((row) => row.textContent ?? "")
+            .find((text) => text.includes(sha)) ?? null,
+        named.slice(3),
+      );
+    await browser.waitUntil(async () => (await listed()) !== null, {
+      timeout: 20_000,
+      timeoutMsg: "Review lists no checkpoint the card's chip names",
+    });
+    await pressHandled("surface.terminal");
   });
 
   it("a_committed_layout_opens_after_its_review_and_runs_nothing_it_names", async () => {

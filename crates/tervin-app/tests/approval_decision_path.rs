@@ -492,14 +492,13 @@ mod approval_decision_path {
     }
 
     #[test]
-    fn an_edited_command_is_answered_by_going_back_through_the_gate() {
+    fn an_edit_denies_the_original_on_record_and_lends_the_edited_text_nothing() {
+        // Spec 037 US4.2. The original leaves the pending set, so what became of it is written
+        // down before anyone is handed the edited text to put to Tervin Rules.
         let _guard = one_at_a_time();
         let ws = Workspace::open();
         let request = ws.hold(DESTRUCTIVE);
 
-        // Approving `rm -rf build/` and then editing it to something else must not carry the
-        // approval with it. The path says so by writing no decision row at all: the answer is
-        // "evaluate this", and the row is written when the *edited* text is decided on.
         let answer = resolve_request(
             &ws.state,
             request.id.as_str(),
@@ -511,23 +510,64 @@ mod approval_decision_path {
 
         assert_eq!(answer["result"], "re_evaluate", "{answer}");
         assert_eq!(answer["command"], ELEVATED, "{answer}");
-        assert!(
-            ws.decisions(DESTRUCTIVE).is_empty(),
-            "an edit recorded a decision on the text that was replaced"
+        // Read straight after the answer: the row is there by then, not on its way.
+        let rows = ws.decisions(DESTRUCTIVE);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].decision.as_deref(), Some("denied"), "{rows:?}");
+        assert_eq!(rows[0].actor, "user");
+        assert_eq!(
+            rows[0].detail.as_deref(),
+            Some("Original request denied because the user edited the command.")
         );
         assert!(
             ws.decisions(ELEVATED).is_empty(),
             "an edit recorded a decision on text nobody has been asked about yet"
         );
+        assert!(ws.state.rules.pending_requests().is_empty());
 
-        // And the edited text really does go back through the real engine rather than
-        // inheriting anything: `sudo` is held, exactly as it would be if it had been typed.
+        // And the edited text goes through the real engine on its own rather than inheriting
+        // anything: `sudo` is held, exactly as it would be if it had been typed.
         let ctx = ActionContext::user(ws.cwd.clone());
         let again = ws.state.rules.evaluate(ELEVATED, ActionKind::Command, &ctx);
         assert!(
             matches!(again, Decision::RequireApproval { .. }),
             "edited text inherited the original approval: {again:?}"
         );
+    }
+
+    #[test]
+    fn an_edit_whose_denial_cannot_be_recorded_hands_back_nothing_to_judge() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(DESTRUCTIVE);
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER refuse_audit BEFORE INSERT ON audit
+                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+            )
+            .unwrap();
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::EditAndRun {
+                command: ELEVATED.to_string(),
+            },
+            "user",
+        );
+
+        // The original is denied all the same, and the person is told why the edit went nowhere.
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], false, "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert!(
+            answer["notice"]
+                .as_str()
+                .is_some_and(|said| said.contains("the disk is full")),
+            "{answer}"
+        );
+        assert!(ws.state.rules.pending_requests().is_empty());
     }
 
     #[test]

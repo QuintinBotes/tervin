@@ -5,6 +5,7 @@ import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, ledgerVerify, runList, r
 import { writeClipboard } from "../../lib/clipboard";
 import { describeError, noteClipboardText, useWorkspace } from "../../lib/store";
 import { formatDuration } from "../../lib/time";
+import { useRunCheckpoints } from "./useRunCheckpoints";
 
 // Fifty rows keep this two-panel reader bounded; a full page offers an explicit older page.
 const PAGE_SIZE = 50;
@@ -173,8 +174,10 @@ export function useRuns() {
   // Spec 017 US4: plays the Thread's recorded events on the Graph; sends nothing anywhere.
   const replay = useWorkspace((s) => s.replayThread);
 
+  const checkpoints = useRunCheckpoints(trace?.run.thread_id ?? null);
+
   return {
-    replay,
+    replay, checkpoints,
     line: "Runs record what happened; Thread events show what was observed.",
     taskId, specHash, setTaskId, setSpecHash, reading, problem, selectedId,
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,

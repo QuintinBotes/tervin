@@ -1217,6 +1217,8 @@ export interface TervinEvent {
   raw: { kind: string; pointer: string; byte_len: number; redacted: boolean } | null;
   links: Record<string, unknown>[];
   payload: { type: string } & Record<string, unknown>;
+  /** Set by the window when the host could not store it, so this copy is the only one. */
+  unstored?: true;
 }
 
 export interface ThreadInfo {
@@ -3177,6 +3179,44 @@ export const checkpointList = (root: string) => invoke<Checkpoint[]>("checkpoint
 /** Answers with the checkpoint of what was there before, which restoring puts back. */
 export const checkpointRestore = (root: string, sha: string) => invoke<string>("checkpoint_restore", { root, sha });
 
+/** What `block://checkpoint` carries. Mirrors `Announced` in `crates/tervin-app/src/checkpoints.rs`. */
+export interface BlockCheckpoint {
+  block_id: string;
+  command: string;
+  /** The Thread whose copy of the repo it is. */
+  thread_id: string;
+  /** The Thread that ran the command, or null for the person's own. */
+  ran_by: string | null;
+  /** That copy, as Review names it. */
+  root: string;
+  /** Null when none could be taken, and then `refusal` says why. */
+  sha: string | null;
+  refusal: string | null;
+}
+
+/** One command of a Thread and the checkpoint taken after it. */
+export interface CheckpointRow {
+  block_id: string;
+  command: string;
+  started_at: string;
+  duration_ms: number | null;
+  tests: TestSummary | null;
+  sha: string;
+  clean: boolean;
+  unchanged: boolean;
+  /** What changed since the checkpoint before, in git's words, where git can say. */
+  changed: string | null;
+}
+
+export interface ThreadCheckpoints {
+  /** The Thread's copy of the repo while Tervin holds it: where Review can restore one. */
+  root: string | null;
+  rows: CheckpointRow[];
+}
+
+export const checkpointBlocks = (threadId: string) =>
+  invoke<ThreadCheckpoints>("checkpoint_blocks", { threadId });
+
 /** What becomes of one commit. `message` is read for `reword` alone. */
 export interface RebaseStep {
   sha: string;
@@ -4290,8 +4330,25 @@ export const threadQuestionEngaged = (threadId: string, questionId: string) =>
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });
 
-export const threadEvents = (threadId: string, limit: number) =>
-  invoke<TervinEvent[]>("thread_events", { threadId, limit });
+/** Part of a stored Thread, oldest first, with what was left out of it (spec 037 US9). */
+export interface ThreadPage {
+  events: TervinEvent[];
+  /** Older stored events that are not here, heartbeats aside. */
+  omitted: number;
+  /** Whether some of those are tool calls or file reads, because there were too many. */
+  cut: boolean;
+  /** Stored rows this build could not decode. */
+  unreadable: number;
+  /** The event to ask `before` for what is older, or null where nothing older is left out. */
+  before: string | null;
+}
+
+/**
+ * A Thread's newest `limit` stored events, and of the older ones every kind not in `mayOmit`.
+ * With `before`, the `limit` events just older than that one and nothing left out between them.
+ */
+export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
+  invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
 
 export interface PreviewRow {
   id: number;

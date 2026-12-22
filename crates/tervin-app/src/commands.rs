@@ -77,6 +77,9 @@
 //! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
+//! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
+//! directory, and an id that is not plain letters, digits, `-` and `_` names none.
+//!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
 //! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
@@ -1359,8 +1362,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             BlockEvent::Finished(block) => {
                 // Before the write, so `ctl wait-block` hears the end without waiting on disk.
                 state.blocks.finished(&block);
+                let restores = crate::checkpoints::restores();
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
+                let host = state.clone();
                 let app = app.clone();
                 let to_emit = block.clone();
                 // Taken here rather than inside the thread, so it happens in the
@@ -1420,6 +1425,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         }
                     }
                     let _ = app.emit("block://finished", BlockSummary::from(&to_emit));
+                    if to_emit.ended_at.is_some() && to_emit.status != BlockStatus::Unknown {
+                        crate::checkpoints::after_block(&host, &app, &to_emit, restores);
+                    }
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
@@ -1481,6 +1489,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             Err(e) => {
                                 tracing::warn!("could not persist observed event: {e}");
                                 let _ = app.emit("thread://event", event);
+                                tell_unstored(&app, event);
                             }
                             Ok(()) => {
                                 let _ = app.emit("thread://event", event);
@@ -1492,17 +1501,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // rather than `command.started` — the bridge ignores what it does
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
+                            let restores = crate::checkpoints::restores();
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some()
                                 || update.finished.is_some()
                                 || !update.abandoned.is_empty()
                             {
-                                crate::agent_blocks::apply(
+                                let finished = crate::agent_blocks::apply(
                                     &state.store,
                                     &state.blocks,
                                     &app,
                                     update,
                                 );
+                                if let Some(block) = finished {
+                                    crate::checkpoints::after_block(&state, &app, &block, restores);
+                                }
                             }
                         }
                     }
@@ -3435,6 +3448,24 @@ pub async fn checkpoint_list(
     .await
 }
 
+/// The newest commands of one Thread that have a checkpoint (spec 017). Read from the store
+/// named by the Thread and nothing else, so it answers for one whose agent has stopped.
+#[tauri::command]
+pub async fn checkpoint_blocks(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<crate::checkpoints::ThreadCheckpoints> {
+    let id = ThreadId::from_external(thread_id);
+    let root = state
+        .thread_worktree(&id)
+        .map(|w| w.path.display().to_string());
+    let (git, store) = (state.git.clone(), state.store.clone());
+    blocking(move || {
+        crate::checkpoints::of_thread(&git, &store, &tervin_core::paths::data_dir(), &id, root)
+    })
+    .await
+}
+
 /// Put one agent's copy of the repo back as a checkpoint holds it. The answer is the
 /// checkpoint of what was there before, which restoring puts back (spec 017).
 #[tauri::command]
@@ -4793,9 +4824,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// Both rows are queued inside this function rather than by the caller, and that placement
 /// is the point: they are the whole of what makes a decision reviewable afterwards, and a
 /// caller that had to remember to write them is a caller that can forget. It returns once
-/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
-/// not been decided on yet, and an id the engine is not holding is a surface answering
-/// late, not a decision.
+/// they have been attempted. `Unknown` writes nothing on purpose — an id the engine is not
+/// holding is a surface answering late, not a decision. `ReEvaluate` writes the denial of the
+/// original and nothing about the edited text, which nobody has been asked about yet.
 ///
 /// Slice 18.4b added the one thing above the engine call, and its placement is the same
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
@@ -5045,13 +5076,53 @@ pub fn resolve_request(
             });
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
-            // The request is gone, answered with an edit; whatever the edit raises is its own.
+            // The original ends denied, and on record before the edited text is handed to
+            // anyone: the step runner puts it to Tervin Rules as a line of its own, and nothing
+            // of this request answers for it (spec 037 US4.2).
+            let row = AuditRecord {
+                detail: Some(EDITED.to_string()),
+                call_id: call.clone(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.record(row));
+            // The engine refuses an edit to a request an agent is held on, so none is expected
+            // here; if one ever is, it hears the denial rather than waiting on nothing.
+            state.holds.release(
+                &id,
+                crate::state::HeldAnswer::Denied {
+                    reason: EDITED.to_string(),
+                },
+            );
+            let unrecorded = match recorded.wait() {
+                Some(Ok(_)) => None,
+                Some(Err(why)) => Some(why),
+                None => Some("the write did not finish".to_string()),
+            };
             state.blocks.events.approval_answered(
                 request_id,
-                "edited",
+                if unrecorded.is_none() {
+                    "edited"
+                } else {
+                    "denied"
+                },
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
+            if let Some(why) = unrecorded {
+                return serde_json::json!({
+                    "result": "denied",
+                    "command": null,
+                    "origin": null,
+                    "recorded": false,
+                    "notice": crate::recorder::edit_not_recorded(&why),
+                });
+            }
             ("re_evaluate", Some(command.clone()), None)
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None, None),
@@ -5064,6 +5135,10 @@ pub fn resolve_request(
 
     serde_json::json!({ "result": kind, "command": command, "origin": origin })
 }
+
+/// What the audit says of a request the person answered with an edit. It claims no run and no
+/// re-evaluation, because neither has happened when it is written.
+const EDITED: &str = "Original request denied because the user edited the command.";
 
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
 pub const DELIVERED: &str = "delivered";
@@ -5122,7 +5197,7 @@ pub const TOUCH_ID_CONFIRMED: &str = "Confirmed with Touch ID before it was put 
 /// The refusal writes no audit row, and that is not an omission. The audit table holds
 /// decisions, and nothing was decided here: the request is still pending, the action is
 /// still unrun, and the next press of Approve is the same decision arriving for the first
-/// time. `ReEvaluate` and `Unknown` write nothing for the same reason.
+/// time. `Unknown` writes nothing for the same reason.
 ///
 /// The setting is read on every call rather than cached at startup, for the reason
 /// [`HELP_PARSING_KEY`] is: it decides whether a security check runs, so turning it on has
@@ -7327,6 +7402,7 @@ pub(crate) async fn launch_thread(
         thread,
         started.placement,
         started.launched,
+        started.task_hold,
         announce,
         false,
     )
@@ -7345,6 +7421,8 @@ pub struct StartedThread {
     pub role: Option<tervin_core::ThreadRole>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
+    /// The Task's of the session it continues, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
@@ -7498,7 +7576,8 @@ pub async fn start_thread_agent(
         thread_id,
         placement,
         launch,
-        role: continued.and_then(|c| c.thread.role),
+        role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,
     })
@@ -7509,6 +7588,7 @@ struct StoredSession {
     thread: tervin_core::thread::Thread,
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// What a session named by `resume_id` was launched with, or `None` for one Tervin did not
@@ -7611,7 +7691,12 @@ fn stored_session(
         ));
     }
     let hold = stored_hold(work, &thread, &launch)?;
+    let task_hold = hold
+        .as_ref()
+        .map(|hold| crate::work::hold_task(work, &hold.task))
+        .transpose()?;
     Ok(Some(StoredSession {
+        task_hold,
         permission_mode: launch.permission_mode,
         thread,
         hold,
@@ -7843,6 +7928,7 @@ pub(crate) async fn register_launched_thread(
     mut thread: tervin_core::thread::Thread,
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
+    task_hold: Option<crate::work::TaskHold>,
     announce: bool,
     resumed: bool,
 ) -> Result<ThreadStartResponse> {
@@ -7890,6 +7976,7 @@ pub(crate) async fn register_launched_thread(
             runtime_id: profile.runtime_id.clone(),
             identity: identity.clone(),
             placement: placement.clone(),
+            task_hold,
         },
     );
     state.starting.write().remove(&thread_id);
@@ -7967,9 +8054,11 @@ pub(crate) async fn register_launched_thread(
                 {
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
+                    let host = app_state.clone();
                     let recorder = Arc::clone(&app_state.recorder);
                     let thread = thread_id.clone();
                     let mut update = update;
+                    let restores = crate::checkpoints::restores();
                     off_the_loop("recording an agent's command as a Block", move || {
                         // The call's decision was queued before the host heard it, so it is
                         // written before its Run reads it (#303). One the audit does not hold
@@ -7986,7 +8075,11 @@ pub(crate) async fn register_launched_thread(
                                 update.finished_call = None;
                             }
                         }
-                        crate::agent_blocks::apply(&store, &watch, &app, update);
+                        if let Some(block) =
+                            crate::agent_blocks::apply(&store, &watch, &app, update)
+                        {
+                            crate::checkpoints::after_block(&host, &app, &block, restores);
+                        }
                     })
                     .await;
                 }
@@ -8075,8 +8168,13 @@ pub(crate) async fn register_launched_thread(
                     .with_thread(thread_id.clone());
                     let _ = app.emit("thread://event", &said);
                     let store = store.clone();
-                    let _ =
-                        tokio::task::spawn_blocking(move || store.append_event(&said, None)).await;
+                    let app = app.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store
+                            .append_event(&said, None)
+                            .inspect_err(|_| tell_unstored(&app, &said))
+                    })
+                    .await;
                 }
 
                 // Save what the runtime actually said alongside the event. Without
@@ -8088,13 +8186,16 @@ pub(crate) async fn register_launched_thread(
                 let event = event.clone();
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
+                let app = app.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store.append_event(&event, body.as_deref())
+                    store
+                        .append_event(&event, body.as_deref())
+                        .inspect_err(|_| tell_unstored(&app, &event))
                 })
                 .await;
             }
@@ -8147,6 +8248,8 @@ pub struct ResumedThread {
     pub launched: agent_runtime::runtime::LaunchedSession,
     /// What the resume could not check, for the person: see [`resumed_as_launched`].
     pub notice: Option<String>,
+    /// Its Task's, where it has one, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Resume a Thread Tervin launched before it restarted, on the person's press.
@@ -8172,6 +8275,7 @@ pub async fn thread_resume(
         resumed.thread,
         resumed.placement,
         resumed.launched,
+        resumed.task_hold,
         true,
         true,
     )
@@ -8209,6 +8313,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         config,
         resume_id,
         hold,
+        task_hold,
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
@@ -8256,6 +8361,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         placement,
         launched,
         notice,
+        task_hold,
     })
 }
 
@@ -8369,6 +8475,7 @@ struct PreparedResume {
     config: LaunchConfig,
     resume_id: String,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -8489,6 +8596,12 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
 
     let placement = resume_placement(&state.git, &thread, &launch)?;
 
+    // Before the Task is read, so another Tervin neither runs it nor deletes it in between.
+    let task_hold = launch
+        .task_id
+        .as_ref()
+        .map(|task| crate::work::hold_task(&state.work, task))
+        .transpose()?;
     // A Task's Thread only while its Task still names it (055 review I6): a Send back or an
     // archive that let it go is not undone by a resume.
     let mut lane = false;
@@ -8565,6 +8678,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         config,
         resume_id,
         hold,
+        task_hold,
     })
 }
 
@@ -8997,18 +9111,34 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// Tells the windows that an event they were sent is not in the store, so the copy each holds is
+/// the only one and must not be left out of memory as something that can be read back.
+pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
+    let _ = app.emit(
+        "thread://unstored",
+        serde_json::json!({ "threadId": event.thread_id, "eventId": event.id }),
+    );
+}
+
+/// A Thread's newest events, or with `before` the ones just older than that event (spec 037
+/// US9). `may_omit` is the window's, because only it knows which kinds its views derive from.
 #[tauri::command]
 pub async fn thread_events(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     limit: usize,
-) -> Result<Vec<tervin_core::TervinEvent>> {
+    may_omit: Vec<String>,
+    before: Option<String>,
+) -> Result<block_engine::ThreadPage> {
     let store = state.store.clone();
     let id = ThreadId::from_external(thread_id);
+    let limit = limit.min(5000);
     blocking(move || {
-        store
-            .thread_events(&id, limit.min(5000))
-            .map_err(CommandError::from)
+        match before {
+            Some(before) => store.thread_page_before(&id, &before, limit),
+            None => store.thread_page(&id, limit, &may_omit),
+        }
+        .map_err(CommandError::from)
     })
     .await
 }
@@ -9404,7 +9534,7 @@ where
     )
     .await;
     if let Some(said) = said {
-        tracing::warn!("{said}");
+        crate::checkpoints::refused(&said);
     }
     // Before the send, not after: a Task's old check results are not about the new work
     // (#702), and a send that fails or may have gone must not leave them standing, nor may a

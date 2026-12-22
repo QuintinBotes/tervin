@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { railCost, type RailCost } from "../../App";
 import priceList from "../../../../crates/tervin-core/prices.toml?raw";
 import * as api from "../../lib/api";
-import { describeError, STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
+import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { runtimeName } from "../agents/useAgents";
 
@@ -27,10 +27,8 @@ export interface AgentRow {
   runtime: string;
   /** Every `cost.updated` among the Thread's events, money-only and token-only alike. */
   reports: string;
-  /** When the newest of them arrived, by the runtime's own clock; the last loaded at the cap. */
+  /** When the newest of them arrived, by the runtime's own clock. */
   newest: string;
-  /** Said when the Thread's timeline was read back only as far as the loader's cap. */
-  partial: string | null;
   /** The newest report that carried tokens, its fields summed, or the sentence for none. */
   tokens: string;
   /** When that report arrived, or null where no report carried tokens. */
@@ -102,16 +100,13 @@ export function agentRows(threads: ThreadView[]): AgentRow[] {
       if (!tokens && reading?.tokens != null) tokens = { reading, ts: report.ts };
       if (!money && reading?.usd != null) money = { usd: reading.usd, ts: report.ts };
     }
-    const estimated = money || thread.eventsCut ? null : estimate(newest.payload.snapshot);
+    const estimated = money ? null : estimate(newest.payload.snapshot);
     rows.push({
       id: thread.id,
       title: thread.title,
       runtime: runtimeName(thread),
       reports: t("usage.reports", { n: reports.length }),
-      // At the loader's cap the newest stored report may be one that was not read, so the last
-      // one read is not called the newest.
-      newest: t(thread.eventsCut ? "usage.reports.lastLoaded" : "usage.reports.newest", { at: reportedAt(newest.ts) }),
-      partial: thread.eventsCut ? t("usage.partial", { n: STORED_THREAD_EVENTS.toLocaleString() }) : null,
+      newest: t("usage.reports.newest", { at: reportedAt(newest.ts) }),
       tokens: tokens ? tokens.reading.tokens!.toLocaleString() : t("usage.cell.noTokens"),
       tokensAt: tokens ? reportedAt(tokens.ts) : null,
       breakdown: tokens && tokens.reading.breakdown.length > 0 ? tokens.reading.breakdown.join("\n") : null,

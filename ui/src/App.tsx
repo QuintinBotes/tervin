@@ -755,6 +755,9 @@ export default function App() {
           void store().refreshApprovals();
         }
       }, threadFeedLost),
+      api.on<{ threadId: string | null; eventId: string }>("thread://unstored", (p) => {
+        if (p.threadId) store().noteEventUnstored(p.threadId, p.eventId);
+      }),
       // A permission answered from the macOS notification banner or the menu-bar Deck,
       // which are the decisions this window does not take itself. The answer goes to
       // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
@@ -980,6 +983,11 @@ export default function App() {
         const s = store();
         runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
       }),
+      // Spec 017: a command's checkpoint, one that could not be taken before a prompt with no
+      // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
+      api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
+      api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),

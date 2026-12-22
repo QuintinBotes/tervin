@@ -834,6 +834,8 @@ impl Timing {
 pub enum Drawn {
     Thread(Box<Thread>),
     Event(Box<TervinEvent>),
+    /// An event drawn already, that the store does not have.
+    Unstored(Box<TervinEvent>),
 }
 
 /// How a follow ended.
@@ -884,10 +886,12 @@ pub async fn follow_with(
             if let Some(state) = state {
                 set_state(store, thread, state, draw);
             }
-            if let Err(e) = store.append_event(&event, None) {
+            let stored = store.append_event(&event, None);
+            draw(Drawn::Event(Box::new(event.clone())));
+            if let Err(e) = stored {
                 tracing::warn!("an SCF stream line could not be stored: {e}");
+                draw(Drawn::Unstored(Box::new(event)));
             }
-            draw(Drawn::Event(Box::new(event)));
         };
     let lost_words = || {
         format!(
@@ -1044,10 +1048,12 @@ pub async fn follow_with(
                                 Step::Next => {}
                             }
                         }
-                        if let Err(e) = store.append_event(&followed.event, Some(&followed.raw)) {
+                        let stored = store.append_event(&followed.event, Some(&followed.raw));
+                        draw(Drawn::Event(Box::new(followed.event.clone())));
+                        if let Err(e) = stored {
                             tracing::warn!("an SCF event could not be stored: {e}");
+                            draw(Drawn::Unstored(Box::new(followed.event)));
                         }
-                        draw(Drawn::Event(Box::new(followed.event)));
                         if let Some(state) = followed.ends {
                             thread.state = state;
                             thread.updated_at = tervin_core::now();
@@ -1288,6 +1294,7 @@ pub async fn scf_follow(
             Drawn::Event(event) => {
                 let _ = app.emit("thread://event", event.as_ref());
             }
+            Drawn::Unstored(event) => crate::commands::tell_unstored(&app, &event),
         });
         follow(
             store,
