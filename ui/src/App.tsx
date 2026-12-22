@@ -3556,6 +3556,8 @@ function makePane(cwd?: string): Pane {
     title: "Shell",
     ...profile,
     cwd: cwd ?? newPaneCwd(state),
+    // Not under a directory the caller or the profile chose: that one was asked for by name.
+    fallbackCwd: cwd || profile.cwd ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,

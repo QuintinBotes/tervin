@@ -1496,6 +1496,8 @@ export interface PaneNestedEvent {
 
 export interface SpawnRequest {
   cwd?: string | null;
+  /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
+  fallback_cwd?: string | null;
   cols: number;
   rows: number;
   program?: string | null;
@@ -1519,6 +1521,8 @@ export interface SpawnResponse {
    * own. `pane://integration` is what settles the second.
    */
   integration_note: string | null;
+  /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
+  fell_back?: boolean;
 }
 
 /**
