@@ -5,8 +5,8 @@
  * have one component that cannot draw a state any other way. The table below is every
  * state the screens draw; a surface that needs a new one adds a row here, with a word.
  *
- * Only `running` is live: it is the one glyph that turns and, in the dark theme, the one
- * that glows, and both are written under `data-[live]` so nothing idle can pick them up.
+ * Only `running` and `merging` are live: they are the glyphs that turn and, in the dark
+ * theme, the ones that glow, and both are written under `data-[live]` so nothing idle can pick them up.
  * The attention colour is the two waiting states' and nobody else's.
  */
 
@@ -17,6 +17,7 @@ import {
   CircleDashed,
   CircleHelp,
   Eye,
+  Hourglass,
   LoaderCircle,
   Pause,
   Square,
@@ -41,6 +42,9 @@ const STATES = {
   waitingAnswer: { icon: CircleHelp, word: "glyph.waitingAnswer", tone: "attention" },
   // An eye and not a check: Tervin saw it and could not have stopped it.
   observed: { icon: Eye, word: "glyph.observed", tone: "quiet" },
+  // The merge queue: approved and waiting its turn, and the one Tervin is merging now.
+  queued: { icon: Hourglass, word: "glyph.queued", tone: "quiet" },
+  merging: { icon: LoaderCircle, word: "glyph.merging", tone: "live" },
   finished: { icon: Check, word: "glyph.finished", tone: "good" },
   failed: { icon: X, word: "glyph.failed", tone: "bad" },
   stopped: { icon: Square, word: "glyph.stopped", tone: "quiet" },

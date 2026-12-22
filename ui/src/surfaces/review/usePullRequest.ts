@@ -334,7 +334,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       mergeLine: pr?.merge.kind === "absent" ? `Merge is not offered. ${pr.merge.reason}` : null,
       said: held.said,
       failure: held.problem,
-      launchpad: "Launchpad, the issues and pull requests across your repositories, needs the connector from spec 015 and lists nothing in this build.",
+      launchpad: t("launchpad.where"),
     },
   };
 }

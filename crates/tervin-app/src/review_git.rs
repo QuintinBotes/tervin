@@ -296,8 +296,8 @@ impl Records<'_> {
         let run_id = match self.newest.get(key) {
             Some(run) => run.clone(),
             None => {
-                let runs = self.runs.list_runs(Some(&task.id), None, 1, None)?;
-                let run = runs.first().map(|sealed| sealed.run.id.to_string());
+                let run = crate::work::newest_work(self.runs, &task.id)?
+                    .map(|sealed| sealed.run.id.to_string());
                 self.newest.insert(key.to_string(), run.clone());
                 run
             }

@@ -606,9 +606,9 @@ export function useBoard(): BoardView {
 
   // The changes nobody on this board makes: a check ended, or wants a person; an agent was
   // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read
-  // again; Orbit moved a card by its own report.
+  // again; Orbit moved a card by its own report; the merge queue finished one.
   useEffect(() => {
-    const listening = ["board://checks", "thread://launched", "board://orbit"].map((name) =>
+    const listening = ["board://checks", "thread://launched", "board://orbit", api.MERGE_EVENT].map((name) =>
       api.on(name, () => void read()),
     );
     return () => listening.forEach((stop) => void stop.then((done) => done()));

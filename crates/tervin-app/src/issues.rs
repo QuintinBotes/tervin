@@ -7,6 +7,9 @@
 //! `gh` a pull request does (`crate::pull_request`), each create put to Rules as the person's
 //! own command and recorded as their Run. Nothing runs on a timer: GitHub is read when the
 //! sheet is opened and after a send, and a card draws what the last read said.
+//!
+//! [`Issues::launchpad`] lists what is open on that one repository, and
+//! [`Issues::take`] files one of its issues as a Task, sending nothing (spec 013 US5).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,7 +21,10 @@ use tervin_work::{Store as Board, TaskId, TaskIssue};
 use crate::commands::{blocking, CommandError, Result};
 use crate::pull_request::{args, is_repository, line, plain, recorded_write, Gh, Permit};
 use crate::speckit::{issue_sources, IssueSource};
-use crate::work::{expected_project, pr_destination, PrDestination};
+use crate::work::{
+    create_task, expected_project, list_tasks, pr_destination, project_key, PrDestination,
+    TaskDraft, TaskQuery,
+};
 
 /// One issue as it would be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +178,14 @@ struct Listed {
     url: String,
 }
 
+/// One issue with what it says.
+#[derive(Deserialize)]
+struct Whole {
+    #[serde(flatten)]
+    listed: Listed,
+    body: String,
+}
+
 #[derive(Deserialize)]
 struct Label {
     name: String,
@@ -188,7 +202,43 @@ struct Body {
     body: String,
 }
 
+/// An open issue or pull request, as Launchpad draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpenItem {
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    /// The key of the Task it is recorded on.
+    pub task_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Launchpad {
+    pub repo: Option<String>,
+    /// Why there is no repository to list.
+    pub absent: Option<String>,
+    /// Why `gh` could not read it.
+    pub problem: Option<String>,
+    pub issues: Vec<OpenItem>,
+    pub pull_requests: Vec<OpenItem>,
+    /// GitHub may hold more than was read.
+    pub more: bool,
+}
+
+/// How many open issues, and how many open pull requests, Launchpad reads: what a person can
+/// look through, one page of GitHub's own.
+const OPEN_LISTED: usize = 50;
+
 const MOVED: &str = "The issues are no longer as they were shown. Read them again before sending.";
+
+const FROM: &str = "From ";
+const AS_WRITTEN: &str = ", as it was written there:";
+
+/// The issue a Task's body says it was made from, in the words [`Issues::take`] writes.
+fn came_from(body: &str) -> Option<&str> {
+    let (url, _) = body.strip_prefix(FROM)?.split_once(AS_WRITTEN)?;
+    url.starts_with("https://github.com/").then_some(url)
+}
 
 /// One send or read at a time, so a read that began before a send cannot record the board as
 /// GitHub was before it.
@@ -220,8 +270,8 @@ impl Issues {
             let repo_root = git.repo_root(&root).unwrap_or(root);
             Ok(match pr_destination(git.remote_url(&repo_root).as_deref()) {
                 PrDestination::Github { repo } if is_repository(&repo) => Ok(repo),
-                PrDestination::None => Err("This repository has no `origin` remote, so there is nowhere to file an issue.".into()),
-                _ => Err("This repository's `origin` is not a repository on github.com, so Tervin has nowhere to file an issue.".into()),
+                PrDestination::None => Err("This repository has no `origin` remote, so it has no issues Tervin can read or file.".into()),
+                _ => Err("This repository's `origin` is not a repository on github.com, so Tervin has no issues to read or file.".into()),
             })
         })
         .await
@@ -254,6 +304,175 @@ impl Issues {
     async fn expected(&self, expected: &str) -> Result<()> {
         let (root, expected) = (self.root.clone(), expected.to_string());
         blocking(move || expected_project(&root, &expected).map(drop)).await
+    }
+
+    /// What is open on the one repository `origin` names, and which of it a Task holds.
+    pub async fn launchpad(&self, expected: &str) -> Result<Launchpad> {
+        self.expected(expected).await?;
+        let mut pad = Launchpad::default();
+        let repo = match self.repo().await? {
+            Ok(repo) => repo,
+            Err(absent) => {
+                pad.absent = Some(absent);
+                return Ok(pad);
+            }
+        };
+        pad.repo = Some(repo.clone());
+        let (at, limit) = (format!("github.com/{repo}"), OPEN_LISTED.to_string());
+        let list = |what: &str| {
+            args(&[
+                what,
+                "list",
+                "--repo",
+                &at,
+                "--state",
+                "open",
+                "--limit",
+                &limit,
+                "--json",
+                "number,title,state,url",
+            ])
+        };
+        let (issues, pulls) = (list("issue"), list("pr"));
+        let read = async {
+            let gh = self.gh()?;
+            tokio::try_join!(
+                gh.json::<Vec<Listed>>(&issues),
+                gh.json::<Vec<Listed>>(&pulls)
+            )
+        };
+        let (issues, pulls) = match read.await {
+            Ok(read) => read,
+            Err(problem) => {
+                pad.problem = Some(problem);
+                return Ok(pad);
+            }
+        };
+        pad.more = issues.len() >= OPEN_LISTED || pulls.len() >= OPEN_LISTED;
+        let held = self.held().await?;
+        let drawn = |rows: Vec<Listed>| {
+            rows.into_iter()
+                .map(|row| OpenItem {
+                    task_key: held
+                        .iter()
+                        .find(|(url, _)| url.eq_ignore_ascii_case(&row.url))
+                        .map(|(_, key)| key.clone()),
+                    number: row.number,
+                    title: plain(row.title.as_bytes()),
+                    url: row.url,
+                })
+                .collect()
+        };
+        (pad.issues, pad.pull_requests) = (drawn(issues), drawn(pulls));
+        Ok(pad)
+    }
+
+    /// The issue and the pull request each Task is recorded on, with its key, archived too.
+    async fn held(&self) -> Result<Vec<(String, String)>> {
+        let (board, project) = (self.board.clone(), project_key(&self.root));
+        blocking(move || {
+            let query = TaskQuery {
+                include_archived: true,
+                ..Default::default()
+            };
+            let mut held = Vec::new();
+            for card in list_tasks(&board, &project, &query)? {
+                let pull = board
+                    .pull_request(&card.task.id)
+                    .map_err(|e| CommandError::new("board_unreadable", e))?;
+                let urls = [
+                    card.issue.map(|issue| issue.url),
+                    pull.map(|pull| pull.url),
+                    // A Task made here whose issue could not be recorded says it in its body.
+                    came_from(&card.task.body).map(str::to_owned),
+                ];
+                held.extend(
+                    urls.into_iter()
+                        .flatten()
+                        .map(|url| (url, card.task.key.clone())),
+                );
+            }
+            Ok(held)
+        })
+        .await
+    }
+
+    /// File one open issue of `shown`, the repository the person was looking at, as a Task with
+    /// its number recorded. Reads GitHub and changes nothing there.
+    pub async fn take(&self, expected: &str, shown: &str, number: u32) -> Result<String> {
+        // One at a time, so two presses on one row are not two Tasks, here or in another Tervin.
+        let _one = ONE.lock().await;
+        let refused = |why: String| CommandError::new("launchpad", why);
+        let _held =
+            match crate::gates::hold(&self.board, "launchpad") {
+                Ok(crate::gates::Held::Here(held)) => held,
+                Ok(crate::gates::Held::Elsewhere) => return Err(refused(
+                    "Another Tervin is making a Task from an issue. Try again when it has ended."
+                        .into(),
+                )),
+                Err(e) => return Err(refused(format!("The Task could not be made: {e}"))),
+            };
+        self.expected(expected).await?;
+        let repo = self.repo().await?.map_err(refused)?;
+        if repo != shown {
+            return Err(refused(format!(
+                "origin names {repo} now, and this list is of {shown}. Refresh Launchpad."
+            )));
+        }
+        let at = format!("github.com/{repo}");
+        let issue: Whole = self
+            .gh()
+            .map_err(refused)?
+            .json(&args(&[
+                "issue",
+                "view",
+                &number.to_string(),
+                "--repo",
+                &at,
+                "--json",
+                "number,title,state,url,body",
+            ]))
+            .await
+            .map_err(refused)?;
+        if issue.listed.state != "OPEN" {
+            return Err(refused(format!(
+                "#{number} is no longer open. Refresh Launchpad."
+            )));
+        }
+        if let Some((_, key)) = self
+            .held()
+            .await?
+            .into_iter()
+            .find(|(url, _)| url.eq_ignore_ascii_case(&issue.listed.url))
+        {
+            return Err(refused(format!("#{number} is on {key} already.")));
+        }
+        let draft = TaskDraft {
+            spec_id: None,
+            title: plain(issue.listed.title.as_bytes()),
+            // Somebody else's words, so the Task says whose they are.
+            body: format!(
+                "{FROM}{}{AS_WRITTEN}\n\n{}",
+                issue.listed.url,
+                plain(issue.body.as_bytes())
+            ),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        };
+        let (board, root, expected) = (self.board.clone(), self.root.clone(), expected.to_string());
+        let task = blocking(move || {
+            let project = expected_project(&root, &expected)?;
+            create_task(&board, &project, &draft).map(|card| card.task)
+        })
+        .await?;
+        let noted = TaskIssue {
+            number,
+            url: issue.listed.url,
+            closed: false,
+        };
+        self.note(task.id.as_str(), &noted).await?;
+        Ok(task.key)
     }
 
     /// Whether `url` is an issue on `repo`, which GitHub names in either case.

@@ -125,3 +125,9 @@ version = 19
 file = "v19.sqlite3"
 commit = "integration-91"
 reason = "v18.sqlite3 opened by integration-91's own Store (the first tree stamping 19: the routines step, renumbered from 18 when spec 031's arena step landed first), then one routine saved, its 2026-11-17 claimed, one Task refused in it and the fire ended through Store::save_routine, claim_fire, record_fire_task and end_fire; checkpointed, WAL as v18."
+
+[[fixture]]
+version = 20
+file = "v20.sqlite3"
+commit = "feat-review-013b"
+reason = "v19.sqlite3 opened by feat-review-013b's own Store (the first tree stamping 20: the merge_queue step), then the first Task's approval written stopped by SQL, because Store::queue_merge needs a Task in Review and the fixture's is not; checkpointed, WAL as v19."

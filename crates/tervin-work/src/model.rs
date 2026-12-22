@@ -706,6 +706,40 @@ pub enum LaneOutcome {
     Stopped,
 }
 
+/// An approved Task waiting for its merge (spec 013 US2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedMerge {
+    pub position: i64,
+    pub task_id: TaskId,
+    pub state: MergeState,
+    /// The approval's note, which becomes the verdict's when it lands.
+    pub note: Option<String>,
+    pub runtime: String,
+    /// The branch it was approved into.
+    pub target: String,
+    /// The commit approved, or that commit as a step last rebased it.
+    pub tip: String,
+    /// The target's commit the branch was put on, or was being put on when it stopped.
+    pub onto: Option<String>,
+    /// The one commit a step made of the branch to land.
+    pub landing: Option<String>,
+    /// Set where a rebase onto `onto` was left to a person, to how many commits it replayed.
+    pub settling: Option<i64>,
+    pub reason: Option<String>,
+    pub approved_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub stopped_at: Option<Timestamp>,
+}
+
+/// Where a queued merge is. There is no word for merged: that row is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeState {
+    Queued,
+    Merging,
+    Stopped,
+}
+
 /// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
 /// Approve does, so it is kept here rather than asked for at the press.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
