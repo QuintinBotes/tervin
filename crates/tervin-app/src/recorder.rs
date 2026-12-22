@@ -119,8 +119,8 @@ pub const NOT_RECORDED: &str = "Tervin could not write this decision to its audi
      did not carry it out. Nothing was sent or run.";
 
 /// [`NOT_RECORDED`], where the row was not written before the agent stopped waiting (#836).
-pub const NOT_RECORDED_IN_TIME: &str = "Tervin could not write this decision to its audit log in \
-     the time the agent waits for an answer, so it did not carry it out. Nothing was sent or run.";
+pub const NOT_RECORDED_IN_TIME: &str = "Tervin could not confirm this decision was written to its \
+     audit log in the time the agent waits for an answer, so it refused the call.";
 
 /// What a person is told when their own approval stood but could not be written down.
 pub fn approval_not_recorded(why: &str) -> String {

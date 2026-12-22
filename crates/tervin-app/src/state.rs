@@ -4782,48 +4782,66 @@ impl TervinArbiter {
             }
         };
 
-        match decision {
+        let decision = match decision {
             Decision::Allow { reason, .. } => {
                 let row = AuditRecord {
                     detail: Some(reason),
                     ..decided("allowed")
                 };
-                let attempt = self.recorder.attempted(move |rows| rows.record(row));
+                let given_up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let late = Arc::clone(&given_up);
+                let attempt = self.recorder.attempted(move |rows| {
+                    // Nobody is waiting for it, and the refusal's own row is behind it.
+                    if late.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err(crate::recorder::NOT_RECORDED_IN_TIME.to_string());
+                    }
+                    rows.record(row)
+                });
                 // Inside the hold: a hook that expires unanswered leaves the call to the agent's
                 // own checks, and SQLite alone can take longer than an older one is held (#836).
+                // The clock is read again because a row written as the hold ends wins the timeout.
                 let recorded = match wait {
                     Some(hold) => {
-                        tokio::time::timeout(hold.saturating_sub(asked.elapsed()), attempt).await
+                        tokio::time::timeout(hold.saturating_sub(asked.elapsed()), attempt)
+                            .await
+                            .ok()
+                            .filter(|_| asked.elapsed() < hold)
                     }
-                    None => Ok(attempt.await),
-                };
-                let Ok(recorded) = recorded else {
-                    // The row above may still be written, and it says "allowed". This one is
-                    // written after it, so the newest word on the call is what happened.
-                    let row = AuditRecord {
-                        detail: Some(crate::recorder::NOT_RECORDED_IN_TIME.to_string()),
-                        ..decided("denied")
-                    };
-                    self.recorder.queue(move |rows| rows.audit(row));
-                    return ArbiterDecision::Deny {
-                        reason: crate::recorder::NOT_RECORDED_IN_TIME.to_string(),
-                        role: None,
-                    };
+                    None => Some(attempt.await),
                 };
                 match recorded {
-                    Some(Ok(_)) => ArbiterDecision::Allow,
+                    Some(Some(Ok(_))) => return ArbiterDecision::Allow,
                     // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
                     // recording that panicked is answered rather than left hanging (#502).
-                    Some(Err(why)) => ArbiterDecision::Deny {
-                        reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
-                        role: None,
-                    },
-                    None => ArbiterDecision::Deny {
-                        reason: crate::recorder::NOT_RECORDED.to_string(),
-                        role: None,
-                    },
+                    Some(Some(Err(why))) => {
+                        return ArbiterDecision::Deny {
+                            reason: format!("{} ({why})", crate::recorder::NOT_RECORDED),
+                            role: None,
+                        }
+                    }
+                    Some(None) => {
+                        return ArbiterDecision::Deny {
+                            reason: crate::recorder::NOT_RECORDED.to_string(),
+                            role: None,
+                        }
+                    }
+                    // Refused as a rule's refusal is, with its row, its delivery and its Run. An
+                    // "allowed" row SQLite was already writing may land first; this one is after.
+                    None => {
+                        given_up.store(true, std::sync::atomic::Ordering::Release);
+                        Decision::Deny {
+                            reason: crate::recorder::NOT_RECORDED_IN_TIME.to_string(),
+                            matched_rule: None,
+                        }
+                    }
                 }
             }
+            decision => decision,
+        };
+
+        match decision {
+            // Answered above.
+            Decision::Allow { .. } => ArbiterDecision::Allow,
             Decision::Deny { reason, .. } => {
                 let mut row = AuditRecord {
                     detail: Some(reason.clone()),
@@ -6543,20 +6561,26 @@ mod tests {
 
     /// #836: a real writer holds the database for longer than the agent waits.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_allow_that_cannot_be_recorded_inside_the_hold_is_refused_inside_it() {
+    async fn an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then() {
         let (arbiter, dir) = arbiter();
         let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let thread = ThreadId::new();
         let input = serde_json::json!({ "command": "ls -la" });
         let asked = std::time::Instant::now();
+        let (report, delivered) = tokio::sync::oneshot::channel();
         let answer = arbiter
-            .decide(ArbiterRequest {
-                wait: Some(Duration::from_millis(400)),
-                ..ask(&thread, "execute", &input)
-            })
+            .decide_reporting(
+                ArbiterRequest {
+                    wait: Some(Duration::from_millis(400)),
+                    call_id: Some("toolu_1"),
+                    ..ask(&thread, "execute", &input)
+                },
+                delivered,
+            )
             .await;
         let took = asked.elapsed();
+        report.send(Delivery::Stopped).unwrap();
         other.execute_batch("ROLLBACK").unwrap();
         match answer {
             ArbiterDecision::Deny { reason, .. } => {
@@ -6566,11 +6590,30 @@ mod tests {
         }
         assert!(took < Duration::from_secs(2), "answered after {took:?}");
 
-        // Both rows are written once the database is free, and the last word is the refusal.
+        // The last word is the refusal, whether or not SQLite had begun the other row.
         assert!(arbiter.recorder.settle(Duration::from_secs(10)));
         let rows = arbiter.recorder.rows().store.recent_audit(10).unwrap();
         let said: Vec<_> = rows.iter().filter_map(|r| r.decision.as_deref()).collect();
-        assert_eq!(said, ["denied", "allowed"]);
+        assert!(
+            said == ["denied"] || said == ["denied", "allowed"],
+            "{said:?}"
+        );
+        // Sealed as any refusal the agent was told of is.
+        let runs = arbiter.recorder.rows().store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].run.gate, block_engine::run::Gate::EnforcedDeny);
+
+        // Nor is one that was written, but only as the hold ended.
+        for _ in 0..50 {
+            let spent = ArbiterRequest {
+                wait: Some(Duration::ZERO),
+                ..ask(&thread, "execute", &input)
+            };
+            assert!(matches!(
+                arbiter.decide(spent).await,
+                ArbiterDecision::Deny { .. }
+            ));
+        }
         // With the database free, the same call goes ahead.
         assert!(matches!(
             arbiter

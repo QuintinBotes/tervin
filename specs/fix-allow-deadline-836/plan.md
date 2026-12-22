@@ -15,9 +15,9 @@ The wait ends at what is left of the hold. Past it the call is refused with
 `NOT_RECORDED_IN_TIME`. That is the owner's rule for anything Tervin would act on by itself: not
 done unrecorded (#587).
 
-The queued "allowed" row may still be written later. A "denied" row is queued after it by the same
-recorder, which writes in order, so the newest row says what happened. Taking the first row back
-would need the recorder to cancel a job that may be in SQLite already.
+It is refused by the same path as a rule's refusal, so it has the same row, delivery and Run. The
+queued "allowed" row is not written if its job has not begun. One SQLite is already writing may
+land, and the "denied" row is behind it in the same queue, so the newest row says what happened.
 
 An adapter with no hold (ACP) waits as before: its agent waits too, and nothing expires.
 
@@ -28,5 +28,14 @@ bounded here. It counts against the hold, so a decision that took all of it is r
 
 ## Test
 
-`an_allow_that_cannot_be_recorded_inside_the_hold_is_refused_inside_it`: a second connection holds
+`an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then`: a second connection holds
 the write lock on the real file.
+
+## Review, 2026-12-22
+
+One read-only Codex review: NO-GO. Fixed: P1, an allow could win a tie at the deadline; P1, the late
+refusal skipped delivery and the Ledger; P2, the test did not cover either; P3, the sentence claimed
+nothing had run. Fixed in part, P2: a late "allowed" row is now left out unless SQLite is already
+writing it. What stands is two faults at once: that write succeeds and the "denied" one behind it
+fails, which is kept in memory and said in Diagnostics, and lost at a restart. A hook that hangs up
+during the wait still leaves its "allowed" row, as before this change.

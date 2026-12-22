@@ -3604,9 +3604,9 @@ the order they were decided. A denial, a rule's or a person's, and a hold that r
 agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
 worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and no
 longer than the agent's hold: past it the call is refused, with a denied row after the late one
-(`an_allow_that_cannot_be_recorded_inside_the_hold_is_refused_inside_it`). An
-approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
-changes no answer: whether it should is not decided. The agent's waiter is registered, and its
+(`an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then`). An
+approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said. It
+turns an allow Tervin would have given by itself into a refusal (#587) and changes no other answer. The agent's waiter is registered, and its
 `held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
 anything can answer it. At quit the recorder stops queueing behind the wait: a denial decided then
 waits for its own row before it is sent, so none is delivered and lost (#523).
