@@ -564,13 +564,10 @@ async fn merge(
                 }
                 let store = &recorder.rows().store;
                 let words = review_voice_run::standing(
-                    store, &board, &git, &repo, &task.id, &found.tip, &found.onto,
+                    store, &board, &git, &repo, &row, &found.tip, &found.onto,
                 )?;
                 said(&task.id, started, |said| said.voice = Some(words));
-                let tip = found.tip.clone();
-                let ready = prepare(&git, &board, &step, &repo, &row, &task, found)?;
-                review_voice_run::replayed(store, &task.id, &tip, &ready.tip);
-                Ok(ready)
+                prepare(&git, &board, &step, &repo, &row, &task, found)
             })
             .await?
         }
@@ -973,6 +970,20 @@ fn land(
             if !gates::still_passed(board, &task).map_err(stop)? {
                 return Err("Its checks, or the work they passed on, changed since they ran. Merge next runs them again.".into());
             }
+            // Asked again: a review can end while the checks run, or wait for a person.
+            SAID.lock()
+                .entry(id.clone())
+                .and_modify(|said| said.voice = None);
+            let words = review_voice_run::standing(
+                &ledger.rows().store,
+                board,
+                git,
+                &ready.merge.repo,
+                row,
+                &ready.tip,
+                &ready.onto,
+            )?;
+            said(id, started, |said| said.voice = Some(words));
         }
         let at = tervin_core::now();
         board
