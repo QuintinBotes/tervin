@@ -1572,6 +1572,8 @@ pub fn run() -> anyhow::Result<()> {
             work::clarifications_write,
             work::speckit_issues,
             work::speckit_issues_create,
+            work::launchpad_list,
+            work::launchpad_take,
             work::task_create,
             work::task_update,
             work::task_token_limit,
@@ -1583,6 +1585,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_verdict,
             work::gate_list,
             work::gate_answer,
+            work::merge_queue::merge_queue_list,
+            work::merge_queue::merge_queue_next,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,

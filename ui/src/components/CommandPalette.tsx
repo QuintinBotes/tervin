@@ -1027,6 +1027,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({ id: "view.review.stashes", label: "Stashes", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("stashes") });
     out.push({ id: "view.review.rebase", label: "Rebase a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("rebase") });
     out.push({ id: "view.review.checkpoints", label: "Checkpoints", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("checkpoints") });
+    out.push({ id: "view.review.launchpad", label: "Launchpad", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("launchpad") });
     out.push({
       id: "view.decisions",
       label: "Decisions, the Ledger",
@@ -2168,8 +2169,8 @@ function branchHint(branch: api.Branch): string | undefined {
  * `external` is true for a commit with no Tervin trailer in it — an agent's `git
  * commit` inside a pane, a colleague's, the user's own from another terminal — and
  * naming the author there is what keeps the palette from presenting work Tervin did not
- * make as though it were the user's. A commit Tervin *did* make says so instead of
- * naming an author, because the trailer is the only thing this row actually knows.
+ * make as though it were the user's. A squash Tervin made carries the trailer, and so does
+ * any commit somebody typed it into, so the row says what the message names and no more.
  *
  * Exported for universal search, which lists commits too. Two spellings of this would be
  * two answers to "who is answerable for this commit" in two lists a user reads as one
@@ -2178,7 +2179,7 @@ function branchHint(branch: api.Branch): string | undefined {
 export function commitHint(commit: api.Commit): string {
   return commit.external
     ? `${commit.short_sha} · ${commit.author_name}`
-    : `${commit.short_sha} · committed through Tervin`;
+    : `${commit.short_sha} · names Tervin in its message`;
 }
 
 /**

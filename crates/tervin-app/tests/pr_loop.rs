@@ -229,6 +229,7 @@ impl Fixture {
                 }
                 Ok(Gate::EnforcedAllow)
             }),
+            publish_guard: Arc::new(|| None),
         }
     }
 
@@ -360,6 +361,44 @@ async fn opening_a_pull_request_runs_one_gh_command_holding_the_draft_it_was_giv
         run.task_id, None,
         "a Task's newest Run is what the next draft's trace is composed from"
     );
+}
+
+#[tokio::test]
+async fn a_body_publish_guard_refuses_is_never_sent_and_a_clean_one_is() {
+    let Some(f) = Fixture::new() else { return };
+    // Refuses where what it was handed on standard input holds the body's own words.
+    let script = f.dir.path().join("guard");
+    std::fs::write(
+        &script,
+        r#"grep -q 'What it is for' && printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found a term"}}'; exit 0"#,
+    )
+    .unwrap();
+    let mut requests = f.requests();
+    requests.publish_guard = Arc::new(move || {
+        Some(tervin_app::publish_guard::Guard {
+            node: "/bin/sh".into(),
+            script: script.clone(),
+            env: Vec::new(),
+        })
+    });
+    let shown = draft();
+    assert!(shown.body.contains("What it is for"));
+    let refused = requests
+        .create(&f.task.id, &shown, &f.serial)
+        .await
+        .unwrap_err();
+    assert!(refused.message.contains("stand-in found a term"));
+    assert!(f.ran(["pr", "create"]).is_empty() && f.asked.lock().unwrap().is_empty());
+
+    let clean = CreateDraft {
+        body: "Nothing private".into(),
+        ..shown
+    };
+    requests
+        .create(&f.task.id, &clean, &f.serial)
+        .await
+        .unwrap();
+    assert_eq!(f.ran(["pr", "create"]).len(), 1);
 }
 
 #[tokio::test]

@@ -21,6 +21,10 @@ export function useOverlap() {
   const at = found ? new Date(found.observed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   return {
     paths,
+    /** The files two Tasks both changed, by their keys. */
+    shared: (a: string, b: string) => (found?.rows ?? [])
+      .filter((row) => [a, b].every((key) => row.changed_in.some((c) => c.task_key === key)))
+      .map((row) => row.path),
     again: report.again,
     problem: report.problem ? `Overlap could not be read: ${report.problem}` : null,
     sentence: !found ? (report.problem ? null : "Reading which files changed.")

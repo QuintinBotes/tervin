@@ -181,6 +181,14 @@ export function useVerdict(chooseRoot: (path: string) => void,
     return () => { reading.current = reading.current + 1; };
   }, [read]);
 
+  // A step of the merge queue ended: its Task has left Review, or can be approved again.
+  useEffect(() => {
+    const stop = api.on<{ said: string | null }>(api.MERGE_EVENT, ({ said }) => {
+      if (said && !writing.current) void read();
+    });
+    return () => { void stop.then((done) => done()); };
+  }, [read]);
+
   const chosen = rows.find((row) => row.task.id === selected) ?? null;
   const run = runs.find((entry) => entry.task_id === chosen?.task.id);
   const orbit = useOrbitReview(run, here);
@@ -282,7 +290,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
         ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && incompleteLaunch
-        ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
+        ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
+        ? t("mergeQueue.approve.waits") : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
   }
@@ -331,7 +340,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
         return;
       }
       const ending = verdict === "approve"
-        ? cut ? t("orbit.cut.done", { candidate: short(cut.candidate), branch: cut.branch })
+        ? result.status === "in_review" ? t("mergeQueue.approved") : cut ? t("orbit.cut.done", { candidate: short(cut.candidate), branch: cut.branch })
           : github.onGithub === "merged" ? "Approved. GitHub had already merged it; the worktree and branch are kept."
           : chosen.task.worktree
           ? "Approved and squash merged; the worktree and branch were deleted."
@@ -377,6 +386,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     "Reject needs no pick: it stops every lane and keeps their worktrees until the Task is archived.",
   ] : chosen ? [
     ...(arena ? ["Any verdict stops the other lanes. Approve then removes their worktrees where nothing is uncommitted, and keeps their branches. Files git ignores go with a worktree."] : []),
+    ...(chosen.gate_observed ? [t("verdict.gate.observed")] : []),
     ...(cut ? [] : github.fact ?? []),
     ...(cut ? [
       t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: cut.into }),

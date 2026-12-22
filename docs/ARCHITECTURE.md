@@ -712,7 +712,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -922,7 +922,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 19 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 20 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1567,6 +1567,39 @@ and can stop it, or closes the arena before the next lane starts. Any verdict st
 window holds first, and refuses when a stop cannot be confirmed.
 
 `crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+
+### An approval waits as a row, and is not a verdict until it lands
+
+`tervin-app/src/work/merge_queue.rs` merges approved Tasks one at a time (spec 013 US2). Approve and
+merge squashes at once where nothing is ahead of the Task and its branch already holds the target's
+newest commit. Any other approval is a row of `merge_queue`, with the commit and the target branch
+it was given for. **No verdict is recorded and the Pr gate stays open until the merge lands**, so
+nothing that moves a card can finish a queued Task, a Task with no gate is refused a move by its row,
+and a Send back or a Reject takes the row out in that verdict's own transaction.
+
+**What lands is the commit that was checked.** A step takes the first row, rebases its branch onto the
+target in the Task's own worktree, and makes it one commit there (`GitService::squash_branch`, the
+person's hooks included). The project's checks run on that commit (`gates.rs`, under Rules as any run
+of them), in a run of the step's own whose results it reads and nobody else's. Then the target is
+moved to it by a fast-forward or not at all, only while the worktree is clean at that commit, the
+target is where it was, the row is still that step's, and a pull request, Orbit, Unknot and a resumed
+Thread have each been asked again. A step that does not land puts the branch's own commits back.
+
+The checks run without `AppState::verdicts`, so a person can answer meanwhile, and a Send back or a
+Reject withdraws a check that waits for a person. One file lock per repository, keyed on the git
+directory its worktrees share and let go by the system when a process ends, keeps two steps, or a
+step and an Approve, from merging at once.
+
+The row holds the one commit before the checks start, so a merge has landed where the target holds
+that commit and by no other sign. A step asks that first: a process that ended, or a board that could
+not be written, between git's move and the board's leaves a row the next step only records, and no
+verdict on that Task is taken until it has. A conflict is left in the worktree for Review's Conflicts
+section, and what a person makes of it is what Merge next merges, up to the number of commits the
+rebase was replaying; more than that is work nobody approved. A process that ends between the rebase
+and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
+without the checks: that is a person's own answer, and Review says so beside it.
+
+`crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
 ### A Task's port is a recorded number, and archive keeps it
 
@@ -2365,6 +2398,12 @@ draft that differs. Each `gh issue create` passes Rules as the person's own comm
 project is open, is their Run, and is recorded only where `gh` answers with an address on the
 repository shown. A label the repository lacks is left off and named, rather than created.
 
+Launchpad (spec 013 US5) is the other way round and the same `gh`: `Issues::launchpad` lists what is
+open on the one repository `origin` names, up to 50 issues and 50 pull requests, and
+`Issues::take` reads one issue of the repository that was listed and files it as a Task whose body says
+whose words they are, recorded on `task_issues`. It changes nothing on GitHub, and a launch's prompt
+does not carry the body. An issue a Task already holds is refused, naming the Task.
+
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
 repository, because a clone that could name its checks could run commands here. They run in order in
@@ -2890,7 +2929,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are fourteen
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are fifteen
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2901,8 +2940,8 @@ ending or being refused, a notes file written by a person's press, a Proofmesh v
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
 agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
 resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), a circuit-breaker
-command a person pressed (spec 022), and a review-voice review ending (spec 020). A refused, failed,
-possibly sent or only queued handoff has no row.
+command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
+ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
