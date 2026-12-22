@@ -4014,20 +4014,16 @@ impl Store {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         // Counted under the write lock, so two agents cannot both take the last place.
-        let pending: i64 = tx.query_row(
-            "SELECT count(*) FROM memory_notes WHERE project_root = ?1 AND state = 'proposed'",
-            params![project_root],
-            |row| row.get(0),
-        )?;
-        if pending >= MOST_PROPOSED as i64 {
-            return Err(WorkError::Invalid(format!(
-                "{pending} notes about this project already wait for a person, which is as \
-                 many as Tervin holds. This one was not recorded."
-            )));
-        }
+        room_for_a_note(&tx, project_root)?;
         insert_note(&tx, &note)?;
         tx.commit()?;
         Ok(note)
+    }
+
+    /// Whether [`Store::propose_note`] would have a place now, for a caller about to ask
+    /// somebody about a note. A place is not held: only the proposal takes one.
+    pub fn room_for_a_note(&self, project_root: &str) -> Result<()> {
+        room_for_a_note(&self.conn.lock(), project_root)
     }
 
     /// Record a note a person wrote. Writing it is approving it.
@@ -6157,6 +6153,21 @@ fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result
         .collect::<Result<Vec<_>>>()?;
     in_acting_order(&mut rules);
     Ok(rules)
+}
+
+fn room_for_a_note(conn: &Connection, project_root: &str) -> Result<()> {
+    let pending: i64 = conn.query_row(
+        "SELECT count(*) FROM memory_notes WHERE project_root = ?1 AND state = 'proposed'",
+        params![project_root],
+        |row| row.get(0),
+    )?;
+    if pending >= MOST_PROPOSED as i64 {
+        return Err(WorkError::Invalid(format!(
+            "{pending} notes about this project already wait for a person, which is as many \
+             as Tervin holds. This one was not recorded."
+        )));
+    }
+    Ok(())
 }
 
 fn insert_note(conn: &Connection, note: &MemoryNote) -> Result<()> {
