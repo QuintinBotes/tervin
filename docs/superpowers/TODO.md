@@ -939,10 +939,9 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
 
 ## What the real window showed and was not fixed (2026-12-22)
 
-- [ ] A launched Claude Code Thread's `can_use_tool` request is held by the host and the window is not told: it
-      says "Nothing is waiting on you" until some other event makes it read again. `handle_inbound_control`
-      (`crates/agent-runtime/src/claude/mod.rs`) emits no `permission.requested`; the ACP adapter does. The
-      approvals path, so not changed here. open.
+- [x] A launched Claude Code Thread's `can_use_tool` request was held by the host and the window was not told: it
+      said "Nothing is waiting on you" until some other event made it read again. The arbiter now tells the window
+      of every request it holds, once it is listed (`specs/fix-held-tells-window/plan.md`).
 - [ ] After a restart a Task in review cannot be read, "outside the open project", and Approve and merge is still
       offered: `worktree_roots` is filled only by the process that cut the worktree. open.
 - [ ] 010: Trace draws a call held at a gate as running, and flags it as open for minutes, while it waits on you.

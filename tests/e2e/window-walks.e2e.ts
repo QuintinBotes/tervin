@@ -12,7 +12,8 @@ import { ipc, waitForWorkspace } from "./ipc";
 import { blockOutput, openTerminalSurface, paneIds, runInNamedPane, typeInNamedPane, waitForBlock } from "./pane";
 import { setCssWidth, settle } from "./visual";
 
-const HEIGHT = 800;
+/** The window's own minimum, and the tallest that CI's 768-point display shows. */
+const HEIGHT = 760;
 
 /** A ⌘ chord, dispatched in the page: a real key press needs the window to hold the keyboard. */
 const press = (key: string, code: string, shift = false) =>
@@ -232,7 +233,9 @@ describe("what the window draws, measured", () => {
     expect(Math.max(...past)).toBeLessThanOrEqual(0.5);
   });
 
-  it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
+  it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async function () {
+    // It has to be taller than the minimum first, and CI's display shows no taller window.
+    if ((await browser.execute(() => window.screen.availHeight)) < 1000) return this.skip();
     // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
     await press("1", "Digit1");
     await setCssWidth(1280, 1000);
