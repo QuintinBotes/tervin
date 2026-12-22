@@ -1010,8 +1010,8 @@ lie in the one record that exists to be read later. A trigger's own output goes 
 scanner that matched it, so a per-trigger guard and a cooldown stop a trigger firing on what it
 caused; what is held back is the command, never the fact that output matched.
 
-**`start a Thread` is the only path in Tervin that sends text to a provider without a person
-pressing anything**, and it is built around the rule that nothing is sent that the user did not
+**`start a Thread` and a routine (below) are the only paths in Tervin that send text to a provider
+without a person pressing anything**, and this one is built around the rule that nothing is sent that the user did not
 attach. Writing the trigger is the attaching, and only for the trigger that says so:
 `attach_output` is per action, and a trigger asking to start a Thread without it starts nothing
 and says which trigger and why.
@@ -1037,6 +1037,29 @@ before it is scanned.
 through the real scanner on a 100 KB line and on a line that matches, and asserts both answers
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
+
+### Routines, which launch Tasks at a time
+
+A routine launches the open project's Tasks that are ready for an agent, at a local time on the days
+a person chose, with nobody pressing. It is held to no more than that person's own press would get:
+
+- **Only a person's save in Settings makes one or turns it on**, it is saved off first, and no
+  reader of `.tervin/` knows of routines, so a clone cannot bring or enable one. A process that can
+  already write Tervin's own board file can write one, as it can write everything else there.
+- **It launches through the launch a press makes**, with the Task's own Role and tier and the
+  profile's own model and permission mode, and what that launch refuses it refuses. A Task whose
+  tier is a container is left for a person rather than run on the host, and so is a Task an agent
+  or an outside tool made ready.
+- **Only an agent that declares its permission requests are held until answered**, which is ACP's
+  agents and not Claude Code. It is read again on the launch about to be made, with the program's
+  path, which must be absolute because the launch changes into the repository's checkout first.
+  That is a claim about requests an agent makes. An agent that acts without asking is not stopped,
+  by a routine's launch or by a person's.
+- **It answers no request, records no verdict and merges nothing.**
+- **The switch is read before each Task and again just before the agent starts**, after the fetch
+  and the checkout. A date is claimed on the disk before anything is launched and fires once.
+- A fire starts at most ten agents. There is no limit across routines, and nothing caps what they
+  spend.
 
 ### An agent in a container
 

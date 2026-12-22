@@ -28,6 +28,9 @@ use crate::model::{
     RouteRecord, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition,
     VerdictCounts, VerdictEntry, VerdictList, VerdictRecord, MOST_PROPOSED, VERDICT_LIST_CAP,
 };
+use crate::routines::{
+    FireOutcome, Routine, RoutineDraft, RoutineFire, RoutineFireTask, Schedule, MAX_ROUTINE_NAME,
+};
 use crate::status::{can_transition, status_for, TaskStatus};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
@@ -38,8 +41,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Seventeen since spec 043's `line_comments` (sixteen was spec 032's `decisions`, fifteen spec
-/// 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
+/// Eighteen since spec 030's `routines` (seventeen was spec 043's `line_comments`, sixteen
+/// spec 032's `decisions`, fifteen spec 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
 /// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
 /// is its own number rather than a continuation of `block-engine`'s: this is a different file
 /// with a version of its own, and borrowing that crate's number would make two unrelated
@@ -57,7 +60,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 
 /// What one numbered step does.
 ///
@@ -256,6 +259,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (15, Upgrade::Shaped(routes_step)),
     (16, Upgrade::Shaped(decisions_step)),
     (17, Upgrade::Shaped(line_comments_step)),
+    (18, Upgrade::Shaped(routines_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -569,6 +573,56 @@ fn line_comments_step(conn: &Connection) -> Result<()> {
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS line_comments_task ON line_comments(task_id);
+        "#,
+    )?;
+    Ok(())
+}
+
+/// Spec 030 US2: routines, the date each one fired on, and what each Task of a fire came to.
+/// New tables and nothing else, so one function the batch runs too.
+///
+/// `routine_fires` is the claim: its unique key is what makes a date fire once, whatever
+/// window or process asked. It names its routine without a foreign key and keeps the name it
+/// fired under, so a fire outlives its routine.
+fn routines_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS routines (
+            id           TEXT PRIMARY KEY,
+            project_root TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            -- A `Schedule`. One that does not read is listed with why and never fires.
+            config_json  TEXT NOT NULL,
+            owner_name   TEXT,
+            owner_email  TEXT,
+            enabled      INTEGER NOT NULL,
+            active_since TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS routines_project ON routines(project_root);
+        CREATE TABLE IF NOT EXISTS routine_fires (
+            id           TEXT PRIMARY KEY,
+            routine_id   TEXT NOT NULL,
+            routine_name TEXT NOT NULL,
+            project_root TEXT NOT NULL,
+            fire_key     TEXT NOT NULL,
+            claimed_at   TEXT NOT NULL,
+            ended_at     TEXT,
+            outcome      TEXT NOT NULL
+                         CHECK (outcome IN ('claimed', 'fired', 'refused', 'missed')),
+            reason       TEXT,
+            left_over    INTEGER,
+            UNIQUE (routine_id, fire_key)
+        );
+        CREATE TABLE IF NOT EXISTS routine_fire_tasks (
+            fire_id   TEXT NOT NULL REFERENCES routine_fires(id),
+            task_id   TEXT NOT NULL,
+            outcome   TEXT NOT NULL CHECK (outcome IN ('launched', 'refused', 'failed')),
+            reason    TEXT,
+            thread_id TEXT,
+            PRIMARY KEY (fire_id, task_id)
+        );
         "#,
     )?;
     Ok(())
@@ -1115,6 +1169,11 @@ impl Store {
 
     fn configure_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // For a routine's claim (spec 030, R3.2). A checkpoint copies it out of the WAL and the
+        // WAL is then reused, and macOS's plain `fsync` leaves the copy in the drive's cache; so
+        // a power loss could take back a claim whose agents had started, and the date would fire
+        // again. On every connection, because whichever one crosses the threshold checkpoints.
+        conn.pragma_update(None, "checkpoint_fullfsync", "ON")?;
         // Load-bearing here rather than merely tidy: every `ON DELETE CASCADE` below is
         // a promise that a Task's criteria and transitions go with it, and SQLite
         // enforces none of them with this off.
@@ -1509,6 +1568,7 @@ impl Store {
         connect_step(&tx)?;
         decisions_step(&tx)?;
         line_comments_step(&tx)?;
+        routines_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -3766,6 +3826,252 @@ impl Store {
         rules_of(&tx, project_root, false)
     }
 
+    // -------------------------------------------------------------- routines
+
+    /// Save a routine from a person's draft, or refuse it.
+    ///
+    /// `owner` is who git says is saving.
+    pub fn save_routine(
+        &self,
+        project_root: &str,
+        draft: &RoutineDraft,
+        owner: (Option<String>, Option<String>),
+        at: Timestamp,
+    ) -> Result<Routine> {
+        let name = draft.name.trim();
+        if name.is_empty()
+            || name.chars().count() > MAX_ROUTINE_NAME
+            || name.contains(char::is_control)
+        {
+            return Err(WorkError::Invalid(format!(
+                "A routine needs a name of one line and at most {MAX_ROUTINE_NAME} characters."
+            )));
+        }
+        let schedule = Schedule {
+            at: draft.at.clone(),
+            days: draft.days.clone(),
+            profile_id: draft.profile_id.clone(),
+        };
+        schedule.check().map_err(WorkError::Invalid)?;
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let stored =
+            match &draft.id {
+                None => None,
+                Some(id) => Some(routine_row(&tx, project_root, id)?.ok_or_else(|| {
+                    WorkError::NotFound {
+                        kind: "routine",
+                        id: id.clone(),
+                    }
+                })?),
+            };
+        // A rename or another agent leaves tonight's time standing; a new time, or a switch
+        // turned on, does not reach back to a moment that passed before it.
+        let unmoved = stored.as_ref().is_some_and(|was| {
+            was.enabled
+                && was
+                    .schedule
+                    .as_ref()
+                    .is_ok_and(|s| s.at == schedule.at && s.days == schedule.days)
+        });
+        let routine = Routine {
+            id: stored
+                .as_ref()
+                .map_or_else(|| mint_id("routine"), |was| was.id.clone()),
+            project_root: project_root.to_string(),
+            name: name.to_string(),
+            config_json: serde_json::to_string(&schedule)?,
+            schedule: Ok(schedule),
+            owner_name: owner.0,
+            owner_email: owner.1,
+            enabled: draft.enabled,
+            active_since: match &stored {
+                Some(was) if unmoved => was.active_since,
+                _ => at,
+            },
+            created_at: stored.as_ref().map_or(at, |was| was.created_at),
+            updated_at: at,
+        };
+        tx.execute(
+            "INSERT INTO routines
+                (id, project_root, name, config_json, owner_name, owner_email, enabled,
+                 active_since, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, config_json = excluded.config_json,
+                owner_name = excluded.owner_name, owner_email = excluded.owner_email,
+                enabled = excluded.enabled, active_since = excluded.active_since,
+                updated_at = excluded.updated_at",
+            params![
+                routine.id,
+                routine.project_root,
+                routine.name,
+                routine.config_json,
+                routine.owner_name,
+                routine.owner_email,
+                routine.enabled,
+                rfc3339(&routine.active_since),
+                rfc3339(&routine.created_at),
+                rfc3339(&routine.updated_at),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(routine)
+    }
+
+    /// One project's routines, oldest first.
+    pub fn routines(&self, project_root: &str) -> Result<Vec<Routine>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt =
+            tx.prepare("SELECT * FROM routines WHERE project_root = ?1 ORDER BY created_at, id")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(routine_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Whether `routine` is still on and still says what it said when it was read.
+    pub fn routine_stands(&self, routine: &Routine) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        Ok(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM routines
+              WHERE id = ?1 AND project_root = ?2 AND enabled = 1 AND config_json = ?3)",
+            params![routine.id, routine.project_root, routine.config_json],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Take `key`'s date for `routine`, or `None` where it is taken, or where the routine was
+    /// turned off or changed since it was read.
+    ///
+    /// **Committed so that a power loss cannot take it back**, because agents start next. The
+    /// board's `synchronous=NORMAL` allows a committed transaction to roll back then, so this
+    /// one commits under FULL and `fullfsync`, which SQLite will not change inside a
+    /// transaction: both are set before it and put back after it, however it ended, and the
+    /// connection's lock is held throughout so nothing else commits under either.
+    pub fn claim_fire(
+        &self,
+        routine: &Routine,
+        key: &str,
+        at: Timestamp,
+    ) -> Result<Option<String>> {
+        let mut conn = self.conn.lock();
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        let claimed = conn
+            .pragma_update(None, "fullfsync", "ON")
+            .map_err(WorkError::from)
+            .and_then(|()| take_date(&mut conn, routine, key, FireOutcome::Claimed, None, at));
+        let off = conn.pragma_update(None, "fullfsync", "OFF");
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        off?;
+        claimed
+    }
+
+    /// Record that `key`'s window ended with nothing recorded for it. `false` where something
+    /// was. Under the board's own durability: one a crash erases is written by the next tick.
+    pub fn record_missed(
+        &self,
+        routine: &Routine,
+        key: &str,
+        reason: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        take_date(
+            &mut conn,
+            routine,
+            key,
+            FireOutcome::Missed,
+            Some(reason),
+            at,
+        )
+        .map(|taken| taken.is_some())
+    }
+
+    /// What one Task of a fire came to, written as its launch returns.
+    pub fn record_fire_task(&self, fire_id: &str, task: &RoutineFireTask) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO routine_fire_tasks (fire_id, task_id, outcome, reason, thread_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                fire_id,
+                task.task_id.as_str(),
+                wire(task.outcome)?,
+                task.reason,
+                task.thread_id,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// End a claimed fire. One already ended is left as it is.
+    pub fn end_fire(
+        &self,
+        fire_id: &str,
+        outcome: FireOutcome,
+        reason: Option<&str>,
+        left_over: u32,
+        at: Timestamp,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE routine_fires SET outcome = ?2, reason = ?3, left_over = ?4, ended_at = ?5
+              WHERE id = ?1 AND ended_at IS NULL",
+            params![fire_id, wire(outcome)?, reason, left_over, rfc3339(&at)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The newest fire of `routine_id`, by the date it was for.
+    pub fn newest_fire(&self, routine_id: &str) -> Result<Option<RoutineFire>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let fire = tx
+            .query_row(
+                "SELECT * FROM routine_fires WHERE routine_id = ?1
+                  ORDER BY fire_key DESC LIMIT 1",
+                params![routine_id],
+                |row| Ok(fire_from_row(row)),
+            )
+            .optional()?
+            .transpose()?;
+        fire.map(|fire| with_tasks(&tx, fire)).transpose()
+    }
+
+    /// Every fire of `project_root` recorded in `[since, now)`, oldest first.
+    pub fn fires_between(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<Vec<RoutineFire>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt = tx.prepare(
+            "SELECT * FROM routine_fires WHERE project_root = ?1 ORDER BY claimed_at, id",
+        )?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(fire_from_row(row)))?;
+        let mut fires = Vec::new();
+        for row in rows {
+            let fire = row??;
+            if since <= fire.claimed_at && fire.claimed_at < now {
+                fires.push(with_tasks(&tx, fire)?);
+            }
+        }
+        Ok(fires)
+    }
+
     // ----------------------------------------------------------------- notes
 
     /// Record what a program proposes about a project. A person decides later, in the
@@ -5620,6 +5926,117 @@ fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Insert `routine`'s row for `key`, or `None` where it has one, or where the routine was
+/// switched off or changed since it was read. One statement decides both, under the write
+/// lock, so a switch turned off before the claim commits is a fire that never happens.
+fn take_date(
+    conn: &mut Connection,
+    routine: &Routine,
+    key: &str,
+    outcome: FireOutcome,
+    reason: Option<&str>,
+    at: Timestamp,
+) -> Result<Option<String>> {
+    let id = mint_id("fire");
+    let tx = writing(conn)?;
+    let taken = tx.execute(
+        "INSERT INTO routine_fires
+            (id, routine_id, routine_name, project_root, fire_key, claimed_at, ended_at,
+             outcome, reason)
+         SELECT ?1, id, name, project_root, ?2, ?3, ?4, ?5, ?6 FROM routines
+          WHERE id = ?7 AND project_root = ?8 AND enabled = 1 AND config_json = ?9
+            AND active_since = ?10
+         ON CONFLICT (routine_id, fire_key) DO NOTHING",
+        params![
+            id,
+            key,
+            rfc3339(&at),
+            (outcome != FireOutcome::Claimed).then(|| rfc3339(&at)),
+            wire(outcome)?,
+            reason,
+            routine.id,
+            routine.project_root,
+            routine.config_json,
+            rfc3339(&routine.active_since),
+        ],
+    )?;
+    tx.commit()?;
+    Ok((taken == 1).then_some(id))
+}
+
+fn routine_row(conn: &Connection, project_root: &str, id: &str) -> Result<Option<Routine>> {
+    conn.query_row(
+        "SELECT * FROM routines WHERE id = ?1 AND project_root = ?2",
+        params![id, project_root],
+        |row| Ok(routine_from_row(row)),
+    )
+    .optional()?
+    .transpose()
+}
+
+/// A stored routine. A schedule that does not read, or says what no routine may, is carried
+/// as the reason and not as a failure, so the row can be listed and saved over.
+fn routine_from_row(row: &Row<'_>) -> Result<Routine> {
+    let id: String = row.get("id")?;
+    let ts = |column: &'static str| -> Result<Timestamp> {
+        parse_ts("routines", column, &id, &row.get::<_, String>(column)?)
+    };
+    let config_json: String = row.get("config_json")?;
+    Ok(Routine {
+        project_root: row.get("project_root")?,
+        name: row.get("name")?,
+        schedule: serde_json::from_str::<Schedule>(&config_json)
+            .map_err(|e| format!("This routine's schedule does not read, so it never fires: {e}."))
+            .and_then(|schedule| schedule.check().map(|()| schedule)),
+        config_json,
+        owner_name: row.get("owner_name")?,
+        owner_email: row.get("owner_email")?,
+        enabled: row.get("enabled")?,
+        active_since: ts("active_since")?,
+        created_at: ts("created_at")?,
+        updated_at: ts("updated_at")?,
+        id,
+    })
+}
+
+fn fire_from_row(row: &Row<'_>) -> Result<RoutineFire> {
+    let id: String = row.get("id")?;
+    Ok(RoutineFire {
+        routine_id: row.get("routine_id")?,
+        routine_name: row.get("routine_name")?,
+        fire_key: row.get("fire_key")?,
+        claimed_at: parse_ts(
+            "routine_fires",
+            "claimed_at",
+            &id,
+            &row.get::<_, String>("claimed_at")?,
+        )?,
+        ended_at: parse_ts_opt("routine_fires", "ended_at", &id, row.get("ended_at")?)?,
+        outcome: serde_json::from_value(row.get::<_, String>("outcome")?.into())?,
+        reason: row.get("reason")?,
+        left_over: row.get("left_over")?,
+        tasks: Vec::new(),
+        id,
+    })
+}
+
+fn with_tasks(conn: &Connection, mut fire: RoutineFire) -> Result<RoutineFire> {
+    let mut stmt = conn.prepare(
+        "SELECT task_id, outcome, reason, thread_id FROM routine_fire_tasks
+          WHERE fire_id = ?1 ORDER BY rowid",
+    )?;
+    let mut rows = stmt.query(params![fire.id])?;
+    while let Some(row) = rows.next()? {
+        fire.tasks.push(RoutineFireTask {
+            task_id: TaskId::from_external(row.get::<_, String>(0)?),
+            outcome: serde_json::from_value(row.get::<_, String>(1)?.into())?,
+            reason: row.get(2)?,
+            thread_id: row.get(3)?,
+        });
+    }
+    Ok(fire)
 }
 
 /// The transaction every board write runs in: immediate, so the write lock is held from the
@@ -13313,5 +13730,71 @@ mod route_tests {
             mode, "delete",
             "the CLI's open switched the board's journal"
         );
+    }
+
+    /// Spec 030, R3.2: a claim must outlive a power loss, and nothing else on the connection
+    /// may pay for it. That the disk obeys is SQLite's and the drive's to keep, not seen here.
+    #[test]
+    fn the_claim_leaves_the_board_connection_at_normal_after_it_commits_and_after_it_fails() {
+        let (_dir, store) = store();
+        let at = tervin_core::now();
+        let draft = RoutineDraft {
+            id: None,
+            name: "Nightly".into(),
+            at: "02:00".into(),
+            days: vec![crate::routines::Day::Mon],
+            profile_id: "p".into(),
+            enabled: true,
+        };
+        let routine = store
+            .save_routine("/p", &draft, (None, None), at)
+            .expect("saved");
+        let flushes = || {
+            let conn = store.conn.lock();
+            let read = |name: &str| -> i64 {
+                conn.pragma_query_value(None, name, |row| row.get(0))
+                    .expect("a pragma")
+            };
+            (
+                read("synchronous"),
+                read("fullfsync"),
+                read("checkpoint_fullfsync"),
+            )
+        };
+        assert_eq!(flushes(), (1, 0, 1), "NORMAL, and checkpoints flushed");
+        assert!(store
+            .claim_fire(&routine, "2026-11-16", at)
+            .expect("claimed")
+            .is_some());
+        assert_eq!(flushes(), (1, 0, 1));
+        store
+            .conn
+            .lock()
+            .execute_batch("DROP TABLE routine_fire_tasks; DROP TABLE routine_fires;")
+            .expect("dropped");
+        store
+            .claim_fire(&routine, "2026-11-17", at)
+            .expect_err("no table to claim in");
+        assert_eq!(flushes(), (1, 0, 1));
+        assert!(
+            store.conn.lock().is_autocommit(),
+            "a transaction was left open"
+        );
+    }
+
+    /// The order the claim rests on, which no test can watch a disk for.
+    #[test]
+    fn the_claim_is_made_with_both_flushes_on() {
+        let source = include_str!("store.rs");
+        let body = source
+            .split_once("pub fn claim_fire(")
+            .and_then(|(_, rest)| rest.split_once("pub fn record_missed("))
+            .expect("claim_fire")
+            .0;
+        let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("no {text}"));
+        assert!(at("\"synchronous\", \"FULL\"") < at("take_date("));
+        assert!(at("\"fullfsync\", \"ON\"") < at("take_date("));
+        assert!(at("take_date(") < at("\"fullfsync\", \"OFF\""));
+        assert!(at("take_date(") < at("\"synchronous\", \"NORMAL\""));
     }
 }

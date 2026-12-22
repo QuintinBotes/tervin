@@ -28,6 +28,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (15, "v15.sqlite3"),
     (16, "v16.sqlite3"),
     (17, "v17.sqlite3"),
+    (18, "v18.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -318,6 +319,21 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             },
             "{name}"
         );
+        // Step 18 adds the routines' tables empty; v18 holds one routine that fired once.
+        let routines = store.routines(PROJECT).unwrap();
+        if version >= 18 {
+            assert_eq!(routines.len(), 1, "{name}");
+            assert_eq!(routines[0].name, "Fixture routine", "{name}");
+            let fire = store.newest_fire(&routines[0].id).unwrap().unwrap();
+            assert_eq!(fire.fire_key, "2026-11-17", "{name}");
+            assert_eq!(
+                fire.tasks[0].reason.as_deref(),
+                Some("Fixture refusal"),
+                "{name}"
+            );
+        } else {
+            assert!(routines.is_empty(), "{name}");
+        }
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.
         assert_eq!(
             store.issue(&first).unwrap(),

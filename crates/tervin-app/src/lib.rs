@@ -71,6 +71,7 @@ pub mod recorder;
 pub mod review_git;
 pub mod reviewers;
 pub mod route_cli;
+pub mod routines;
 pub mod scf;
 pub mod settings_file;
 pub mod sidecar;
@@ -1343,6 +1344,9 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
             });
 
+            // After the project is known and the window is there: a fire's Threads are drawn in it.
+            routines::watch(Arc::clone(&ctl_state), handle.clone());
+
             config_watch::spawn(
                 watch_state,
                 config_watch::WatchedConfigs::new(
@@ -1585,6 +1589,8 @@ pub fn run() -> anyhow::Result<()> {
             work::role_save,
             work::board_rule_list,
             work::board_rule_save,
+            routines::routine_list,
+            routines::routine_save,
             work::role_delete,
             work::comment_list,
             work::comment_save,

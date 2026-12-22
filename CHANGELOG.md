@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Routines launch ready Tasks at a time you chose
+
+- **Settings, Advanced, Routines**: a name, a time, some days and an agent. While one is on and
+  Tervin is open, the project's Tasks that are ready for an agent are launched at that time, each
+  as its own Launch dialog would, at most ten a fire. A new one is saved switched off.
+- Only an agent whose permission requests Tervin holds can be chosen, which is the ACP agents
+  today and not Claude Code. A routine answers no request, merges nothing and gives no verdict.
+- A date Tervin was not there for is said to be missed and is not made up later. Usage counts what
+  each routine fired, launched, refused and missed.
+- The board's file moves to schema 18, with a copy of the older one kept beside it as before.
+
 ### Downloads are gone; Tervin is built from source
 
 - **The Homebrew cask and formula, the `curl` installer, the release and pages workflows

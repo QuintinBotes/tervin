@@ -6839,10 +6839,23 @@ export interface CycleTimes {
   unscoped: number;
 }
 
+/** What one routine came to in the window. `held` and `failed` count some of `launched`, read now. */
+export interface RoutineOutcomes {
+  routine_id: string;
+  name: string;
+  fired: number;
+  launched: number;
+  held: number;
+  refused: number;
+  failed: number;
+  missed: number;
+}
+
 export interface InsightsSeries {
   verdicts: InsightsMember<VerdictCounts>;
   gate_waits: InsightsMember<GateWaits>;
   cycle_times: InsightsMember<CycleTimes>;
+  routine_outcomes: InsightsMember<RoutineOutcomes[]>;
 }
 
 /**
@@ -7229,6 +7242,44 @@ export const boardRuleList = () => invoke<BoardRule[]>("board_rule_list");
  */
 export const boardRuleSave = (draft: BoardRuleDraft) =>
   invoke<BoardRule>("board_rule_save", { draft });
+
+export type RoutineDay = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** One routine as the host lists it (spec 030): Tasks that are ready, launched at a time on some days. */
+export interface RoutineRow {
+  id: string;
+  name: string;
+  /** Null where the stored one does not read, which `unreadable` says; such a routine never fires. */
+  schedule: { at: string; days: RoutineDay[]; profile_id: string } | null;
+  unreadable: string | null;
+  enabled: boolean;
+  /** Whose it is and what its newest date came to: the host's sentence. */
+  sub: string;
+}
+
+export interface RoutineList {
+  /** The project these are of, which a save sends back. */
+  project: string;
+  routines: RoutineRow[];
+  /** Every agent profile, with the sentence for why a routine may not launch it, or null. */
+  agents: { id: string; name: string; unmet: string | null }[];
+}
+
+/** What a person may say about a routine. The host owns the rest and refuses any other field. */
+export interface RoutineDraft {
+  id?: string;
+  name: string;
+  at: string;
+  days: RoutineDay[];
+  profileId: string;
+  enabled: boolean;
+}
+
+export const routineList = () => invoke<RoutineList>("routine_list");
+
+/** Create, change or turn a routine on or off. `routine_refused` carries the sentence to draw. */
+export const routineSave = (project: string, draft: RoutineDraft) =>
+  invoke<void>("routine_save", { project, draft });
 
 /**
  * Delete a Role, and be told what that actually cost.

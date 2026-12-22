@@ -1002,6 +1002,14 @@ const SITES: Site[] = [
     kind: "list",
     routes: [{ control: "Add rule" }],
   },
+  // Routines (spec 030): the same arrangement again, with `routines-unread` beside it.
+  {
+    file: "surfaces/settings/routines.tsx",
+    says: "No routines in this project",
+    testId: "routines-empty",
+    kind: "list",
+    routes: [{ control: "Add routine" }],
+  },
 
   // The Tasks surface had three sites here, its sequences list, its triggers column and
   // its background-work list, and they went with the surface in phase 2b. The background
@@ -1390,6 +1398,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/boardrules.tsx": { sites: true },
+  "surfaces/settings/routines.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
   "surfaces/settings/orbit.tsx": {
     sites: false,

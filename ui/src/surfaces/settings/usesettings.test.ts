@@ -131,6 +131,7 @@ describe("the section model", () => {
         "providers",
         "reviewers",
         "roles",
+        "routines",
         "shell",
         "sidecars",
         "terminals",

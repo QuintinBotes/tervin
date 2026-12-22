@@ -21,6 +21,7 @@ let board: (since: string) => Promise<unknown>;
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
   gate_waits: { ok: { requests: 5, answered: 4, open: 1, negative: 0, median_ms: 161_000, unreadable: 0, unscoped: 0 } },
+  routine_outcomes: { ok: [] },
   cycle_times: { ok: { done: 2, median_ms: 7_200_000, unstarted: 0, unreadable: 0, unscoped: 0 } },
 };
 

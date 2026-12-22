@@ -114,6 +114,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "roles", name: "Roles", line: t("settings.section.roles") },
     // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
     { id: "boardRules", name: "Board rules", line: t("settings.section.boardRules") },
+    { id: "routines", name: "Routines", line: t("settings.section.routines") },
     { id: "checks", name: "Checks", line: t("settings.section.checks") },
     // Spec 043 US2: the programs Review can hand a change set to, as `reviewers.toml` names them.
     { id: "reviewers", name: "Reviewers", line: t("settings.section.reviewers") },
@@ -472,6 +473,31 @@ export const ruleStatusChoices = (statuses: api.TaskStatus[]) =>
 /** What one board rule does, in a sentence. */
 export function boardRuleLine(rule: Pick<api.BoardRule, "when_status" | "move_to">): string {
   return `When a Task moves into ${RULE_STATUS[rule.when_status]}, move it to ${RULE_STATUS[rule.move_to]}.`;
+}
+
+/** The days a routine can list, in the week's order. */
+export const ROUTINE_DAYS: { id: api.RoutineDay; label: string }[] = [
+  { id: "mon", label: "Mon" },
+  { id: "tue", label: "Tue" },
+  { id: "wed", label: "Wed" },
+  { id: "thu", label: "Thu" },
+  { id: "fri", label: "Fri" },
+  { id: "sat", label: "Sat" },
+  { id: "sun", label: "Sun" },
+];
+
+/** What one routine does, in a sentence. A profile no longer in Settings is named by its id. */
+export function routineLine(
+  name: string,
+  schedule: NonNullable<api.RoutineRow["schedule"]>,
+  agents: api.RoutineList["agents"],
+): string {
+  return t("routines.line", {
+    name,
+    at: schedule.at,
+    days: ROUTINE_DAYS.filter((day) => schedule.days.includes(day.id)).map((day) => day.label).join(", "),
+    agent: agents.find((agent) => agent.id === schedule.profile_id)?.name ?? schedule.profile_id,
+  });
 }
 
 /** Beside the `read` switch, which is held on: the host refuses a Role without it. */
