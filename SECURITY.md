@@ -223,6 +223,16 @@ your data directory. Raw payloads are stored unredacted so an audit is faithful 
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 
+**Checkpoints are a second, unencrypted copy of an agent's working files.** Before each prompt to an
+agent with a worktree of its own, and after each command that finishes there, Tervin stores that
+worktree's tracked and untracked files, and its submodules', in a Git repository of Tervin's own under
+`checkpoints/` in your data directory. Files git ignores are left out, so **a secret in a file git
+does not ignore is copied there**, and it stays in the older checkpoints after you delete it from the
+worktree. The directory is readable only by you (`0700`), nothing in it has a remote and Tervin sends
+none of it anywhere, but any process running as you and any backup of your data directory can read
+it. The store goes when Tervin removes the worktree, and stays while the worktree is kept; deleting
+`checkpoints/<thread>.git` by hand removes it sooner. Tervin stops adding to one at 2 GiB.
+
 **A pane's recent output is stored unencrypted on this Mac.** While *Reopen last session* is on
 in Settings, which is the default, Tervin saves each pane's newest output, up to 2,000 lines and 256
 KiB, to `workspace.sqlite3` in your data directory: **every 30 seconds for a pane that printed

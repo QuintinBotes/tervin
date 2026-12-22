@@ -506,6 +506,7 @@ pub fn checkpoint_restore(
             "An agent is running in this copy of the repo. Stop it first, so nothing writes there while its files are put back.",
         ));
     }
+    crate::checkpoints::drop_waiting(thread.as_str());
     Ok(git.restore_checkpoint(&store, &checkout.path, sha)?)
 }
 

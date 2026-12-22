@@ -875,6 +875,28 @@ describe("Pane layouts in the real window (spec 051)", () => {
     claim(branch === task.branch, `the Task's shell is on ${branch}, not ${task.branch}`);
     claim((block.thread_id ?? null) === null, `the person's Block was counted as Thread ${block.thread_id}`);
     claim(title.includes(`T034 ${RUN}`), `the tab is called "${title}", not after the Task`);
+
+    // Spec 017 T022: a command that finished in the agent's copy of the repo leaves a
+    // checkpoint, its card names it, and Review lists it by the command.
+    const chip = await $(`article[aria-label^="${line}"] [data-testid="card-checkpoint"]`);
+    await chip.waitForDisplayed({ timeout: 30_000, timeoutMsg: "the command's card never named a checkpoint" });
+    const named = await chip.getText();
+    claim(/^cp_[0-9a-f]{7}$/.test(named), `the chip reads "${named}"`);
+    await chip.click();
+    const listed = () =>
+      browser.execute(
+        (command: string) =>
+          [...document.querySelectorAll('[data-testid="checkpoint-row"]')]
+            .map((row) => row.textContent ?? "")
+            .find((text) => text.includes(command)) ?? null,
+        line,
+      );
+    await browser.waitUntil(async () => (await listed()) !== null, {
+      timeout: 20_000,
+      timeoutMsg: "Review lists no checkpoint taken after the command",
+    });
+    claim((await listed())!.includes(named.slice(3)), `Review's row does not name ${named}`);
+    await pressHandled("surface.terminal");
   });
 
   it("a_committed_layout_opens_after_its_review_and_runs_nothing_it_names", async () => {

@@ -1750,7 +1750,7 @@ verdict's cleanup, archive and a failed Task launch all reach it, and
 `no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine` fails on a
 `remove_worktree` call anywhere else in `tervin-app/src`. A refusal from git keeps the checkout.
 
-### A checkpoint is taken before each prompt, and kept where the project never sees it (spec 017)
+### A checkpoint is taken before each prompt and after each command, and kept where the project never sees it (spec 017)
 
 Before a prompt reaches an agent working in a worktree of its own (`thread_send`, a launch with
 a first prompt, a Task's launch, a handoff packet, a Send back note), `tervin-app/src/checkpoints.rs` records the worktree's files
@@ -1758,9 +1758,10 @@ through `git-service/src/checkpoint.rs`, so the person can put them back as they
 turn. The store is a bare repository at `<data_dir>/checkpoints/<thread>.git`, one per Thread,
 with no alternates: three rounds of review in 2026-11 found that refs, objects or an index written
 into the project reach a mirror push, a configured hook or filter, or a branch through a symbolic
-ref, so nothing is. The only `git` run in the project is a contained `ls-files`, which decides
-what a checkpoint holds: every file git tracks or lists as untracked there, ignored files
-excepted. The store's own `git` reads no global or system configuration or attributes file and
+ref, so nothing is. The only `git` run in the project is contained and reads: `ls-files`, which decides
+what a checkpoint holds (every file git tracks or lists as untracked there, ignored files
+excepted, and the same of each submodule, asked of its own git), and `rev-parse` for the tree of
+`HEAD`. A repository only cloned inside the worktree is left alone. The store's own `git` reads no global or system configuration or attributes file and
 takes its attributes from the empty tree, so no filter, hook or line-ending rule runs or changes a
 byte. The checkpoints directory is owner-only, and a store holding anything `git init --bare` did
 not write (a `commondir`, alternates, an attributes file, a hook, another configuration key) is
@@ -1771,13 +1772,32 @@ the project's own directory, and while an agent process runs for the Thread or s
 mid-turn: Claude takes a prompt mid-answer and reports no turn, so a running process is the
 test. A per-Thread gate is held from a prompt's checkpoint until the prompt is with the agent, and
 by a restore from that test until its last write. The restore first takes a checkpoint of the
-worktree as it is, refuses when a path it would write is an ignored file (one no checkpoint
+worktree as it is, leaves a submodule alone when the chosen checkpoint holds nothing of it,
+refuses when a path it would write is an ignored file (one no checkpoint
 holds), then `git read-tree -m -u` moves the files from that checkpoint to the chosen one: git
 writes only inside the worktree and never through a link, refuses before writing when a file
 changed after that checkpoint, and leaves commits alone. So the person's own uncommitted work
 there is the checkpoint the restore answers with, also when it fails partway, and restoring it is
-the undo. A checkpoint that could not be taken is said beside the prompt, which still goes. The
-store goes with the worktree, in `remove_thread_worktree`, and a kept worktree keeps it.
+the undo. A checkpoint that could not be taken is said beside the prompt, which still goes, or as a
+notice (`checkpoint://refused`) where the prompt came from a Task's launch, a handoff or a Send
+back. The store goes with the worktree, in `remove_thread_worktree`, which tells every window
+(`checkpoint://forgotten`), and a kept worktree keeps it.
+
+**After a command** that finishes in such a worktree, an agent's or a person's in a pane opened
+there, `checkpoints::after_block` queues one more, after `block://finished` and on its own thread.
+One worker per Thread waits for the gate and takes one checkpoint for every command that finished
+meanwhile; a restore empties the queue under the gate, because the files those commands left are
+gone once it has written. What names the command's checkpoint is a ref in the same store,
+`refs/tervin/blocks/<new|same>/<clean|dirty>/<block>`, so no database holds it. `clean` is written only when
+the checkpoint's tree is `HEAD`'s own id; anything else says nothing. The window hears
+`block://checkpoint` and draws a chip on the command's card, and History's Runs lists a Thread's
+through `checkpoint_blocks`. **It is the worktree just after the command, never what the command
+changed**: an edit made in the same moment is in it, and every sentence is worded for that. No chip
+is drawn while a command runs, because nothing exists to name yet and the checkpoint can still be refused.
+
+**A store stops growing at 2 GiB** (`git_service::STORE_BYTES`). The size of what a checkpoint would add is
+counted before anything is written, and one that would pass it is refused with the largest file's name.
+The checkpoint a restore takes first is exempt: refusing that one would refuse the restore, or lose the files.
 
 ### Review's git sections, and which checkouts they touch (spec 013)
 

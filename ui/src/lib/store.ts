@@ -157,6 +157,9 @@ export type BoardView = "tasks" | "specs" | "scf";
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
+/** The most checkpoints a window remembers, oldest dropped first: the pane's own card ceiling. */
+const MAX_CHECKPOINTS = 2_000;
+
 /** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
 export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints";
 
@@ -2661,6 +2664,8 @@ interface WorkspaceState {
    * terminal text into React state, which is the one thing this store exists not to do.
    */
   blockDiagnostics: Record<string, BlockDiagnostics>;
+  /** Each command's checkpoint, or why it has none, as this window heard it (spec 017). */
+  blockCheckpoints: Record<string, api.BlockCheckpoint>;
   /**
    * Commands still running, keyed by Block id.
    *
@@ -3425,6 +3430,9 @@ interface WorkspaceActions {
   runShown: () => void;
   /** Show Review on one of its views, on one checkout and file where they are named. */
   showReview: (view: ReviewView, at?: ReviewAt) => void;
+  noteCheckpoint: (checkpoint: api.BlockCheckpoint) => void;
+  /** A Thread's copy of the repo was removed, and its checkpoints with it. */
+  dropCheckpoints: (threadId: string) => void;
   /**
    * Show the Graph surface on one of its views: the Terminal's preview opens it on the
    * agents rather than wherever it was left.
@@ -5626,6 +5634,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   blocks: [],
   blockFilter: { limit: 200 },
   blockDiagnostics: {},
+  blockCheckpoints: {},
   runningBlocks: {},
   finishedBlocks: {},
   clipboardRequests: [],
@@ -5775,6 +5784,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     get().showHistory("commands");
     set({ historyQuery: block.command, historyBlockId: block.id });
   },
+
+  noteCheckpoint: (checkpoint) =>
+    set((s) => ({
+      blockCheckpoints: Object.fromEntries(
+        [...Object.entries(s.blockCheckpoints), [checkpoint.block_id, checkpoint] as const].slice(-MAX_CHECKPOINTS),
+      ),
+    })),
+
+  dropCheckpoints: (threadId) =>
+    set((s) => ({
+      blockCheckpoints: Object.fromEntries(
+        Object.entries(s.blockCheckpoints).filter(([, checkpoint]) => checkpoint.thread_id !== threadId),
+      ),
+    })),
 
   showReview: (reviewView, reviewAt = { root: null, path: null }) => {
     get().setSurface("review");

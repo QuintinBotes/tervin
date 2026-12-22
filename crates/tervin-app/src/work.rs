@@ -3356,7 +3356,7 @@ pub async fn decide_verdict(
                 )
                 .await;
                 if let Some(said) = said {
-                    tracing::warn!("{said}");
+                    crate::checkpoints::refused(&said);
                 }
                 let delivered = session
                     .send_input(note.clone().unwrap_or_default(), Vec::new())
@@ -9487,8 +9487,7 @@ pub async fn launch_prepared(
                         branch: prepared.view.branch.clone(),
                     },
                 );
-                // Held until the agent has started, so no restore runs between the two. The
-                // launch answers with the Task, which has no place for a notice.
+                // Held until the agent has started, so no restore runs between the two.
                 let _gate = bridge
                     .block_on(crate::checkpoints::held(config.thread_id.as_str()).lock_owned());
                 if let Some(refused) = crate::checkpoints::before_prompt(
@@ -9498,7 +9497,7 @@ pub async fn launch_prepared(
                     config.thread_id.as_str(),
                     config.prompt.as_deref().unwrap_or_default(),
                 ) {
-                    tracing::warn!("{refused}");
+                    crate::checkpoints::refused(&refused);
                 }
                 let chosen = (
                     config.model.clone(),

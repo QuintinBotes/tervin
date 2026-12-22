@@ -3058,6 +3058,8 @@ export const STRINGS = {
   // command says what the card's body is, or what it is not.
   "card.feed": "Finished commands",
   "card.copy": "Copy output",
+  "card.checkpoint.title":
+    "Checkpoint {sha}, taken just after this command finished: this copy of the repo as it was then. Opens it in Review, where it can be restored.",
   "card.copied": "Copied the output of {command}",
   "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
   "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
