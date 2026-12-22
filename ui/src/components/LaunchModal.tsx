@@ -378,8 +378,6 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
     </DialogHeader>
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
-    {/* A handoff starts from a branch of this machine's own, and fetches nothing. */}
-    {purpose !== "handoff" && <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>}
     {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
     {problem && !launching && <div><Button variant="outline" onClick={() => { shown.current = null; setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
     {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>
@@ -434,7 +432,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
                 {preview.roles.map((entry) => {
                   const selected = entry.id === roleId;
                   return <ToggleGroupItem key={entry.id} value={entry.id} aria-label={entry.name} aria-describedby={`${tileNote}-${entry.id}`} data-slot="role-tile"
-                    className="h-11 min-w-[120px] flex-1 justify-start gap-2 border px-2"
+                    className="h-11 min-w-[120px] flex-1 justify-start gap-2 border border-border px-2"
                     style={entry.colour ? {
                       backgroundColor: `color-mix(in srgb, ${entry.colour} ${selected ? 14 : 8}%, transparent)`,
                       borderColor: selected ? `color-mix(in srgb, ${entry.colour} 60%, transparent)` : undefined,
