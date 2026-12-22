@@ -130,6 +130,9 @@ describe("a program taking the grid, and what the workspace says about it", () =
     await grid(paneId, CLAIMS_THE_GRID, true);
 
     expect(note()).toBe("less CHANGELOG.md owns the grid: not recording");
+    // The note is set in capitals, and a command in capitals is a different command.
+    const own = [...document.querySelectorAll('[data-testid="recording-note"] .normal-case')];
+    expect(own.map((el) => el.textContent)).toEqual(["less CHANGELOG.md"]);
     expect(document.querySelector('[data-testid="alt-screen-command"]')?.textContent).toBe(
       "less CHANGELOG.md",
     );

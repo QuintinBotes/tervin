@@ -18,7 +18,9 @@ describe("ligatureRanges", () => {
 
 describe("setGridLigatures", () => {
   it("registers_one_joiner_when_on_and_removes_it_when_off", () => {
+    const element = { style: { fontVariantLigatures: "" } };
     const term = {
+      element,
       registerCharacterJoiner: vi.fn(() => 7),
       deregisterCharacterJoiner: vi.fn(),
     } as unknown as Terminal;
@@ -27,10 +29,13 @@ describe("setGridLigatures", () => {
     setGridLigatures(term, true);
     expect(term.registerCharacterJoiner).toHaveBeenCalledTimes(1);
     expect(term.registerCharacterJoiner).toHaveBeenCalledWith(ligatureRanges);
+    expect(element.style.fontVariantLigatures).toBe("");
 
     setGridLigatures(term, false);
     setGridLigatures(term, false);
     expect(term.deregisterCharacterJoiner).toHaveBeenCalledTimes(1);
     expect(term.deregisterCharacterJoiner).toHaveBeenCalledWith(7);
+    // The DOM renderer draws runs of text, which the font joins with no joiner registered.
+    expect(element.style.fontVariantLigatures).toBe("none");
   });
 });

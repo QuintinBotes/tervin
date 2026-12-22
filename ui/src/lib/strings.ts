@@ -120,6 +120,8 @@ export const STRINGS = {
   "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
   "launch.handoff.title": "Hand off this Task",
+  "launch.handoff.lanes":
+    "One agent takes the Task over. With two or more, each works in its own worktree from the same packet, and you pick one in Review.",
   "checks.title": "Checks, per the stack",
   "checks.run": "Run Ponytail",
   "checks.asking": "Asking Claude for its plugins",
@@ -257,7 +259,8 @@ export const STRINGS = {
   "orbit.criterion": "{text} · orbit: {status}, {n, plural, one {# artifact} other {# artifacts}}",
   "orbit.own": "Orbit added {n, plural, one {# criterion} other {# criteria}} of its own",
   "orbit.range": "Changes by range {range}",
-  "orbit.cut": "Approve and merge cuts branch {branch} at Orbit's candidate {candidate}, squashes it into {target} and deletes that branch.",
+  "orbit.cut": "Approve and merge cuts branch {branch} at Orbit's candidate {candidate}, squashes it into {target} and deletes that branch. Where another approval waits, or {target} has moved on, it waits in the merge queue in a checkout of its own.",
+  "orbit.cut.delivered": "Orbit left the same files on branch {branch}. That branch is Orbit's and is kept.",
   "orbit.cut.kept": "The Task's earlier worktree {path} is not what is merged, and is kept.",
   "orbit.cut.done": "Merged Orbit's candidate {candidate} as one squashed commit; branch {branch} was deleted.",
   "orbit.report.loading": "Waiting for Orbit's report of this run",
@@ -1870,7 +1873,7 @@ export const STRINGS = {
   "review.empty.worktree":
     "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
   "review.empty.project":
-    "No agent's own copy of the repo has any either. Each copy with changes is listed here as a change set of its own. Tervin never commits on your behalf.",
+    "No copy of the repo listed here has any either. A Task's copy is not in this list: it is shown once the Task is in review and chosen above. Tervin never commits on your behalf.",
 
   // Accept stages a file's changes, or one hunk's, and Reject discards them from the working
   // tree. A hunk is named by its digest, never its index (#156).
@@ -3206,6 +3209,8 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.stopped.candidate":
+    "Merge next tries it again. Approve and merge in the verdict starts again from Orbit's candidate, and these checks run again.",
   "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",

@@ -991,6 +991,7 @@ impl ClaudeCodeRuntime {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
                 };
+                let ended = finished.is_none();
                 let status = match finished {
                     Some(status) => status,
                     None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
@@ -1006,7 +1007,13 @@ impl ClaudeCodeRuntime {
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
-                shared.publish(|n| n.disconnected(&detail));
+                shared.publish(|n| {
+                    if ended {
+                        n.ended(&detail)
+                    } else {
+                        n.disconnected(&detail)
+                    }
+                });
             });
         }
 

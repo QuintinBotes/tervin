@@ -161,7 +161,8 @@ its own `tasks.md`:
   (answer on stdin, recorded once after exit 0). US2 (`feat-decisions-032c`, 2026-12-22): a spec-kit marker
   is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
   into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 waits on a launch with
-  no Task; Utopia and Stint are not wanted. The rest is carried by
+  no Task; Utopia and Stint are not wanted. The Decided section is built to decision 3's recommendation, which the
+  owner has not confirmed. The rest is carried by
   `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
@@ -934,5 +935,17 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       launch. Nobody has looked. open.
 - [ ] 048: the redrawn menu-bar mark has not been seen in a real menu bar. open.
 - [ ] 048: the dialogs and strips of T102 have been rendered in the `pnpm screens` harness only: the close
-      question and the lost-supervisor strip. The paste, open-path, scrollback, alternate-screen and
-      clipboard ones have been rendered nowhere. open.
+      question and the lost-supervisor strip. The multi-line paste and alternate-screen ones were seen
+      in the real window on 2026-12-22; the open-path, scrollback and clipboard ones nowhere. open.
+
+## What the real window showed and was not fixed (2026-12-22)
+
+- [x] A launched Claude Code Thread's `can_use_tool` request was held by the host and the window was not told: it
+      said "Nothing is waiting on you" until some other event made it read again. The arbiter now tells the window
+      of every request it holds, once it is listed (`specs/fix-held-tells-window/plan.md`).
+- [ ] After a restart a Task in review cannot be read, "outside the open project", and Approve and merge is still
+      offered: `worktree_roots` is filled only by the process that cut the worktree. open.
+- [ ] 010: Trace draws a call held at a gate as running, and flags it as open for minutes, while it waits on you.
+      open.
+- [ ] 048: a launched Thread's request carries no pane, so the approval card in a pane cannot appear. open.
+- [ ] 048: hint mode cannot label a link inside a finished command's card. open.

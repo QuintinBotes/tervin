@@ -41,6 +41,8 @@ const joiners = new WeakMap<Terminal, number>();
 
 /** Join or stop joining ligature sequences in `term`, so a change shows without a reopen. */
 export function setGridLigatures(term: Terminal, on: boolean): void {
+  // The fallback renderer draws a run of cells as text, so there the font joins them unasked.
+  if (term.element) term.element.style.fontVariantLigatures = on ? "" : "none";
   const id = joiners.get(term);
   if (on && id === undefined) {
     joiners.set(term, term.registerCharacterJoiner(ligatureRanges));

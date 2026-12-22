@@ -241,7 +241,8 @@ impl Fixture {
             .iter()
             .map(|lane| (lane.preview.worktree.clone(), lane.letter.clone()))
             .collect();
-        let (_held, reserved) = arena::reserve(&self.board, &self.git, prepared)?;
+        let (_held, reserved) =
+            arena::reserve(&self.board, &self.git, &Default::default(), prepared)?;
         arena::launch_lanes(
             &self.board,
             &self.serial,
@@ -696,7 +697,7 @@ async fn a_picked_lane_that_waits_in_the_merge_queue_is_named_there() {
     git(&f.root(), &["commit", "-m", "main moved"]);
     let waits = f.decide(&picked, Verdict::Approve, None).await.unwrap();
     assert_eq!(waits.status, TaskStatus::InReview);
-    let queue = work::merge_queue::list_queue(&f.board, &f.git, &f.root()).unwrap();
+    let queue = work::merge_queue::list_queue(&f.board, &f.git, &f.root(), f.dir.path()).unwrap();
     assert_eq!(queue.rows[0].lane.as_deref(), Some("B"));
 }
 

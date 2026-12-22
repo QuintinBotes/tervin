@@ -30,6 +30,9 @@ pub struct Seen {
     pub busy: HashSet<ThreadId>,
     /// What each Thread this window holds runs, by the name the runtime calls itself.
     pub runtimes: HashMap<ThreadId, String>,
+    /// The checkouts Orbit's candidates wait for their merge in, by Task. No Thread has them, and
+    /// a conflict in one is settled here like any other.
+    pub merging: Vec<(tervin_core::TaskId, PathBuf)>,
 }
 
 impl Seen {
@@ -55,6 +58,7 @@ impl Seen {
             live,
             busy,
             runtimes,
+            merging: crate::orbit::merge_paths(&tervin_core::paths::data_dir().join("orbit")),
         }
     }
 }
@@ -164,6 +168,25 @@ fn survey(
             unread.push(Unread {
                 checkout: found,
                 why: "Git does not read it as a copy of this project's repo.".into(),
+            });
+        }
+    }
+    for (id, path) in &seen.merging {
+        let Some(task) = tasks.iter().find(|task| task.id == *id) else {
+            continue;
+        };
+        if git.is_checkout_of(path, &repo) {
+            out.push(Checkout {
+                root: Some(path.display().to_string()),
+                task_key: Some(task.key.clone()),
+                task_id: Some(task.id.to_string()),
+                role_name: None,
+                thread_id: None,
+                runtime_name: None,
+                live: false,
+                path: path.clone(),
+                ended: task.status.is_terminal(),
+                busy: false,
             });
         }
     }

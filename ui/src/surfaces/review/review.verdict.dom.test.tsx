@@ -396,7 +396,7 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
     { reason: "The check is flaky on CI only", tree_hash: "abc123" }));
 });
 
-const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1", into: "release" };
+const CUT = { candidate: "2".repeat(40), base: "1".repeat(40), branch: "task/TERV-1", into: "release", delivered: null };
 
 it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_back_the_merge_shown", async () => {
   vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
@@ -415,6 +415,15 @@ it("approve_on_orbits_work_names_the_branch_it_cuts_and_sends_back_the_merge_sho
   fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
   await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined,
     undefined, undefined, undefined, CUT));
+});
+
+it("a_branch_orbit_left_is_named_as_orbits_and_as_kept", async () => {
+  vi.spyOn(api, "orbitRuns").mockResolvedValue([orbitRun()]);
+  vi.spyOn(api, "orbitReport").mockResolvedValue({ ...orbitReport(), cut: { ...CUT, delivered: "orbit/cache" } });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent)
+    .toContain("on branch orbit/cache. That branch is Orbit's and is kept."));
 });
 
 const changed = (path: string, line: string, over: Partial<api.FileDiff> = {}): api.FileDiff => ({

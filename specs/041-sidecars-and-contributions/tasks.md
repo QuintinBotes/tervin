@@ -88,7 +88,7 @@ T012 here builds the sidecar origin 040 T033 defaults to.
 
 - [ ] T029 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
 - [ ] T030 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T004 and T006, `ipc.registered.test.ts` for T007 and T014, `man_and_completions.rs` for the two verbs, `empty.dom.test.tsx` for the new components).
-- [ ] T031 Real window: a cloned project with a sidecar that sends a `status` and a `form`; nothing starts before consent; after consent and with external control on, the status is drawn with the sidecar's name, the form is answered and `read-form` returns it; a `git pull` changing the file stops it. Write what was and was not seen.
+- [x] T031 [SEEN: the e2e build in its own window on a locked screen, 2026-12-22, scratch profile, screenshots read. Nothing started before consent; then the status with the sidecar's name, the form answered and `read-form` returning it, and a changed file stopping it.] Real window: a cloned project with a sidecar that sends a `status` and a `form`; nothing starts before consent; after consent and with external control on, the status is drawn with the sidecar's name, the form is answered and `read-form` returns it; a `git pull` changing the file stops it. Write what was and was not seen.
 
 ---
 

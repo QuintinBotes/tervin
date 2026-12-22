@@ -337,7 +337,7 @@ export function CommandCard({
     >
       <div
         data-slot="command-card-header"
-        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5"
+        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 last:border-b-transparent"
       >
         {command === null ? (
           <span className="min-w-0 flex-1 overflow-hidden font-sans text-ellipsis whitespace-nowrap text-xs text-terminal-muted">{title}</span>

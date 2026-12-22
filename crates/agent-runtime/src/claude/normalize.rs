@@ -2022,6 +2022,17 @@ impl Normalizer {
         )]
     }
 
+    /// Record that Tervin ended the process, by a person's press or on its way out. Never
+    /// `disconnected`: "unexpectedly" over somebody's own End Thread is false.
+    pub fn ended(&mut self, detail: &str) -> Vec<TervinEvent> {
+        let mut events = self.disconnected(detail);
+        if let Some(event) = events.last_mut() {
+            self.state = ThreadState::Interrupted;
+            event.summary = "Ended from Tervin".to_string();
+        }
+        events
+    }
+
     /// A permission decision Tervin itself made, when the runtime asked.
     pub fn tervin_decision(
         &mut self,
@@ -4491,6 +4502,15 @@ mod tests {
         let events = n.disconnected("process exited with status 1");
         assert_eq!(n.state(), ThreadState::Disconnected);
         assert_eq!(kinds(&events), vec!["thread.failed"]);
+    }
+
+    #[test]
+    fn a_thread_tervin_ended_is_not_said_to_have_ended_unexpectedly() {
+        let mut n = normalizer();
+        let events = n.ended("process exited with status 0");
+        assert_eq!(n.state(), ThreadState::Interrupted);
+        assert_eq!(kinds(&events), vec!["thread.failed"]);
+        assert_eq!(events[0].summary, "Ended from Tervin");
     }
 
     #[test]

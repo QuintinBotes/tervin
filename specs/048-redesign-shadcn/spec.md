@@ -2,7 +2,7 @@
 
 **Feature Branch**: `048-redesign-shadcn`
 **Created**: 2026-11-14 (written against `b7f5fe6` on `wave-0-land-what-exists`, with 122 uncommitted paths in the tree)
-**Status**: Draft. Nothing is built. Plan and tasks are beside this file and wait for the owner's OK, which the brief asks for before any code.
+**Status**: Built, and seen in the real window on a locked screen. See "State on 2026-12-22" for what is owed.
 **Input**: Owner, 2026-11-14: `specs/048-redesign-shadcn/design/PROMPT.md` and the design pack beside it (`tervin-theme.css`, `tervin-logo.svg`, `tervin-icon-1024.png`, twelve screens in `screens/` as PNG and HTML). "A window where the terminal is the main thing and everything else is one step away. Replace the custom dark glass theme with shadcn/ui."
 
 ## Context
@@ -270,3 +270,19 @@ Each has the default the plan builds on. Items 1 to 4 came with the commission; 
 16. **The menu-bar mark** is drawn in Rust (`crates/tervin-app/src/macos.rs:1246`) and is the old mark. **Default: left alone.**
 17. **Specs with no task, and a plan awaiting approval.** **Default: Board gains a "Specs" view opened from the palette and from a card's link; a plan awaiting approval is a waiting item of kind "plan".**
 18. **Accept and Reject.** **Default: Accept file stages every hunk of the file and Reject file reverts them (`git_apply_hunks`); per-hunk actions stay in the diff; the task verdict keeps its own bar.**
+
+## State on 2026-12-22
+
+US1 to US11's screens are built and the old design system is gone. Every screen in the pack was put beside the
+real app at the pack's size in both themes; `seen.md`, "The real window, on a locked screen", has a line for each.
+
+**Less than the stories say:**
+
+- A command's card is made when it ends; a running one is drawn in the grid (Option A, 049 Q6). So there are no
+  nested steps, and a fold shows ten lines.
+- An approval from a launched Thread is a modal sheet and never the card in a pane: its request names no pane.
+- An agent started outside Tervin has no row of its own on Agents.
+
+**Not observed:** VoiceOver on any screen, reduced motion, dragging the window by the sidebar's head, macOS
+changing its appearance under the System theme, the Dock icon and the built `.app`, the quick terminal, the
+approval card in a pane with Return, ⌘↵ and ⌘., a profile from before the redesign, and any real agent.
