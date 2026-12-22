@@ -1892,6 +1892,18 @@ rather than as a second opinion.
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
 
+### A worktree is readable again after a restart, on Tervin's own record
+
+`AppState::worktrees` is what lets a question reach a checkout outside the project, and a process
+starts with it empty. `commands::held_worktrees`, which the window asks before it reads any
+checkout, takes back what an earlier Tervin cut: a worktree git lists for the open project's
+repository, at `<worktrees_dir>/<thread-id>`, whose exact path Tervin recorded for that Thread or
+for the Task that holds it, and which git still says is a checkout of that repository. The record is
+what admits it, never the place or the name, because an agent can make both.
+`crates/tervin-app/tests/restored_worktrees.rs` holds each refusal. Where a Task's change still
+cannot be read, Review does not offer Approve and says why
+(`approve_is_not_offered_for_work_review_could_not_read_and_says_why`).
+
 ### One function removes a Thread's worktree
 
 `work::remove_thread_worktree` is the one place a Thread's checkout is removed: the check that no

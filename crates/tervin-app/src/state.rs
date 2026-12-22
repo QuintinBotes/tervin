@@ -1206,7 +1206,8 @@ pub struct AppState {
     ///
     /// An entry outlives its Thread when the worktree does. A Thread that stops with
     /// uncommitted work keeps its checkout, and the reason it was kept — there is
-    /// work in there — is also the reason Review must still be able to look at it.
+    /// work in there — is also the reason Review must still be able to look at it. After a
+    /// restart `commands::held_worktrees` takes it back, on Tervin's own record of it (#851).
     pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     /// The worktree of a Thread still being launched, for the rules alone: an ACP agent can ask
     /// while answering `session/new`, before [`Self::worktrees`] holds it (#625). Confinement
@@ -4695,8 +4696,8 @@ impl TervinArbiter {
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
-            }
                 request.call_id = Some(call.to_string());
+            }
             if reports {
                 self.holds.note_reports(&request.id);
             }

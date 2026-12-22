@@ -3218,6 +3218,8 @@ export const STRINGS = {
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
   "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
+  "verdict.approve.reading": "Reading this Task's change",
+  "verdict.approve.unread": "This Task's change could not be read here, so there is nothing to approve yet. {why}",
   "verdict.gate.observed":
     "Gate was observed, not approved. Tervin saw something this Task's agent did and could not stop it.",
   "diagnostics.daemon": "Daemon",
@@ -3443,9 +3445,9 @@ export const STRINGS = {
   "graph.gate.observed": "observed",
   "graph.gate.open": "decision open",
   "graph.gate.unanswered": "no verdict recorded",
+  "graph.tool.held": "waiting on you",
   "graph.inspector.action": "Action",
   "graph.inspector.verdict": "Verdict",
-  "graph.tool.held": "waiting on you",
   "graph.inspector.authority": "Decided by",
   "graph.inspector.answered": "Answered in",
   "graph.inspector.deadline": "Deadline",
