@@ -7149,6 +7149,7 @@ pub(crate) async fn launch_thread(
         thread,
         started.placement,
         started.launched,
+        None,
         announce,
         false,
     )
@@ -7639,6 +7640,7 @@ pub(crate) async fn register_launched_thread(
     mut thread: tervin_core::thread::Thread,
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
+    task_hold: Option<crate::work::TaskHold>,
     announce: bool,
     resumed: bool,
 ) -> Result<ThreadStartResponse> {
@@ -7686,6 +7688,7 @@ pub(crate) async fn register_launched_thread(
             runtime_id: profile.runtime_id.clone(),
             identity: identity.clone(),
             placement: placement.clone(),
+            task_hold,
         },
     );
 
@@ -7940,6 +7943,8 @@ pub struct ResumedThread {
     pub profile: AgentProfile,
     pub placement: ThreadPlacement,
     pub launched: agent_runtime::runtime::LaunchedSession,
+    /// Its Task's, where it has one, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Resume a Thread Tervin launched before it restarted, on the person's press.
@@ -7965,6 +7970,7 @@ pub async fn thread_resume(
         resumed.thread,
         resumed.placement,
         resumed.launched,
+        resumed.task_hold,
         true,
         true,
     )
@@ -8000,6 +8006,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         config,
         resume_id,
         hold,
+        task_hold,
     } = prepared;
     let held = hold.is_some();
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
@@ -8040,6 +8047,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         profile: resolved.profile,
         placement,
         launched,
+        task_hold,
     })
 }
 
@@ -8097,6 +8105,7 @@ struct PreparedResume {
     config: LaunchConfig,
     resume_id: String,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// Every check a resume makes before anything starts, each refusal a sentence a person can
@@ -8198,6 +8207,12 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
 
     let placement = resume_placement(&state.git, &thread, &launch)?;
 
+    // Before the Task is read, so another Tervin neither runs it nor deletes it in between.
+    let task_hold = launch
+        .task_id
+        .as_ref()
+        .map(|task| crate::work::hold_task(&state.work, task))
+        .transpose()?;
     // A Task's Thread only while its Task still names it (055 review I6): a Send back or an
     // archive that let it go is not undone by a resume.
     let mut lane = false;
@@ -8274,6 +8289,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         config,
         resume_id,
         hold,
+        task_hold,
     })
 }
 

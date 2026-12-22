@@ -224,6 +224,7 @@ impl Workspace {
                     path: std::path::PathBuf::from(&self.cwd),
                     reason: "fixture".into(),
                 },
+                task_hold: None,
             },
         );
         thread.id

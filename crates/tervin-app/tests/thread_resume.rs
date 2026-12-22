@@ -384,6 +384,7 @@ async fn a_thread_already_running_is_not_started_twice() {
             runtime_id: "fixture-acp".into(),
             identity: first.thread.agent.clone(),
             placement: first.placement.clone(),
+            task_hold: None,
         },
     );
     let refusal = refused(world.resume(&id).await);
@@ -477,6 +478,27 @@ async fn a_task_thread_is_resumed_held_to_its_tasks_token_limit() {
         None,
         "held before the resume"
     );
+    // While another process holds the Task, as the Tervin running its agent does (#786).
+    let mut board = world.state.work.path().unwrap().canonicalize().unwrap();
+    board.as_mut_os_string().push(".task-locks");
+    std::fs::create_dir_all(&board).unwrap();
+    let mut other = std::process::Command::new(PYTHON)
+        .args([
+            "-c",
+            "import fcntl,sys\nf=open(sys.argv[1],'a')\nfcntl.flock(f,fcntl.LOCK_EX)\n\
+             print('held',flush=True)\nsys.stdin.read()",
+        ])
+        .arg(board.join(task.id.as_str()))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut held = [0; 4];
+    std::io::Read::read_exact(other.stdout.as_mut().unwrap(), &mut held).unwrap();
+    let refusal = refused(world.resume(&id).await);
+    drop(other.stdin.take());
+    other.wait().unwrap();
+    assert_eq!(refusal.code, "agent_elsewhere", "{}", refusal.message);
 
     let resumed = world.resume(&id).await.expect("the resume was refused");
     let reached = world

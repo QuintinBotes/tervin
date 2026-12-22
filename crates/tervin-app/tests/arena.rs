@@ -36,11 +36,20 @@ for line in sys.stdin:
   result={'stopReason':'end_turn'}
  else: result={}
  if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
-while True: time.sleep(1)
+while 'PEER_LEAVES' not in os.environ: time.sleep(1)
 "#;
 
+/// Where a fixture lives, removed with it unless another process made it.
+struct Dir(PathBuf, #[allow(dead_code)] Option<tempfile::TempDir>);
+
+impl Dir {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 struct Fixture {
-    dir: tempfile::TempDir,
+    dir: Dir,
     python: PathBuf,
     board: Arc<Store>,
     ledger: block_engine::Store,
@@ -90,6 +99,23 @@ fn lanes(n: usize) -> Vec<LaneDraft> {
 impl Fixture {
     /// `None` where Git or Python is not installed.
     fn new() -> Option<Self> {
+        let made = tempfile::tempdir().unwrap();
+        let root = made.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let dir = Dir(made.path().to_path_buf(), Some(made));
+        Self::on(dir, |dir| {
+            git(&root, &["init", "-b", "main"]);
+            git(&root, &["config", "user.name", "Fixture"]);
+            git(&root, &["config", "user.email", "fixture@localhost"]);
+            git(&root, &["config", "commit.gpgsign", "false"]);
+            std::fs::write(root.join("source"), "base\n").unwrap();
+            git(&root, &["add", "source"]);
+            git(&root, &["commit", "-m", "base"]);
+            std::fs::write(dir.join("peer.py"), PEER).unwrap();
+        })
+    }
+    /// The board and project at `dir`, after `make` where this process makes them.
+    fn on(dir: Dir, make: impl FnOnce(&Path)) -> Option<Self> {
         if !git_service::GitService::new().is_available() {
             return None;
         }
@@ -100,17 +126,7 @@ impl Fixture {
             .output()
             .ok()?;
         let python = PathBuf::from(String::from_utf8(said.stdout).ok()?.trim());
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("project");
-        std::fs::create_dir(&root).unwrap();
-        git(&root, &["init", "-b", "main"]);
-        git(&root, &["config", "user.name", "Fixture"]);
-        git(&root, &["config", "user.email", "fixture@localhost"]);
-        git(&root, &["config", "commit.gpgsign", "false"]);
-        std::fs::write(root.join("source"), "base\n").unwrap();
-        git(&root, &["add", "source"]);
-        git(&root, &["commit", "-m", "base"]);
-        std::fs::write(dir.path().join("peer.py"), PEER).unwrap();
+        make(dir.path());
         let board = Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap());
         let containers = tervin_app::containers::Reaper::new(
             dir.path().join("records"),
@@ -181,6 +197,13 @@ impl Fixture {
         before: impl FnMut(),
     ) -> Result<PreparedArena, CommandError> {
         let before = std::cell::RefCell::new(before);
+        arena::preview_arena(&self.board, draft, |lane| {
+            (before.borrow_mut())();
+            self.prepare(lane)
+        })
+    }
+    /// One launch's own preview.
+    fn prepare(&self, draft: &work::LaunchDraft) -> Result<work::PreparedLaunch, CommandError> {
         let profiles: Vec<AgentProfile> = [("fixture", "/bin/sh"), ("absent", "/nowhere/agent")]
             .iter()
             .map(|(id, binary)| {
@@ -191,22 +214,19 @@ impl Fixture {
             })
             .collect();
         let offered = HashMap::from([("fixture".into(), options())]);
-        arena::preview_arena(&self.board, draft, |lane| {
-            (before.borrow_mut())();
-            work::preview_launch(
-                &self.board,
-                &self.git,
-                &self.root(),
-                &self.dir.path().join("trees"),
-                &profiles,
-                &offered,
-                lane,
-                &work::LaunchIsolation {
-                    defaults: self.saved.clone(),
-                    ..Default::default()
-                },
-            )
-        })
+        work::preview_launch(
+            &self.board,
+            &self.git,
+            &self.root(),
+            &self.dir.path().join("trees"),
+            &profiles,
+            &offered,
+            draft,
+            &work::LaunchIsolation {
+                defaults: self.saved.clone(),
+                ..Default::default()
+            },
+        )
     }
     /// Launch as the command does, with `exits` naming the lanes whose agent leaves before it
     /// answers. A started lane is held as `register_launched_thread` holds it.
@@ -285,6 +305,7 @@ impl Fixture {
                     path: attempt.worktree.path,
                     reason: "fixture".into(),
                 },
+                task_hold: Some(attempt.task_hold),
             },
         );
         Ok(())
@@ -966,4 +987,145 @@ async fn review_counts_what_a_lane_changed_outside_the_open_project() {
         arena::outside(&f.git, &inner, &["inner/kept".into(), "source".into()]),
         1
     );
+}
+
+const OWNER_DIR: &str = "TERVIN_TEST_TASK_OWNER";
+
+/// The other Tervin: launches one Task's agent and an arena's three, says which Tasks they are,
+/// and holds them. A line on its input stops the first agent and one lane; its end stops all.
+async fn own_two_tasks(dir: PathBuf) {
+    let f = Fixture::on(Dir(dir, None), |_| {}).expect("git and python");
+    let single = f.task();
+    let draft = work::LaunchDraft {
+        task_id: single.id.to_string(),
+        profile_id: Some("fixture".into()),
+        model: Some("m".into()),
+        ..Default::default()
+    };
+    let prepared = f.prepare(&draft).unwrap();
+    f.start(&prepared, false).unwrap();
+    let raced = f.in_review().await;
+    let say = |name: &str, what: &str| {
+        let whole = f.dir.path().join("saying");
+        std::fs::write(&whole, what).unwrap();
+        std::fs::rename(whole, f.dir.path().join(name)).unwrap();
+    };
+    say("owned", &format!("{} {}", single.id, raced.id));
+    let mut line = String::new();
+    if tokio::task::block_in_place(|| std::io::stdin().read_line(&mut line)).unwrap() == 0 {
+        return;
+    }
+    let lane = f.arena(&raced).lanes[2].thread_id.clone();
+    for thread in [f.row(&single).thread_id.unwrap(), lane] {
+        work::stop_before_retirement(f.host(), &thread)
+            .await
+            .unwrap();
+    }
+    say("stopped", "");
+    let _ = tokio::task::block_in_place(|| std::io::stdin().read_line(&mut line));
+}
+
+/// Killed with its test, so a failed one leaves no process behind.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// #786, against a second process that really runs the agents.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired_until_it_ends() {
+    if let Some(dir) = std::env::var_os(OWNER_DIR) {
+        return own_two_tasks(dir.into()).await;
+    }
+    let Some(f) = Fixture::new() else { return };
+    let mut owner = Killed(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired_until_it_ends",
+                "--nocapture",
+            ])
+            .env(OWNER_DIR, f.dir.path())
+            // Its agents leave when their pipe closes, so killing it strands none of them.
+            .env("PEER_LEAVES", "1")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let said = |owner: &mut Killed, name: &str| {
+        // Six git checkouts and four interpreters on a loaded machine.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        loop {
+            if let Ok(what) = std::fs::read_to_string(f.dir.path().join(name)) {
+                return what;
+            }
+            assert!(owner.0.try_wait().unwrap().is_none(), "the owner left");
+            assert!(std::time::Instant::now() < until, "no `{name}` in 90s");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let ids = said(&mut owner, "owned");
+    let (single, raced) = ids.split_once(' ').unwrap();
+    let task = |id: &str| f.board.task(&TaskId::from_external(id)).unwrap();
+    let (single, raced) = (task(single).unwrap(), task(raced).unwrap());
+    let records = f.dir.path().join("records");
+    let delete =
+        |t: &Task| work::delete_task(&f.board, &f.project(), &t.id, &HashSet::new(), &records);
+    let elsewhere = |e: CommandError| {
+        assert_eq!(e.code, "agent_elsewhere", "{}", e.message);
+        assert!(e.message.contains("Another Tervin"), "{}", e.message);
+    };
+
+    // Alive.
+    elsewhere(delete(&single).unwrap_err());
+    elsewhere(delete(&raced).unwrap_err());
+    let raced = f.pick(&raced, "a").await.unwrap();
+    for (verdict, note) in [
+        (Verdict::Approve, None),
+        (Verdict::Reject, Some("no")),
+        (Verdict::SendBack, Some("again")),
+    ] {
+        elsewhere(f.decide(&raced, verdict, note).await.unwrap_err());
+    }
+    f.move_to(&single, TaskStatus::Cancelled);
+    elsewhere(
+        work::archive_with_cleanup(f.host(), &single.id)
+            .await
+            .err()
+            .unwrap(),
+    );
+    assert!(f.row(&single).archived_at.is_none());
+    assert!(Path::new(single.worktree.as_ref().unwrap()).exists());
+    assert!(f.board.verdicts(&raced.id).unwrap().is_empty());
+    assert!(f.arena(&raced).lanes.iter().all(there));
+    assert_eq!(git(&f.root(), &["rev-list", "--count", "main"]), "1");
+
+    // Still alive, with the first Task's agent stopped and two of the arena's three running.
+    use std::io::Write;
+    owner
+        .0
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"stop\n")
+        .unwrap();
+    said(&mut owner, "stopped");
+    work::archive_with_cleanup(f.host(), &single.id)
+        .await
+        .unwrap();
+    assert!(!Path::new(single.worktree.as_ref().unwrap()).exists());
+    delete(&single).unwrap();
+    elsewhere(delete(&raced).unwrap_err());
+
+    // Killed, with nothing of its own done on the way out.
+    owner.0.kill().unwrap();
+    owner.0.wait().unwrap();
+    f.decide(&raced, Verdict::Approve, None).await.unwrap();
+    assert!(!Path::new(raced.worktree.as_ref().unwrap()).exists());
+    delete(&raced).unwrap();
+    assert!(f.board.task(&raced.id).unwrap().is_none());
 }

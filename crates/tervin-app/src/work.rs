@@ -463,6 +463,86 @@ pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     }
 }
 
+/// Every Task this process holds, by lock file, with how many holds are on it.
+static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::fs::File, usize)>> =
+    parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+/// This process's hold on a Task: while one exists no other Tervin on the same board can launch,
+/// delete, or give a verdict on it (#786). The kernel ends it with the process, however that dies.
+///
+/// `None` for a board in memory, which no other process can open.
+pub struct TaskHold(Option<PathBuf>);
+
+impl Drop for TaskHold {
+    fn drop(&mut self) {
+        let Some(path) = &self.0 else { return };
+        let mut holds = TASK_HOLDS.lock();
+        let Some((file, count)) = holds.get_mut(path) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            // Said rather than left to the close: a child between its fork and its exec still
+            // has the file open.
+            let _ = file.unlock();
+            holds.remove(path);
+        }
+    }
+}
+
+/// Hold `task` for this process, or refuse because another Tervin does. A process never refuses
+/// itself, so what a window may do to its own agents is decided where it always was.
+///
+/// The lock file is never unlinked, for [`SpecOperation`]'s reason.
+pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(board) = board.path() else {
+        return Ok(TaskHold(None));
+    };
+    let failed = |e: std::io::Error| {
+        CommandError::new(
+            "task_lock",
+            format!("Whether another Tervin runs this Task's agent could not be checked: {e}"),
+        )
+    };
+    let mut dir = board.canonicalize().map_err(failed)?.into_os_string();
+    dir.push(".task-locks");
+    let path = PathBuf::from(dir).join(task.as_str());
+    let mut holds = TASK_HOLDS.lock();
+    if let Some((_, count)) = holds.get_mut(&path) {
+        *count += 1;
+        return Ok(TaskHold(Some(path)));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&path)
+        .map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(CommandError::new(
+                "agent_elsewhere",
+                "Another Tervin on this Mac holds this Task: it is running the Task's agent, or \
+                 changing the Task now. Stop the agent there or quit that Tervin, then try again.",
+            ));
+        }
+        // Only a file system with no flock goes on without one, as a file write does (#463).
+        Err(std::fs::TryLockError::Error(e))
+            if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {}
+        Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+    }
+    holds.insert(path.clone(), (file, 1));
+    Ok(TaskHold(Some(path)))
+}
+
 /// One Spec, as a row in the list.
 ///
 /// Every count here is a count of something read from the file rather than of
@@ -3272,6 +3352,10 @@ pub async fn decide_verdict(
     } else {
         false
     };
+    // Before anything is stopped or removed, and until the answer is given. An Approve recorded on
+    // an open pull request has returned above: it touches neither.
+    let (board, held) = (host.board.clone(), task.id.clone());
+    let _held = blocking(move || hold_task(&board, &held)).await?;
     let live = live_thread(&host, &task);
     let thread_live = live
         .as_ref()
@@ -3807,6 +3891,12 @@ pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<
             "A verdict is pending. Answer it in the Review verdict bar before archiving this Task.",
         ));
     }
+    // Only where a checkout may go: any other archive leaves an agent all it had.
+    let _held = if task.status == TaskStatus::Cancelled || host.board.arena(&task.id)?.is_some() {
+        Some(hold_task(&host.board, &task.id)?)
+    } else {
+        None
+    };
     let live = task
         .thread_id
         .as_ref()
@@ -5758,9 +5848,8 @@ pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCar
 ///
 /// **Refused while an agent is working on it**, which is the accepted default's own
 /// sentence. `live` is the set of Threads this window is running, so what the refusal
-/// rests on is an observation rather than a guess; a Thread under a daemon that this
-/// window never started is not in it, and the honest reading of a permitted delete is
-/// "no Thread this window is running has this Task", not "no agent anywhere is".
+/// rests on is an observation rather than a guess. A Thread another Tervin runs is not in
+/// it, and [`hold_task`] refuses that one.
 ///
 /// Nothing outside the database is removed either way. A worktree the Task launched is on
 /// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed.
@@ -5771,6 +5860,8 @@ pub fn delete_task(
     live: &HashSet<ThreadId>,
     records: &Path,
 ) -> Result<()> {
+    let _held = hold_task(board, &task_row(board, project, id)?.id)?;
+    // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
     crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
@@ -8172,6 +8263,8 @@ pub struct LaunchAttempt<T> {
     pub launched: T,
     /// A process did start. Keep it registered even if persistence then failed.
     pub problem: Option<String>,
+    /// Kept with the registered Thread, for as long as it is registered.
+    pub task_hold: TaskHold,
 }
 
 /// Fetch, and refuse a base that is no longer the commit the preview showed.
@@ -8364,6 +8457,8 @@ pub fn attempt_launch<T>(
         )
     })
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
+    // Before the claim: a Task another Tervin sees claimed is one it already cannot hold.
+    let task_hold = hold_task(board, &prepared.task.id)?;
     if prepared.lane.is_some() {
         // The arena reserved every lane together, against the row the preview read.
         board.arena_lane_may_start(&prepared.thread_id)?;
@@ -8741,7 +8836,7 @@ pub fn attempt_launch<T>(
                 permission: role.permission,
                 tools: Some(role.tools.clone()),
             });
-            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, task_hold, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
@@ -9457,7 +9552,15 @@ pub async fn launch_prepared(
         });
     }
     let registration = crate::commands::register_launched_thread(
-        &state, &app, profile, thread, placement, launched, true, false,
+        &state,
+        &app,
+        profile,
+        thread,
+        placement,
+        launched,
+        Some(attempt.task_hold),
+        true,
+        false,
     )
     .await;
     if let Some(problem) = problem {
