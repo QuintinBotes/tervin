@@ -258,7 +258,8 @@ export async function holdTheKeyboard(): Promise<void> {
   } catch (error) {
     throw new Error(
       `the test window does not have the keyboard and could not be brought to the front. ` +
-        `In front before: ${before}; now: ${inFront()}. Leave the machine alone while this runs.`,
+        `In front before: ${before}; now: ${inFront()}. Leave the machine alone while this runs, ` +
+        `and unlocked: "loginwindow" is a locked screen.`,
       { cause: error },
     );
   }
