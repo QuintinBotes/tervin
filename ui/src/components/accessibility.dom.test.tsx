@@ -415,8 +415,9 @@ describe("what a screen reader can reach in the workspace", () => {
     // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
     // The surface's own title, which is the heading the rotor lands on for the agents, and
-    // since spec 048 one heading per group the design draws, each with its count.
-    expect(headings()).toContain("Agents");
+    // since spec 048 one heading per group the design draws, each with its count. Waited for,
+    // because the surface is lazy and draws nothing until its chunk has arrived.
+    await waitFor(() => expect(headings()).toContain("Agents"));
     // Two: the waiting Thread and the request no Thread is behind, as the sidebar's slot
     // counts them.
     expect(headings()).toContain("Waiting on you2");
