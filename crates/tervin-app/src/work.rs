@@ -3651,7 +3651,7 @@ pub async fn decide_verdict(
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
     let runtime_id = match &cut {
-        Some(_) => "orbit".into(),
+        Some(_) => merge_queue::ORBIT.into(),
         None => live
             .as_ref()
             .map(|(_, runtime)| runtime.clone())
@@ -3660,15 +3660,15 @@ pub async fn decide_verdict(
     // Held until this returns: the squash below is inside it.
     let mut onto = None;
     let mut _merging = None;
-    if cut.is_some() {
-        let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
-        _merging = blocking(move || merge_queue::alone(&board, &git, &root)).await?;
-    } else if verdict == Verdict::Approve && !merged_on_github {
-        match merge_queue::admit(&host, &task, note.as_deref(), &runtime_id, head).await? {
+    if verdict == Verdict::Approve && !merged_on_github {
+        let note = note.as_deref();
+        match merge_queue::admit(&host, &task, note, &runtime_id, head, cut.as_ref()).await? {
             merge_queue::Admitted::Queued => return Ok(task),
             merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),
         }
     }
+    let (rows, whose) = (host.board.clone(), task.clone());
+    let queued = blocking(move || merge_queue::row_of(&rows, &whose)).await?;
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
@@ -3692,6 +3692,24 @@ pub async fn decide_verdict(
     // Whatever the answer: an approval whose own cleanup failed is still recorded.
     arena::retire_losers(&host, &task.id).await;
     let decided = decided?;
+    let released = match verdict {
+        Verdict::Approve => Ok(()),
+        Verdict::SendBack | Verdict::Reject => {
+            let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+            let (orbit, records) = (host.orbit.clone(), host.containers.dir.clone());
+            let id = task.id.clone();
+            blocking(move || {
+                merge_queue::release(&board, &git, &orbit, &records, &root, &id, queued.as_ref())
+                    .map_err(|e| {
+                        CommandError::new(
+                            "verdict_cleanup",
+                            format!("The verdict is recorded. {e}"),
+                        )
+                    })
+            })
+            .await
+        }
+    };
     if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
             Verdict::SendBack if thread_live => {
@@ -3748,7 +3766,8 @@ pub async fn decide_verdict(
             Verdict::SendBack | Verdict::Reject | Verdict::Approve => {}
         }
     }
-    Ok(decided)
+    // Last, so a note that was to be delivered was.
+    released.map(|()| decided)
 }
 
 /// A Task's Thread and the id of its runtime, where one is registered.
@@ -10410,6 +10429,7 @@ mod tests {
             base,
             branch: "task/x".into(),
             into: "main".into(),
+            delivered: None,
         };
         let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit", None);
         // Another branch with the same merge base, then `main` itself moved back.

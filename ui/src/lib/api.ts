@@ -7011,6 +7011,8 @@ export interface OrbitCut {
   base: string;
   branch: string;
   into: string;
+  /** The branch Orbit left the same files on. It is Orbit's and is kept. */
+  delivered: string | null;
 }
 
 export interface OrbitReportView {

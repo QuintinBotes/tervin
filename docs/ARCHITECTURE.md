@@ -484,13 +484,22 @@ would do with the second (T031): the branch `task/<key>`, with the run's id adde
 branch it is merged into. The press sends all of that back and the host refuses anything else
 (`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
 where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
-own ref keeps the candidate. Whose work is in Review is read from the board's moves: it is the last
+own ref keeps the candidate. Where another approval waits or the target has moved past the candidate
+it is a row in the merge queue like any other (T029), and the branch is cut in a worktree of its own,
+`orbit/merges/<task id>.<candidate>` under Tervin's data directory, whose name is the only record of
+whose it is and what was approved. The step reads the Task with that checkout in place of its own,
+and Review lists it under Conflicts. A step goes on only for the candidate `orbit::cut` still names.
+Send back and Reject remove the worktree, without force, and the branch, and keep and name one that
+holds a commit neither Orbit nor the queue made. A project's checks run there as no Thread's work:
+Rules is asked, and a person's yes to one is for once and its line cannot be edited. Whose work is in Review is read from the board's moves: it is the last
 run's unless somebody else took the Task up again after that run's child began. A worktree an
 earlier attempt left is then neither merged nor removed. Approve is refused with the reason
 (`orbit_candidate_unmerged`) when no report was read or the run's record cannot be, when Git does
 not hold the candidate, when its base is not where it meets the current branch (a squash would
-bring commits Review did not show), when both branch names are taken, or when Orbit delivered a
-branch of its own; and `orbit_verify_refuses` asks for another verify when the failing one is of
+bring commits Review did not show), when both branch names are taken, or when the branch
+Orbit's report names is not in this repository, holds other files than the candidate or has a pull
+request. A branch it names that holds the same files is Orbit's: Tervin's own is merged and that one
+is kept; and `orbit_verify_refuses` asks for another verify when the failing one is of
 another tree than the candidate's. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside

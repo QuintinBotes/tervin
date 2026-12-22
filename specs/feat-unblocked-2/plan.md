@@ -16,3 +16,36 @@ confirmed it. Changes what a window command answers, so protected. No schema ste
 - The window draws one section, "decided on <slug>", with no control, and no section where there is no
   decision. A decided question leaves the questions list, so it is drawn once.
 - Reading is all it does. `orbit` is not run: the rows are the board's own.
+
+## 2. An Orbit candidate through the merge queue (018 T029)
+
+Changes what an Approve merges and where a check runs, so protected. **No schema step.** `OrbitCut` gains
+one field, `delivered`.
+
+**The checkout to rebase in.** An Approve of a candidate that is not first, or that the target has moved
+past, is queued like any other. The press then cuts `cut.branch` at the candidate in a worktree of its
+own, `<data>/orbit/merges/<task id>.<candidate>`. The name is the record: which Task it is for and which
+commit was approved are read from where git lists the worktree, so nothing else has to be kept in step
+with it and a process that ends in between leaves nothing unnamed. `Task.worktree` is not written, since
+an earlier attempt's checkout can be there and is neither merged nor removed.
+
+- The first in line with nothing ahead and the target where it was still squashes at once, as before.
+- A step reads the Task with that checkout in place of its own, and everything after is the queue's own
+  path: the breaker, review-voice, the rebase, the checks, the fast-forward, the cleanup.
+- `stands` asks `orbit::cut` again and goes on only for the same candidate, then `verified_this` and
+  `approval` again.
+- What Tervin deletes is that worktree, without force, and that branch. Send back and Reject remove both
+  where the branch is at a commit the queue made or the candidate. Anything else is kept and named.
+- Review's Conflicts lists the checkout, or a conflict in it could not be settled.
+
+**The checks of a Task with no Thread.** `gates::pass_now` takes the checkout from the step. Rules is
+asked as for any check, with no Thread on the request, and the request can be answered once and not
+edited: an edited line would be approved and not be what runs. While it waits, "still this Task's work"
+is that the Task is in Review and in the queue. A Task that has a worktree and lost its Thread is checked
+the same way, where before it was refused.
+
+**A report that names a branch.** Orbit's delivery commit is another commit of the same files, and a
+local mode's branch is at the candidate. So the branch has to be in this repository and hold the
+candidate's files, and then the candidate is what is merged, from Tervin's own branch. Orbit's branch is
+never moved or deleted, and Review says it is kept. Refused with the reason: a branch that is not here, one
+that holds other files, and a run whose branch has a pull request, which is where it is merged.

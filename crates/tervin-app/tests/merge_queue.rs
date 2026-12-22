@@ -856,20 +856,20 @@ async fn a_send_back_withdraws_the_check_a_person_was_asked_about_and_ends_the_s
 }
 
 #[tokio::test]
-async fn a_task_with_no_thread_says_its_checks_cannot_run_and_approve_still_merges_it() {
+async fn a_task_with_no_thread_has_its_checks_run_in_its_worktree() {
     let Some(f) = Fixture::new() else { return };
     let mut second = f.waiting().await;
     second.thread_id = None;
     f.board.update_task(&second).unwrap();
-    second = f.board.task(&second.id).unwrap().unwrap();
-    f.check_with("sh -c 'exit 0'");
+    let main = f.git.head_commit(&f.root());
+    f.check_with("sh -c 'exit 3'");
     let ended = f.next().await;
-    assert!(
-        !ended.merged && ended.said.contains("no Thread"),
-        "{}",
-        ended.said
-    );
-    assert_eq!(f.approve(&second).await, TaskStatus::Done);
+    assert!(!ended.merged && ended.said.contains("exit 3"), "{ended:?}");
+    assert_eq!(f.git.head_commit(&f.root()), main);
+    // Both the one ahead of it and its own change, which only the rebased branch holds.
+    f.check_with("sh -c 'grep -q ONE source && grep -q SEVEN source'");
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
     assert!(f.source().contains("SEVEN"));
 }
 
