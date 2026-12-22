@@ -1792,6 +1792,12 @@ fn partner_host(
     let root = state.project_root();
     let project = root.clone();
     let previewing = state.clone();
+    // Only the sheet and the launch run the wrapper; a stop or a poll starts no login shell.
+    let (env, partners_from) = if stack {
+        crate::stack::partner_env()
+    } else {
+        (crate::stack::child_env(), String::new())
+    };
     Arc::new(crate::partner::Host {
         stack: if stack {
             crate::stack::install_path()
@@ -1801,7 +1807,8 @@ fn partner_host(
         board: state.work.clone(),
         store: state.store.clone(),
         root,
-        env: crate::stack::child_env(),
+        env,
+        partners_from,
         permit: Arc::new(move |line| {
             if project != state.project_root() {
                 return Err(CommandError::new(
@@ -1905,11 +1912,15 @@ pub async fn stack_status(state: State<'_, Arc<AppState>>) -> Result<crate::stac
     let root = state.project_root();
     blocking(move || {
         let stack = crate::stack::install_path();
-        let env = crate::stack::child_env();
+        // A login shell is started only where there is a wrapper to run under its value.
+        let (env, partners_from) = match &stack {
+            Ok(_) => crate::stack::partner_env(),
+            Err(_) => (crate::stack::child_env(), String::new()),
+        };
         Ok(crate::stack::status_at(
             stack.as_deref().map_err(String::as_str),
             &root,
-            &env,
+            (&env, partners_from),
             &tervin_core::binaries::locate_without_probe,
         ))
     })

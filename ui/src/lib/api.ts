@@ -3655,6 +3655,8 @@ export interface PartnerSheet {
   sends_to: string;
   sends: string[];
   allowed_by: PartnerCheckLine;
+  /** Where the `STACK_PARTNERS` that line was printed under came from, in a sentence. */
+  partners_from: string;
   confirm: boolean;
   refusal: string | null;
   ledger: string;
@@ -3747,6 +3749,8 @@ export interface StackStatus {
   graph: { lines: string[]; note: string | null };
   tools: StackToolRow[];
   partners: PartnerCheckLine[];
+  /** Where the `STACK_PARTNERS` those lines were printed under came from, in a sentence. */
+  partners_from: string;
   /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
   observed: [string, string][];
 }

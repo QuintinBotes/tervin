@@ -169,7 +169,6 @@ export const STRINGS = {
   "settings.stack.partial": "configured and allowed, not yet observed from Tervin",
   "settings.stack.observedOn": "has been observed working from Tervin, on {day}",
   "settings.stack.muse": "Muse answers have not been observed from Tervin against a live Muse; stack-partner parses its final answer generically.",
-  "settings.stack.env": "STACK_PARTNERS is read from Tervin's environment; a value exported only in your login shell is not seen yet.",
   "settings.stack.notListed": "stack-partner is part of the stack plugin, which no host lists",
   "board.view.scf": "SCF",
   "scf.read.board": "Board",

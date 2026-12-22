@@ -85,6 +85,7 @@ impl Fixture {
             store: Arc::new(block_engine::Store::open_in_memory().unwrap()),
             root,
             env: child_env(dir.path(), &bin, partners),
+            partners_from: "STACK_PARTNERS is read from your login shell.".into(),
             permit: Arc::new({
                 let asked = asked.clone();
                 move |command: &str| {
@@ -1026,4 +1027,74 @@ fn a_task_that_took_a_checkout_while_the_partner_ran_keeps_it() {
     );
     let task = f.host.board.task(&f.task).unwrap().unwrap();
     assert_eq!(task.branch.as_deref(), Some("tervin/own"));
+}
+
+/// Spec 026 T026: the wrapper's findings through spec 043's reader, onto the Task's own rows.
+#[test]
+fn a_partner_reviews_findings_are_kept_on_the_task_each_a_candidate() {
+    let findings = r#"{"findings":[{"severity":"high","file":"source.txt","line":1,"failing_case":"an empty list returns 1","evidence":"line 1 reads xs[0]"}]}"#;
+    for own_checkout in [true, false] {
+        let Some(f) = Fixture::new(
+            Some("codex"),
+            false,
+            Behaviour {
+                last_json: Some(findings.into()),
+                ..Behaviour::default()
+            },
+        ) else {
+            return;
+        };
+        f.something_to_review();
+        if own_checkout {
+            let root = f.host.root.display().to_string();
+            let at = tervin_core::now();
+            f.host
+                .board
+                .set_task_checkout(&f.task, "feature", &root, at)
+                .unwrap();
+        }
+        runtime().block_on(f.launch(f.review())).unwrap();
+        if !own_checkout {
+            // The answer is still drawn, and why nothing was kept is said beside it.
+            wait_for_the_partner(&f);
+            let view = settled(&f);
+            let said = view.sentence.unwrap();
+            assert!(said.contains("not kept on the Task"), "{said}");
+            assert!(matches!(
+                view.answer,
+                Some(partner::PartnerAnswer::Findings(_))
+            ));
+            assert!(f.host.board.findings(&f.task).unwrap().is_empty());
+            continue;
+        }
+        let view = f.finished();
+        let kept = f.host.board.findings(&f.task).unwrap();
+        assert_eq!(kept.len(), 1, "{view:?}");
+        assert_eq!(kept[0].reviewer, "stack-partner:codex");
+        assert_eq!(kept[0].run_id, view.slug);
+        assert_eq!(kept[0].state, tervin_work::FindingState::Candidate);
+        assert_eq!(kept[0].judged_by, None);
+        let finding = &kept[0].finding;
+        assert_eq!((finding.path.as_str(), finding.line), ("source.txt", 1));
+        assert_eq!(finding.text, "an empty list returns 1");
+        assert_eq!(
+            finding.failing_case.as_deref(),
+            Some("an empty list returns 1")
+        );
+        assert_eq!(finding.severity.as_deref(), Some("high"));
+        assert_eq!(finding.evidence.as_deref(), Some("line 1 reads xs[0]"));
+    }
+}
+
+/// The run's view once it has ended, whether or not everything it left could be kept.
+fn settled(f: &Fixture) -> partner::RunView {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let view = partner::view(&f.host, &f.task).unwrap();
+        if !view.running {
+            return view;
+        }
+        assert!(std::time::Instant::now() < until, "{view:?}");
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
 }

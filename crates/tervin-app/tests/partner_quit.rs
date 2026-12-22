@@ -59,6 +59,7 @@ fn quitting_tervin_stops_a_running_partner_and_seals_its_run() {
         store: Arc::new(block_engine::Store::open_in_memory().unwrap()),
         root,
         env: child_env(dir.path(), &bin, Some("codex")),
+        partners_from: "STACK_PARTNERS is read from your login shell.".into(),
         permit: Arc::new(|_: &str| Ok(Gate::EnforcedAllow)),
         preview: Arc::new(|_: &str| None),
         changed: Arc::new(|| {}),

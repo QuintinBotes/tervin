@@ -46,6 +46,7 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;

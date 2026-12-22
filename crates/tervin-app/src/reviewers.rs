@@ -642,15 +642,30 @@ pub async fn reviewer_run(
     .await
 }
 
-/// The findings kept on the Task holding a checkout. The project is read here, never sent.
+/// The findings kept on the Task holding a checkout. The project is read here, never sent. A
+/// candidate whose failing case a Block has since seen fail is verified by that Block first.
 #[tauri::command]
 pub async fn finding_list(
     state: tauri::State<'_, Arc<crate::state::AppState>>,
     worktree: String,
 ) -> Result<Option<TaskFindings>> {
     let board = state.work.clone();
+    let blocks = state.store.clone();
     let project = crate::work::project_key(&state.project_root());
-    crate::commands::blocking(move || list_findings(&board, &project, &worktree)).await
+    crate::commands::blocking(move || {
+        let mut found = list_findings(&board, &project, &worktree)?;
+        if let Some(found) = &mut found {
+            let tree = Path::new(&worktree);
+            // The findings are the person's to read whether or not a Block could be asked about.
+            if let Err(e) =
+                crate::lane_findings::join_blocks(&board, &blocks, tree, &mut found.findings)
+            {
+                tracing::warn!("the Block join on a Task's findings failed: {}", e.message);
+            }
+        }
+        Ok(found)
+    })
+    .await
 }
 
 /// The person's Verify or Drop on one of those findings.

@@ -402,7 +402,7 @@ fn seen(
 }
 
 /// Whether `dir` is in the checkout at `root` and in none nested below it.
-fn in_checkout(dir: &Path, root: &Path) -> bool {
+pub(crate) fn in_checkout(dir: &Path, root: &Path) -> bool {
     dir.is_dir()
         && dir.starts_with(root)
         && dir

@@ -18,8 +18,11 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tervin_core::{binaries::run_briefly_for_status, now, RunId, TaskId, Timestamp};
+use tervin_work::findings::{read_findings, FindingsRead};
+use tervin_work::{FindingState, KeptFinding};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
+use crate::lane_findings::PARTNER_PREFIX;
 use crate::orbit::Permit;
 use crate::work::task_row;
 
@@ -71,6 +74,8 @@ pub struct Host {
     pub store: Arc<block_engine::Store>,
     pub root: PathBuf,
     pub env: Vec<(OsString, OsString)>,
+    /// Where `env`'s `STACK_PARTNERS` came from, in a sentence.
+    pub partners_from: String,
     pub permit: Permit,
     /// The reason Tervin Rules would deny a line, asked with nothing held or recorded, so a
     /// denied launch never draws a sheet the press could only be refused from.
@@ -93,6 +98,8 @@ pub struct Sheet {
     pub sends_to: String,
     pub sends: Vec<String>,
     pub allowed_by: CheckLine,
+    /// Where the `STACK_PARTNERS` that line was printed under came from.
+    pub partners_from: String,
     pub confirm: bool,
     pub refusal: Option<String>,
     pub ledger: String,
@@ -907,6 +914,7 @@ fn prepare(
         confirm: refusal.is_none() && allowed_by.prefix == "ok",
         refusal,
         allowed_by,
+        partners_from: host.partners_from.clone(),
         branch,
         slug,
         argv,
@@ -1158,6 +1166,65 @@ impl Entry {
         }
     }
 
+    /// A finished review's findings, on the Task it was asked about, every one a candidate
+    /// (spec 043 US2). Only while that Task still holds the checkout the partner read.
+    fn keep_findings(&self, host: &Host, task: &TaskId) -> Result<(), String> {
+        let (Some(0), Some(PartnerAnswer::Findings(answer))) = (self.view.exit, &self.view.answer)
+        else {
+            return Ok(());
+        };
+        if answer.findings.is_empty() {
+            return Ok(());
+        }
+        let checkout = self.checkout.display().to_string();
+        let holds = host
+            .board
+            .task(task)
+            .map_err(|e| format!("The board could not keep these findings: {e}"))?
+            .is_some_and(|task| task.worktree.as_deref() == Some(checkout.as_str()));
+        if !holds {
+            return Err(format!(
+                "These findings are not kept on the Task: it does not hold {checkout}, which the \
+                 partner read."
+            ));
+        }
+        let bytes = serde_json::to_vec(answer).map_err(|e| e.to_string())?;
+        let (findings, not_drawn) = match read_findings(&bytes) {
+            FindingsRead::Findings {
+                findings,
+                not_drawn,
+                ..
+            } => (findings, not_drawn),
+            FindingsRead::Raw { reason, .. } => {
+                return Err(format!("These findings are not kept on the Task: {reason}"))
+            }
+        };
+        let created_at = now();
+        let kept: Vec<_> = findings
+            .into_iter()
+            .map(|finding| KeptFinding {
+                id: tervin_work::mint_id("fnd"),
+                task_id: task.clone(),
+                run_id: self.view.slug.clone(),
+                reviewer: format!("{PARTNER_PREFIX}{}", self.view.agent.name()),
+                head: None,
+                finding,
+                // The partner read its own `<base>...HEAD`, not the diff the window draws, so
+                // there is no hunk of that diff to name and no mark to compare with it.
+                patch: None,
+                diff_mark: String::new(),
+                not_drawn,
+                state: FindingState::Candidate,
+                judged_by: None,
+                judged_at: None,
+                created_at,
+            })
+            .collect();
+        host.board
+            .save_findings(&kept)
+            .map_err(|e| format!("The board could not keep these findings: {e}"))
+    }
+
     fn finish(mut self, host: &Host, task: &TaskId, outcome: Outcome) {
         let mut errors = Vec::new();
         if let Some(observed) = &self.view.observed {
@@ -1170,6 +1237,9 @@ impl Entry {
         }
         if let Err(e) = host.store.append_run(&self.ledger_row(host, task, outcome)) {
             errors.push(format!("Could not seal the partner run: {e}"));
+        }
+        if let Err(e) = self.keep_findings(host, task) {
+            errors.push(e);
         }
         if self.view.exit == Some(0)
             && matches!(
