@@ -27,7 +27,7 @@ const SHEET: api.VoiceSheet = {
 };
 const reviewed = (report: object | string, over: Partial<api.VoiceOutput> = {}): api.VoiceReviewed => ({
   output: { exit: 0, stdout: typeof report === "string" ? report : JSON.stringify(report), stderr: "", stoppedAfterSecs: null, problem: null, ...over },
-  asShown: true, ledger: null,
+  asShown: true, ledger: null, kept: null,
 });
 const REPORT = {
   exitCode: 0, runId: RUN, head: "9fec23f59ead", notes: [],
@@ -99,6 +99,7 @@ it("a_stop_or_a_failure_is_never_drawn_as_a_clean_review", async () => {
   expect(failed).toContain("verify failed");
   expect(failed).not.toContain("raised no finding");
   expect(await drawn({ ...reviewed(none), asShown: false })).toContain("not the one the sheet showed");
+  expect(await drawn({ ...reviewed(none), kept: "The finding is kept on the Task." })).toContain("The finding is kept on the Task.");
   expect(await drawn({ ...reviewed(none), asShown: null })).toContain("left no diff to compare");
   expect(await drawn(reviewed({ ...none, held: REPORT.held }))).toContain("review-voice raised no finding, 1 held back.");
 });

@@ -320,3 +320,54 @@ fn a_feature_is_imported_under_the_name_its_directory_has() {
     assert_eq!(refused.code, "no_such_spec");
     speckit::import(&board, dir.path(), &key(dir.path()), "003-Upper").unwrap();
 }
+
+#[test]
+fn an_import_links_each_new_task_to_the_criteria_its_line_names_and_they_can_be_ticked() {
+    let dir = project();
+    write(
+        dir.path(),
+        "specs/002-payments/tasks.md",
+        "## Phase 1: Setup\n\n- [ ] T001 Charge once (SC-001, SC-009, NSC-002)\n- [ ] T002 Rename SC-002draft\n",
+    );
+    let board = Store::open_in_memory().unwrap();
+    let project = key(dir.path());
+    // Filed now, the lines would never be given the criteria nobody could read.
+    let spec = dir.path().join("specs/002-payments/spec.md");
+    let whole = std::fs::read_to_string(&spec).unwrap();
+    std::fs::write(&spec, format!("{whole}{}", "x".repeat(300 * 1024))).unwrap();
+    let unread = speckit::import(&board, dir.path(), &project, "002-payments").unwrap_err();
+    assert_eq!(unread.code, "spec_unreadable");
+    assert!(board.speckit_tasks(&project).unwrap().is_empty());
+    std::fs::write(&spec, whole).unwrap();
+    speckit::import(&board, dir.path(), &project, "002-payments").unwrap();
+    let held = board.speckit_tasks(&project).unwrap();
+    let of = |t_id: &str| {
+        let task = held.iter().find(|task| task.t_id == t_id).unwrap();
+        (task.task_id.clone(), task.key.clone())
+    };
+    let ((first, named), (second, _)) = (of("T001"), of("T002"));
+    let criteria = board.criteria(&first).unwrap();
+    // SC-009 is nothing the spec writes, and NSC-002 names another thing.
+    assert_eq!(criteria.len(), 1);
+    assert_eq!(criteria[0].spec_criterion.as_deref(), Some("SC-001"));
+    assert_eq!(criteria[0].text, "SC-001: No charge is made twice.");
+    assert!(criteria[0].met_at.is_none() && board.criteria(&second).unwrap().is_empty());
+
+    // Ticking it sends the whole list back, links and all.
+    let draft = |spec_criterion: &str| work::CriterionDraft {
+        id: Some(criteria[0].id.clone()),
+        text: criteria[0].text.clone(),
+        test_name: None,
+        met: true,
+        spec_criterion: Some(spec_criterion.into()),
+    };
+    work::set_task_criteria(&board, &project, &first, &[draft("SC-001")]).unwrap();
+    let ticked = board.criteria(&first).unwrap();
+    assert!(ticked[0].met_at.is_some());
+    assert_eq!(ticked[0].spec_criterion.as_deref(), Some("SC-001"));
+    let refused = work::set_task_criteria(&board, &project, &first, &[draft("SC-009")]);
+    assert_eq!(refused.unwrap_err().message, "This Spec writes no SC-009");
+
+    let read = speckit::read(&board, dir.path(), "002-payments").unwrap();
+    assert!(!read.findings.iter().any(|f| f.message.contains(&named)));
+}

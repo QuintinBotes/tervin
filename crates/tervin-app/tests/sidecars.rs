@@ -1091,11 +1091,112 @@ fn an_unknown_kind_is_refused_with_a_sentence_and_kept_in_the_sidecars_log() {
     assert!(said.ends_with('.'), "a sentence: {said:?}");
     let log = sidecar::log(&project.state, "speaks").unwrap_or_default();
     assert!(log.contains(&said), "the refusal is in its log: {log:?}");
-    let finding = client.call(json!({
-        "verb": "contribute", "nonce": nonce, "kind": "finding", "text": "x",
-    }));
-    refused(&finding, "does not draw a sidecar's finding yet");
     project.reap();
+}
+
+#[test]
+fn a_sidecars_finding_is_a_candidate_on_its_hunk_under_its_name_and_outlives_it() {
+    let _lock = one_at_a_time();
+    let project = Project::with(SPEAKS_TOML);
+    let root = project.root().to_path_buf();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}");
+    };
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(root.join("a.txt"), "two\n").unwrap();
+    let board = &project.state.work;
+    let key = tervin_app::work::project_key(&root);
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "Cache".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let task = tervin_app::work::create_task(board, &key, &draft)
+        .unwrap()
+        .task;
+    board
+        .set_task_checkout(
+            &task.id,
+            "main",
+            &root.display().to_string(),
+            tervin_core::now(),
+        )
+        .unwrap();
+
+    let (nonce, mut client) = project.speaking();
+    let say = |more: Value| {
+        let mut said = json!({
+            "verb": "contribute", "nonce": nonce, "kind": "finding", "task": task.key,
+            "path": "a.txt", "line": 1, "severity": "blocking", "text": "two\u{7} where one was meant",
+        });
+        for (key, value) in more.as_object().unwrap() {
+            said[key] = value.clone();
+        }
+        said
+    };
+    for (more, named) in [
+        (json!({"failing_case": "rm -rf ."}), "failing_case"),
+        (json!({"percent": 10}), "percent"),
+        (json!({"line": 0}), "line"),
+        (json!({"side": "both"}), "side"),
+        (json!({"text": "x".repeat(601)}), "600"),
+        (json!({"task": "NONE-1"}), "NONE-1"),
+    ] {
+        refused(&client.call(say(more)), named);
+    }
+    assert!(board.findings(&task.id).unwrap().is_empty());
+
+    assert_eq!(client.call(say(json!({})))["ok"], json!(true));
+    let found = board.findings(&task.id).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].reviewer, "sidecar “speaks”");
+    assert_eq!(found[0].state, tervin_work::FindingState::Candidate);
+    assert_eq!(found[0].finding.text, "two where one was meant");
+    assert!(found[0].patch.as_deref().unwrap().contains("+two"));
+    assert!(
+        !found[0].run_id.contains(&nonce[..8]),
+        "the nonce is a credential"
+    );
+
+    // Dropped, and said again by a program that says it on every run.
+    board
+        .judge_finding(
+            &task.id,
+            &found[0].id,
+            tervin_work::FindingState::Dropped,
+            "person",
+            tervin_core::now(),
+        )
+        .unwrap();
+    assert_eq!(client.call(say(json!({})))["ok"], json!(true));
+    let again = json!({"id": "run-2", "evidence": "other", "severity": "minor"});
+    assert_eq!(client.call(say(again))["ok"], json!(true));
+    assert!(board.findings(&task.id).unwrap().is_empty());
+
+    for line in 2..102 {
+        assert_eq!(client.call(say(json!({"line": line})))["ok"], json!(true));
+    }
+    refused(&client.call(say(json!({"line": 102}))), "100");
+    project.reap();
+    until("the launch to end", || {
+        group(&project, "speaks")["ended"].is_string()
+    });
+    let left = board.findings(&task.id).unwrap();
+    assert_eq!(left.len(), 100, "a finding is a record and stays");
+    assert!(left[5].patch.is_none(), "that line is in no hunk");
 }
 
 #[test]

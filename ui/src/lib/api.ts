@@ -7054,6 +7054,10 @@ export interface MergeQueueRow {
   checks: TaskGate[];
   /** What circuit-breaker's session said of the branch in this step, where it did not stop it. */
   breaker: string | null;
+  /** What is on record of a review-voice review of the approved commit, where it did not stop this step. */
+  voice: string | null;
+  /** The letter of the arena lane the person picked. */
+  lane: string | null;
 }
 
 export interface MergeQueue {
@@ -7093,7 +7097,9 @@ export const commentDelete = (worktree: string, id: string) => invoke<boolean>("
 
 /** A reviewer `reviewers.toml` names (spec 043 US2): a name and an argv, never a shell line. */
 export interface Reviewer { name: string; command: string[] }
-export interface ReviewerList { file: string; reviewers: Reviewer[]; problem: string | null }
+/** A reviewer that is an MCP tool, `mcp__<server>__<tool>`: an agent calls it, and Tervin never does. */
+export interface ToolReviewer { name: string; tool: string }
+export interface ReviewerList { file: string; reviewers: Reviewer[]; tools: ToolReviewer[]; problem: string | null }
 /** One finding in `tervin.findings/v1`, as the reviewer stated it; `cut` names the fields Tervin shortened. */
 export interface ReviewFinding {
   id: string | null; path: string; line: number; end_line: number | null; side: "new" | "old";
@@ -7143,9 +7149,10 @@ export const findingJudge = (worktree: string, id: string, judgement: "verified"
 export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
 /** `text` is its last message, where that was not the findings shape. */
 export interface CheckEnded { task_id: string; said: string; text: string | null }
-export const checkSheet = () => invoke<CheckSheet>("check_sheet");
-export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
-  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
+/** `reviewer` is the MCP tool that does the check; `null` is Ponytail. */
+export const checkSheet = (reviewer: ToolReviewer | null) => invoke<CheckSheet>("check_sheet", { reviewer });
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }, reviewer: ToolReviewer | null) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn, reviewer });
 export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
   listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 
@@ -7184,6 +7191,8 @@ export interface VoiceReviewed {
   asShown: boolean | null;
   /** Set when the Ledger has no row for it. */
   ledger: string | null;
+  /** What was kept of it on the Task that held the commits, or why nothing could be. */
+  kept: string | null;
 }
 export const reviewVoicePrepare = (root: string | null, base: string) =>
   invoke<VoiceSheet>("review_voice_prepare", { root, base });
@@ -7201,6 +7210,11 @@ export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
   invoke<VoiceOutput>("review_voice_feedback", { feedback });
 /** review-voice's printed account of a run, for a person to read. */
 export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
+/** One pull request review-voice lists, under its own word for what it needs. */
+export interface VoiceQueueEntry { repository: string; pull: number; author: string; word: string; rule: string | null }
+export interface VoiceQueue { entries: VoiceQueueEntry[]; not_reached: number; outside_allowlist: number; truncated: boolean }
+/** Reads GitHub through review-voice, on a press. Starts no review. */
+export const reviewVoiceQueue = (expected: string) => invoke<VoiceQueue>("review_voice_queue", { expected });
 export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
 export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
   invoke<VoiceOutput>("review_voice_policy", { request });

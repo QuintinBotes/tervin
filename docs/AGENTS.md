@@ -1531,6 +1531,20 @@ the run says so. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
 
+A reviewer that is an MCP tool is an entry of its own in that file, with the tool as Claude Code names it:
+
+```toml
+[[mcp_reviewer]]
+name = "lint"
+tool = "mcp__house__lint"
+```
+
+Review's Checks then offers Run lint. Its sheet shows the whole message, and Run starts a paid Claude Code
+Thread in the Task's checkout, without its own edit, shell and subagent tools, told to call that one tool.
+Tervin calls no MCP server, and the server may send the change set elsewhere. A finding is kept only where
+Tervin saw the tool answer. Tervin does not read that answer, so the finding is filed as `lint, told by Claude`. This is **Partial**: it is tested
+against a stand-in `claude`, and no real server has answered one.
+
 ## Driving a preview
 
 A preview you open from the palette can be handed to one running Thread from Agents. Its agent
@@ -1601,7 +1615,12 @@ own Claude Code, on whichever account that is signed in to, which Tervin does no
 commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
 reasons, are drawn as review-voice printed them. Keep, Dismiss,
 Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
-rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
+rules reads. Why these findings shows its `explain` for the run. In Review's Launchpad, Ask Review Voice runs its `queue`: it
+reads GitHub with your `gh` sign-in for the repositories its configuration lists, and draws each pull request under its own
+word. It starts no review. A whole review's findings are kept on the
+Task that holds the commits, each a candidate under From reviewers until you verify or drop it. The merge queue starts no
+review: its row says what the last review of the approved commit raised, or that none is on record, and a `blocking` finding
+on that commit that you have not dropped stops the merge before the rebase. Tervin posts nothing to GitHub. Stop, 45 minutes or
 quitting Tervin ends a review.
 
 This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
@@ -1676,7 +1695,16 @@ tervin ctl read-form <form-id>
 ```
 
 `contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
-from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row or form. A form returns
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
+id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
+claim, a candidate until you verify or drop it. It stays after the sidecar exits, one you dropped does not
+come back in the same words about the same line, and a sidecar has at most 100 you have not dropped on a Task:
+
+```sh
+tervin ctl contribute '{"kind":"finding","task":"TERV-12","path":"src/a.rs","line":12,"text":"Two where one was meant."}'
+```
+
+It holds no `failing_case`, because Review offers one to your prompt. A form returns
 a `form_id`. Only that launch can read the form as `pending`, `answered` with the submitted
 values, `declined` or `cancelled`. Neither verb can run a command or grant an approval.
 

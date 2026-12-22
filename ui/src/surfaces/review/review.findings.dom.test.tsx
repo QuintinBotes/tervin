@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.spyOn(api, "gitDiff").mockImplementation(async (_mode, _path, root) => (root === WORKTREE ? [diff] : []));
   vi.spyOn(api, "threadSend").mockResolvedValue([]);
   vi.spyOn(api, "commentList").mockResolvedValue(null);
-  vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], problem: null });
+  vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], tools: [], problem: null });
   vi.spyOn(api, "reviewerRun").mockResolvedValue(answer());
   vi.spyOn(api, "reviewerStop").mockResolvedValue(true);
   vi.spyOn(api, "findingList").mockResolvedValue(null);
@@ -193,7 +193,7 @@ describe("outside reviewers", () => {
   });
 
   it("a_reviewers_file_that_was_not_read_says_why_and_offers_no_reviewer", async () => {
-    vi.mocked(api.reviewerList).mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [],
+    vi.mocked(api.reviewerList).mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [], tools: [],
       problem: "Reviewer \"a\" names \"sh\", which is not an absolute path; Tervin looks nothing up on a PATH." });
     const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.getByText(/reviewers\.toml was not read: .*not an absolute path/)).toBeTruthy());
@@ -292,6 +292,18 @@ describe("outside reviewers", () => {
     expect(view.queryByText("The diff has changed since this review.")).toBeNull();
     // Prose by its own schema: only a person's Verify applies.
     expect(row.queryByRole("button", { name: "Fill a pane with the failing case" })).toBeNull();
+  });
+
+  it("a_sidecars_finding_is_drawn_under_tervins_name_for_it_and_placed_by_its_own_hunk", async () => {
+    const off = held("fnd_o", { reviewer: "sidecar “lint”", run_id: "lint-1", patch: null, diff_mark: "" });
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1",
+      findings: [held("fnd_s", { reviewer: "sidecar “lint”", run_id: "lint-1", diff_mark: "" }), off] });
+    const view = await mounted();
+    await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(2));
+    expect(view.getByText("per sidecar “lint”, run lint-1")).toBeTruthy();
+    expect(view.queryByText(/read its own diff/)).toBeNull();
+    expect(view.queryByText("The diff has changed since this review.")).toBeNull();
+    expect(view.getAllByText(/Tervin could not place it on this Task's changes when the sidecar named it/)).toHaveLength(1);
   });
 
   it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {

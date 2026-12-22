@@ -71,9 +71,9 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 5: User Story 3 - The owner's voice in the merge queue (Priority: P1)
 
-- [ ] T015 [BLOCKED: spec 013 T013 to T022, re-checked 2026-12-22: parts of 013 are built, its merge queue is not, so there is no harness to write this on] `a_bundle_without_review_base_writes_the_absence_row_spawns_no_review_and_continues_to_the_next_gate` on 013's queue harness.
-- [ ] T016 [BLOCKED: spec 013 T013 to T022, the merge queue; T007 is built, so the review it would run exists] The queue's review-voice step on the rebased tip with `review --base <merge_target>`, which review-voice has; what is missing is 013's queue.
-- [ ] T017 [BLOCKED: spec 013 T013 to T022, the merge queue; there is no queue to draw a gate row in] [UI: after 048 phase 5, open] The gate row in 013's queue.
+- [x] T015 Built 2026-12-22 as `with_no_review_on_record_the_step_says_so_starts_none_and_runs_the_next_check` (`crates/tervin-app/tests/merge_queue.rs`): the queue starts no review on any bundle, so the absence is that of a review. `a_bundle_without_review_base_writes_the_absence_row_spawns_no_review_and_continues_to_the_next_gate` on 013's queue harness.
+- [x] T016 Built 2026-12-22, **and not as a review the queue starts**: a review costs the person's allowance, so it runs only on their press. `review_voice_run::standing` reads what the last pressed review left on the approved commit, before the rebase; `a_blocking_finding_on_the_approved_commit_stops_the_merge_until_it_is_dropped`, `a_review_of_other_commits_is_never_drawn_as_one_of_the_approved_work`. The rebased tip itself is reviewed by nobody. The scope changed from what was written, a review the queue starts on the rebased tip.
+- [x] T017 Built 2026-12-22: `QueueRow.voice`, drawn by `useMergeQueue.ts`; not opened in a running window. The gate row in 013's queue.
 
 ---
 
@@ -102,8 +102,8 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 9: Launchpad and shared findings
 
-- [ ] T026 [BLOCKED: spec 013 T033, the Launchpad, re-checked 2026-12-22: not built, so the command would have no caller] `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
-- [ ] T027 [BLOCKED: spec 043 T011 and T012, re-checked 2026-12-22: 043 built the shared shape and reader, `tervin.findings/v1`, which reads this report already, and decided against a stored table, so there is none to file into] A run's findings filed in 043's `findings` table.
+- [x] T026 Built 2026-12-22: `review_voice::queue_with`, drawn on a press by `useLaunchpad.ts`; the real bundle was run only as far as its empty-allowlist refusal, and its answer is read from a stand-in, because a real queue reads GitHub with the owner's sign-in. `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
+- [x] T027 Built 2026-12-22: `review_voice_run::keep`, on the Task that holds the commits; `a_review_that_did_not_end_whole_keeps_nothing`. A run's findings filed in 043's `findings` table.
 - [x] T028 **Built 2026-12-22**, now that spec 004 lists a host's plugins with their install path. With no path saved in Settings, the one enabled `review-voice` install is run; with two enabled Tervin asks for the path instead of picking (`with_no_path_saved_the_one_enabled_plugin_is_the_bundle_and_two_are_a_question`). A saved path wins, as Q2 decided.
 
 ---

@@ -54,7 +54,8 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
       position: at + 1,
       title: `${row.key}: ${row.title}`,
       state: row.state,
-      sub: sub(row, at),
+      sub: row.lane ? t("mergeQueue.lane", { lane: row.lane, then: sub(row, at) ?? "" }).trim() : sub(row, at),
+      voice: row.voice && t("mergeQueue.voice", { words: row.voice }),
       breaker: row.breaker && t("mergeQueue.breaker", { words: row.breaker }),
       checks: row.checks.map((check) => ({
         key: check.position,
