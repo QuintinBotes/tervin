@@ -634,7 +634,7 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -834,7 +834,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 17 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 18 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1435,6 +1435,37 @@ Settings records is to what was on screen. Build image types a `docker build` li
 presses nothing; the line labels the image with that digest, and the image row says "labelled"
 where the label read back equals the digest consented to, never "built from".
 
+### An arena is several launches and one ordinary Task
+
+`tervin-app/src/work/arena.rs` gives one Task to two, three or four agents at once (spec 031). Each
+lane goes through the launch every Task gets, in a worktree on `task/<key>-<letter>`, and the
+verdict is the one every Task gets. What an arena adds is what happens between those two.
+
+**A lane carries its own claim.** `tasks.thread_id` names one Thread, so while nobody has picked it
+names none, and each `arena_lanes` row holds a Thread, a branch, a worktree and a port instead.
+`Store::reserve_arena` claims every lane in the transaction that compares the Task with its
+preview, so a refusal claims none. `Store::pick_arena_lane` copies the picked lane's four columns
+onto the Task, and from there it is an ordinary Task under review. That is why `give_verdict`, the
+squash and the approved cleanup take no arena argument.
+
+**One fetch, one base, one prompt.** The base is fetched and checked once for all lanes, and every
+lane is sent the same bytes. Two lines of the ordinary prompt would differ, the branch and the
+port, so an arena's prompt says where each agent finds its own. A preview whose lanes would be sent
+different prompts is refused: work done from two prompts is not a comparison.
+
+**The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
+losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
+unwritten verdict removes nothing. Removal is git's own and never forced: uncommitted work keeps
+its worktree and the lane says so, and every branch that ran is kept. A lane whose agent this
+window did not see stop keeps its worktree too, until the Task is archived.
+
+**`AppState::verdicts` is the one lock.** `arena_launch` holds it for each lane's start and
+registration, and a verdict holds it throughout, so a verdict finds every started lane registered
+and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
+window holds first, and refuses when a stop cannot be confirmed.
+
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -1454,7 +1485,7 @@ archiving it does not, because the card can return and must not share its record
 with another card. Exhaustion is a typed refusal rather than a collision.
 
 `Store::allocate_task_port` in `tervin-work` reads the port column directly across every
-project and archived Task, inside the same immediate transaction that writes the allocation.
+project, archived Task and arena lane, inside the same immediate transaction that writes the allocation.
 The board's default filter would hide archived owners. The transaction also serializes
 separate connections to the same database; a mutex on one Store would cover only that
 instance. Only the port and its edit timestamp are written, so this path cannot restore a

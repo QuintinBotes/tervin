@@ -7917,13 +7917,19 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     let hold = match &launch.task_id {
         None => None,
         Some(task_id) => {
+            let lane = state
+                .work
+                .resume_arena_lane(id)
+                .map_err(|e| CommandError::new("board_unwritable", e))?;
             let task = state
                 .work
                 .task(task_id)
                 .map_err(|e| CommandError::new("board_unreadable", e))?
                 .filter(|task| {
                     task.archived_at.is_none()
-                        && task.thread_id.as_ref() == Some(id)
+                        // A lane nobody has picked from yet is the Task's as much as a claim is.
+                        && (task.thread_id.as_ref() == Some(id)
+                            || lane)
                         && !matches!(
                             task.status,
                             tervin_work::TaskStatus::Done | tervin_work::TaskStatus::Cancelled

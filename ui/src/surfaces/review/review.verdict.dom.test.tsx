@@ -5,10 +5,11 @@ import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
 import { useChanges } from "./useChanges";
+import { arena, lane } from "../board/lanes.testkit";
 
 vi.mock("../../lib/api", async (load) => ({
   ...await load<typeof import("../../lib/api")>(),
-  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(), prStatus: vi.fn(),
+  arenaPick: vi.fn(), gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(), prStatus: vi.fn(),
 }));
 
 function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
@@ -389,4 +390,58 @@ it("an_orbit_verify_fail_holds_approve_until_a_reason_is_written_and_sends_it", 
   expect(approve.disabled).toBe(false);
   fireEvent.click(approve);
   await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "approve", undefined, undefined, "The check is flaky on CI only"));
+});
+
+const laneReview = (letter: string, over: Partial<api.ArenaReview["lanes"][number]> = {}): api.ArenaReview["lanes"][number] =>
+  ({ letter, tip: letter.repeat(40), files: 1, uncommitted: 0, tests: null, tests_command: null, ...over });
+const arenaReview = (over: Partial<api.Arena> = {}, converged = false): api.ArenaReview => ({
+  arena: arena({ lanes: [lane("a"), lane("b")], ...over }), converged,
+  lanes: [laneReview("a", { uncommitted: 2 }), laneReview("b", { files: null, tests_command: "cargo test", tests: { passed: 4, failed: 1 } as api.TestSummary })],
+});
+
+it("an_unpicked_arena_takes_a_pick_before_an_approval_and_the_verdict_is_then_about_that_lane", async () => {
+  const picked = task("task_a", { worktree: "/repo/.worktrees/a-b", branch: "tervin/a-b" });
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  vi.mocked(api.arenaPick).mockResolvedValue(picked);
+  const view = render(<ReviewSurface />); await choose(view);
+  const press = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "A note" } });
+  expect(press("Approve and merge").disabled).toBe(true);
+  expect(press("Send back").disabled).toBe(true);
+  expect(press("Reject").disabled).toBe(false);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  expect(bar.textContent).toContain("Pick a lane first");
+  expect(view.getByTestId("lane-a").textContent).toContain("2 files not committed, which an approval does not merge");
+  expect(view.getByTestId("lane-b").textContent).toContain("Its change could not be read");
+  expect(view.getByTestId("lane-b").textContent).toContain("Tests reported in the output of cargo test: 4 passed, 1 failed");
+  expect(bar.textContent).not.toContain("The lanes converged");
+
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(picked, false, false, { arena: arenaReview({ picked: "b" }, true) })]);
+  fireEvent.click(press("Pick Lane B"));
+  await waitFor(() => expect(api.arenaPick).toHaveBeenCalledExactlyOnceWith("task_a", "b"));
+  // Made once: the presses go, and an approval is about the lane picked.
+  await waitFor(() => expect(view.queryByRole("button", { name: /^Pick Lane/ })).toBeNull());
+  expect(press("Approve and merge").disabled).toBe(false);
+  expect(view.getByTestId("lane-b").textContent).toContain("Picked");
+  expect(bar.textContent).toContain("The lanes converged");
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree", undefined, "/repo/.worktrees/a-b"));
+});
+
+it("a_lanes_committed_change_is_read_from_the_base_to_its_own_tip_on_a_press", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  vi.mocked(api.gitDiff).mockResolvedValue([{ path: "src/lane-b.rs", hunks: [], binary: true } as unknown as api.FileDiff]);
+  fireEvent.click(view.getByRole("button", { name: "Show what Lane B committed" }));
+  await waitFor(() => expect(view.getByTestId("lane-b").textContent).toContain("src/lane-b.rs"));
+  expect(api.gitDiff).toHaveBeenLastCalledWith({ range: { base: "a".repeat(40), candidate: "b".repeat(40) } });
+  expect(view.getByTestId("lane-a").textContent).not.toContain("src/lane-b.rs");
+});
+
+it("a_refused_pick_is_said_and_leaves_the_lanes_to_pick_from", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  vi.mocked(api.arenaPick).mockRejectedValue(new Error("Lane A never started"));
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Pick Lane A" }));
+  await waitFor(() => expect(view.getByRole("alert").textContent).toBe("Lane A never started"));
+  expect(view.getByRole("button", { name: "Pick Lane B" })).toBeTruthy();
 });

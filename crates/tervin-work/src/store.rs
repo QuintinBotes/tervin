@@ -18,6 +18,10 @@
 //! reader looks like a feature that exists. `knowledge_chunks` and `knowledge_vectors`
 //! are spec 014's, whose index of a project's text is a file of its own.
 
+mod arena;
+
+pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_UNPICKED};
+
 use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
@@ -38,7 +42,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Seventeen since spec 043's `line_comments` (sixteen was spec 032's `decisions`, fifteen spec
+/// Eighteen since spec 031's `arenas` and `arena_lanes` (seventeen was spec 043's
+/// `line_comments`, sixteen spec 032's `decisions`, fifteen spec
 /// 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
 /// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
 /// is its own number rather than a continuation of `block-engine`'s: this is a different file
@@ -57,7 +62,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 
 /// What one numbered step does.
 ///
@@ -256,6 +261,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (15, Upgrade::Shaped(routes_step)),
     (16, Upgrade::Shaped(decisions_step)),
     (17, Upgrade::Shaped(line_comments_step)),
+    (18, Upgrade::Shaped(arena::step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -650,7 +656,7 @@ pub enum WorkError {
     Io(#[from] std::io::Error),
     #[error("no task {0}")]
     TaskNotFound(TaskId),
-    #[error("every port number in {start}..={end} is allocated to a Task (including archived Tasks); delete a Task to release its number")]
+    #[error("every port number in {start}..={end} is allocated to a Task or an arena lane (including archived Tasks); delete a Task to release its numbers")]
     PortRangeExhausted { start: u16, end: u16 },
     #[error("no spec {0}")]
     SpecNotFound(SpecId),
@@ -1509,6 +1515,7 @@ impl Store {
         connect_step(&tx)?;
         decisions_step(&tx)?;
         line_comments_step(&tx)?;
+        arena::step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -2537,15 +2544,7 @@ impl Store {
         if let Some(port) = current {
             return Ok((port, false));
         }
-        let taken = {
-            let mut stmt = tx.prepare("SELECT port FROM tasks WHERE port IS NOT NULL")?;
-            let rows = stmt.query_map([], |row| row.get::<_, u16>(0))?;
-            rows.collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?
-        };
-        let port = range
-            .into_iter()
-            .find(|port| !taken.contains(port))
-            .ok_or(WorkError::PortRangeExhausted { start, end })?;
+        let port = free_port(&tx, range)?;
         tx.execute(
             "UPDATE tasks SET port = ?2, updated_at = ?3 WHERE id = ?1",
             params![id.as_str(), port, rfc3339(&at)],
@@ -2567,104 +2566,8 @@ impl Store {
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let current = tx
-            .query_row(
-                "SELECT * FROM tasks WHERE id = ?1",
-                [expected.id.as_str()],
-                |row| Ok(task_from_row(row)),
-            )
-            .optional()?
-            .transpose()?
-            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
-        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
-        refuse_waiting(&tx, &current.id)?;
-        if current.thread_id.is_some() {
-            return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
-        }
-        if current != *expected || current.archived_at.is_some() {
-            return Err(WorkError::Invalid(
-                "The Task changed after preview. Open a fresh launch preview.".into(),
-            ));
-        }
-        if !can_transition(current.status, TaskStatus::InProgress) {
-            return Err(WorkError::IllegalTransition {
-                from: current.status,
-                to: TaskStatus::InProgress,
-            });
-        }
-        let actual_criteria = {
-            let mut statement =
-                tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
-            let rows =
-                statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
-                .into_iter()
-                .collect::<Result<Vec<_>>>()?
-        };
-        if actual_criteria != criteria {
-            return Err(WorkError::Invalid(
-                "The criteria changed after preview. Open a fresh launch preview.".into(),
-            ));
-        }
-        // The Role whose name, instructions and skills the prompt carries, in the scope
-        // `Self::role` reads. A tightened level is a change; a loosened one launches at the
-        // level shown. So is a kind of tool taken away: the launch holds the set shown (spec
-        // 012 T020).
-        if let Some(shown) = role {
-            let stored = tx
-                .query_row(
-                    "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
-                    params![shown.id.as_str(), expected.project_root],
-                    |row| Ok(role_from_row(row)),
-                )
-                .optional()?
-                .transpose()?
-                .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
-            if stored.permission > shown.permission
-                || !stored.tools.is_superset(&shown.tools)
-                || (
-                    &stored.name,
-                    &stored.instructions,
-                    stored.glyph,
-                    &stored.colour,
-                    &stored.skills,
-                ) != (
-                    &shown.name,
-                    &shown.instructions,
-                    shown.glyph,
-                    &shown.colour,
-                    &shown.skills,
-                )
-            {
-                return Err(WorkError::RoleChanged);
-            }
-        }
-        if let Some(id) = &expected.spec_id {
-            let spec = tx
-                .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
-                    Ok(spec_from_row(row))
-                })
-                .optional()?
-                .transpose()?
-                .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
-            if spec.project_root != expected.project_root
-                || spec.approved_at.is_none()
-                || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
-                || approved_hash.is_none()
-                || spec.spec_hash.as_deref() != approved_hash
-            {
-                return Err(WorkError::Invalid(
-                    "The Spec approval changed after preview. Review it before launching.".into(),
-                ));
-            }
-            // Here as well as in the preview, because a gate opened after the preview was
-            // read is only seen by a check inside the claim's own transaction.
-            if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
-                && plan_gate_open(&tx, id, Some(&expected.id))?
-            {
-                return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
-            }
-        }
+        check_launch(&tx, expected, criteria, approved_hash, role)?;
+        arena::refuse_an_open_arena(&tx, &expected.id)?;
         tx.execute(
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![
@@ -4158,6 +4061,7 @@ impl Store {
                 to,
             });
         }
+        arena::close(&tx, &current.id, verdict, at)?;
         // A stopped Thread's id is also its launch claim. Send back must release
         // that claim or Ready for agent could never be launched again. The answered
         // gate still records which Thread was reviewed, and its worktree is retained.
@@ -5219,6 +5123,134 @@ fn refuse_waiting(conn: &Connection, id: &TaskId) -> Result<()> {
         Some(said) => Err(WorkError::Invalid(said)),
         None => Ok(()),
     }
+}
+
+/// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview
+/// showed, and may be launched. Read inside the transaction that claims the launch, for one
+/// agent and for an arena alike.
+fn check_launch(
+    tx: &Connection,
+    expected: &Task,
+    criteria: &[Criterion],
+    approved_hash: Option<&str>,
+    role: Option<&Role>,
+) -> Result<()> {
+    let current = tx
+        .query_row(
+            "SELECT * FROM tasks WHERE id = ?1",
+            [expected.id.as_str()],
+            |row| Ok(task_from_row(row)),
+        )
+        .optional()?
+        .transpose()?
+        .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+    refuse_pending_verdict_departure(tx, &current, TaskStatus::InProgress)?;
+    refuse_waiting(tx, &current.id)?;
+    if current.thread_id.is_some() {
+        return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
+    }
+    if current != *expected || current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "The Task changed after preview. Open a fresh launch preview.".into(),
+        ));
+    }
+    if !can_transition(current.status, TaskStatus::InProgress) {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to: TaskStatus::InProgress,
+        });
+    }
+    let actual_criteria = {
+        let mut statement =
+            tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
+        let rows =
+            statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?
+    };
+    if actual_criteria != criteria {
+        return Err(WorkError::Invalid(
+            "The criteria changed after preview. Open a fresh launch preview.".into(),
+        ));
+    }
+    // The Role whose name, instructions and skills the prompt carries, in the scope
+    // `Self::role` reads. A tightened level is a change; a loosened one launches at the
+    // level shown. So is a kind of tool taken away: the launch holds the set shown (spec
+    // 012 T020).
+    if let Some(shown) = role {
+        let stored = tx
+            .query_row(
+                "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+                params![shown.id.as_str(), expected.project_root],
+                |row| Ok(role_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
+        if stored.permission > shown.permission
+            || !stored.tools.is_superset(&shown.tools)
+            || (
+                &stored.name,
+                &stored.instructions,
+                stored.glyph,
+                &stored.colour,
+                &stored.skills,
+            ) != (
+                &shown.name,
+                &shown.instructions,
+                shown.glyph,
+                &shown.colour,
+                &shown.skills,
+            )
+        {
+            return Err(WorkError::RoleChanged);
+        }
+    }
+    if let Some(id) = &expected.spec_id {
+        let spec = tx
+            .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
+                Ok(spec_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
+        if spec.project_root != expected.project_root
+            || spec.approved_at.is_none()
+            || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
+            || approved_hash.is_none()
+            || spec.spec_hash.as_deref() != approved_hash
+        {
+            return Err(WorkError::Invalid(
+                "The Spec approval changed after preview. Review it before launching.".into(),
+            ));
+        }
+        // Here as well as in the preview, because a gate opened after the preview was
+        // read is only seen by a check inside the claim's own transaction.
+        if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
+            && plan_gate_open(tx, id, Some(&expected.id))?
+        {
+            return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
+        }
+    }
+    Ok(())
+}
+
+/// The lowest number in `range` no Task and no arena lane holds, read inside the transaction
+/// that records it.
+fn free_port(conn: &Connection, range: std::ops::RangeInclusive<u16>) -> Result<u16> {
+    let (start, end) = (*range.start(), *range.end());
+    let mut stmt = conn.prepare(
+        "SELECT port FROM tasks WHERE port IS NOT NULL
+         UNION SELECT port FROM arena_lanes WHERE port IS NOT NULL",
+    )?;
+    let taken = stmt
+        .query_map([], |row| row.get::<_, u16>(0))?
+        .collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?;
+    range
+        .into_iter()
+        .find(|port| !taken.contains(port))
+        .ok_or(WorkError::PortRangeExhausted { start, end })
 }
 
 /// A board move and both launch phases can leave Review, so all three ask this

@@ -334,6 +334,8 @@
 //! interrupted state from a save that never happened by the pair `status` and
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
+pub mod arena;
+
 use crate::commands::{blocking, CommandError, Expected, Result};
 use crate::orbit;
 use crate::pull_request::{
@@ -684,6 +686,9 @@ pub struct TaskCard {
     pub open_questions: usize,
     /// Its Spec's file name, for the card's "N open questions on <slug>".
     pub spec_slug: Option<String>,
+    /// Its arena with every lane, open or closed (spec 031). What a lane's agent is doing is the
+    /// window's to say: a row records what this process did, not what a process is doing now.
+    pub arena: Option<tervin_work::Arena>,
 }
 
 /// Which cards a listing is asking for.
@@ -1137,6 +1142,9 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     } else {
         "\nNo Role was recorded on this Run.\n"
     });
+    if let Some((lane, of)) = arena::seat_in(&run.intent) {
+        text.push_str(&format!("Arena lane {lane} of {of}.\n"));
+    }
     text.push_str("Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
     if run.task_id.is_none() {
         text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
@@ -1844,6 +1852,7 @@ pub async fn merge_pull_request(
 async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
     let task = blocking(move || task_row(&board, &project, &of)).await?;
+    arena::stop_losers(host, &task).await?;
     stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;
     crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
     let board = host.board.clone();
@@ -1853,7 +1862,9 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
             .map(drop)
             .map_err(|e| CommandError::new("verdict_failed", e))
     })
-    .await
+    .await?;
+    arena::retire_losers(host, id).await;
+    Ok(())
 }
 
 /// Every Spec in the open project, newest file first.
@@ -2203,6 +2214,8 @@ pub struct GateReview {
     /// which is never the same as zero tests.
     pub tests: Option<block_engine::model::TestSummary>,
     pub tests_command: Option<String>,
+    /// The Task's arena while no verdict has closed it, for the pick (spec 031).
+    pub arena: Option<arena::ArenaReview>,
 }
 
 /// Where a Gate review's runtime name came from.
@@ -2219,6 +2232,22 @@ pub enum RuntimeSource {
 /// Review's own test line uses (`TEST_LOOKBACK` in `useChanges.ts`): a test run older than
 /// an agent's last fifty commands is not found, and the field is absent, never zero.
 const TEST_LOOKBACK: usize = 50;
+
+/// The newest of a Thread's last [`TEST_LOOKBACK`] Blocks that reported a test summary.
+fn newest_test_block(
+    store: &block_engine::Store,
+    thread: &ThreadId,
+) -> Option<block_engine::BlockSummary> {
+    store
+        .query_blocks(&block_engine::BlockFilter {
+            thread_id: Some(thread.clone()),
+            limit: TEST_LOOKBACK,
+            ..Default::default()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .find(|block| block.tests.is_some())
+}
 
 /// Fill each row's Role, runtime and tests from the board, this window's Threads and the
 /// stores, so nothing in `ui/src` guesses them (spec 013 FR-003).
@@ -2259,15 +2288,7 @@ pub fn describe_review_gates(
             row.runtime_source = Some(RuntimeSource::Run);
         }
         if let Some(thread) = &row.task.thread_id {
-            let found = store
-                .query_blocks(&block_engine::BlockFilter {
-                    thread_id: Some(thread.clone()),
-                    limit: TEST_LOOKBACK,
-                    ..Default::default()
-                })
-                .unwrap_or_default()
-                .into_iter()
-                .find(|block| block.tests.is_some());
+            let found = newest_test_block(store, thread);
             if let Some(block) = found {
                 row.tests = block.tests;
                 row.tests_command = Some(block.command);
@@ -2328,6 +2349,10 @@ async fn stop_confirmed(
             });
         }
     }
+    // Losing this row's end costs a checkout kept longer, never one removed early.
+    if let Err(e) = host.board.end_arena_lane(thread) {
+        tracing::warn!("an arena lane's end was not recorded: {e}");
+    }
     crate::containers::forget(&host.containers.dir, task, thread).map_err(|e| {
         // Cleaned up and still on disk: the reaper removes it, as for a launch it was handed.
         host.containers.hand(thread);
@@ -2347,6 +2372,7 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        arena::describe(&mut rows, &board, &git, &store)?;
         Ok(rows)
     })
     .await
@@ -2910,6 +2936,7 @@ pub fn list_review_gates(
             runtime_source: None,
             tests: None,
             tests_command: None,
+            arena: None,
         })
         .collect())
 }
@@ -3123,6 +3150,10 @@ pub async fn decide_verdict(
                 ));
             }
         }
+        // Asked before a lane is stopped; the store asks again inside the decision.
+        if verdict != Verdict::Reject {
+            arena::refuse_unpicked(&board, &task_id)?;
+        }
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
         let line = if verdict == Verdict::Approve {
@@ -3180,6 +3211,7 @@ pub async fn decide_verdict(
     // process exits. Ready for agent must not release that process's launch claim.
     // Reject stops here too, so its cleanup is confirmed before the check below and
     // before anything is recorded; one that cannot be confirmed records nothing.
+    arena::stop_losers(&host, &task).await?;
     if matches!(verdict, Verdict::Approve | Verdict::Reject)
         || (verdict == Verdict::SendBack && !thread_live)
     {
@@ -3220,6 +3252,8 @@ pub async fn decide_verdict(
         Ok(result)
     }).await;
     forget_removed_checkout(&host, &task);
+    // Whatever the answer: an approval whose own cleanup failed is still recorded.
+    arena::retire_losers(&host, &task.id).await;
     let decided = decided?;
     if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
@@ -3399,6 +3433,9 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         let thread = id.clone();
         let path = host.worktrees.read().get(id).map(|w| w.path.clone());
         let owner = blocking(move || {
+            let lane = board
+                .arena_lane_of(Some(&thread), path.as_deref())
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
             let tasks = board
                 .tasks(&TaskFilter {
                     include_archived: true,
@@ -3413,7 +3450,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
                             task.worktree.as_deref().map(Path::new) == Some(path.as_path())
                         })
                 })
-                .map(|task| task.id))
+                .map(|task| task.id)
+                .or(lane.map(|(task, _)| task)))
         })
         .await?;
         // A stopped Task Thread becomes eligible for a later approval. Removing its
@@ -3586,6 +3624,18 @@ pub fn retire_unowned_worktree(
             reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
         });
     }
+    // Only while its Task is on the board: archiving retires a lane's checkout itself.
+    let lane = board
+        .arena_lane_of(thread, Some(&worktree.path))
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .filter(|(id, _)| tasks.iter().any(|task| &task.id == id));
+    if let Some((_, letter)) = lane {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("It is arena lane {}. Its Task's verdict or archive decides when it can be removed.", letter.to_uppercase()),
+        });
+    }
     Ok(crate::commands::retire_worktree(git, worktree))
 }
 
@@ -3623,7 +3673,9 @@ pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<
         Ok(card)
     }).await;
     forget_removed_checkout(&host, &task);
-    result
+    let card = result?;
+    arena::retire_on_archive(&host, &task).await?;
+    Ok(card)
 }
 
 // ======================================================================= bodies
@@ -5084,7 +5136,9 @@ fn read_card(
     let waits_on = board.waits_on(&task.id)?;
     let gates = board.task_gates(&task.id)?;
     let issue = board.issue(&task.id)?;
+    let arena = board.arena(&task.id)?;
     Ok(TaskCard {
+        arena,
         issue,
         open_questions,
         spec_slug,
@@ -5505,6 +5559,7 @@ pub fn delete_task(
             ),
         ));
     }
+    arena::refuse_a_live_lane(board, &task, live)?;
     board
         .delete_task(&task.id)
         .map_err(|e| CommandError::new("board_unwritable", e))
@@ -7159,6 +7214,8 @@ pub struct PreparedLaunch {
     routing_consented: Option<(PathBuf, String)>,
     /// A Grill's Spec file as the preview read it, so the prompt sent is the one shown.
     grill_spec: Option<String>,
+    /// Which lane of an arena this is; `None` for an ordinary launch (spec 031).
+    lane: Option<arena::Seat>,
 }
 
 impl PreparedLaunch {
@@ -7555,6 +7612,11 @@ pub fn preview_launch(
         unmet = Some("Restore this archived Task before launching.".into());
     } else if task.thread_id.is_some() {
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
+    } else if board
+        .arena(&task.id)?
+        .is_some_and(|arena| arena.closed_at.is_none())
+    {
+        unmet = Some(tervin_work::store::ARENA_OPEN.into());
     } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
@@ -7667,7 +7729,9 @@ pub fn preview_launch(
             spec_path.as_deref(),
             &crate::knowledge::prompt_line(&notes_path, notes.len()),
             &branch,
-            task.port,
+            &task
+                .port
+                .map_or_else(|| PORT_LATER.into(), |port| port.to_string()),
             review_note.as_deref(),
             &decisions,
             role.as_ref(),
@@ -7734,8 +7798,12 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None })
 }
+
+/// The prompt's Port line before the launch has allocated one.
+const PORT_LATER: &str =
+    "allocated at launch in 49152..65535; this is not a listening-socket observation";
 
 #[allow(
     clippy::too_many_arguments,
@@ -7747,7 +7815,7 @@ fn launch_prompt(
     spec_path: Option<&str>,
     notes: &str,
     branch: &str,
-    port: Option<u16>,
+    port: &str,
     review_note: Option<&str>,
     decisions: &[(String, String)],
     role: Option<&Role>,
@@ -7760,8 +7828,7 @@ fn launch_prompt(
         |role| serde_json::Value::from(role.name.as_str()).to_string(),
     );
     let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole: {role_line}\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
-        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
-        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()));
+        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch, port);
     // This is the person's explicit Send back note, displayed again in launch
     // consent. Neither the Task body nor implicit file contents are attached.
     if let Some(note) = review_note {
@@ -7849,11 +7916,28 @@ pub struct LaunchAttempt<T> {
     /// The Role this launch ran under, as the preview showed it: the Thread's record.
     pub role: Option<tervin_core::ThreadRole>,
     pub worktree: crate::state::ThreadWorktree,
+    /// The number the agent was given. A lane's is not on the Task until it is picked.
+    pub port: u16,
     /// The retained Plan's tier, or `Worktree` when there is none: what the placement says.
     pub tier: Isolation,
     pub launched: T,
     /// A process did start. Keep it registered even if persistence then failed.
     pub problem: Option<String>,
+}
+
+/// Fetch, and refuse a base that is no longer the commit the preview showed.
+fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch) -> Result<()> {
+    git.fetch_if_remote(&prepared.repo)?;
+    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != prepared.view.base_sha {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!(
+                "{} is no longer the commit this preview showed. Preview again.",
+                prepared.base_ref
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Blocking composition, independent of Tauri, with only the external runtime as
@@ -7915,15 +7999,10 @@ pub fn attempt_launch<T>(
     // redo, not a launch that was attempted. The person was shown `base_sha`, so a
     // newer tip is never checked out in its place and an older one is never started on
     // knowingly.
-    git.fetch_if_remote(&prepared.repo)?;
-    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != view.base_sha {
-        return Err(CommandError::new(
-            "stale_preview",
-            format!(
-                "{} is no longer the commit this preview showed. Preview again.",
-                prepared.base_ref
-            ),
-        ));
+    // An arena did both once, before it reserved its lanes: a base that moves between two of
+    // them is not checked out by either.
+    if prepared.lane.is_none() {
+        fetch_and_check_base(git, prepared)?;
     }
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
         return Err(CommandError::new(
@@ -7974,6 +8053,9 @@ pub fn attempt_launch<T>(
         if prepared.grill_spec.is_some() {
             row["purpose"] = serde_json::json!(LaunchPurpose::Grill);
         }
+        if let Some(seat) = &prepared.lane {
+            row["arena"] = serde_json::json!({"lane": seat.letter, "of": seat.of});
+        }
         row.to_string()
     };
     let mut run = Run {
@@ -8023,24 +8105,29 @@ pub fn attempt_launch<T>(
         )
     })
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
-    board
-        .claim_task_launch(
-            &prepared.task,
-            &prepared.criteria,
-            prepared.approved_hash.as_deref(),
-            &prepared.thread_id,
-            prepared.role.as_ref(),
-        )
-        .map_err(|e| match (e, &prepared.role) {
-            (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
-                "stale_preview",
-                format!(
-                    "The Role {} changed since this preview. Preview again.",
-                    shown.name
+    if prepared.lane.is_some() {
+        // The arena reserved every lane together, against the row the preview read.
+        board.arena_lane_may_start(&prepared.thread_id)?;
+    } else {
+        board
+            .claim_task_launch(
+                &prepared.task,
+                &prepared.criteria,
+                prepared.approved_hash.as_deref(),
+                &prepared.thread_id,
+                prepared.role.as_ref(),
+            )
+            .map_err(|e| match (e, &prepared.role) {
+                (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
+                    "stale_preview",
+                    format!(
+                        "The Role {} changed since this preview. Preview again.",
+                        shown.name
+                    ),
                 ),
-            ),
-            (other, _) => other.into(),
-        })?;
+                (other, _) => other.into(),
+            })?;
+    }
     let mut created = None;
     let mut recorded = None;
     let mut allocated_port = None;
@@ -8147,8 +8234,16 @@ pub fn attempt_launch<T>(
         run.cwd = worktree.cwd.display().to_string();
         run.worktree = Some(worktree.path.display().to_string());
         crate::knowledge::write_notes(&worktree.cwd, &prepared.notes_path, &prepared.notes)?;
-        let (port, newly_allocated) =
-            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?;
+        let (port, newly_allocated) = if prepared.lane.is_some() {
+            let range = crate::ports::TASK_PORT_RANGE;
+            // A lane keeps its number whatever becomes of it, so there is none to release.
+            (
+                board.allocate_arena_lane_port(&prepared.thread_id, range)?,
+                false,
+            )
+        } else {
+            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?
+        };
         allocated_port = newly_allocated.then_some(port);
         let mut config = agent_runtime::runtime::LaunchConfig::new(
             prepared.thread_id.clone(),
@@ -8156,6 +8251,8 @@ pub fn attempt_launch<T>(
         );
         config.project = crate::commands::thread_project(Path::new(&prepared.task.project_root));
         config.prompt = Some(match (&prepared.grill_spec, &prepared.spec_path) {
+            // Every lane is sent the bytes the person read, so nothing is composed again.
+            _ if prepared.lane.is_some() => view.prompt.clone(),
             (Some(text), Some(path)) => {
                 // The runtime's own refusal, not a hook: the Grill only reads (spec 018 US1).
                 if prepared.profile.runtime_id == agent_runtime::claude::RUNTIME_ID {
@@ -8173,7 +8270,7 @@ pub fn attempt_launch<T>(
                 prepared.spec_path.as_deref(),
                 &crate::knowledge::prompt_line(&prepared.notes_path, prepared.notes.len()),
                 &view.branch,
-                Some(port),
+                &port.to_string(),
                 prepared.review_note.as_deref(),
                 &prepared.decisions,
                 prepared.role.as_ref(),
@@ -8306,25 +8403,32 @@ pub fn attempt_launch<T>(
         // differs from the digest rather than passing under an answer read before it.
         routing_still_consented(ledger, prepared)?;
         let launched = start(config)?;
-        Ok((worktree, launched))
+        Ok((worktree, port, launched))
     })();
     run.ended_at = tervin_core::now();
     run.intent = intent(&submitted_prompt, None);
     match attempt {
-        Ok((worktree, launched)) => {
+        Ok((worktree, port, launched)) => {
             run.outcome = Outcome::Ok;
             let mut problems = Vec::new();
             if let Err(e) = ledger.append_run(&run) {
                 problems.push(format!("launch ledger row could not be written: {e}"));
             }
-            let task = match board.finish_task_launch(
-                &prepared.task.id,
-                &prepared.thread_id,
-                &worktree.branch,
-                &worktree.path.display().to_string(),
-                view.role_id.as_ref(),
-                tier,
-            ) {
+            let path = worktree.path.display().to_string();
+            let role_id = view.role_id.as_ref();
+            let finished = if prepared.lane.is_some() {
+                board.finish_arena_lane(&prepared.thread_id, &path, role_id)
+            } else {
+                board.finish_task_launch(
+                    &prepared.task.id,
+                    &prepared.thread_id,
+                    &worktree.branch,
+                    &path,
+                    role_id,
+                    tier,
+                )
+            };
+            let task = match finished {
                 Ok(task) => task,
                 Err(e) => {
                     problems.push(format!("Task launch metadata could not be completed: {e}"));
@@ -8377,7 +8481,7 @@ pub fn attempt_launch<T>(
                 permission: role.permission,
                 tools: Some(role.tools.clone()),
             });
-            Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
@@ -8430,10 +8534,15 @@ pub fn attempt_launch<T>(
                     message.push_str(&format!(" Branch kept: {e}"));
                 }
             }
-            if let Err(e) =
-                board.release_task_launch(&prepared.task.id, &prepared.thread_id, allocated_port)
-            {
-                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            // A lane's claim is ended by the arena, with this whole sentence on its row.
+            if prepared.lane.is_none() {
+                if let Err(e) = board.release_task_launch(
+                    &prepared.task.id,
+                    &prepared.thread_id,
+                    allocated_port,
+                ) {
+                    message.push_str(&format!(" Launch claim could not be released: {e}"));
+                }
             }
             Err(CommandError::new(&code, message))
         }
@@ -8984,7 +9093,7 @@ pub async fn launch_prepared(
     let identity = runtime.identity();
     let profile = prepared.profile.clone();
     let thread_id = prepared.thread_id.clone();
-    let title = prepared.task.title.clone();
+    let title = prepared.thread_title();
     let handed = thread_id.clone();
     let task_id = prepared.task.id.clone();
     let grill = prepared.grill_spec.is_some();
@@ -9064,6 +9173,7 @@ pub async fn launch_prepared(
     let attempt = attempt?;
     let problem = attempt.problem.clone();
     let role = attempt.role.clone();
+    let port = attempt.port;
     let (launched, (model, effort, permission_mode, project)) = attempt.launched;
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
@@ -9083,7 +9193,7 @@ pub async fn launch_prepared(
             commit: None,
             tier: attempt.tier,
             task_id: Some(attempt.task.id.clone()),
-            port: attempt.task.port,
+            port: Some(port),
         });
     }
     let registration = crate::commands::register_launched_thread(

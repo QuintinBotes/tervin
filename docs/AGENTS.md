@@ -522,6 +522,27 @@ executable, host paths that do not reach inside, so Container is not offered for
 profile until a Claude in a container has been observed asking through Tervin. A container
 limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
 
+### Two to four agents on one Task: an arena
+
+**Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four
+agents at once. You choose each lane's profile, model and effort; the Role and the base are the
+same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
+`task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
+Lanes are worktrees only: a container is an ordinary launch.
+
+The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
+lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
+committed. Pick one lane; the pick is yours and is made once. Approve and Send back are then about
+that lane's work. Reject needs no pick.
+
+- **Any verdict stops the other lanes' agents** that this window holds.
+- **Approve removes the other lanes' worktrees and keeps their branches.** A worktree with
+  uncommitted work is kept, and the lane says so.
+- **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
+  nothing uncommitted.
+
+A Task takes one arena. After a Send back it is launched again as any other Task is.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and

@@ -3,6 +3,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { announceVerdictRequest } from "../../lib/toastverbs";
+import { laneViews, type LaneView } from "../board/lanes";
 import { short, usePullRequest } from "./usePullRequest";
 import type { Carried } from "./useComments";
 
@@ -21,6 +22,18 @@ function verdictSub(row: api.GateReview): string {
     ? `, tests reported in the output of ${row.tests_command}: ${row.tests.passed} passed, ${row.tests.failed} failed`
     : ", no test run observed";
   return `${role} on ${runtime}${tests}`;
+}
+
+/** What git and a lane's own Blocks say of its work, as Review draws it under the lane. */
+function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
+  const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+  return [
+    lane.files === null ? "Its change could not be read" : `${files(lane.files)} changed since the base`,
+    ...(lane.uncommitted ? [`${files(lane.uncommitted)} not committed, which an approval does not merge`] : []),
+    lane.tests && lane.tests_command
+      ? `Tests reported in the output of ${lane.tests_command}: ${lane.tests.passed} passed, ${lane.tests.failed} failed`
+      : "No test run observed",
+  ];
 }
 
 function useOrbitReview(run: api.OrbitRunView | undefined, here: string) {
@@ -62,6 +75,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
+  const threads = useWorkspace((state) => state.threads);
+  const pending = useWorkspace((state) => state.pendingApprovals);
   const [rows, setRows] = useState<api.GateReview[]>([]);
   const [runs, setRuns] = useState<api.OrbitRunView[]>([]);
   const [verifying, setVerifying] = useState<string[]>([]);
@@ -181,13 +196,34 @@ export function useVerdict(chooseRoot: (path: string) => void,
   }
   const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
+  const arena = chosen?.arena ?? null;
+  const unpicked = arena !== null && arena.arena.picked === null;
+  async function pick(lane: LaneView) {
+    if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current || loading) return;
+    writing.current = true;
+    setBusy(true);
+    const generation = reading.current;
+    let failure: string | undefined;
+    try {
+      const task = await api.arenaPick(chosen.task.id, lane.letter);
+      if (sameProject()) pushNotice(`${lane.title} picked on ${task.key}. The verdict is about its work.`);
+      if (sameProject() && selection.current === task.id) chooseRoot(task.worktree ?? "");
+    } catch (error) {
+      failure = describeError(error);
+    }
+    if (!sameProject() || generation !== reading.current) return;
+    writing.current = false;
+    setBusy(false);
+    // The pick is the board's either way: read it rather than draw what was asked for.
+    await read(failure);
+  }
   function disabled(verdict: api.Verdict): Disabled {
     if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
     if (verdict === "approve" && orbit?.needsReason && !orbit.reason.trim()) {
       return { disabled: true, disabledReason: t("orbit.override.required") };
     }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
-      ? "Choose the Task this verdict is about" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
+      ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
@@ -242,7 +278,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
           : result.status === "in_progress"
             ? "Sent back to In progress with the note as the next prompt."
             : "Sent back to Ready for agent with the note attached. No Thread to prompt in this window.";
-      pushNotice(`${result.key}: ${ending}`);
+      const others = arena && verdict !== "send_back" ? " Its card says what became of the other lanes." : "";
+      pushNotice(`${result.key}: ${ending}${others}`);
       clearSelection();
       chooseRoot("");
       writing.current = false;
@@ -261,7 +298,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
       // A verdict can stop the Task's session, and a failed one may have stopped it
       // before failing. Nothing else tells the window, which would go on offering End
       // Thread and Kill for a session the registry no longer holds.
-      if (chosen.task.thread_id) void useWorkspace.getState().refreshThreadInfo(chosen.task.thread_id);
+      const lanes = chosen.arena?.arena.lanes.map((lane) => lane.thread_id) ?? [];
+      for (const thread of new Set([chosen.task.thread_id, ...lanes])) {
+        if (thread) void useWorkspace.getState().refreshThreadInfo(thread);
+      }
       // A completion from the old project cannot unlock a write in the new one.
       if (sameProject() && generation === reading.current) {
         writing.current = false;
@@ -269,7 +309,11 @@ export function useVerdict(chooseRoot: (path: string) => void,
       }
     }
   }
-  const facts = chosen ? [
+  const facts = unpicked ? [
+    "Pick the lane this verdict is about. Its work becomes the Task's and the pick is made once.",
+    "Reject needs no pick: it stops every lane and keeps their worktrees until the Task is archived.",
+  ] : chosen ? [
+    ...(arena ? ["Any verdict stops the other lanes. Approve then removes their worktrees where nothing is uncommitted, and keeps their branches."] : []),
     ...(github.fact ?? []),
     incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
@@ -287,6 +331,22 @@ export function useVerdict(chooseRoot: (path: string) => void,
   ] : [];
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection,
+    arena: arena && {
+      converged: arena.converged ? "The lanes converged: every one that ran committed the same content" : null,
+      lanes: laneViews(arena.arena, threads, pending).map((view, at) => {
+        const lane = arena.arena.lanes[at]!;
+        const facts = arena.lanes.find((row) => row.letter === lane.letter);
+        return {
+          ...view,
+          facts: facts && lane.outcome !== "failed" ? laneFacts(facts) : [],
+          range: facts?.tip && lane.outcome !== "failed" ? { base: arena.arena.base_sha, candidate: facts.tip } : null,
+          pick: unpicked && (lane.outcome === "running" || lane.outcome === "stopped")
+            ? { onClick: () => { void pick(view); }, disabled: (busy ? { disabled: true, disabledReason: "Recording the verdict" }
+              : loading ? { disabled: true, disabledReason: "Reading pending verdicts" } : { disabled: false }) as Disabled }
+            : null,
+        };
+      }),
+    },
     sub: orbit ? orbit.report?.sub : chosen ? verdictSub(chosen) : null,
     orbit: orbit && { ...orbit, action: { disabled: verifyDisabled, onClick: () => void verifyOrbit() } },
     pullRequest: chosen ? { ...github.panel, read: github.read } : null,

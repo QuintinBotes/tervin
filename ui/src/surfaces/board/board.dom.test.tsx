@@ -30,6 +30,7 @@ import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
 import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
+import { arena, lane } from "./lanes.testkit";
 
 /** One card, with everything the board reads and nothing it does not. */
 function card(id: string, status: api.TaskStatus, over: Partial<api.Task> = {}): api.TaskCard {
@@ -1723,5 +1724,45 @@ describe("the Grill (spec 018 US1)", () => {
     expect(launch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Launch agent" }));
     await waitFor(() => expect(launch).toHaveBeenCalledWith({ taskId: "a", purpose: "grill", previewId: "preview-g" }));
+  });
+});
+
+describe("an arena on the card (spec 031)", () => {
+  const thread = (id: string, state: api.ThreadState) => ({
+    id, profileId: "p", runtimeId: "claude-code", title: id, state, events: [], capabilities: null,
+    permissions: null, info: null, paneId: null,
+  });
+
+  it("draws_a_row_for_every_lane_and_says_when_no_lane_is_still_working", async () => {
+    useWorkspace.setState({ threads: { thr_a: thread("thr_a", "executing"), thr_b: thread("thr_b", "completed") } });
+    const failed = lane("c", { outcome: "failed", note: "The agent program was not found" });
+    await open([{ ...card("a", "in_progress"), arena: arena({ lanes: [lane("a"), lane("b"), failed] }) }]);
+    const row = screen.getByTestId("board-card-arena");
+    expect(within(row).getAllByRole("listitem")).toHaveLength(3);
+    expect(row.textContent).toContain("1 of 3 lanes still working");
+    expect(within(row).getByTestId("lane-c").textContent).toContain("The agent program was not found");
+    act(() => useWorkspace.setState({ threads: { thr_a: thread("thr_a", "completed"), thr_b: thread("thr_b", "completed") } }));
+    expect(row.textContent).toContain("No lane is still working. Pick one in Review");
+  });
+
+  it("a_lane_this_window_holds_no_thread_for_is_never_called_finished", async () => {
+    await open([{ ...card("a", "in_progress"), arena: arena() }]);
+    const said = screen.getByTestId("board-card-arena").textContent!;
+    expect(said).toContain("3 lanes, not all observed in this window");
+    expect(said).not.toContain("Pick one");
+  });
+
+  it("start_arena_run_is_offered_only_on_a_task_never_launched", async () => {
+    await open([card("a", "backlog"), card("b", "backlog", { branch: "tervin/b" }),
+      { ...card("c", "backlog"), arena: arena({ closed_at: "2026-12-22T10:00:00Z" }) }]);
+    const offered = (id: string) => {
+      fireEvent.click(within(screen.getByTestId(`board-card-${id}`)).getByRole("button", { name: /actions/i }));
+      const found = screen.queryByRole("menuitem", { name: "Start arena run" }) !== null;
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      return found;
+    };
+    expect(offered("a")).toBe(true);
+    expect(offered("b")).toBe(false);
+    expect(offered("c")).toBe(false);
   });
 });
