@@ -661,6 +661,9 @@ pub struct KeptFinding {
     /// The hunk it is on in the diff that was sent, from its `@@` header: what the window
     /// compares with the diff now. `None` where its line was in no hunk, or the hunk was too long.
     pub patch: Option<String>,
+    /// The window's mark of the whole diff that was sent, for it to say on a later visit that the
+    /// diff has changed since. Means nothing but equal or not.
+    pub diff_mark: String,
     /// How many findings of its run were past the bound, so a later visit still says so.
     pub not_drawn: usize,
     pub state: FindingState,

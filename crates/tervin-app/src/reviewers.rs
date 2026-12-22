@@ -426,43 +426,58 @@ fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<S
         .then(|| String::from_utf8_lossy(raw).into_owned())
 }
 
-/// [`run`], its findings kept on the Task holding `worktree`. That Task is found before the run:
-/// a reviewer has no time limit, and what it read is that Task's work whoever holds the checkout
-/// when it answers. Nothing about keeping them can lose the answer.
+/// The Task Review drew the change set under when its sheet opened, and the window's mark of the
+/// diff on that sheet.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeepOn {
+    pub task_id: TaskId,
+    pub diff_mark: String,
+}
+
+/// [`run`], its findings kept on the Task the person saw the change set under, where that Task
+/// still holds `worktree` as the reviewer starts. Nothing about keeping them can lose the answer.
 pub async fn run_and_keep(
     file: &Path,
     request: RunRequest,
     board: Arc<Board>,
     project: String,
     worktree: Option<String>,
+    keep_on: Option<KeepOn>,
 ) -> Result<KeptRun> {
-    let task = {
+    let input = request.input.clone();
+    let holding = {
         let board = board.clone();
         crate::commands::blocking(move || match worktree {
             Some(worktree) => crate::work::task_holding(&board, &project, &worktree),
             None => Ok(None),
         })
-        .await
     };
-    let input = request.input.clone();
-    let answer = run(file, request).await?;
+    // Beside the run and not before it: a board that is slow to answer must not hold back the
+    // run's registration, which is what a Stop reaches.
+    let (answer, holding) = tokio::join!(run(file, request), holding);
+    let answer = answer?;
     let nothing_to_keep = !matches!(&answer.read, Some(FindingsRead::Findings { findings, .. }) if !findings.is_empty());
-    let kept = match task {
+    let kept = match (holding, keep_on) {
         _ if nothing_to_keep => Ok(Vec::new()),
-        Ok(Some(task)) => {
+        (Ok(Some(task)), Some(on)) if task.id == on.task_id => {
             let answer = answer.clone();
             crate::commands::blocking(move || {
-                keep(&board, &task.id, &input, &answer, tervin_core::now())
+                keep(&board, &on, &input, &answer, tervin_core::now())
             })
             .await
             .map_err(|e| format!("The board could not keep these findings: {}", e.message))
         }
-        Ok(None) => Err(
-            "No one unfinished Task on this project's board holds this change set, so these \
-             findings are held for this visit only."
+        (Ok(_), Some(_)) => Err(
+            "The Task this change set was drawn under no longer held it when the reviewer \
+             started, so these findings are held for this visit only."
                 .to_string(),
         ),
-        Err(e) => Err(format!(
+        (Ok(_), None) => Err(
+            "Review saw no one unfinished Task holding this change set, so these findings are \
+             held for this visit only."
+                .to_string(),
+        ),
+        (Err(e), _) => Err(format!(
             "The board could not be read, so these findings are held for this visit only: {}",
             e.message
         )),
@@ -478,10 +493,10 @@ pub async fn run_and_keep(
     })
 }
 
-/// Save what `answer` found of `input` on `task`, every one a candidate.
+/// Save what `answer` found of `input`, every one a candidate.
 fn keep(
     board: &Board,
-    task: &TaskId,
+    on: &KeepOn,
     input: &str,
     answer: &RunAnswer,
     now: Timestamp,
@@ -501,12 +516,13 @@ fn keep(
         .iter()
         .map(|finding| KeptFinding {
             id: tervin_work::mint_id("fnd"),
-            task_id: task.clone(),
+            task_id: on.task_id.clone(),
             run_id: answer.run_id.clone(),
             reviewer: answer.reviewer.clone(),
             head: head.clone(),
             patch: hunk_of(&files, finding),
             finding: finding.clone(),
+            diff_mark: on.diff_mark.clone(),
             not_drawn: *not_drawn,
             state: FindingState::Candidate,
             judged_by: None,
@@ -522,12 +538,24 @@ fn unreadable(e: tervin_work::WorkError) -> CommandError {
     CommandError::new("board_unreadable", e)
 }
 
-/// The findings kept on the Task holding `worktree`, less the dropped ones.
-pub fn list_findings(board: &Board, project: &str, worktree: &str) -> Result<Vec<KeptFinding>> {
-    match crate::work::task_holding(board, project, worktree)? {
-        Some(task) => board.findings(&task.id).map_err(unreadable),
-        None => Ok(Vec::new()),
-    }
+/// A Task's findings, with the Task they are on, so the window draws them under no other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskFindings {
+    pub task_id: TaskId,
+    pub findings: Vec<KeptFinding>,
+}
+
+/// The findings kept on the Task holding `worktree`, less the dropped ones, or `None` where no
+/// one unfinished Task of this project holds it.
+pub fn list_findings(board: &Board, project: &str, worktree: &str) -> Result<Option<TaskFindings>> {
+    let Some(task) = crate::work::task_holding(board, project, worktree)? else {
+        return Ok(None);
+    };
+    let findings = board.findings(&task.id).map_err(unreadable)?;
+    Ok(Some(TaskFindings {
+        task_id: task.id,
+        findings,
+    }))
 }
 
 /// What a person can make of a finding. There is no way back to a candidate.
@@ -586,6 +614,7 @@ pub async fn reviewer_run(
     command: Vec<String>,
     root: Option<String>,
     input: String,
+    keep_on: Option<KeepOn>,
 ) -> Result<KeptRun> {
     let project = state.project_root();
     let key = crate::work::project_key(&project);
@@ -608,6 +637,7 @@ pub async fn reviewer_run(
         state.work.clone(),
         key,
         worktree,
+        keep_on,
     )
     .await
 }
@@ -617,7 +647,7 @@ pub async fn reviewer_run(
 pub async fn finding_list(
     state: tauri::State<'_, Arc<crate::state::AppState>>,
     worktree: String,
-) -> Result<Vec<KeptFinding>> {
+) -> Result<Option<TaskFindings>> {
     let board = state.work.clone();
     let project = crate::work::project_key(&state.project_root());
     crate::commands::blocking(move || list_findings(&board, &project, &worktree)).await

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tervin_app::reviewers::{self, Judgement, KeptRun, Outcome, RunRequest};
+use tervin_app::reviewers::{self, Judgement, KeepOn, KeptRun, Outcome, RunRequest, TaskFindings};
 use tervin_app::work;
-use tervin_core::{ExecutionMode, Isolation, TaskId};
+use tervin_core::{ExecutionMode, Isolation, TaskId, Verdict};
 use tervin_work::findings::FindingsRead;
 use tervin_work::{FindingState, MoveActor, Store, Task, TaskStatus};
 
@@ -328,7 +328,13 @@ impl Fixture {
         Arc::new(Store::open(&self.config.join("board.sqlite3")).unwrap())
     }
 
-    async fn kept(&self, board: &Arc<Store>, body: &str, input: &str) -> KeptRun {
+    async fn kept(
+        &self,
+        board: &Arc<Store>,
+        on: Option<&Task>,
+        body: &str,
+        input: &str,
+    ) -> KeptRun {
         // The registry of runs is the process's, so tests beside each other need an id each.
         static RUNS: AtomicU64 = AtomicU64::new(0);
         let run_id = format!("rv-kept-{}", RUNS.fetch_add(1, Ordering::Relaxed));
@@ -338,9 +344,20 @@ impl Fixture {
             ..self.request(&run_id, "partner", &command)
         };
         let tree = Some(TREE.to_string());
-        reviewers::run_and_keep(&self.file(), request, board.clone(), PROJECT.into(), tree)
-            .await
-            .unwrap()
+        let on = on.map(|task| KeepOn {
+            task_id: task.id.clone(),
+            diff_mark: "mark".into(),
+        });
+        reviewers::run_and_keep(
+            &self.file(),
+            request,
+            board.clone(),
+            PROJECT.into(),
+            tree,
+            on,
+        )
+        .await
+        .unwrap()
     }
 }
 
@@ -360,7 +377,7 @@ async fn a_runs_findings_are_kept_on_the_task_with_the_hunk_each_is_on() {
     let json = r#"{"head":"abc123","findings":[
         {"path":"src/lib.rs","line":9,"side":"old","text":"Still used.","state":"verified","verified_by":"person"},
         {"path":"src/lib.rs","line":400,"text":"Nowhere."}]}"#;
-    let run = f.kept(&board, &printing(json), &diff).await;
+    let run = f.kept(&board, Some(&task), &printing(json), &diff).await;
     assert_eq!(run.not_kept, None);
     assert_eq!(
         run.kept
@@ -370,6 +387,10 @@ async fn a_runs_findings_are_kept_on_the_task_with_the_hunk_each_is_on() {
         [Some("@@ -9,2 +9 @@ fn b()\n-let c = 1;\n let d = 0;"), None]
     );
     let first = &run.kept[0];
+    assert_eq!(
+        (&first.task_id, first.diff_mark.as_str()),
+        (&task.id, "mark")
+    );
     assert_eq!(first.state, FindingState::Candidate);
     assert_eq!(first.judged_by, None);
     assert_eq!(
@@ -381,7 +402,10 @@ async fn a_runs_findings_are_kept_on_the_task_with_the_hunk_each_is_on() {
     drop(board);
     assert_eq!(
         reviewers::list_findings(&f.board(), PROJECT, TREE).unwrap(),
-        run.kept
+        Some(TaskFindings {
+            task_id: task.id,
+            findings: run.kept
+        })
     );
 }
 
@@ -389,13 +413,14 @@ async fn a_runs_findings_are_kept_on_the_task_with_the_hunk_each_is_on() {
 async fn a_hunk_too_long_to_comment_on_is_not_kept_and_its_finding_is() {
     let f = Fixture::new();
     let board = f.board();
-    board
-        .create_task(&a_task("T-1"), &MoveActor::Person)
-        .unwrap();
+    let task = a_task("T-1");
+    board.create_task(&task, &MoveActor::Person).unwrap();
     let lines = "+x\n".repeat(work::MAX_COMMENT_PATCH_BYTES / 3 + 1);
     let n = work::MAX_COMMENT_PATCH_BYTES / 3 + 1;
     let diff = format!("diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -0,0 +1,{n} @@\n{lines}");
-    let run = f.kept(&board, &printing(TWO_FINDINGS), &diff).await;
+    let run = f
+        .kept(&board, Some(&task), &printing(TWO_FINDINGS), &diff)
+        .await;
     assert_eq!(run.kept.len(), 2);
     assert!(run.kept.iter().all(|k| k.patch.is_none()));
 }
@@ -404,7 +429,7 @@ async fn a_hunk_too_long_to_comment_on_is_not_kept_and_its_finding_is() {
 async fn findings_no_task_holds_are_answered_with_why_they_were_not_kept() {
     let f = Fixture::new();
     let board = f.board();
-    let run = f.kept(&board, &printing(TWO_FINDINGS), DIFF).await;
+    let run = f.kept(&board, None, &printing(TWO_FINDINGS), DIFF).await;
     assert!(run.not_kept.unwrap().contains("for this visit only"));
     assert!(run.kept.is_empty());
     assert!(
@@ -416,7 +441,9 @@ async fn findings_no_task_holds_are_answered_with_why_they_were_not_kept() {
 async fn a_run_that_found_nothing_says_nothing_about_keeping() {
     let f = Fixture::new();
     let board = f.board();
-    let run = f.kept(&board, &printing(r#"{"findings":[]}"#), DIFF).await;
+    let run = f
+        .kept(&board, None, &printing(r#"{"findings":[]}"#), DIFF)
+        .await;
     assert_eq!((run.kept.len(), run.not_kept), (0, None));
 }
 
@@ -433,7 +460,7 @@ async fn a_task_that_is_gone_when_the_reviewer_answers_loses_no_finding() {
         printing(TWO_FINDINGS)
     );
     let started = f.scripts.join("started");
-    let (run, ()) = tokio::join!(f.kept(&board, &body, DIFF), async {
+    let (run, ()) = tokio::join!(f.kept(&board, Some(&task), &body, DIFF), async {
         while !started.exists() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -447,19 +474,23 @@ async fn a_task_that_is_gone_when_the_reviewer_answers_loses_no_finding() {
         .not_kept
         .unwrap()
         .starts_with("The board could not keep"));
-    assert!(
-        matches!(run.answer.read, Some(FindingsRead::Findings { findings, .. }) if findings.len() == 2)
-    );
+    assert!(run.kept.is_empty());
+    let read = tervin_work::findings::read_findings(TWO_FINDINGS.as_bytes());
+    assert_eq!(run.answer.read, Some(read));
+    assert_eq!(run.answer.outcome, Outcome::Completed);
+    assert_eq!(run.answer.exit.code, Some(0));
+    assert!(run.answer.input_written.complete);
 }
 
 #[tokio::test]
 async fn a_finding_is_judged_only_through_the_checkout_of_the_task_holding_it() {
     let f = Fixture::new();
     let board = f.board();
-    board
-        .create_task(&a_task("T-1"), &MoveActor::Person)
-        .unwrap();
-    let run = f.kept(&board, &printing(TWO_FINDINGS), DIFF).await;
+    let task = a_task("T-1");
+    board.create_task(&task, &MoveActor::Person).unwrap();
+    let run = f
+        .kept(&board, Some(&task), &printing(TWO_FINDINGS), DIFF)
+        .await;
     let id = run.kept[0].id.as_str();
     let judge = |project: &str, tree: &str, judgement| {
         reviewers::judge_finding(&board, project, tree, id, judgement, tervin_core::now())
@@ -471,7 +502,10 @@ async fn a_finding_is_judged_only_through_the_checkout_of_the_task_holding_it() 
     ] {
         assert!(judge(project, tree, Judgement::Verified).is_err());
     }
-    let list = || reviewers::list_findings(&board, PROJECT, TREE).unwrap();
+    let list = || {
+        let held = reviewers::list_findings(&board, PROJECT, TREE).unwrap();
+        held.unwrap().findings
+    };
     assert_eq!(list(), run.kept, "nothing was recorded");
 
     let verified = judge(PROJECT, TREE, Judgement::Verified).unwrap();
@@ -480,4 +514,76 @@ async fn a_finding_is_judged_only_through_the_checkout_of_the_task_holding_it() 
     assert_eq!(list()[0], verified);
     judge(PROJECT, TREE, Judgement::Dropped).unwrap();
     assert_eq!(list(), run.kept[1..]);
+}
+
+#[tokio::test]
+async fn a_checkout_another_task_took_since_the_sheet_opened_keeps_nothing_on_it() {
+    let f = Fixture::new();
+    let board = f.board();
+    let (seen, now) = (a_task("T-1"), a_task("T-2"));
+    board.create_task(&now, &MoveActor::Person).unwrap();
+    let run = f
+        .kept(&board, Some(&seen), &printing(TWO_FINDINGS), DIFF)
+        .await;
+    assert!(run.kept.is_empty());
+    assert!(run.not_kept.unwrap().contains("no longer held it"));
+    let held = reviewers::list_findings(&board, PROJECT, TREE).unwrap();
+    assert_eq!(held.unwrap().findings, []);
+}
+
+#[tokio::test]
+async fn a_stop_reaches_a_run_whose_board_has_not_answered() {
+    let f = Fixture::new();
+    let board = f.board();
+    let command = f.reviewer("partner", "exec sleep 30\n");
+    let request = f.request("rv-board-busy", "partner", &command);
+    let task = a_task("T-1");
+    board.create_task(&task, &MoveActor::Person).unwrap();
+    // A verdict holds the store's one connection while its merge runs.
+    let (locked, wait) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let busy = board.clone();
+    let holder = std::thread::spawn(move || {
+        let task = busy.task(&task.id).unwrap().unwrap();
+        let now = tervin_core::now();
+        busy.decide_verdict(
+            &task,
+            None,
+            Verdict::SendBack,
+            Some("no"),
+            false,
+            now,
+            |_| {
+                locked.send(()).unwrap();
+                released.recv().unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+    });
+    wait.recv().unwrap();
+    let file = f.file();
+    let tree = Some(TREE.to_string());
+    let run = reviewers::run_and_keep(&file, request, board, PROJECT.into(), tree, None);
+    let (run, stopped) = tokio::join!(run, async {
+        let mut stopped = false;
+        for _ in 0..100 {
+            stopped = reviewers::stop("rv-board-busy").await;
+            if stopped {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        release.send(()).unwrap();
+        if !stopped {
+            // Registered only once the board answered: end it, so the test can say so.
+            while !reviewers::stop("rv-board-busy").await {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        stopped
+    });
+    holder.join().unwrap();
+    assert!(stopped, "Stop found no run while the board was busy");
+    assert_eq!(run.unwrap().answer.outcome, Outcome::Stopped);
 }

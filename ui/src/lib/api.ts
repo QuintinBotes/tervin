@@ -7075,16 +7075,21 @@ export interface KeptFinding {
   id: string; task_id: string; run_id: string; reviewer: string; head: string | null; finding: ReviewFinding;
   /** The hunk it is on in the diff that was sent; null where its line was in none, or the hunk was over 64 KiB. */
   patch: string | null;
+  /** `markOf` the whole diff that was sent. */
+  diff_mark: string;
   not_drawn: number;
   state: "candidate" | "verified" | "dropped";
   judged_by: string | null; judged_at: string | null; created_at: string;
 }
 export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
-export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
-  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
+export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string,
+  /** The Task the change set was drawn under, which keeps the findings if it still holds it; null keeps none. */
+  keepOn: { task_id: string; diff_mark: string } | null) =>
+  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input, keepOn });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
-/** The findings kept on the Task holding a checkout, less the dropped ones; none where no Task holds it. */
-export const findingList = (worktree: string) => invoke<KeptFinding[]>("finding_list", { worktree });
+/** The findings kept on the Task holding a checkout, less the dropped ones; null where no one Task holds it. */
+export const findingList = (worktree: string) =>
+  invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
 export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
   invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
 

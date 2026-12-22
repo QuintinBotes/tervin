@@ -316,8 +316,8 @@ anything else is one raw row with the reason, never a finding guessed out of it,
 finding anywhere in the output makes the whole output raw rather than drawing the ones before it.
 The reviewer's `severity` is its own word and is never mapped onto another scale, and `state`,
 `verified_by` and `at` are never read from a reviewer at all, because they are Tervin's record of
-what a person or a check did. Nothing stores a finding yet: the `findings` table spec 043 plans is
-a board schema step that has not been taken, so the module has no store and no command.
+what a person or a check did. The module has no store and no command: `store/findings.rs` keeps what
+it read, and `reviewers.rs` in `tervin-app` holds the commands.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
@@ -437,7 +437,8 @@ its standard input, in the project or a Thread's checkout, with an empty environ
 launchd's `PATH`. It keeps 1 MiB of output plus a one-byte probe and the last 4 KiB of errors, has no
 timeout, and reads findings through `tervin_work::findings` only from a run that exited 0 and was
 handed the whole input. Stop answers `true` only when it is what ended the run. The
-findings are kept in the board's `findings` table on the one unfinished Task holding the change set,
+findings are kept in the board's `findings` table on the one unfinished Task Review drew the change
+set under, where it still holds it as the reviewer starts,
 each a candidate until the person verifies or drops it; where no Task holds it they are the window's
 for the visit, and the answer says so. The run is not stored. `finding_list` and `finding_judge`
 reach only that Task's rows. Tervin's own process opens no connection here; the reviewer may.

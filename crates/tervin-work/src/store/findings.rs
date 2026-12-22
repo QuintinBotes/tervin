@@ -1,7 +1,7 @@
 //! What an outside reviewer said of a Task's change set, and what a person made of it
 //! (spec 043 US2). The Spec's findings in `work.rs` are another thing.
 
-use super::{parse_ts, rfc3339, unwire, wire, writing, Result, Store};
+use super::{parse_ts, rfc3339, unwire, wire, writing, Result, Store, WorkError};
 use crate::model::{FindingState, KeptFinding};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tervin_core::{TaskId, Timestamp};
@@ -20,6 +20,8 @@ pub(super) fn step(conn: &Connection) -> Result<()> {
             -- A `ReviewFinding`: the reviewer's own words, which nothing here edits.
             finding    TEXT NOT NULL,
             patch      TEXT,
+            -- The window's own mark of the whole diff that was sent, compared only with another.
+            diff_mark  TEXT NOT NULL,
             not_drawn  INTEGER NOT NULL,
             -- candidate, verified or dropped, checked in Rust.
             state      TEXT NOT NULL,
@@ -43,6 +45,7 @@ fn row_of(row: &Row<'_>) -> Result<KeptFinding> {
         head: row.get("head")?,
         finding: serde_json::from_str(&row.get::<_, String>("finding")?)?,
         patch: row.get("patch")?,
+        diff_mark: row.get("diff_mark")?,
         not_drawn: row.get::<_, i64>("not_drawn")? as usize,
         state: unwire("findings", "state", &id, &row.get::<_, String>("state")?)?,
         judged_by: row.get("judged_by")?,
@@ -67,8 +70,8 @@ impl Store {
         for f in findings {
             tx.execute(
                 "INSERT INTO findings (id, task_id, run_id, reviewer, head, finding, patch,
-                    not_drawn, state, judged_by, judged_at, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    not_drawn, state, judged_by, judged_at, created_at, diff_mark)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     f.id,
                     f.task_id.as_str(),
@@ -82,6 +85,7 @@ impl Store {
                     f.judged_by,
                     f.judged_at.as_ref().map(rfc3339),
                     rfc3339(&f.created_at),
+                    f.diff_mark,
                 ],
             )?;
         }
@@ -114,6 +118,11 @@ impl Store {
         by: &str,
         at: Timestamp,
     ) -> Result<Option<KeptFinding>> {
+        if state == FindingState::Candidate {
+            return Err(WorkError::Invalid(
+                "A finding is judged by verifying or dropping it.".into(),
+            ));
+        }
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         tx.execute(
@@ -202,6 +211,7 @@ mod tests {
                 cut: vec!["evidence".into()],
             },
             patch: Some("@@ -1 +1 @@\n-a\n+b".into()),
+            diff_mark: "1a.2b".into(),
             not_drawn: 4,
             state: FindingState::Candidate,
             judged_by: None,
@@ -257,6 +267,8 @@ mod tests {
         // Verified once: the second press does not rewrite who saw it, or when.
         let again = judge(&first, FindingState::Verified, "block b1", later).unwrap();
         assert_eq!(again, kept);
+        let back = store.judge_finding(&first, "a", FindingState::Candidate, "person", later);
+        assert!(back.is_err());
         assert_eq!(store.findings(&first).unwrap(), [kept]);
 
         judge(&first, FindingState::Dropped, "person", later).unwrap();

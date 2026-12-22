@@ -13,7 +13,7 @@
  * run says so.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import type { DiffSide } from "../../design/tervin/DiffView";
@@ -23,6 +23,19 @@ import { clock, hunkPatch } from "./useComments";
 export function payloadOf(files: api.FileDiff[]): string {
   return files.map((f) => [...f.raw_header, ...f.hunks.map(hunkPatch)].join("\n") + "\n").join("");
 }
+
+/**
+ * What a later visit compares to say the diff has changed. FNV-1a and the length, not a
+ * cryptographic hash: a collision leaves out one sentence, and each finding's own hunk is
+ * compared whole before it is offered anywhere.
+ */
+export function markOf(payload: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < payload.length; i += 1) hash = Math.imul(hash ^ payload.charCodeAt(i), 0x01000193) >>> 0;
+  return `${payload.length.toString(16)}.${hash.toString(16)}`;
+}
+
+const CHANGED = "The diff has changed since this review.";
 
 const elapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -57,7 +70,7 @@ function visitOnly(run: Run, answer: api.ReviewerRun): api.KeptFinding[] {
     const hunk = run.files.find((d) => d.path === finding.path || d.old_path === finding.path)
       ?.hunks.find((h) => h.lines.some((l) => (finding.side === "new" ? l.new_lineno : l.old_lineno) === finding.line));
     return { id: `${run.id}:${i}`, task_id: "", run_id: run.id, reviewer: run.reviewer.name, head: read.head, finding,
-      patch: hunk ? hunkPatch(hunk) : null, not_drawn: read.not_drawn, state: "candidate", judged_by: null, judged_at: null,
+      patch: hunk ? hunkPatch(hunk) : null, diff_mark: "", not_drawn: read.not_drawn, state: "candidate", judged_by: null, judged_at: null,
       created_at: new Date().toISOString() };
   });
 }
@@ -72,9 +85,14 @@ export function useFindings({ here, tree, filesOf, propose }: {
 }) {
   const [list, setList] = useState<api.ReviewerList | null>(null);
   const [listProblem, setListProblem] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<{ reviewer: api.Reviewer; tree: string; payload: string; files: api.FileDiff[] } | null>(null);
+  const [sheet, setSheet] = useState<{ reviewer: api.Reviewer; tree: string; payload: string; files: api.FileDiff[];
+    /** The Task holding it as the sheet opened, undefined where the board had not answered. */
+    task: string | null | undefined } | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [found, setFound] = useState<Held[]>([]);
+  /** The Task each change set was last seen to belong to; null where no one Task held it. */
+  const [holder, setHolder] = useState<Record<string, string | null>>({});
+  const [foundProblem, setFoundProblem] = useState<string | null>(null);
   const [judgeProblem, setJudgeProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const count = useRef(0);
@@ -89,6 +107,8 @@ export function useFindings({ here, tree, filesOf, propose }: {
     setSheet(null);
     setRuns([]);
     setFound([]);
+    setHolder({});
+    setFoundProblem(null);
     setJudgeProblem(null);
     generation.current += 1;
   }
@@ -101,24 +121,27 @@ export function useFindings({ here, tree, filesOf, propose }: {
     );
   };
   useEffect(read, [here]);
-  useEffect(() => {
-    if (tree === null) return;
-    let live = true;
-    const load = () => {
-      const at = changes.current;
-      api.findingList(tree).then(
-        (kept) => {
-          if (!live) return;
-          if (at !== changes.current) return load();
-          setJudgeProblem(null);
-          setFound((all) => [...all.filter((h) => !(h.tree === tree && h.kept)), ...kept.map((f) => ({ tree, kept: true, f }))]);
-        },
-        (e: unknown) => { if (live) setJudgeProblem(`The findings kept on this Task could not be read: ${describeError(e)}`); },
-      );
-    };
-    load();
-    return () => { live = false; };
-  }, [here, tree]);
+  /** Read what the board keeps on the change set `key`, and which Task holds it now. */
+  const load = (key: string) => {
+    const at = generation.current;
+    const seen = changes.current;
+    api.findingList(key).then(
+      (held) => {
+        if (at !== generation.current) return;
+        if (seen !== changes.current) return load(key);
+        setFoundProblem(null);
+        setHolder((all) => ({ ...all, [key]: held?.task_id ?? null }));
+        // Another Task's are left out of what is drawn, not forgotten: one can take the checkout back.
+        setFound((all) => [...all.filter((h) => !(h.tree === key && h.kept && h.f.task_id === held?.task_id)),
+          ...(held?.findings ?? []).map((f) => ({ tree: key, kept: true, f }))]);
+      },
+      (e: unknown) => {
+        if (at === generation.current) setFoundProblem(`The findings kept on this Task could not be read: ${describeError(e)}`);
+      },
+    );
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` reads refs and setters; it is made anew each render
+  useEffect(() => { if (tree !== null) load(tree); }, [here, tree]);
 
   const running = runs.filter((r) => !r.answer && !r.problem);
   useEffect(() => {
@@ -141,6 +164,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
     const id = `rv-${Date.now().toString(36)}-${++count.current}`;
     const run: Run = { id, tree: sheet.tree, reviewer: sheet.reviewer, payload: sheet.payload, files: sheet.files,
       started: Date.now(), answer: null, problem: null, stopping: false };
+    const task = sheet.task === undefined ? holder[sheet.tree] : sheet.task;
     const started = active.current;
     started.add(id);
     setSheet(null);
@@ -150,11 +174,16 @@ export function useFindings({ here, tree, filesOf, propose }: {
       if (at === generation.current) setRuns((all) => all.map((r) => (r.id === id ? { ...r, ...change } : r)));
     };
     try {
-      const answer = await api.reviewerRun(id, run.reviewer.name, run.reviewer.command, run.tree || undefined, run.payload);
+      const answer = await api.reviewerRun(id, run.reviewer.name, run.reviewer.command, run.tree || undefined, run.payload,
+        task ? { task_id: task, diff_mark: markOf(run.payload) } : null);
       if (at === generation.current) {
         const kept = answer.kept.length > 0;
         changes.current += 1;
-        setFound((all) => [...all, ...(kept ? answer.kept : visitOnly(run, answer)).map((f) => ({ tree: run.tree, kept, f }))]);
+        // By id: a list read since the board kept them already holds these.
+        setFound((all) => [...all, ...(kept ? answer.kept : visitOnly(run, answer))
+          .filter((f) => !all.some((h) => h.f.id === f.id)).map((f) => ({ tree: run.tree, kept, f }))]);
+        // A reviewer has no time limit, so another Task may hold the change set by now.
+        if (kept) load(run.tree);
       }
       update({ answer });
     } catch (e) {
@@ -194,6 +223,9 @@ export function useFindings({ here, tree, filesOf, propose }: {
     }
     if (a.stderr_tail) lines.push(`Its last error output: ${a.stderr_tail.trimEnd()}`);
     if (a.not_kept) lines.push(a.not_kept);
+    if (a.kept[0] && elsewhere(run.tree, a.kept[0].task_id)) {
+      lines.push("Its findings are kept on the Task that held this change set when it ran, which no longer does.");
+    }
     if (a.read?.kind === "raw") lines.push(`Not the findings shape: ${a.read.reason}`, a.read.text);
     return lines;
   }
@@ -202,7 +234,9 @@ export function useFindings({ here, tree, filesOf, propose }: {
     changes.current += 1;
     const put = (f: api.KeptFinding) => {
       changes.current += 1;
-      setFound((all) => all.map((h) => (h.f.id === held.f.id ? { ...h, f } : h)));
+      setFound((all) => all.map((h) =>
+        // Replies can arrive out of order, and a dropped finding stays dropped.
+        (h.f.id === held.f.id && h.f.state !== "dropped" ? { ...h, f } : h)));
     };
     setJudgeProblem(null);
     if (!held.kept) return put({ ...held.f, state: judgement, judged_by: "person", judged_at: new Date().toISOString() });
@@ -242,10 +276,15 @@ export function useFindings({ here, tree, filesOf, propose }: {
     };
   }
 
-  const drawn = found.filter((h) => h.tree === tree && h.f.state !== "dropped");
+  /** Kept on a Task that no longer holds the change set it is about. */
+  const elsewhere = (key: string, task: string) => holder[key] !== undefined && holder[key] !== task;
+  const drawn = found.filter((h) => h.tree === tree && h.f.state !== "dropped" && !(h.kept && elsewhere(h.tree, h.f.task_id)));
   const mine = runs.filter((r) => r.tree === tree);
   /** Runs of an earlier visit, newest first: what is left of each is its findings. */
   const earlier = [...new Set(drawn.map((h) => h.f.run_id))].filter((id) => !mine.some((r) => r.id === id)).reverse();
+  // A change set not read yet has not been seen to change.
+  const filesNow = tree === null ? null : filesOf(tree);
+  const markNow = useMemo(() => (filesNow && earlier.length > 0 ? markOf(payloadOf(filesNow)) : null), [filesNow, earlier.length]);
   const readBy = (reviewer: string, head: string | null) => (head ? `Per ${reviewer}, it read ${head.slice(0, 8)}.` : null);
   const more = (n: number) => (n > 0 ? `${n} more findings were not drawn.` : null);
 
@@ -256,10 +295,10 @@ export function useFindings({ here, tree, filesOf, propose }: {
       onPress: () => {
         read();
         const files = filesOf(tree) ?? [];
-        setSheet({ reviewer, tree, payload: payloadOf(files), files });
+        setSheet({ reviewer, tree, payload: payloadOf(files), files, task: holder[tree] });
       },
     })),
-    problem: judgeProblem ?? listProblem ?? (list?.problem ? `${list.file} was not read: ${list.problem}` : null),
+    problem: judgeProblem ?? foundProblem ?? listProblem ?? (list?.problem ? `${list.file} was not read: ${list.problem}` : null),
     sheet: sheet && {
       title: `Review with ${sheet.reviewer.name}`,
       sentence: `Sends this diff (${sheet.files.length} ${sheet.files.length === 1 ? "file" : "files"}) to ${sheet.reviewer.command[0]}. That program may send it elsewhere.`,
@@ -284,15 +323,15 @@ export function useFindings({ here, tree, filesOf, propose }: {
         stop: run.answer || run.problem || run.stopping ? null : () => void stop(run),
         lines: outcomeLines(run),
         head: readBy(run.reviewer.name, read?.kind === "findings" ? read.head : null),
-        changed: run.answer && payloadOf(filesOf(run.tree) ?? []) !== run.payload ? "The diff has changed since this review." : null,
+        changed: run.answer && payloadOf(filesOf(run.tree) ?? []) !== run.payload ? CHANGED : null,
         findings: drawn.filter((h) => h.f.run_id === run.id).map(findingRow),
         notDrawn: more(read?.kind === "findings" ? read.not_drawn : 0),
       };
     }), ...earlier.map((id) => {
       const of = drawn.filter((h) => h.f.run_id === id);
-      const { reviewer, head, not_drawn } = of[0]!.f;
+      const { reviewer, head, not_drawn, diff_mark } = of[0]!.f;
       return { key: id, title: `per ${reviewer}, run ${id}`, status: null, stop: null, lines: [], head: readBy(reviewer, head),
-        changed: null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
+        changed: markNow !== null && markNow !== diff_mark ? CHANGED : null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
     })],
   };
 }
