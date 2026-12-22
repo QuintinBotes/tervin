@@ -50,3 +50,43 @@ local mode's branch is at the candidate. So the branch has to be in this reposit
 candidate's files, and then the candidate is what is merged, from Tervin's own branch. Orbit's branch is
 never moved or deleted, and Review says it is kept. Refused with the reason: a branch that is not here, one
 that holds other files, and a run whose branch has a pull request, which is where it is merged.
+
+## 3. The handoff arena (031 T044, T045)
+
+Changes who holds a Task and adds a schema step, so protected, with a review of its own.
+
+**Schema 22** (`tervin-work/src/store/arena.rs`, a new step; step 18 is not edited). `arenas` gains three
+nullable columns, `from_thread`, `from_branch` and `from_worktree`: who the Task was taken from. A board
+written before has them NULL, which is what an arena that took it from nobody has. No backfill. A `v21`
+board opens at 22 with its rows as they were, and a `v22.sqlite3` fixture is added.
+
+**The reservation.** `Store::reserve_arena` takes `from`, the Thread the preview named. With one, the Task
+has to be In progress and held by that Thread, and may have a branch, a worktree and a port, which every
+other arena still refuses. In that same transaction the Task loses its Thread, branch and worktree and the
+arena keeps the three. The port stays the Task's and a pick replaces it, as today. One arena per Task, ever,
+is unchanged, so a Task that had one is refused with a sentence of its own, and is handed to one agent.
+
+**Giving it back.** `fail_arena_lane` closes the arena when its last lane fails. In that write the maker's
+three go back on the Task, where the Task still has none of its own. A lane whose agent started is never
+taken back from: the arena is then open and a person picks or rejects.
+
+**After an end in between.** A lane has its port written before its agent is started, so a lane that is
+claimed and has none was never started. `arena::settle_abandoned` fails those lanes, which gives the Task
+back where every lane failed. It runs at start and before a launch is previewed, and only on a Task whose
+lock no Tervin holds, this one included: the reserving process holds it from before the write until the last
+lane is answered. A lane that has a port and no answer may have an agent. It is left, nothing is given back,
+and the person decides as with any interrupted arena.
+
+**One packet, one prompt.** `ArenaDraft` gains `handoff`. The packet is built for lane A and offered to each
+later lane, which takes it where the maker's record still says the same; where it does not, the prompts
+differ and the arena is refused whole, as any odd lane is. Each lane's agent is started without a prompt and
+`send_task_handoff` sends it, so each lane has one receipt, one Run of kind `handoff` and one digest, and
+all the digests are equal. A maker who is forgotten takes the kept previews with them.
+
+**Order.** The verdict lock is held while the maker is confirmed ended, read as not live, and the arena is
+reserved. After that the maker's Thread is not the Task's, so a resume of it is refused. Each lane then takes
+the lock for its own start and send, as an arena's lanes do now, and asks once more that the maker's record
+is there. Uncommitted work in the maker's checkout refuses the whole arena, as it refuses a handoff.
+
+**The window.** No new menu row: the handoff's own modal can add agents, and with two or more it is an
+arena. Not built: saying on the card who the arena was taken from.
