@@ -180,12 +180,13 @@ round trip. The in-process `Cursor` tests stay as unit tests.
    long a client keeps a stale list after the owner flips one) and `cacheScope: "private"` (one user's machine).
 4. **Given** spec 014's `tervin_memory_append` called modern by a client whose `_meta` capabilities declare `elicitation`, **Then** the first answer is
    `input_required` with one form `elicitation/create` showing the note's text and "Tervin records this as a proposal; a person still approves it in Tervin",
-   and a `requestState` sealed with an HMAC key held only by this process, binding tool, text digest and an expiry (`REQUEST_STATE_TTL`, five minutes: long
+   and a `requestState` sealed with an HMAC key held only by this process, binding tool, project, text digest and an expiry (`REQUEST_STATE_TTL`, five minutes: long
    enough to read a note, short enough that a stale state is refused). The retry with `accept` records 014's proposal; `decline` or `cancel` records nothing
-   but a Ledger row `mcp tervin_memory_append declined by the client`. A tampered or expired state is `-32602` and records nothing.
+   but a Ledger row `mcp tervin_memory_append declined by the client`. A tampered, expired or already answered state is `-32602` and records nothing.
 5. **Given** a legacy client or one that did not declare `elicitation`, **Then** 014's path is unchanged and the Ledger intent adds "no host confirmation: the
-   client did not declare elicitation". In both cases the row says the client confirmed, never that a person did: Tervin cannot see who answered the host's
-   form.
+   client did not declare elicitation", or, for a client that did declare it and still cannot be sent a form, which of the two reasons applies
+   (`contracts/mcp-dual-era.md`). A row says the client confirmed only after an `accept`, and never that a person did: Tervin cannot see who
+   answered the host's form.
 
 ### User Story 5 - Add an ACP agent from the registry, unverified until a session ran (Priority: P3)
 

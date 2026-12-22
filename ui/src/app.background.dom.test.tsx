@@ -320,7 +320,7 @@ describe("the tab a running command is in", () => {
     // The shape and the colour, because the shape is what a reader who cannot tell red
     // from green has. `✗` is the failed rung of the vocabulary in `App.tsx`.
     expect(done[0]!.textContent).toBe("[✗]");
-    expect(done[0]!.className).toContain("tone-red");
+    expect(done[0]!.getAttribute("data-tone")).toBe("red");
     expect(done[0]!.getAttribute("title")).toBe("Finished (failed): sleep 30 && echo done");
   });
 

@@ -104,6 +104,11 @@ impl Taken<'_> {
         &self.snapshot
     }
 
+    /// Whether its Thread was deleted since the send took it.
+    pub fn forgotten(&self) -> bool {
+        !(self.snapshots.0.lock().in_flight).contains_key(&self.snapshot.id)
+    }
+
     /// Return the packet to the prepared set, as its newest member. `false` when its Thread
     /// was deleted while the send held it, in which case it is gone.
     pub fn put_back(mut self) -> bool {

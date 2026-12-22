@@ -121,7 +121,7 @@ async function output(cwd: string, text: string, until?: () => boolean): Promise
 function bellShowing(): boolean {
   return (
     document.querySelector(
-      '.terminal-surface[data-bell], [role="tab"] [data-tab-activity].tone-amber',
+      '.terminal-surface[data-bell], [role="tab"] [data-tab-activity][data-tone="amber"]',
     ) !== null
   );
 }
@@ -182,7 +182,7 @@ function markedSurfaces(container: HTMLElement): Element[] {
  * shape is asserted where the vocabulary is, in `app.zones.dom.test.tsx`.
  */
 function markedTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] [data-tab-activity].tone-amber')];
+  return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')];
 }
 
 beforeAll(() => {

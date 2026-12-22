@@ -869,8 +869,8 @@ export interface LaunchOptions {
    *
    * Not the same as the modes a live session reports. Plan mode only means
    * anything at launch: an agent proposes a plan by calling `ExitPlanMode`, and it
-   * only does that when it started in plan mode. A Thread launched in `auto` can
-   * never produce one, so the Plan surface stays empty however long you wait.
+   * does that to leave plan mode. A Thread launched in `auto` produces one only if
+   * the agent enters plan mode itself.
    */
   modes: LaunchChoice[];
 }
@@ -903,9 +903,20 @@ export interface AgentsOverview {
    * (#434). Absent is "not known", never "none".
    */
   agent_programs?: string[];
+  /** Mirrors `commands::RoutingInUse`. Absent is "not known", never "no rules". */
+  routing?: RoutingInUse;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
+}
+
+/** The routing rules in force, and why the file on disk cannot be them, as one answer. */
+export interface RoutingInUse {
+  rules: number;
+  /** How many of {@link rules} the file switches off. */
+  off: number;
+  default_runtime: string | null;
+  problem: string | null;
 }
 
 /**
@@ -1496,6 +1507,8 @@ export interface PaneNestedEvent {
 
 export interface SpawnRequest {
   cwd?: string | null;
+  /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
+  fallback_cwd?: string | null;
   cols: number;
   rows: number;
   program?: string | null;
@@ -1519,6 +1532,8 @@ export interface SpawnResponse {
    * own. `pane://integration` is what settles the second.
    */
   integration_note: string | null;
+  /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
+  fell_back?: boolean;
 }
 
 /**
@@ -3640,6 +3655,8 @@ export interface PartnerSheet {
   sends_to: string;
   sends: string[];
   allowed_by: PartnerCheckLine;
+  /** Where the `STACK_PARTNERS` that line was printed under came from, in a sentence. */
+  partners_from: string;
   confirm: boolean;
   refusal: string | null;
   ledger: string;
@@ -3732,6 +3749,8 @@ export interface StackStatus {
   graph: { lines: string[]; note: string | null };
   tools: StackToolRow[];
   partners: PartnerCheckLine[];
+  /** Where the `STACK_PARTNERS` those lines were printed under came from, in a sentence. */
+  partners_from: string;
   /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
   observed: [string, string][];
 }
@@ -4851,6 +4870,13 @@ export interface WorkspaceProblem {
   sentence: string;
 }
 
+/** Mirrors `commands::WorkspacePolicy`: a file with a `problem` counts no rules. */
+export interface WorkspacePolicy {
+  rules: number;
+  allows: number;
+  problem: string | null;
+}
+
 /**
  * What the user has said about this project's `.tervin/`.
  *
@@ -4869,6 +4895,8 @@ export interface WorkspaceDirectory {
   present: boolean;
   entries: WorkspaceEntry[];
   problems: WorkspaceProblem[];
+  /** `policy.yaml`, which {@link consent} does not cover, or null when there is none. */
+  policy: WorkspacePolicy | null;
   /** True when discovery stopped at one of its caps, so the lists are partial. */
   truncated: boolean;
   command_count: number;
@@ -6741,6 +6769,10 @@ export interface GateReview {
   /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
   tests: TestSummary | null;
   tests_command: string | null;
+  /** The Ledger holds an action of this Task or its Thread that Tervin saw and could not stop. */
+  gate_observed?: boolean;
+  /** Where its approval is in the merge queue, once it has one. */
+  queued?: MergeState | null;
   /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
   arena?: ArenaReview | null;
 }
@@ -6998,6 +7030,36 @@ export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, hea
   unknotOverride?: string, orbitCut?: OrbitCut) =>
   invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
 
+export type MergeState = "queued" | "merging" | "stopped";
+
+/** An approved Task that waits for its merge (spec 013 US2). */
+export interface MergeQueueRow {
+  task_id: string;
+  key: string;
+  title: string;
+  state: MergeState;
+  /** Why it stopped. */
+  reason: string | null;
+  /** The branch it was approved into. */
+  target: string;
+  /** The project's checks this step ran, up to the first that did not pass. */
+  checks: TaskGate[];
+}
+
+export interface MergeQueue {
+  rows: MergeQueueRow[];
+  /** How many checks this project has. */
+  checks: number;
+}
+
+export const mergeQueueList = () => invoke<MergeQueue>("merge_queue_list");
+
+/** Merge the first of the queue. `board://merge` says how it goes. */
+export const mergeQueueNext = () => invoke<void>("merge_queue_next");
+
+/** A merge queue step began, moved on, or ended with `said`. */
+export const MERGE_EVENT = "board://merge";
+
 /** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
 export interface LineComment {
   id: string;
@@ -7040,11 +7102,42 @@ export interface ReviewerRun {
   stderr_tail: string;
   /** Present only for a run that completed with exit 0 and was handed the whole input. */
   read: FindingsRead | null;
+  /** Its findings as the Task holding the change set keeps them, or why findings it read were not kept. */
+  kept: KeptFinding[];
+  not_kept: string | null;
+}
+/** A reviewer's finding kept on a Task, a candidate until the person judges it. */
+export interface KeptFinding {
+  id: string; task_id: string; run_id: string; reviewer: string; head: string | null; finding: ReviewFinding;
+  /** The hunk it is on in the diff that was sent; null where its line was in none, or the hunk was over 64 KiB. */
+  patch: string | null;
+  /** `markOf` the whole diff that was sent. */
+  diff_mark: string;
+  not_drawn: number;
+  state: "candidate" | "verified" | "dropped";
+  judged_by: string | null; judged_at: string | null; created_at: string;
 }
 export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
-export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string) =>
-  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input });
+export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string,
+  /** The Task the change set was drawn under, which keeps the findings if it still holds it; null keeps none. */
+  keepOn: { task_id: string; diff_mark: string } | null) =>
+  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input, keepOn });
 export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+/** The findings kept on the Task holding a checkout, less the dropped ones; null where no one Task holds it. */
+export const findingList = (worktree: string) =>
+  invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
+export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
+  invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
+
+/** What Run Ponytail sends before the change set, and the profile it runs under (spec 026 US3). */
+export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
+/** `text` is its last message, where that was not the findings shape. */
+export interface CheckEnded { task_id: string; said: string; text: string | null }
+export const checkSheet = () => invoke<CheckSheet>("check_sheet");
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn });
+export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
+  listen<CheckEnded>("check://ended", (event) => handler(event.payload));
 
 // ---------------------------------------------------------- review-voice (spec 020)
 
@@ -7649,6 +7742,16 @@ export interface TaskCard {
   spec_slug?: string | null;
   /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
   arena?: Arena | null;
+  /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
+  handoff?: HandoffReady | null;
+}
+
+/** A handoff a person may launch, and what was recorded that makes it due. */
+export interface HandoffReady {
+  to_role: string;
+  because:
+    | { kind: "tests_passed"; block_id: string; passed: number; at: string }
+    | { kind: "thread_completed"; at: string };
 }
 
 /** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
@@ -7856,6 +7959,32 @@ export interface IssuesCreated {
  */
 export const speckitIssues = (expectedProject: string, specId: string) =>
   invoke<IssuesView>("speckit_issues", { expectedProject, specId });
+
+/** An open issue or pull request on the project's own GitHub repository. */
+export interface LaunchpadItem {
+  number: number;
+  title: string;
+  url: string;
+  /** The Task it is recorded on. */
+  task_key: string | null;
+}
+
+export interface Launchpad {
+  repo: string | null;
+  absent: string | null;
+  /** Why `gh` could not read it. */
+  problem: string | null;
+  issues: LaunchpadItem[];
+  pull_requests: LaunchpadItem[];
+  /** GitHub may hold more than was read. */
+  more: boolean;
+}
+
+export const launchpadList = (expectedProject: string) => invoke<Launchpad>("launchpad_list", { expectedProject });
+
+/** File one open issue of `repo`, the repository that was listed, as a Task, answering with its key. */
+export const launchpadTake = (expectedProject: string, repo: string, number: number) =>
+  invoke<string>("launchpad_take", { expectedProject, repo, number });
 
 /**
  * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own
@@ -8249,8 +8378,11 @@ export interface LaunchDraft {
   previewId?: string;
   /** The person turned on Proofmesh's row (#339). Off unless they did. */
   proofmesh?: boolean;
-  /** What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread. */
-  purpose?: "work" | "grill";
+  /**
+   * What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread; a
+   * handoff moves the Task from the Thread that holds it to a new one (spec 012 US4).
+   */
+  purpose?: "work" | "grill" | "handoff";
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */

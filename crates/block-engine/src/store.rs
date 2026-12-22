@@ -1038,6 +1038,20 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// The Block of a Thread that ended last, whichever began first. One that never ended counts
+    /// from when it began.
+    pub fn last_ended_block(&self, thread: &ThreadId) -> Result<Option<Block>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM blocks WHERE thread_id = ?1
+             ORDER BY COALESCE(ended_at, started_at) DESC, started_at DESC, rowid DESC LIMIT 1",
+            params![thread.as_str()],
+            row_to_block,
+        )
+        .optional()
+        .map_err(StoreError::from)
+    }
+
     /// The directory this database's spill files are written to, under `blocks` (#312).
     ///
     /// Named by an id kept in the database itself, beside the file it was given to, so a
@@ -2083,6 +2097,26 @@ impl Store {
         Ok(out)
     }
 
+    /// A Thread's newest event of any of `kinds`; `None` where it has none, or cannot be read.
+    pub fn newest_thread_event(
+        &self,
+        thread: &ThreadId,
+        kinds: &[&str],
+    ) -> Result<Option<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+                   FROM events WHERE thread_id = ?1
+                    AND kind IN (SELECT value FROM json_each(?2))
+                  ORDER BY rowid DESC LIMIT 1",
+                params![thread.as_str(), serde_json::json!(kinds).to_string()],
+                |row| Ok(row_to_event(row)),
+            )
+            .optional()?
+            .flatten())
+    }
+
     /// Which Thread changed which file, newest first.
     ///
     /// `patch.applied` and `file.changed` are the only two events that say a file's
@@ -2840,6 +2874,25 @@ impl Store {
         let rows = stmt.query_map(params_from_iter(binds.iter()), run_from_row)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
+    }
+
+    /// Whether anything an agent did for a Task or on its Thread is recorded as seen and not stoppable
+    /// ([`crate::run::Gate::Observed`]).
+    pub fn ran_ungateable(
+        &self,
+        task: &tervin_core::TaskId,
+        thread: Option<&ThreadId>,
+    ) -> Result<bool> {
+        Ok(self.conn.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs
+              WHERE gate = ?1 AND actor_kind = 'agent' AND (task_id = ?2 OR thread_id = ?3))",
+            params![
+                crate::run::Gate::Observed.as_str(),
+                task.as_str(),
+                thread.map(|id| id.as_str())
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     /// Every run, oldest first, for a pass that has to walk the chain in order.

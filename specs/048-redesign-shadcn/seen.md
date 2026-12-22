@@ -1512,6 +1512,8 @@ running Tervin; jsdom holds them.
 | Screen | Composed from |
 | --- | --- |
 | New task, from the Board's header | `Dialog`, `Input`, `Picker` (the launch dialog's own), the textarea classes `Triggers` uses |
+| New task filled in from a Block, from the palette or a trigger notice (spec 012 T030) | the same sheet, with one more field in New task's own textarea classes and a muted note |
+| A handoff that is due, on a Task's card (spec 012 T029) | the card's muted line, "Handoff ready: to Reviewer, because …", and a small outline button, **Launch handoff**; the launch dialog titled "Hand off this Task". Not seen in a real window |
 | A spec-kit feature's row and its panel, in Specs | the Spec row and its facts line, the Spec panel's question and document blocks, read only |
 | A feature's `tasks.md`, below its document in Specs: the count, where it and the Board differ, Import and Save | the Spec panel's label, note and `Button` |
 | What a card waits on | one muted line under the card's facts |
@@ -1619,3 +1621,48 @@ T033); jsdom holds them.
 card (a bordered mono button before Copy output) and History's Checkpoints panel under a selected Run
 (a card like Replay's, one row per command: chip, `after <command>`, time, and the facts on a line
 below) are composed. Not seen in the real window (017 T029); jsdom holds them.
+
+## Spec 013's merge queue and Launchpad (2026-12-22)
+
+Composed, not drawn by the pack (013 T039 and 001 T042, as decided):
+
+| Screen | Composed from |
+| --- | --- |
+| Merge queue, a section of Review under Conflicts: position, Task, state, the reason, each check's result, Merge next | the Overlap and Conflicts sections, and `StateGlyph` with two new states, Queued and Merging |
+| Launchpad, a view of Review: open issues with Make a Task, open pull requests | the Stashes view's header and card rows |
+| "Gate was observed, not approved" on a verdict | a muted line among the verdict's facts; the brief's amber is refused by the tailwind usage tests |
+
+None was opened in a running Tervin; jsdom holds them (`review.queue.dom.test.tsx`,
+`launchpad.dom.test.tsx`).
+
+## Spec 049, the store's body (2026-12-22)
+
+`pnpm screens Main TerminalSplit`, read beside each design PNG. Before this the harness showed
+neither: the first-run page covered every screen and no fixture answered `block_output_page`, so a
+card said its stored output could not be read. Both are fixed in `ui/src/screens.tsx`.
+
+- **Matches:** the two finished cards, their headers, order, spacing and state words, in a pane and in a
+  split; `npm test` folded, with the line that says how many lines are hidden.
+- **Differs, as decided:** the fold shows ten lines where the design draws four, so it says "Show 35 more
+  lines" and not 41; the running command is form A in the grid (Q6), so no nested card and no time.
+- **Not seen:** the real window.
+
+## The terminal's own files (T102, 2026-12-22)
+
+All twelve `pnpm screens` scenarios, before and after, compared row by row.
+
+- **A defect seen and fixed:** a running card's frame ran past the pane's right edge in Main, and past its
+  own header in TerminalSplit and Wide. It was a column count times xterm's cell width rounded to a
+  whole pixel, so the error grew with the columns. It is the grid's own width now.
+- **Classes that were never emitted:** six components, most of them in Settings, were not in Tailwind's list, so
+  a class only they used drew nothing (the two-column check form, a proposal's scroll limit, the issue
+  sheet's width). Settings is 40px shorter for it.
+- **Ligatures:** "Ligatures in the interface" reached only the old `.mono`. It reaches `font-mono` and the
+  cards now, so `--short` on a card is two hyphens while it is off, as the design draws it.
+- **Sizes:** key caps, a tab's mark and the pane's strips went from 10.5 and 11.5px to 12px.
+- Board and Review did not change by a pixel. What else moved is a spinner.
+- The close question and the lost-supervisor strip, which no scenario shows, were rendered once by
+  hand-set state. The key hint bar clipped its own Hide there, and no longer does.
+
+Not seen: the real window, and the paste, open-path, scrollback, alternate-screen and clipboard
+furniture anywhere.

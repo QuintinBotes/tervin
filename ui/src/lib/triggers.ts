@@ -1309,7 +1309,7 @@ export interface TriggerNoticePorts {
    * rather than appended so a build that is matching does not walk its own row down the
    * rail. `previous` is null for a trigger's first line.
    */
-  show(previous: string | null, next: string): void;
+  show(previous: string | null, next: string, blockId: string | null): void;
   /** The window's clock, in milliseconds. `Date.now` in the product. */
   now(): number;
 }
@@ -1322,6 +1322,8 @@ interface NoticeState {
   count: number;
   /** The most recent matched line, which is what the line shows. */
   text: string;
+  /** The Block that line was printed in, where one was open: what Make a Task acts on. */
+  blockId: string | null;
   /** The sentence currently on the rail for this trigger, or null before the first. */
   shown: string | null;
   /** When the rail was last written for this trigger. */
@@ -1366,6 +1368,7 @@ export function reportTriggerMatch(
     name: fired.triggerName,
     count: 0,
     text: fired.text,
+    blockId: fired.blockId,
     shown: null,
     saidAt: 0,
     timer: null,
@@ -1375,6 +1378,7 @@ export function reportTriggerMatch(
   state.name = fired.triggerName;
   state.count += 1;
   state.text = fired.text;
+  state.blockId = fired.blockId;
 
   if (state.timer !== null) return true;
 
@@ -1395,7 +1399,7 @@ export function reportTriggerMatch(
 /** Rewrite this trigger's one line of the rail. */
 function writeNotice(state: NoticeState, ports: TriggerNoticePorts): void {
   const next = noticeSentence(state);
-  ports.show(state.shown, next);
+  ports.show(state.shown, next, state.blockId);
   state.shown = next;
   state.saidAt = ports.now();
 }

@@ -39,6 +39,14 @@ const PROJECT = "/Users/dev/code/shop-api";
 /** Where the focused pane's shell has `cd`ed to. */
 const HERE = "/tmp/a/b";
 
+/** The host's answer for a split, for a case that gives one of its own. */
+const ANSWER: api.SpawnResponse = {
+  pane_id: "backend_split",
+  shell: "zsh",
+  integration_installed: true,
+  integration_note: null,
+};
+
 /** The directory every spawn was asked for, in order. */
 let spawnedIn: (string | null | undefined)[];
 
@@ -256,5 +264,69 @@ describe("a new pane opens where you are working", () => {
 
     await waitFor(() => expect(spawnedIn).toHaveLength(2));
     expect(spawnedIn[1]).toBe(PROJECT);
+  });
+
+  it("a_split_into_a_directory_that_has_gone_opens_in_the_project_root_and_says_which", async () => {
+    // The host looks before it spawns and answers that it took the fallback
+    // (`spawn_directory`, `crates/tervin-app/tests/spawn_into_a_gone_directory.rs`).
+    const view = await mountWithOnePane();
+    await reportCwd(HERE);
+    vi.mocked(api.ptySpawn).mockResolvedValueOnce({ ...ANSWER, fell_back: true });
+
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalledTimes(2));
+
+    expect(vi.mocked(api.ptySpawn).mock.calls[1]![0]).toMatchObject({
+      cwd: HERE,
+      fallback_cwd: PROJECT,
+    });
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        `${HERE} is not there, so this shell started in ${PROJECT}.`,
+      ),
+    );
+    expect(useWorkspace.getState().panes[focusedPane()]?.cwd).toBe(PROJECT);
+    // So the next split is asked for the directory this one is really in.
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(spawnedIn).toHaveLength(2));
+    expect(spawnedIn[1]).toBe(PROJECT);
+  });
+
+  it("a_directory_the_shell_reports_before_the_spawn_answers_is_the_panes", async () => {
+    // Through the listener itself: the report names the host's id, which the pane learns only
+    // from the answer.
+    const heard: ((payload: unknown) => void)[] = [];
+    vi.mocked(api.on).mockImplementation((name, handler) => {
+      if (name === "pane://cwd") heard.push(handler as (payload: unknown) => void);
+      return Promise.resolve(() => {});
+    });
+    const view = await mountWithOnePane();
+    await reportCwd(HERE);
+    let answer!: (response: api.SpawnResponse) => void;
+    vi.mocked(api.ptySpawn).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalledTimes(2));
+
+    const report = (paneId: string, cwd: string) =>
+      heard.forEach((hear) => hear({ paneId, cwd, host: null }));
+    await act(async () => {
+      report(ANSWER.pane_id, "/from/its/startup/file");
+      report("another_pane", "/somewhere/else");
+      answer({ ...ANSWER, fell_back: true });
+    });
+    expect(useWorkspace.getState().panes[focusedPane()]?.cwd).toBe("/from/its/startup/file");
+  });
+
+  it("a_pane_opened_in_a_directory_somebody_named_is_given_no_fallback", async () => {
+    // A Task's worktree that has gone must not become a shell in the person's own checkout.
+    const view = await mountWithOnePane();
+    vi.spyOn(api, "fsListDir").mockRejectedValue({ code: "read_dir", message: "not a directory" });
+    await act(() => useWorkspace.getState().openTaskTab({ title: "T", worktree: "/wt/task-42" }));
+    await waitFor(() => expect(spawnedIn).toHaveLength(2));
+    expect(vi.mocked(api.ptySpawn).mock.calls[1]![0]).toMatchObject({
+      cwd: "/wt/task-42",
+      fallback_cwd: null,
+    });
+    view.unmount();
   });
 });

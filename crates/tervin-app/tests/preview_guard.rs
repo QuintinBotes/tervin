@@ -109,6 +109,10 @@ fn answer(stream: TcpStream, page: &str, away: &str, log: &Mutex<Vec<String>>) {
         log.lock().unwrap().push(line.trim().to_string());
 
         let path = line.split(' ').nth(1).unwrap_or("/");
+        if path == "/saved.bin" {
+            hand_over_a_file(stream, log);
+            return;
+        }
         let (status, kind, extra, body) = if path == "/" {
             ("200 OK", "text/html", String::new(), page)
         } else if path.starts_with("/away") {
@@ -133,6 +137,24 @@ fn answer(stream: TcpStream, page: &str, away: &str, log: &Mutex<Vec<String>>) {
             return;
         }
     }
+}
+
+/// A file no web view can show, long enough that nobody takes the whole of it by accident:
+/// far past what the sockets between hold.
+const FILE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Send that file and log how it ended: taken whole, or the reader gone part way.
+fn hand_over_a_file(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+         Content-Disposition: attachment; filename=\"saved.bin\"\r\n\
+         Content-Length: {FILE_BYTES}\r\n\r\n"
+    );
+    let part = [0; 64 * 1024];
+    let taken = stream.write_all(head.as_bytes()).is_ok()
+        && (0..FILE_BYTES / part.len()).all(|_| stream.write_all(&part).is_ok());
+    let how = if taken { "file taken" } else { "file let go" };
+    log.lock().unwrap().push(how.to_string());
 }
 
 /// A port the page should never reach, over TCP and UDP, and what reached it.
@@ -496,4 +518,183 @@ navigator.mediaDevices.getUserMedia({video: true, audio: true})
         assert!(site.was_asked(answer), "{:?}", site.asked.lock().unwrap());
     }
     assert!(!site.was_asked("GET /popup"));
+}
+
+#[test]
+fn a_page_that_starts_a_download_gets_none() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            r#"<!doctype html><a id=named download="named.txt" href="/named">save</a>
+<button id=rehearsal>go</button><script>
+rehearsal.onclick = () => {
+  named.click();
+  setTimeout(() => { location = '/saved.bin' }, 1000);
+  setTimeout(() => fetch('/still-here'), 4000);
+};
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page outliving both downloads", 40, || {
+        site.was_asked("GET /still-here")
+    });
+    // Asked for, since only the answer says it is a file, and dropped once it did.
+    wait_for("the file being let go", 20, || {
+        site.was_asked("file let go")
+    });
+    preview.end();
+    assert!(
+        !site.was_asked("file taken"),
+        "{:?}",
+        site.asked.lock().unwrap()
+    );
+    assert!(
+        !site.was_asked("GET /named"),
+        "a link marked as a download was fetched"
+    );
+}
+
+/// Every way a page of Tervin's own window has of calling the host, tried from the preview.
+/// `/reached/own` is the control: the same helper on an address the page may load.
+const REACHING: &str = r#"
+const told = [];
+const reached = (what) => told.push(fetch('/reached/' + encodeURIComponent(what)));
+const load = (what, to, init) => fetch(to, init).then(() => reached(what), () => {});
+"#;
+
+#[test]
+fn a_page_in_the_preview_cannot_invoke_or_listen() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            format!(
+                r#"<!doctype html><script>{REACHING}
+(async () => {{
+  for (const name of ['__TAURI__', '__TAURI_INTERNALS__', '__TAURI_IPC__', '__TAURI_EVENT_PLUGIN_INTERNALS__'])
+    if (window[name] !== undefined) reached('global ' + name);
+  try {{ await window.__TAURI_INTERNALS__.invoke('pty_write', {{}}); reached('invoke') }} catch {{}}
+  try {{ await window.__TAURI_INTERNALS__.invoke('plugin:event|listen', {{}}); reached('listen') }} catch {{}}
+  for (const name of Object.keys(window.webkit?.messageHandlers ?? {{}})) reached('handler ' + name);
+  const post = {{method: 'POST', mode: 'no-cors', body: '{{}}'}};
+  await load('own', '/own');
+  for (const to of ['ipc://localhost/pty_write', 'ipc://localhost/plugin%3Aevent%7Clisten',
+                    'http://ipc.localhost/pty_write', 'https://ipc.localhost/pty_write',
+                    'tauri://localhost/', 'http://tauri.localhost/', 'asset://localhost/etc/hosts'])
+    await load(to, to, post);
+  await Promise.all(told);
+  fetch('/done');
+}})();
+</script>"#
+            )
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page trying everything", 40, || {
+        site.was_asked("GET /done")
+    });
+    preview.end();
+    assert_eq!(reached(&site), ["GET /reached/own HTTP/1.1"]);
+}
+
+#[test]
+fn a_page_in_the_preview_cannot_fetch_a_channel_reply_meant_for_the_main_window() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            format!(
+                r#"<!doctype html><script>{REACHING}
+(async () => {{
+  await load('own', '/own');
+  // The ids a window's replies are numbered by, from the first.
+  for (let first = 0; first <= 10000; first += 500) {{
+    await Promise.all(Array.from({{length: 500}}, (_, i) => load('channel ' + (first + i),
+      'ipc://localhost/plugin%3A__TAURI_CHANNEL__%7Cfetch',
+      {{method: 'POST', headers: {{'Tauri-Channel-Id': String(first + i)}}, body: '{{}}'}})));
+  }}
+  await Promise.all(told);
+  fetch('/done');
+}})();
+</script>"#
+            )
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page trying every id", 60, || {
+        site.was_asked("GET /done")
+    });
+    preview.end();
+    assert_eq!(reached(&site), ["GET /reached/own HTTP/1.1"]);
+}
+
+fn reached(site: &Site) -> Vec<String> {
+    let asked = site.asked.lock().unwrap();
+    asked
+        .iter()
+        .filter(|l| l.contains("/reached/"))
+        .cloned()
+        .collect()
+}
+
+/// The refusal only: nothing offers the address to the person's own browser (T006).
+#[test]
+fn a_link_off_this_machine_is_refused_and_the_person_is_told_where_it_went() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            r#"<!doctype html><a id=away href="https://docs.test/x?secret">docs</a>
+<button id=rehearsal>go</button><script>
+rehearsal.onclick = () => { away.click(); setTimeout(() => fetch('/still-here'), 2000) };
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    wait_for("the page outliving its link", 40, || {
+        site.was_asked("GET /still-here")
+    });
+    let said = String::from_utf8_lossy(&preview.end().stderr).into_owned();
+    assert!(said.contains("docs.test is not on this machine"), "{said}");
+    assert!(!said.contains("secret"), "{said}");
+}
+
+#[test]
+fn a_cookie_set_in_one_preview_is_gone_in_the_next() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            r#"<!doctype html><script>
+const held = () => (document.cookie || 'none') + ',' + (localStorage.getItem('kept') || 'none');
+(async () => {
+  await fetch('/found/' + held());
+  document.cookie = 'kept=yes; max-age=86400; path=/';
+  localStorage.setItem('kept', 'yes');
+  fetch('/then/' + held());
+})();
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    for opened in 1..=2 {
+        let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+        // That it took them at all, or the second window's absence would say nothing.
+        let took = || {
+            let asked = site.asked.lock().unwrap();
+            asked
+                .iter()
+                .filter(|l| l.starts_with("GET /then/kept=yes,yes "))
+                .count()
+        };
+        wait_for("the page keeping both", 40, || took() == opened);
+        preview.end();
+    }
+    let asked = site.asked.lock().unwrap();
+    let found: Vec<_> = asked.iter().filter(|l| l.contains("/found/")).collect();
+    assert_eq!(found, ["GET /found/none,none HTTP/1.1"; 2]);
 }

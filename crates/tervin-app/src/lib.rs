@@ -46,6 +46,7 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -1572,6 +1573,8 @@ pub fn run() -> anyhow::Result<()> {
             work::clarifications_write,
             work::speckit_issues,
             work::speckit_issues_create,
+            work::launchpad_list,
+            work::launchpad_take,
             work::task_create,
             work::task_update,
             work::task_token_limit,
@@ -1583,6 +1586,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_verdict,
             work::gate_list,
             work::gate_answer,
+            work::merge_queue::merge_queue_list,
+            work::merge_queue::merge_queue_next,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
@@ -1622,6 +1627,10 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::reviewer_list,
             reviewers::reviewer_run,
             reviewers::reviewer_stop,
+            reviewers::finding_list,
+            lane_findings::check_sheet,
+            lane_findings::check_run,
+            reviewers::finding_judge,
             // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
             // History's Decisions view: the open project's verdicts (spec 011 T005)

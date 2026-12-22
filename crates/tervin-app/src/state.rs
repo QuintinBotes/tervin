@@ -4888,10 +4888,11 @@ impl TervinArbiter {
                     woken,
                     delivered,
                     gone: Some({
-                        let (holds, pause, recorder) = (
+                        let (holds, pause, recorder, rules) = (
                             Arc::clone(&self.holds),
                             Arc::clone(&self.pause),
                             Arc::clone(&self.recorder),
+                            Arc::clone(&self.rules),
                         );
                         let unheard = AuditRecord {
                             detail: Some(UNDELIVERED_APPROVAL.to_string()),
@@ -4912,6 +4913,7 @@ impl TervinArbiter {
                         move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
+                            rules.let_go(&id);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
                             match answer {
                                 Some(HeldAnswer::Denied { .. }) => {

@@ -8,7 +8,8 @@
 //! two previews of one launch must say the same sentence, which only a function of its
 //! inputs can promise.
 //!
-//! Nothing here launches, proposes or enforces anything. The pattern is a sentence the
+//! Nothing here launches or enforces anything, or reads whether a rule is due: `tervin-app` does,
+//! from the Thread's record. The pattern is a sentence the
 //! modal draws and chooses nothing from. A Thread's tool set is its Role's, with no
 //! Rules subtraction (plan.md D12); the arbiter checks a call against it (`replan-us3.md`).
 
@@ -213,13 +214,12 @@ pub fn pattern(launch: &Launch) -> CoordinationPlan {
             )
         };
         let by = launch.role.as_deref().unwrap_or_default();
-        // The last clause stays while D21 does: nothing proposes or launches the handoff this
-        // sentence describes. How a Role's tools are held is the preview's tool line (T021).
+        // How a Role's tools are held is the preview's tool line (T021).
         (
             kind,
             format!(
                 "{label}: {who}, then {then}, by the {by} role's rule. Change the rule in \
-                 Settings. This build does not yet propose or launch a handoff."
+                 Settings. The Task's card says when it is due, and you launch it."
             ),
         )
     } else if launch.supervised && !launch.plan_filed {
@@ -361,8 +361,8 @@ mod tests {
         assert_eq!(
             plan.sentence,
             "Maker-checker: Coder on Claude Code, then Reviewer, whose Role holds no edit, \
-             when tests pass, by the Coder role's rule. Change the rule in Settings. This \
-             build does not yet propose or launch a handoff."
+             when tests pass, by the Coder role's rule. Change the rule in Settings. The \
+             Task's card says when it is due, and you launch it."
         );
         assert!(plan.warnings.is_empty());
     }
@@ -374,8 +374,8 @@ mod tests {
         assert_eq!(
             plan.sentence,
             "Handoff: Coder on Claude Code, then Fixer when the Thread ends, by the Coder \
-             role's rule. Change the rule in Settings. This build does not yet propose or \
-             launch a handoff."
+             role's rule. Change the rule in Settings. The Task's card says when it is \
+             due, and you launch it."
         );
         // The first rule followed decides, whatever the later ones' Roles may do.
         let both = pattern(&coder(&["to Fixer", "to Reviewer when tests pass"]));

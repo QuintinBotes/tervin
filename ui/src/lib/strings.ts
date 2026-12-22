@@ -116,6 +116,22 @@ export const STRINGS = {
   "board.view.tasks": "Tasks",
   "board.view.specs": "Specs",
   "board.view.label": "What the Board shows",
+  "board.handoff.tests": "Handoff ready: to {role}, because tests passed in Block {block} at {time}",
+  "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
+  "board.handoff.launch": "Launch handoff",
+  "launch.handoff.title": "Hand off this Task",
+  "checks.title": "Checks, per the stack",
+  "checks.run": "Run Ponytail",
+  "checks.asking": "Asking Claude for its plugins",
+  "checks.running": "Ponytail is running as a Thread in this checkout. Its findings arrive here when it ends.",
+  "checks.notStarted": "The check did not start: {reason}",
+  "checks.empty": "No finding from a check is kept on this change set. Run one above.",
+  "checks.sends": "Starts Claude Code under {profile}, with that profile's own arguments and account, and sends it this message. Changed files in it: {count}. It is a paid agent run.",
+  "checks.held":
+    "In {cwd}, started without Claude Code's own tools to edit, run a command or start another agent. It can read files, and an MCP server's tools are not left out: Tervin Rules decides those only while its hook is in place, which the Thread says. Ponytail was found in the plugin list `claude` gives, not looked for under a profile with settings of its own.",
+  "checks.files": "Files sent",
+  "checks.send": "Run",
+  "checks.cancel": "Cancel",
   "partner.review": "Partner review",
   "partner.hand": "Hand to a partner",
   "partner.title.review": "Partner review, through stack-partner",
@@ -165,7 +181,6 @@ export const STRINGS = {
   "settings.stack.partial": "configured and allowed, not yet observed from Tervin",
   "settings.stack.observedOn": "has been observed working from Tervin, on {day}",
   "settings.stack.muse": "Muse answers have not been observed from Tervin against a live Muse; stack-partner parses its final answer generically.",
-  "settings.stack.env": "STACK_PARTNERS is read from Tervin's environment; a value exported only in your login shell is not seen yet.",
   "settings.stack.notListed": "stack-partner is part of the stack plugin, which no host lists",
   "board.view.scf": "SCF",
   "scf.read.board": "Board",
@@ -191,6 +206,8 @@ export const STRINGS = {
   "integrations.scf.url": "SCF server",
   "integrations.scf.tokenEnv": "Token variable",
   "integrations.scf.tokenLine": "Tervin keeps the name and reads the value when it connects.",
+  "integrations.scf.mcp":
+    "SCF's MCP server speaks HTTP, and Tervin hands an HTTP server to an ACP agent that declares support for one. Saving here adds none: write it into {file} as type http, with its url and bearerTokenEnv naming this variable.",
   "integrations.scf.sends": "Sends on a press only: a read through scf-cli or forge-cli, or one run's event stream while you follow it. The token goes only as that variable or a bearer header.",
   "grill.row": "Grill this Task",
   "grill.noSpec": "Grill needs a Spec to hang its questions on",
@@ -320,6 +337,7 @@ export const STRINGS = {
     "“{title}” was opened with a command that may start an agent, so Tervin did not start it on its own. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply. Running it can spend tokens. The command: {command}",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
+  "app.notice.directoryGone": "{gone} is not there, so this shell started in {root}.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
   "app.notice.nothingToArrange": "Nothing to arrange: this tab has one pane.",
   // Tervin's words first, so a program's text on the rail never reads as Tervin's own.
@@ -450,6 +468,8 @@ export const STRINGS = {
   "workspace.member.triggers": "Triggers",
   "workspace.member.sidecars": "Sidecars",
   "workspace.member.routing": "Routing rules",
+  "workspace.member.policy": "Rules for Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
   "sidecars.unread": "Tervin could not read this project's sidecars: {why}",
   "sidecars.none": "{project} declares no sidecars.",
@@ -523,6 +543,10 @@ export const STRINGS = {
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
   "workspace.reach.routing":
     "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
+  "workspace.reach.policy":
+    "Not covered by enabling this directory. Settings, Approvals says which of these rules are in force, and is where a rule that allows is approved.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# of them allows, and is} other {# of them allow, and are}} in force only while you have approved this file's exact bytes there.",
   "workspace.routing.keywords": "when the Task says",
   "workspace.routing.categories": "or for the category",
   "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
@@ -546,6 +570,7 @@ export const STRINGS = {
     " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine.",
   "workspace.decision.lines": "these {n, plural, one {# command line} other {# command lines}}",
   "workspace.decision.above": "what is above",
+  "workspace.decision.notPolicy": "{lines}, not policy.yaml",
   "workspace.decision.given":
     "Enabled on {when}, for exactly {lines}. Any change to any of them asks again.",
   "workspace.decision.pending":
@@ -1563,6 +1588,11 @@ export const STRINGS = {
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
   "palette.broadcast.add": "Add this pane to the broadcast",
+  "palette.makeTask": "Make a Task from this pane's last Block",
+  "maketask.notice": "Make a Task",
+  "maketask.unfinished": "That Block has not finished, so there is nothing recorded to make a Task from yet.",
+  "maketask.none": "This pane has no finished Block to make a Task from.",
+  "maketask.unread": "The Block could not be read, so no Task was started: {reason}",
   "palette.fill.noPane": "There is no focused pane to put “{text}” in.",
   "palette.fill.noShell":
     "The focused pane has no shell this window can reach, so “{text}” was not sent.",
@@ -2258,6 +2288,8 @@ export const STRINGS = {
   "settings.tools.checking": "Checking which agent tools are installed.",
   "settings.tools.none": "Tervin knows of no agent tools to look for.",
   "settings.hostPlugins.reading": "Asking claude and codex which plugins they have.",
+  "settings.hostPlugins.unknotPane":
+    "A host started in a pane carries no TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin could not ask the hosts which plugins they have. {reason}",
   "settings.hostPlugins.readAt": "Plugins, as each host listed them at {time}.",
   "settings.hostPlugins.notInstalled": "{binary} was not found on the login PATH.",
@@ -2305,6 +2337,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
   "settings.label.audibleBell": "Audible bell",
@@ -2656,6 +2689,13 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
+  "settings.routing.off": "{n} off",
+  "settings.routing.default": "default {runtime}",
+  "settings.routing.refused":
+    "That is what Tervin has loaded, and not what the file says now, which cannot be used: {problem}",
+  "settings.routing.open": "Open the file",
+  "settings.routing.outside": "{reason} It is {path}. Press Open the file again to open it.",
   "settings.projectInstructions.hint":
     "Instruction files this repository already carries, with whether the runtime you pick will obey each one.",
   "settings.terminalProfileForm.hint":
@@ -3052,6 +3092,8 @@ export const STRINGS = {
   "glyph.waitingApproval": "Waiting for approval",
   "glyph.waitingAnswer": "Waiting for an answer",
   "glyph.observed": "Observed",
+  "glyph.queued": "Queued",
+  "glyph.merging": "Merging",
   "glyph.finished": "Finished",
   "glyph.failed": "Failed",
   "glyph.stopped": "Stopped",
@@ -3114,6 +3156,48 @@ export const STRINGS = {
   "glyph.ownedHere": "Owned by this window",
   "glyph.lost": "Lost",
   "glyph.unreachable": "Not reachable",
+
+  // --- Launchpad (spec 013 US5) ---
+  "launchpad.title": "Launchpad",
+  "launchpad.where":
+    "Launchpad lists this repository's open issues and pull requests, and makes an issue a Task. Open it from the palette or from a change set.",
+  "launchpad.reading": "Reading the open issues and pull requests through gh.",
+  "launchpad.sentence":
+    "Open on github.com/{repo}, as gh read it. Make a Task reads that issue through gh and files it on the Board. It changes nothing on GitHub and starts no agent.",
+  "launchpad.more": "GitHub may hold more than the {n} of each that are read.",
+  "launchpad.issues": "Issues",
+  "launchpad.pulls": "Pull requests",
+  "launchpad.none": "None open.",
+  "launchpad.take": "Make a Task",
+  "launchpad.takeOne": "Make a Task of #{n}",
+  "launchpad.held": "On {key}",
+  "launchpad.took": "#{n} is {key} on the Board.",
+
+  // --- The merge queue in Review (spec 013 US2) ---
+  "mergeQueue.title": "Merge queue",
+  "mergeQueue.reading": "Reading the merge queue.",
+  "mergeQueue.unread": "The merge queue could not be read: {why}",
+  "mergeQueue.empty":
+    "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it and its branch has the target's newest commit. Any other waits here.",
+  "mergeQueue.how":
+    "Branches merge one at a time. Each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
+  "mergeQueue.checks.none": "is not checked, because this project has no checks",
+  "mergeQueue.checks.one": "has the project's 1 check run on it",
+  "mergeQueue.checks.many": "has the project's {n} checks run on it",
+  "mergeQueue.next": "Merge next",
+  "mergeQueue.first": "Next to merge into {target}.",
+  "mergeQueue.now": "Merging into {target} now.",
+  "mergeQueue.behind": "Queued behind {key}.",
+  "mergeQueue.behind.paths": "Queued behind {key}. Both touch {path}.",
+  "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
+  "mergeQueue.stopped.override":
+    "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
+  "mergeQueue.approved":
+    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
+  "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
+  "verdict.gate.observed":
+    "Gate was observed, not approved. Tervin saw something this Task's agent did and could not stop it.",
   "diagnostics.daemon": "Daemon",
   "diagnostics.daemon.connected":
     "The daemon at {socket} holds this window's panes, so they outlive a restart of the window.",
@@ -3583,6 +3667,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.triggers",
   "workspace.reach.sidecars",
   "workspace.reach.routing",
+  "workspace.reach.policy",
+  "workspace.reach.policy.allows",
   "form.no_password",
   "workspace.stale",
   "workspace.stale.matching",

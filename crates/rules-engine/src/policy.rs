@@ -1532,6 +1532,14 @@ impl RulesEngine {
         self.pending.write().remove(request_id).is_some()
     }
 
+    /// Say that nothing waits on `request_id` any more. It stays, so a late answer can be told
+    /// it reached nobody, and what draws it stops saying the agent waits for as long as it takes.
+    pub fn let_go(&self, request_id: &RequestId) {
+        if let Some(pending) = self.pending.write().get_mut(request_id) {
+            pending.request.holds_until = Some(tervin_core::now());
+        }
+    }
+
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
         let mut out: Vec<ApprovalRequest> = self
             .pending

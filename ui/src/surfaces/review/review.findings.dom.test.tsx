@@ -9,10 +9,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
 import * as api from "../../lib/api";
+import * as pane from "../../components/TerminalPane";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
+import { markOf, payloadOf } from "./useFindings";
 
 const WORKTREE = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
 const THREAD = "thr_c0ffee";
@@ -39,7 +41,21 @@ function answer(over: Partial<api.ReviewerRun> = {}): api.ReviewerRun {
     read: { kind: "findings", reviewer: { name: "stack-partner", version: null, run_id: null }, head: "0123456789abcdef",
       not_drawn: 0, findings: [{ id: null, path: "src/lib.rs", line: 1, end_line: null, side: "new", severity: "high",
         text: "Off by one.", failing_case: "cargo test parse", evidence: null, cut: [] }] },
+    kept: [], not_kept: "No one unfinished Task on this project's board holds this change set, so these findings are held for this visit only.",
     ...over,
+  };
+}
+
+/** The hunk `fileDiff()` draws, as the host keeps it. */
+const HUNK = "@@ -1,2 +1,2 @@\n-let a = 1;\n+let a = 2;\n let b = 0;";
+
+function held(id: string, over: Partial<api.KeptFinding> = {}): api.KeptFinding {
+  return {
+    id, task_id: "tsk_1", run_id: "rv-old-1", reviewer: "partner", head: "0123456789abcdef", patch: HUNK, not_drawn: 0,
+    diff_mark: markOf(payloadOf([fileDiff()])),
+    finding: { id: null, path: "src/lib.rs", line: 1, end_line: null, side: "new", severity: null, text: `Text of ${id}.`,
+      failing_case: null, evidence: null, cut: [] },
+    state: "candidate", judged_by: null, judged_at: null, created_at: "2026-12-20T09:41:00Z", ...over,
   };
 }
 
@@ -59,6 +75,8 @@ beforeEach(() => {
   vi.spyOn(api, "reviewerList").mockResolvedValue({ file: "/Users/x/.config/tervin/reviewers.toml", reviewers: [PARTNER], problem: null });
   vi.spyOn(api, "reviewerRun").mockResolvedValue(answer());
   vi.spyOn(api, "reviewerStop").mockResolvedValue(true);
+  vi.spyOn(api, "findingList").mockResolvedValue(null);
+  vi.spyOn(api, "findingJudge").mockRejectedValue(new Error("not expected"));
   useWorkspace.setState({
     reviewFile: null, notices: [], dismissedNotices: [],
     threads: { [THREAD]: { id: THREAD, profileId: "claude", runtimeId: "claude-code", title: "Fix", state: "working",
@@ -220,5 +238,165 @@ describe("outside reviewers", () => {
     fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
     await waitFor(() => expect(view.getByText("The hunk it is on has changed since the review.")).toBeTruthy());
     expect(view.queryByRole("button", { name: "Comment with it" })).toBeNull();
+  });
+
+  it("findings_no_task_holds_say_they_are_held_for_this_visit", async () => {
+    const view = await mounted();
+    await ran(view);
+    await waitFor(() => expect(view.getByText(/these findings are held for this visit only\.$/)).toBeTruthy());
+    fireEvent.click(within(view.getByTestId("reviewer-finding")).getByRole("button", { name: "Drop" }));
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+    expect(api.findingJudge).not.toHaveBeenCalled();
+  });
+
+  it("findings_kept_on_the_task_are_drawn_again_and_say_who_verified_them", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_a", { not_drawn: 3 }),
+      held("fnd_b", { state: "verified", judged_by: "person", judged_at: "2026-12-20T09:41:00Z" }),
+      held("fnd_c", { patch: null }),
+      held("fnd_d", { patch: HUNK.replace("= 2", "= 9"), state: "verified", judged_by: "block blk_1, exit 1", judged_at: "2026-12-20T09:41:00Z" }),
+    ] });
+    const view = await mounted();
+    await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(4));
+    expect(api.findingList).toHaveBeenCalledWith(WORKTREE);
+    const run = within(view.getByTestId("reviewer-run"));
+    expect(run.getByText("per partner, run rv-old-1")).toBeTruthy();
+    expect(run.getByText("3 more findings were not drawn.")).toBeTruthy();
+    const [a, b, c, d] = view.getAllByTestId("reviewer-finding").map((row) => within(row));
+    expect(a!.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+    expect(a!.queryByRole("button", { name: "Comment with it" })).toBeNull();
+    // Kept past the day it was verified on, so the day is said.
+    expect(b!.getByText(/^Verified by you at \d\d:\d\d on .*20/)).toBeTruthy();
+    expect(b!.getByRole("button", { name: "Comment with it" })).toBeTruthy();
+    expect(c!.getByText(/not in the diff it reviewed, or its hunk is over 64 KiB\.$/)).toBeTruthy();
+    expect(d!.getByText("The hunk it is on has changed since the review.")).toBeTruthy();
+    expect(d!.getByText(/^Verified: observed in Block blk_1, exit 1, at \d\d:\d\d/)).toBeTruthy();
+    expect(d!.queryByRole("button", { name: "Comment with it" })).toBeNull();
+    expect(run.queryByText("The diff has changed since this review.")).toBeNull();
+  });
+
+  it("a_partner_reviews_findings_arrive_when_its_run_ends_and_are_not_said_to_be_off_the_diff", async () => {
+    let ended = () => {};
+    vi.spyOn(api, "onPartnerChanged").mockImplementation(async (f) => { ended = f; return () => {}; });
+    const view = await mounted();
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [held("fnd_p", {
+      reviewer: "stack-partner:codex", run_id: "tsk-1-20261222-101500", patch: null, diff_mark: "",
+      finding: { ...held("x").finding, failing_case: "an empty list returns 1" },
+    })] });
+    await act(async () => ended());
+    const row = within(await view.findByTestId("reviewer-finding"));
+    expect(view.getByText("per stack-partner:codex, run tsk-1-20261222-101500")).toBeTruthy();
+    expect(row.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+    expect(row.getByText("stack-partner:codex read its own diff, so this is not placed on the one drawn here.")).toBeTruthy();
+    expect(view.queryByText("The diff has changed since this review.")).toBeNull();
+    // Prose by its own schema: only a person's Verify applies.
+    expect(row.queryByRole("button", { name: "Fill a pane with the failing case" })).toBeNull();
+  });
+
+  it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_a", { finding: { ...held("x").finding, failing_case: "cargo test -p a" } }),
+      held("fnd_b", { finding: { ...held("x").finding, failing_case: "one\ntwo" } }),
+    ] });
+    useWorkspace.setState({ tabs: [{ id: "t1", activePaneId: "p1" }] as never, activeTabId: "t1" });
+    const write = vi.spyOn(pane, "writeToPane").mockReturnValue("written");
+    const view = await mounted();
+    await waitFor(() => expect(view.getAllByTestId("reviewer-finding")).toHaveLength(2));
+    fireEvent.click(view.getByRole("button", { name: "Fill a pane with the failing case" }));
+    expect(write).toHaveBeenCalledExactlyOnceWith("p1", "cargo test -p a");
+    // Typing it proves nothing.
+    expect(view.getAllByText("Candidate: the reviewer's claim, not verified")).toHaveLength(2);
+  });
+
+  it("a_later_visit_says_the_diff_changed_where_the_findings_own_hunk_did_not", async () => {
+    const other = { ...fileDiff(), path: "src/b.rs", old_path: "src/b.rs" };
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_a", { diff_mark: markOf(payloadOf([fileDiff(), other])) }),
+    ] });
+    const view = await mounted();
+    await waitFor(() => expect(view.getByText("The diff has changed since this review.")).toBeTruthy());
+    expect(view.queryByText("The hunk it is on has changed since the review.")).toBeNull();
+  });
+
+  it("a_late_verify_reply_does_not_bring_a_dropped_finding_back", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [held("fnd_a")] });
+    const replies: Record<string, (f: api.KeptFinding) => void> = {};
+    vi.mocked(api.findingJudge).mockImplementation((_tree, _id, judgement) => new Promise((resolve) => { replies[judgement] = resolve; }));
+    const view = await mounted();
+    const finding = within(await view.findByTestId("reviewer-finding"));
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    // Nothing is said to be verified while the board has not answered.
+    expect(finding.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+    fireEvent.click(finding.getByRole("button", { name: "Drop" }));
+    await act(async () => replies.dropped!(held("fnd_a", { state: "dropped", judged_by: "person", judged_at: "2026-12-20T09:41:00Z" })));
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+    await act(async () => replies.verified!(held("fnd_a", { state: "verified", judged_by: "person", judged_at: "2026-12-20T09:41:00Z" })));
+    expect(view.queryByTestId("reviewer-finding")).toBeNull();
+  });
+
+  /** A run whose answer waits for `finish`, its findings kept under the id the window gave it. */
+  async function late(view: RenderResult) {
+    let finish!: (over: Partial<api.ReviewerRun>) => void;
+    vi.mocked(api.reviewerRun).mockImplementation(() => new Promise((resolve) => { finish = (over) => resolve(answer(over)); }));
+    // The board's answer about the Task, which Run sends.
+    await act(async () => {});
+    await ran(view);
+    const id = vi.mocked(api.reviewerRun).mock.calls[0]![0];
+    return { id, finish: (kept: api.KeptFinding[]) => act(async () => finish({ kept, not_kept: null })) };
+  }
+
+  it("a_reviewer_that_answers_after_another_task_took_the_checkout_draws_nothing_under_it", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [] });
+    const view = await mounted();
+    const run = await late(view);
+    expect(vi.mocked(api.reviewerRun).mock.calls[0]![5]).toEqual({ task_id: "tsk_1", diff_mark: markOf(payloadOf([fileDiff()])) });
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_2", findings: [held("fnd_b", { task_id: "tsk_2" })] });
+    await run.finish([held("fnd_a", { run_id: run.id })]);
+    await waitFor(() => expect(view.getByText("Text of fnd_b.")).toBeTruthy());
+    expect(view.queryByText("Text of fnd_a.")).toBeNull();
+    expect(view.getByText("Its findings are kept on the Task that held this change set when it ran, which no longer does.")).toBeTruthy();
+  });
+
+  it("a_finding_the_list_and_the_answer_both_hold_is_drawn_once", async () => {
+    // The board kept it and was read before the reviewer's answer arrived, and is not read again.
+    vi.mocked(api.findingList).mockResolvedValueOnce({ task_id: "tsk_1", findings: [held("fnd_a")] })
+      .mockRejectedValue(new Error("locked"));
+    const view = await mounted();
+    const run = await late(view);
+    await run.finish([held("fnd_a")]);
+    await waitFor(() => expect(view.getByText("The findings kept on this Task could not be read: locked")).toBeTruthy());
+    expect(view.getAllByTestId("reviewer-finding")).toHaveLength(1);
+  });
+
+  it("a_kept_finding_is_drawn_under_the_run_of_this_window_that_found_it", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [] });
+    const view = await mounted();
+    const run = await late(view);
+    const kept = held("fnd_a", { run_id: run.id });
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [kept] });
+    await run.finish([kept]);
+    const drawn = within(view.getByTestId("reviewer-run"));
+    await waitFor(() => expect(drawn.getByText("Text of fnd_a.")).toBeTruthy());
+    expect(drawn.getByText(`per partner, run ${run.id}`)).toBeTruthy();
+  });
+
+  it("a_kept_finding_is_verified_once_the_board_has_recorded_it_and_not_before", async () => {
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [held("fnd_a", { run_id: "x" })] });
+    const view = await mounted();
+    const finding = within(await view.findByTestId("reviewer-finding"));
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(view.getByText("That was not recorded: not expected")).toBeTruthy());
+    expect(finding.getByText("Candidate: the reviewer's claim, not verified")).toBeTruthy();
+
+    vi.mocked(api.findingJudge).mockResolvedValue(held("fnd_a", { run_id: "x", state: "verified", judged_by: "person", judged_at: new Date().toISOString() }));
+    fireEvent.click(finding.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(finding.getByText(/^Verified by you at \d\d:\d\d$/)).toBeTruthy());
+    expect(api.findingJudge).toHaveBeenLastCalledWith(WORKTREE, "fnd_a", "verified");
+    expect(view.queryByText(/That was not recorded/)).toBeNull();
+
+    vi.mocked(api.findingJudge).mockResolvedValue(held("fnd_a", { run_id: "x", state: "dropped" }));
+    fireEvent.click(finding.getByRole("button", { name: "Drop" }));
+    await waitFor(() => expect(view.queryByTestId("reviewer-finding")).toBeNull());
   });
 });

@@ -124,11 +124,18 @@ async function mounted(): Promise<RenderResult> {
   return view;
 }
 
-function comment(view: RenderResult, button: string, text: string) {
+/** Add stays disabled until the kept comments were read, and the diff can be drawn before that. */
+async function addComment(view: RenderResult) {
+  const add = within(view.getByTestId("review-comments")).getByRole("button", { name: "Add comment" }) as HTMLButtonElement;
+  await waitFor(() => expect(add.disabled).toBe(false));
+  fireEvent.click(add);
+}
+
+async function comment(view: RenderResult, button: string, text: string) {
   fireEvent.click(view.getByRole("button", { name: button }));
   const tray = within(view.getByTestId("review-comments"));
   fireEvent.change(tray.getByRole("textbox"), { target: { value: text } });
-  fireEvent.click(tray.getByRole("button", { name: "Add comment" }));
+  await addComment(view);
 }
 
 /** The agent's change set is a Task's, waiting in Review for a verdict. */
@@ -160,7 +167,7 @@ describe("a comment on a diff line", () => {
     const tray = within(view.getByTestId("review-comments"));
     expect(tray.getByLabelText("Comment on src/lib.rs:1 (old)")).toBeTruthy();
     fireEvent.change(tray.getByRole("textbox"), { target: { value: "Why was this removed?" } });
-    fireEvent.click(tray.getByRole("button", { name: "Add comment" }));
+    await addComment(view);
 
     const row = within(view.getByTestId("review-comment"));
     expect(row.getByText("src/lib.rs:1 (old)")).toBeTruthy();
@@ -169,8 +176,8 @@ describe("a comment on a diff line", () => {
 
   it("send_delivers_exactly_the_comments_in_the_tray_and_only_their_hunks", async () => {
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
-    comment(view, "Comment on new line 2", "And here.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 2", "And here.");
     fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 2 comments to Claude Code" }));
     await waitFor(() => expect(api.threadSend).toHaveBeenCalledTimes(1));
 
@@ -193,7 +200,7 @@ describe("a comment on a diff line", () => {
 
   it("the_tray_says_sent_to_runtime_at_a_time", async () => {
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
     fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" }));
 
     await waitFor(() => expect(view.getByRole("status").textContent).toMatch(/^Sent 1 comment to Claude Code at \d\d:\d\d\.$/));
@@ -203,7 +210,7 @@ describe("a comment on a diff line", () => {
 
   it("a_comment_whose_line_moved_is_marked_written_against_an_earlier_diff_and_asked_about", async () => {
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
     // The agent edits the line; Review reads the change set again.
     diff = twoHunks("let a = 3;");
     fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
@@ -225,7 +232,7 @@ describe("a comment on a diff line", () => {
 
   it("a_comment_stays_current_when_only_another_hunk_of_its_file_changed", async () => {
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
     // Another hunk was accepted: every digest of the file moves, and these lines did not.
     diff = { ...twoHunks(), hunks: twoHunks().hunks.map((h) => ({ ...h, digest: `${h.digest}-after` })) };
     fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
@@ -237,7 +244,7 @@ describe("a comment on a diff line", () => {
 
   it("a_comment_on_a_file_renamed_since_is_matched_by_its_old_path", async () => {
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
     // The agent renames the file and leaves the hunk as it was: the comment still applies.
     diff = { ...twoHunks(), path: "src/core.rs", old_path: "src/lib.rs", kind: "renamed" };
     fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
@@ -253,7 +260,7 @@ describe("a comment on a diff line", () => {
     vi.mocked(api.threadWorktrees).mockResolvedValue([]);
     vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => (root === undefined ? [diff] : []));
     const view = await mounted();
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
 
     const tray = within(view.getByTestId("review-comments"));
     expect((tray.getByRole("button", { name: "Send comments" }) as HTMLButtonElement).disabled).toBe(true);
@@ -268,7 +275,7 @@ describe("a comment on a diff line", () => {
     await waitFor(() => expect(view.getByText("Written yesterday.")).toBeTruthy());
     expect(api.commentList).toHaveBeenCalledWith(WORKTREE);
 
-    comment(view, "Comment on old line 1", "Why was this removed?");
+    await comment(view, "Comment on old line 1", "Why was this removed?");
     await waitFor(() => expect(api.commentSave).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.commentSave).mock.calls[0]).toEqual([WORKTREE,
       { path: "src/lib.rs", side: "old", line: 1, patch: FIRST_HUNK, text: "Why was this removed?" }]);
@@ -310,7 +317,7 @@ describe("a comment on a diff line", () => {
     vi.mocked(api.commentSave).mockRejectedValue({ code: "board_unreadable", message: "The board is locked." });
     const view = await mounted();
     await waitFor(() => expect(api.commentList).toHaveBeenCalled());
-    comment(view, "Comment on new line 1", "Use a constant.");
+    await comment(view, "Comment on new line 1", "Use a constant.");
 
     await waitFor(() => expect(view.getByText(/The comment was not kept: .*The board is locked/)).toBeTruthy());
     expect(view.queryByTestId("review-comment")).toBeNull();

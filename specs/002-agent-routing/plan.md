@@ -194,7 +194,7 @@ Each narrowing takes a claim out rather than adding mechanism.
   element (`claude <task>`, `codex <task>`). Any other runtime is refused with a sentence: an ACP
   agent, a model endpoint and Muse (spec 003, unregistered) have no interactive CLI form this
   plan has checked.
-- **N5. No Settings rules row (T025).** A count of the rules last loaded would say "2 rules" while
+- **N5. No Settings rules row (T025).** *Built 2026-12-22: the count and the file's refusal are one answer (`routing_in_use`), so neither is shown without the other.* As first decided: A count of the rules last loaded would say "2 rules" while
   the file on disk holds a parse error the watcher refused (IPC round 1, Q7); the error is already
   reported where every `agents.toml` error is (the startup notice, the reload toast). The sentence
   in the modal names the rule in force at each launch.

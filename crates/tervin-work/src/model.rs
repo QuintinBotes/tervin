@@ -637,6 +637,42 @@ pub struct LineComment {
     pub created_at: Timestamp,
 }
 
+/// What Tervin holds of a reviewer's finding. Never read from the reviewer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingState {
+    Candidate,
+    Verified,
+    Dropped,
+}
+
+/// One finding of an outside reviewer's run, kept on the Task whose change set it read
+/// (spec 043 US2). The Spec's own `Finding` is another thing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptFinding {
+    pub id: String,
+    pub task_id: TaskId,
+    pub run_id: String,
+    /// The name `reviewers.toml` gives it, not the one it gives itself.
+    pub reviewer: String,
+    /// The commit the reviewer says it read, when it says.
+    pub head: Option<String>,
+    pub finding: crate::findings::ReviewFinding,
+    /// The hunk it is on in the diff that was sent, from its `@@` header: what the window
+    /// compares with the diff now. `None` where its line was in no hunk, or the hunk was too long.
+    pub patch: Option<String>,
+    /// The window's mark of the whole diff that was sent, for it to say on a later visit that the
+    /// diff has changed since. Means nothing but equal or not.
+    pub diff_mark: String,
+    /// How many findings of its run were past the bound, so a later visit still says so.
+    pub not_drawn: usize,
+    pub state: FindingState,
+    /// `person`, or `block <id>, exit <code>` where a Block was seen to fail on it. `None` on a candidate.
+    pub judged_by: Option<String>,
+    pub judged_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
 /// Two to four agents given one Task and one prompt, each in a worktree of its own (spec 031).
 ///
 /// The Task's own launch columns stay empty until a person picks a lane, and then name that
@@ -703,6 +739,40 @@ pub enum LaneOutcome {
     /// Its agent did not start.
     Failed,
     /// Its agent was seen to stop, by a Stop or a verdict in the window that held it.
+    Stopped,
+}
+
+/// An approved Task waiting for its merge (spec 013 US2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedMerge {
+    pub position: i64,
+    pub task_id: TaskId,
+    pub state: MergeState,
+    /// The approval's note, which becomes the verdict's when it lands.
+    pub note: Option<String>,
+    pub runtime: String,
+    /// The branch it was approved into.
+    pub target: String,
+    /// The commit approved, or that commit as a step last rebased it.
+    pub tip: String,
+    /// The target's commit the branch was put on, or was being put on when it stopped.
+    pub onto: Option<String>,
+    /// The one commit a step made of the branch to land.
+    pub landing: Option<String>,
+    /// Set where a rebase onto `onto` was left to a person, to how many commits it replayed.
+    pub settling: Option<i64>,
+    pub reason: Option<String>,
+    pub approved_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub stopped_at: Option<Timestamp>,
+}
+
+/// Where a queued merge is. There is no word for merged: that row is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeState {
+    Queued,
+    Merging,
     Stopped,
 }
 

@@ -125,6 +125,20 @@
     - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_no_progress_bar_no_meter_no_percentage_and_no_rate"
     - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage says_what_it_cannot_show_on_its_face"
 
+- id: REQ-USAGE-board-figures
+  title: >-
+    Usage's board figures are counts and medians of this project's own decisions, gates and
+    Tasks, each naming what it is of and what it left out, and a figure that failed to be read
+    says so and leaves the others drawn
+  type: feature
+  tests:
+    - "insights_series::the_specs_figures_come_through_the_commands_own_path"
+    - "ui/src/surfaces/usage/useusage.test.ts::the board's figures verdict_outcomes_are_counts_of_decisions_with_their_sum_named_and_no_share_of_zero"
+    - "ui/src/surfaces/usage/useusage.test.ts::the board's figures gate_waits_name_the_median_over_answered_of_requests_and_each_exclusion"
+    - "ui/src/surfaces/usage/useusage.test.ts::the board's figures a_failed_member_draws_its_sentence_and_leaves_the_other_drawn"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_the_boards_verdict_outcomes_and_gate_waits_with_their_scope"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage the_board_figures_clear_on_a_project_switch_and_a_reply_for_the_project_left_is_dropped"
+
 - id: REQ-SURFACE-diagnostics
   title: >-
     The Diagnostics surface is in the one list, has an action and a status, and is reached

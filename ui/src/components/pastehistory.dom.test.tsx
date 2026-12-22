@@ -144,7 +144,7 @@ function openPicker(container: HTMLElement): HTMLInputElement {
  */
 function menuItem(container: HTMLElement, label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-    (item) => (item.querySelector(".grow")?.textContent ?? item.textContent) === label,
+    (item) => (item.querySelector("span.truncate")?.textContent ?? item.textContent) === label,
   );
   if (!found) throw new Error(`the context menu has no ${label} item`);
   return found;

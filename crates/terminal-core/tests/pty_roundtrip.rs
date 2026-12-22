@@ -884,6 +884,37 @@ fn three_notification_sequences_yield_two_notifications_and_one_progress() {
 }
 
 #[test]
+fn an_osc_777_9_or_99_notification_is_that_signal_and_nothing_else() {
+    // The window marks the pane's bell for a `Notification` and for nothing else here
+    // (`ui/src/app.attention.dom.test.tsx`), so a second signal from one of these, an agent's
+    // activity above all, would say something the program did not.
+    let script = format!(
+        concat!(
+            r#"printf '\033]777;notify;Build;done\007';"#,
+            r#"printf '\033]9;Build done\007';"#,
+            r#"printf '\033]99;i=1;Build done\007';"#,
+            "echo {}\n",
+        ),
+        only_in_output("NOTICES-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("NOTICES-DONE")
+    });
+    let notice = |title: &str, body: &str| ShellSignal::Notification {
+        title: title.into(),
+        body: body.into(),
+    };
+    assert_eq!(
+        pane.signals,
+        vec![
+            notice("Build", "done"),
+            notice("", "Build done"),
+            notice("Build done", ""),
+        ]
+    );
+}
+
+#[test]
 fn a_bell_byte_reaches_the_renderer_untouched() {
     // The bell is the one control character Tervin deliberately does not act on here.
     // Everything else the tap recognises — OSC 133, OSC 7, OSC 0/2, OSC 52 — is lifted

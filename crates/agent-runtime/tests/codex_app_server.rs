@@ -39,6 +39,8 @@ const METHODS: &[&str] = &[
     "hook/completed",
     "item/autoApprovalReview/completed",
     "model/rerouted",
+    "skills/list",
+    "skills/changed",
 ];
 
 /// Field names and enum values the adapter writes or compares against.
@@ -251,6 +253,7 @@ def turn():
         "gate-declined-item": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-deaf": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-hold": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
+        "gate-unknot": ("item/commandExecution/requestApproval", {"command": "unknot graph hubs", "kind": "command"}),
         "gate-file": ("item/fileChange/requestApproval", {"reason": "write outside"}),
         "gate-run": ("item/commandExecution/requestApproval", {"command": "touch side-effect", "kind": "command",
                      "reason": "needs to write here",
@@ -342,6 +345,23 @@ while True:
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "model gpt-x is not available"}})
             continue
         send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_1"}}})
+    elif method == "skills/list" and scenario.startswith("skills"):
+        # `SkillsListResponse` of codex-cli 0.179.0's schema.
+        def skill(name, enabled=True):
+            return {"name": name, "description": "d", "enabled": enabled, "path": "/s/" + name, "scope": "user"}
+        listed = os.path.join(os.getcwd(), "listed")
+        first = not os.path.exists(listed)
+        open(listed, "w").close()
+        if first:
+            found = [skill("pdf"), skill("docs:sheets"), skill("off", False), skill("pdf")]
+        elif scenario == "skills-lost":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": "could not read"}})
+            continue
+        else:
+            found = [skill("notes")]
+        send({"jsonrpc": "2.0", "id": mid, "result": {"data": [{"cwd": msg["params"]["cwds"][0], "errors": [], "skills": found}]}})
+        if first and scenario != "skills":
+            note("skills/changed", {})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
         if scenario == "hold":
@@ -449,6 +469,15 @@ async fn drain(launched: &mut LaunchedSession) -> Vec<TervinEvent> {
     events
 }
 
+/// What Tervin sent, in order, but for `skills/list`: that is asked beside the turn, so where
+/// it lands among these is not fixed.
+fn methods(got: &[serde_json::Value]) -> Vec<&str> {
+    got.iter()
+        .filter_map(|m| m["method"].as_str())
+        .filter(|m| *m != "skills/list")
+        .collect()
+}
+
 fn kinds(events: &[TervinEvent]) -> Vec<&'static str> {
     events.iter().map(|e| e.kind()).collect()
 }
@@ -460,7 +489,7 @@ async fn the_handshake_sends_the_policy_triple_and_the_first_prompt() {
     drain(&mut launched).await;
 
     let got = peer.received();
-    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    let methods = methods(&got);
     assert_eq!(
         methods,
         ["initialize", "initialized", "thread/start", "turn/start"]
@@ -1027,6 +1056,46 @@ async fn a_command_a_person_allows_is_accepted_once_and_asked_as_human_once() {
     let _ = launched.session.shutdown_and_wait().await;
 }
 
+/// Spec 021 T034: Unknot's confinement is Claude Code hooks, which Codex runs none of, so what
+/// answers here is Tervin Rules and the events say so.
+#[tokio::test]
+async fn an_unknot_command_codex_asks_about_is_answered_by_tervin_rules_and_never_by_unknot() {
+    let refused = ArbiterDecision::Deny {
+        reason: "not here".into(),
+        role: None,
+    };
+    for (answer, decision) in [(ArbiterDecision::Allow, "accept"), (refused, "decline")] {
+        let Some(peer) = Peer::new() else { return };
+        let arbiter = TestArbiter::answering(Some(answer));
+        let mut launched = gated(&peer, "gate-unknot", arbiter.clone())
+            .await
+            .expect("launch");
+        let events = drain(&mut launched).await;
+        assert_eq!(replies_to(&peer, 600)[0]["result"]["decision"], decision);
+        assert_eq!(arbiter.asked()[0].2, "unknot graph hubs");
+        let decided: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::PermissionGranted { authority, .. }
+                | EventPayload::PermissionDenied { authority, .. } => {
+                    Some((*authority, &e.summary))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(decided.len(), 1, "{decided:?}");
+        assert_eq!(decided[0].0, tervin_core::events::DecisionAuthority::Tervin);
+        let said = format!(
+            "{} {}",
+            decided[0].1,
+            launched.session.permissions().explanation
+        );
+        assert!(said.contains("Tervin"), "{said}");
+        assert!(!said.contains("Unknot"), "{said}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
 #[tokio::test]
 async fn a_command_a_person_denies_is_declined() {
     let Some(peer) = Peer::new() else { return };
@@ -1348,7 +1417,7 @@ async fn a_resumed_thread_is_held_on_the_app_server_with_the_same_policy() {
             .expect("resume failed");
     drain(&mut launched).await;
     let got = peer.received();
-    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    let methods = methods(&got);
     // The thread's recorded directory is read first. The peer spells it as the OS does
     // (`/private/var/…` for `/var/…` on macOS), so this also holds that one directory
     // under two spellings is still the same directory and is not forked.
@@ -1391,7 +1460,7 @@ async fn resume_into_a_new_worktree_forks_and_rebinds_the_resume_id() {
     .expect("resume failed");
     drain(&mut launched).await;
     let got = peer.received();
-    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    let methods = methods(&got);
     assert_eq!(
         methods,
         [
@@ -1507,7 +1576,7 @@ async fn a_relative_launch_directory_reaches_codex_as_one_absolute_directory() {
     }
 
     let got = peer.received();
-    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    let methods = methods(&got);
     for method in ["thread/start", "thread/resume", "thread/fork"] {
         assert!(
             methods.contains(&method),
@@ -2749,4 +2818,68 @@ async fn a_relayed_form_is_bounded_like_a_sidecars_and_keeps_its_required_fields
     let branch = asked[0].fields.iter().find(|f| f.name == "branch").unwrap();
     assert!(branch.required, "the schema's required list is kept");
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// Wait for the session to report exactly these skills: they are read beside the turn.
+async fn reports_skills(launched: &LaunchedSession, want: &[&str]) {
+    let end = tokio::time::Instant::now() + TIMEOUT;
+    while launched.session.session_metadata().skills != want {
+        assert!(
+            tokio::time::Instant::now() < end,
+            "never {want:?}: {:?}",
+            launched.session.session_metadata().skills
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn the_skills_codex_lists_for_the_threads_directory_are_the_ones_the_host_reported() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "skills").await.expect("launch failed");
+    // One turned off in Codex is not one it will use, and two folders of one name read alike.
+    reports_skills(&launched, &["pdf", "docs:sheets"]).await;
+    let got = peer.received();
+    let asked = got
+        .iter()
+        .find(|m| m["method"] == "skills/list")
+        .expect("asked");
+    assert_eq!(
+        asked["params"]["cwds"],
+        serde_json::json!([peer.dir.path().display().to_string()])
+    );
+}
+
+#[tokio::test]
+async fn a_change_codex_announces_replaces_the_skills_and_adds_no_row() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "skills-changed")
+        .await
+        .expect("launch failed");
+    reports_skills(&launched, &["notes"]).await;
+    let _ = launched.session.shutdown().await;
+    let events = drain(&mut launched).await;
+    assert!(
+        !format!("{events:?}").contains("skills/changed"),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn skills_codex_can_no_longer_list_are_not_kept_as_reported() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "skills-lost").await.expect("launch failed");
+    let end = tokio::time::Instant::now() + TIMEOUT;
+    // Asked twice, so the empty answer is the failed one and not the wait for the first.
+    while peer
+        .received()
+        .iter()
+        .filter(|m| m["method"] == "skills/list")
+        .count()
+        < 2
+    {
+        assert!(tokio::time::Instant::now() < end, "never asked again");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    reports_skills(&launched, &[]).await;
 }

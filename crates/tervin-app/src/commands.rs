@@ -192,7 +192,8 @@
 //! protect it:
 //!
 //! - [`pty_spawn`] — a terminal that can only open a shell inside one directory is
-//!   not a terminal.
+//!   not a terminal. `fallback_cwd` is where that shell opens when `cwd` has gone, and is
+//!   the same choice: it is used for a shell only, never for a program.
 //! - [`thread_start`] — `cwd` is where the agent works, and the user chooses it. What
 //!   the agent does once it is there is gated by Tervin Rules, which is the control
 //!   that exists for this; a confined `cwd` would suggest a second one that does not.
@@ -339,6 +340,11 @@ where
 #[derive(Debug, Deserialize)]
 pub struct SpawnRequest {
     pub cwd: Option<String>,
+    /// Where a shell starts instead when `cwd` has gone. Sent only for a pane that took its
+    /// directory from the pane it was opened beside; without it a missing `cwd` is left to
+    /// the pseudo-terminal, which starts the child in `$HOME`.
+    #[serde(default)]
+    pub fallback_cwd: Option<String>,
     pub cols: u16,
     pub rows: u16,
     /// Run this instead of the user's shell — the Tier 3 agent path.
@@ -361,6 +367,8 @@ pub struct SpawnResponse {
     /// Why integration is unavailable, when it is. Surfaced rather than leaving
     /// an empty Blocks list unexplained.
     pub integration_note: Option<String>,
+    /// Whether the shell was started in `fallback_cwd`, because `cwd` was not there.
+    pub fell_back: bool,
 }
 
 /// Open a terminal pane and start streaming its output.
@@ -373,10 +381,7 @@ pub async fn pty_spawn(
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<SpawnResponse> {
     let pane_id = PaneId::new();
-    let cwd = request
-        .cwd
-        .clone()
-        .unwrap_or_else(|| state.project_root().display().to_string());
+    let (cwd, fell_back) = spawn_directory(&request, &state.project_root());
 
     let mut config = match &request.program {
         Some(program) => PtyConfig::command(
@@ -515,7 +520,36 @@ pub async fn pty_spawn(
         shell,
         integration_installed: integration_active,
         integration_note,
+        fell_back,
     })
+}
+
+/// The directory a pane is started in, and whether that is the request's fallback.
+///
+/// `portable_pty` drops a directory that is not there and starts the child in `$HOME`, with no
+/// error and nothing said (spec 051 T007), so the question it asks is asked here first.
+///
+/// - Only a shell. A program acts where it is started: an agent asked for a worktree that has
+///   gone must not run in the person's own checkout.
+/// - Only absolute paths. The daemon has a working directory of its own, so a relative one
+///   can be there for this process and not for the one that spawns.
+/// - Only a fallback that can be entered, which looking at its `.` asks: `is_dir` on a
+///   directory without search permission is true, and the spawn would then fail outright.
+///
+/// A sample and not a hold: a directory removed between this and the spawn still lands the
+/// shell in `$HOME` unsaid.
+pub fn spawn_directory(request: &SpawnRequest, root: &Path) -> (String, bool) {
+    let Some(cwd) = &request.cwd else {
+        return (root.display().to_string(), false);
+    };
+    let gone =
+        request.program.is_none() && Path::new(cwd).is_absolute() && !Path::new(cwd).is_dir();
+    match request.fallback_cwd.as_deref().filter(|_| gone) {
+        Some(to) if Path::new(to).is_absolute() && Path::new(to).join(".").is_dir() => {
+            (to.to_string(), true)
+        }
+        _ => (cwd.clone(), false),
+    }
 }
 
 /// Where a pane's events go: the renderer, the Block engine, and the window.
@@ -2593,12 +2627,13 @@ pub async fn git_branches(state: State<'_, Arc<AppState>>) -> Result<Vec<git_ser
     .await
 }
 
-/// The trailer Tervin writes into commits it makes itself.
+/// What the trailer of a squash Tervin made ends with (`GitService::merge_squash`), whichever
+/// runtime it names. Anyone can type it, so a row says what the message names and not who made it.
 ///
 /// Every reader of the log passes it so `Commit::external` means the same thing
 /// everywhere: a second spelling of this string would mark half the commits in one
 /// surface and none of them in another, and both would look correct.
-const TERVIN_COMMIT_MARKER: &str = "Tervin-Session:";
+pub const TERVIN_COMMIT_MARKER: &str = "@tervin.invalid>";
 
 #[tauri::command]
 pub async fn git_log(
@@ -2608,8 +2643,7 @@ pub async fn git_log(
     let git = state.git.clone();
     let root = state.project_root();
     blocking(move || match git.repo_root(&root) {
-        // Commits Tervin did not make are marked so agent and external work is
-        // never presented as the user's own.
+        // A commit that does not name Tervin is marked, so its row names its author.
         Some(repo) => git
             .log(&repo, limit.min(500), Some(TERVIN_COMMIT_MARKER))
             .map_err(CommandError::from),
@@ -5544,6 +5578,36 @@ pub struct AgentsOverview {
     /// user to look somewhere that does not exist.
     pub profiles_path: String,
     pub mcp_path: String,
+    pub routing: RoutingInUse,
+}
+
+/// The routing rules in force and what is wrong with the file they come from, as one answer
+/// (spec 002 T025): a count alone would read as the file's while the file was refused.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct RoutingInUse {
+    /// Every rule loaded, the ones switched off included.
+    pub rules: usize,
+    pub off: usize,
+    /// The runtime a Task no rule matches goes to.
+    pub default_runtime: Option<String>,
+    /// Why `agents.toml`, as it is on disk now, cannot be what is loaded.
+    pub problem: Option<String>,
+}
+
+fn routing_in_use(loaded: &ProfileConfig, file: &Path) -> RoutingInUse {
+    let rules = &loaded.routing.rules;
+    // Asked of the link itself, as `ProfileConfig::load` does. A first launch has no file and no
+    // rules, which is not a fault; rules whose file has gone are no longer what it says.
+    let never_written = rules.is_empty()
+        && file
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    RoutingInUse {
+        rules: rules.len(),
+        off: rules.iter().filter(|r| !r.enabled).count(),
+        default_runtime: loaded.default_or_first().map(|p| p.runtime_id.clone()),
+        problem: ProfileConfig::read(file).err().filter(|_| !never_written),
+    }
 }
 
 /// What Tervin found on the machine. Every field here costs a subprocess.
@@ -5613,6 +5677,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
+        routing: routing_in_use(&profiles, &ProfileConfig::path()),
         agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
@@ -7032,6 +7097,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     // Through the snapshots, so a packet prepared from this Thread goes with it.
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -7052,6 +7118,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let _verdict = lock.verdicts.lock().await;
     blocking(move || {
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
+        state.launches.forget_packets(&state.store);
         crate::knowledge::forget_transcript(
             &state.indexing_text,
             &tervin_core::paths::knowledge_db(),
@@ -7253,6 +7320,10 @@ pub struct ThreadStartRequest {
     /// The trigger match that asked for this Thread, as `trigger://fired` numbered it.
     #[serde(default)]
     pub trigger_match: Option<usize>,
+    /// Start Claude Code without its tools to edit, run a command or start another agent, as the
+    /// host does for a check of a Task's checkout (spec 026 US3). The window has no say in it.
+    #[serde(skip)]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -7477,6 +7548,15 @@ pub async fn start_thread_agent(
             ))
         })
         .await?
+    };
+    let placement = match placement {
+        ThreadPlacement::Shared { path, .. } if request.read_only => ThreadPlacement::Shared {
+            path,
+            reason: "This Thread checks the change set in this checkout. It was started without \
+                     Claude Code's tools to edit, run a command or start another agent."
+                .to_string(),
+        },
+        placement => placement,
     };
     let cwd = placement.cwd().display().to_string();
     let (attachments, mut attachment_notices) = rebase_attachments(
@@ -7911,6 +7991,9 @@ fn thread_launch_config(
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    if request.read_only {
+        config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
+    }
     config.with_agent_marker(&profile.runtime_id)
 }
 
@@ -8079,6 +8162,7 @@ pub(crate) async fn register_launched_thread(
                             crate::agent_blocks::apply(&store, &watch, &app, update)
                         {
                             crate::checkpoints::after_block(&host, &app, &block, restores);
+                            tell_the_card(&host, &app, &thread);
                         }
                     })
                     .await;
@@ -8187,17 +8271,35 @@ pub(crate) async fn register_launched_thread(
                 let board = app_state.work.clone();
                 let planner = thread_id.clone();
                 let app = app.clone();
+                let host = app_state.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
                     // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
                     if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
                         tracing::warn!("could not open the plan gate: {}", e.message);
                     }
-                    store
+                    let kept = store
                         .append_event(&event, body.as_deref())
-                        .inspect_err(|_| tell_unstored(&app, &event))
+                        .inspect_err(|_| tell_unstored(&app, &event));
+                    if matches!(
+                        event.payload,
+                        tervin_core::EventPayload::ThreadCompleted { .. }
+                            | tervin_core::EventPayload::ThreadFailed { .. }
+                            | tervin_core::EventPayload::UserPrompted { .. }
+                    ) {
+                        tell_the_card(&host, &app, &planner);
+                    }
+                    let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
+                    if let Some(ended) = ended {
+                        retire_check(&host, &app, &planner, &ended);
+                    }
+                    kept
                 })
                 .await;
+            }
+            // Its agent can go without a last event, and the Task would say a check is running.
+            if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
+                retire_check(&app_state, &app, &thread_id, &ended);
             }
         });
     }
@@ -8214,6 +8316,22 @@ pub(crate) async fn register_launched_thread(
         placement,
         attachment_notices: Vec::new(),
     })
+}
+
+/// Say how a check ended. One answer is all it was asked for: its process, its hook socket and its
+/// registration go, as a Stop takes them.
+fn retire_check(
+    host: &AppState,
+    app: &AppHandle,
+    thread: &ThreadId,
+    ended: &crate::lane_findings::CheckEnded,
+) {
+    let _ = app.emit("check://ended", ended);
+    host.rules.clear_task_grants(thread);
+    let ran = host.threads.write().remove(thread);
+    if let Some(ran) = ran {
+        tauri::async_runtime::spawn(async move { ran.session.shutdown_and_wait().await });
+    }
 }
 
 /// What a profile runs as, as a digest: its runtime, program, arguments and environment, and
@@ -9111,6 +9229,15 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// Say that what a Task's card proposes from may have changed, once it is written: the card is read
+/// from the record, and `thread://event` goes out before there is one.
+fn tell_the_card(state: &AppState, app: &tauri::AppHandle, thread: &ThreadId) {
+    let on_a_task = (state.threads.read().get(thread)).is_some_and(|t| t.task_hold.is_some());
+    if on_a_task {
+        let _ = app.emit("board://handoff", ());
+    }
+}
+
 /// Tells the windows that an event they were sent is not in the store, so the copy each holds is
 /// the only one and must not be left out of memory as something that can be read back.
 pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
@@ -9182,44 +9309,16 @@ pub async fn thread_handoff(
 /// handing over its oldest part.
 const HANDOFF_EVENT_LIMIT: usize = 50_000;
 
-/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
-///
-/// Everything from the read of the Thread to the insert of its snapshot happens while holding
-/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
-/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
-/// another Tervin on this database does not know this one forgot a Thread, and its agent can
-/// still append events for it, which prove nothing about the record the person asked to delete.
-///
-/// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
-/// packet that called the agent "claude-code" would name it as nothing calls itself.
-pub fn prepare_handoff(
+/// A Thread's packet as text, marked as built at `built_at`. Called with the snapshots held: see
+/// [`prepare_handoff`].
+fn build_packet(
     store: &block_engine::Store,
-    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
-    id: &ThreadId,
-    names: &std::collections::HashMap<String, String>,
-) -> Result<HandoffResponse> {
-    prepare_handoff_with(store, snapshots, id, names, None, &[])
-}
-
-/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
-/// proposes, and lines they typed for `## Left out`.
-pub fn prepare_handoff_with(
-    store: &block_engine::Store,
-    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
     id: &ThreadId,
     names: &std::collections::HashMap<String, String>,
     ask_of_next: Option<&str>,
     left_out: &[String],
-) -> Result<HandoffResponse> {
-    if ask_of_next.is_some_and(|ask| {
-        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
-    }) {
-        return Err(CommandError::new(
-            "packet_blank_ask",
-            "Write one instruction for the next agent.",
-        ));
-    }
-    let mut held = snapshots.guard();
+    built_at: tervin_core::Timestamp,
+) -> Result<(agent_runtime::ContextBundle, String)> {
     let no_record = || {
         CommandError::new(
             "no_events",
@@ -9283,13 +9382,158 @@ pub fn prepare_handoff_with(
         ));
     }
 
-    let built_at = tervin_core::now();
     bundle.packet = Some(agent_runtime::handoff::PacketMark {
         from_thread: id.clone(),
         built_at,
     });
     bundle.fit();
     let prompt = bundle.to_prompt();
+    Ok((bundle, prompt))
+}
+
+/// A packet a Task's handoff launch was previewed with (spec 012 US4). Kept with the retained
+/// preview rather than among the snapshots, whose eight places a form's previews would fill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskPacket {
+    pub from: ThreadId,
+    pub text: String,
+    pub built_at: tervin_core::Timestamp,
+}
+
+/// The packet of `from` for a Task's handoff. `earlier` is given back where the Thread's record
+/// still says the same: the time is in the text, and a preview read again must not change under
+/// the person reading it.
+pub fn task_packet(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    from: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    earlier: Option<TaskPacket>,
+) -> Result<TaskPacket> {
+    let _held = snapshots.guard();
+    let build = |at| build_packet(store, from, names, None, &[], at).map(|(_, text)| text);
+    if let Some(earlier) = earlier.filter(|e| &e.from == from) {
+        if build(earlier.built_at)? == earlier.text {
+            return Ok(earlier);
+        }
+    }
+    let built_at = tervin_core::now();
+    Ok(TaskPacket {
+        from: from.clone(),
+        text: build(built_at)?,
+        built_at,
+    })
+}
+
+/// Send the prompt of a Task's handoff to the Thread just started for it: `text` is the whole of
+/// what the person read, `packet` where it came from. The receipt and the Run are
+/// [`deliver_handoff`]'s. A failure says what became of the new Thread, which holds the Task.
+pub async fn send_task_handoff(
+    state: &Arc<AppState>,
+    packet: &TaskPacket,
+    text: String,
+    to_thread: &ThreadId,
+    emit: impl Fn(&tervin_core::TervinEvent),
+) -> Result<HandoffSent> {
+    let unsent = |cause: &str| {
+        CommandError::new(
+            "handoff_not_sent",
+            format!(
+                "A new Thread holds this Task now, but nothing was sent to its agent: {cause}. \
+                 Give it its task from that Thread, or stop it."
+            ),
+        )
+    };
+    let snapshot =
+        crate::handoff_snapshots::Snapshot::new(packet.from.clone(), text.clone(), packet.built_at)
+            .map_err(|e| unsent(&format!("the system gave Tervin no random id ({e})")))?;
+    let id = snapshot.id.clone();
+    {
+        let mut held = state.handoff_snapshots.guard();
+        if !state.store.thread_exists(&packet.from)? {
+            return Err(unsent("the Thread it was built from was forgotten"));
+        }
+        held.insert(snapshot);
+    }
+    let Some(taken) = state.handoff_snapshots.take(&id) else {
+        return Err(unsent("the Thread it was built from was forgotten"));
+    };
+    let (session, identity) = state
+        .threads
+        .read()
+        .get(to_thread)
+        .map(|t| (t.session.clone(), t.identity.clone()))
+        .ok_or_else(|| unsent("the new Thread was stopped first"))?;
+    let (_gate, said) = crate::checkpoints::before_prompt_in_data(
+        state.git.clone(),
+        state.thread_worktree(to_thread).map(|w| w.path),
+        to_thread.as_str().to_string(),
+        text.clone(),
+    )
+    .await;
+    if let Some(said) = said {
+        crate::checkpoints::refused(&said);
+    }
+    let delivered = deliver_handoff(&state.store, taken, &session, to_thread, identity, text)
+        .await
+        .map_err(|e| {
+            tracing::warn!("a Task's handoff was not delivered: {}", e.message);
+            if e.code == "handoff_possibly_sent" {
+                return CommandError::new(
+                    &e.code,
+                    "A new Thread holds this Task now, but the send to its agent failed partway, \
+                     so Tervin cannot say whether it received the handoff. Read its Thread \
+                     before you send anything more, or stop it.",
+                );
+            }
+            unsent("the agent did not take it")
+        })?;
+    if let Some(receipt) = &delivered.receipt {
+        emit(receipt);
+    }
+    Ok(delivered.sent)
+}
+
+/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
+///
+/// Everything from the read of the Thread to the insert of its snapshot happens while holding
+/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
+/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
+/// another Tervin on this database does not know this one forgot a Thread, and its agent can
+/// still append events for it, which prove nothing about the record the person asked to delete.
+///
+/// `names` is [`runtime_display_names`]: a stored event keeps only its runtime's id, and a
+/// packet that called the agent "claude-code" would name it as nothing calls itself.
+pub fn prepare_handoff(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+) -> Result<HandoffResponse> {
+    prepare_handoff_with(store, snapshots, id, names, None, &[])
+}
+
+/// [`prepare_handoff`] with the person's ask of the next agent, in place of the one Tervin
+/// proposes, and lines they typed for `## Left out`.
+pub fn prepare_handoff_with(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+    names: &std::collections::HashMap<String, String>,
+    ask_of_next: Option<&str>,
+    left_out: &[String],
+) -> Result<HandoffResponse> {
+    if ask_of_next.is_some_and(|ask| {
+        ask.trim().is_empty() || ask.chars().count() > agent_runtime::handoff::MAX_ASK
+    }) {
+        return Err(CommandError::new(
+            "packet_blank_ask",
+            "Write one instruction for the next agent.",
+        ));
+    }
+    let mut held = snapshots.guard();
+    let built_at = tervin_core::now();
+    let (bundle, prompt) = build_packet(store, id, names, ask_of_next, left_out, built_at)?;
     let snapshot = crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone(), built_at)
         .map_err(|e| {
             CommandError::new(
@@ -9462,6 +9706,7 @@ where
                     resume_id: None,
                     share_worktree,
                     trigger_match: None,
+                    read_only: false,
                 }),
             )
         }
@@ -9535,6 +9780,17 @@ where
     .await;
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
+    }
+    // The checkpoint can take a while, and the person can forget the source Thread meanwhile. A
+    // forget takes the same lock, so it lands before this reading or after the send.
+    let _ordered = state.verdicts.lock().await;
+    if taken.forgotten() {
+        let mut e = not_sent("its Thread was forgotten first", taken.put_back());
+        if launched {
+            e.message
+                .push_str(" A new Thread was started for it, and nothing was sent to it.");
+        }
+        return Err(e);
     }
     // Before the send, not after: a Task's old check results are not about the new work
     // (#702), and a send that fails or may have gone must not leave them standing, nor may a
@@ -9920,10 +10176,12 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
         }
         // A held session keeps its record however quiet it has been: the window draws and
         // ends it from its row (#355).
-        state
+        let pruned = state
             .handoff_snapshots
             .prune(&state.store, days, &state.threads)
-            .map_err(CommandError::from)
+            .map_err(CommandError::from);
+        state.launches.forget_packets(&state.store);
+        pruned
     })
     .await
 }
@@ -13584,6 +13842,16 @@ pub struct WorkspaceProblem {
     pub sentence: String,
 }
 
+/// What `.tervin/policy.yaml` says, for the listing. Read only: nothing is put in force here.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct WorkspacePolicy {
+    pub rules: usize,
+    /// How many of them allow, which wait on the person's approval in Settings.
+    pub allows: usize,
+    /// Why the whole file is refused. No rule is counted then.
+    pub problem: Option<String>,
+}
+
 /// What the open project's `.tervin/` holds, and what the user has said about it.
 #[derive(Debug, Serialize)]
 pub struct WorkspaceDirectory {
@@ -13595,6 +13863,9 @@ pub struct WorkspaceDirectory {
     pub present: bool,
     pub entries: Vec<WorkspaceEntry>,
     pub problems: Vec<WorkspaceProblem>,
+    /// `policy.yaml`, when there is one. Apart from the two lists above because `consent` does
+    /// not cover it: its own approval is Settings', against its own bytes.
+    pub policy: Option<WorkspacePolicy>,
     /// True when discovery stopped at one of its caps, so the lists are partial.
     pub truncated: bool,
     /// Every command line the directory holds. The number a consent decision needs:
@@ -13758,6 +14029,21 @@ fn workspace_view(
                 sentence: p.sentence(),
             })
             .collect(),
+        policy: crate::project_rules::listed(root).map(|read| match read {
+            Ok(rules) => WorkspacePolicy {
+                rules: rules.len(),
+                allows: rules
+                    .iter()
+                    .filter(|r| r.effect == rules_engine::Effect::Allow)
+                    .count(),
+                problem: None,
+            },
+            Err(problem) => WorkspacePolicy {
+                rules: 0,
+                allows: 0,
+                problem: Some(problem),
+            },
+        }),
         truncated: found.truncated,
         consent,
         trigger_problems: active
@@ -17623,6 +17909,49 @@ mod tests {
         assert!(agent_programs_for_restore(&[], &file).is_empty());
         std::fs::remove_file(&file).unwrap();
         assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+    }
+
+    #[test]
+    fn the_routing_answer_counts_what_is_loaded_and_carries_the_files_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents.toml");
+        // A first launch: nothing written, nothing wrong.
+        let first = routing_in_use(&ProfileConfig::default(), &file);
+        assert_eq!((first.rules, first.problem), (0, None));
+        // One that cannot be looked for is not one that was never written.
+        std::fs::write(dir.path().join("plain"), "").unwrap();
+        let unseen = dir.path().join("plain/agents.toml");
+        assert!(routing_in_use(&ProfileConfig::default(), &unseen)
+            .problem
+            .is_some());
+
+        let two = "[[profile]]\nid = \"claude\"\nname = \"Claude\"\nruntime_id = \"claude-code\"\n\
+                   binary = \"claude\"\n[[routing.rule]]\nid = \"a\"\nagent = \"codex\"\n\
+                   [[routing.rule]]\nid = \"b\"\nagent = \"codex\"\nenabled = false\n";
+        std::fs::write(&file, two).unwrap();
+        let loaded = ProfileConfig::read(&file).unwrap();
+        let mut said = RoutingInUse {
+            rules: 2,
+            off: 1,
+            default_runtime: Some("claude-code".into()),
+            problem: None,
+        };
+        assert_eq!(routing_in_use(&loaded, &file), said);
+
+        // The watcher keeps the two loaded; the same answer says the file is not them.
+        std::fs::write(&file, format!("{two}[[routing.rule]\n")).unwrap();
+        said.problem = ProfileConfig::read(&file).err();
+        assert!(said
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("could not be parsed"));
+        assert_eq!(routing_in_use(&loaded, &file), said);
+
+        std::fs::remove_file(&file).unwrap();
+        let gone = routing_in_use(&loaded, &file);
+        assert_eq!(gone.rules, 2);
+        assert!(gone.problem.unwrap().contains("could not be read"));
     }
 
     #[test]
@@ -22598,6 +22927,40 @@ mod tests {
             compiled: Arc::new(block_engine::CompiledTriggers::empty()),
             problems: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_policy_file_is_listed_with_its_rule_count_or_its_problem() {
+        let project = testbed();
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let view = || workspace_view(&store, project.path(), &no_triggers());
+        let before = view();
+        assert_eq!(before.policy, None);
+
+        let file = project.path().join(".tervin/policy.yaml");
+        std::fs::write(
+            &file,
+            "rules:\n  - { name: a, match: program, program: terraform, effect: deny }\n  \
+             - { name: b, match: program, program: ls, effect: allow }\n",
+        )
+        .unwrap();
+        let listed = view();
+        assert_eq!(
+            listed.policy,
+            Some(WorkspacePolicy {
+                rules: 2,
+                allows: 1,
+                problem: None
+            })
+        );
+        // Enabling the directory does not cover it, so it moves neither the lists nor the digest.
+        assert_eq!(listed.digest, before.digest);
+        assert_eq!(listed.entries.len(), before.entries.len());
+
+        std::fs::write(&file, "rules: [").unwrap();
+        let broken = view().policy.expect("a refused file is still listed");
+        assert_eq!(broken.rules, 0);
+        assert!(broken.problem.unwrap().contains(".tervin/policy.yaml"));
     }
 
     #[test]

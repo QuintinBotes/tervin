@@ -238,6 +238,9 @@ describe("a card's checks", () => {
     const reads = vi.mocked(api.taskList).mock.calls.length;
     await act(async () => heard.get("thread://launched")!());
     expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+    // What a handoff is proposed from is read from the record, so this comes once it is written.
+    await act(async () => heard.get("board://handoff")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 2);
   });
 
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
@@ -294,6 +297,28 @@ describe("the card", () => {
     done.waits_on = said;
     await open([waiting, done]);
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
+  it("a_proposed_handoff_is_a_line_with_its_reason_and_a_launch_action", async () => {
+    const ready = (id: string, because: api.HandoffReady["because"]) => ({
+      ...card(id, "in_progress", { thread_id: `thr_${id}` }),
+      handoff: { to_role: "Reviewer", because },
+    });
+    const at = new Date(2026, 8, 1, 10, 42).toISOString();
+    const preview = vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+    await open([
+      ready("a", { kind: "tests_passed", block_id: "b12", passed: 3, at }),
+      ready("b", { kind: "thread_completed", at }),
+      card("c", "in_progress", { thread_id: "thr_c" }),
+    ]);
+    expect(screen.getAllByTestId("board-card-handoff").map((el) => el.firstChild?.textContent)).toEqual([
+      "Handoff ready: to Reviewer, because tests passed in Block b12 at 10:42",
+      "Handoff ready: to Reviewer, because its Thread's last turn ended at 10:42",
+    ]);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Launch handoff" })[0]!));
+    // The modal reads its first preview 150ms after it opens.
+    await waitFor(() => expect(preview).toHaveBeenCalledWith({ taskId: "a", purpose: "handoff" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Hand off this Task");
   });
 
   it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {

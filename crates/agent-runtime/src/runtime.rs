@@ -1107,9 +1107,9 @@ pub struct LaunchOptions {
     ///
     /// Distinct from the modes a live session reports, and needed because some
     /// modes only mean anything at launch. Plan mode is the case that matters: an
-    /// agent proposes a plan by calling `ExitPlanMode`, which it only does when it
-    /// started in plan mode, so a Thread launched in `auto` can never produce a
-    /// plan and the Plan surface stays empty however long you wait.
+    /// agent proposes a plan by calling `ExitPlanMode`, which it does to leave plan
+    /// mode, so a Thread launched in `auto` produces one only if the agent enters plan
+    /// mode itself.
     pub modes: Vec<LaunchChoice>,
     /// Board cleanup requires the adapter to observe termination before retiring
     /// its checkout. This declaration describes implemented lifecycle behavior;

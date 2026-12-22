@@ -1,14 +1,11 @@
 /**
- * No text in the interface is drawn below 12px, except the sites named here.
+ * No text in the interface is drawn below 12px.
  *
  * Spec 048's brief sets 12px as the smallest type the interface draws. The old system's
- * floor was 10.5px, and phase 8 deleted that system without moving a pixel, so a handful of
- * sizes it drew at 10.5 and 11.5 are still on screen: the key caps, the section label and
- * the metadata line in `design/tervin/app.css`, and the same two sizes written inline in
- * `App.tsx` and `components/TerminalPane.tsx`. Each is listed below by where it is written,
- * and the list may only shrink: a new site under the floor fails, and so does an entry
- * that no longer matches anything, because a stale exemption covers whatever takes its
- * shape next.
+ * floor was 10.5px and a handful of its sizes outlived it, listed below by where each was
+ * written; the last of them went with T102, so the list is empty. A new site under the floor
+ * fails, and so does an entry that matches nothing, because a stale exemption covers whatever
+ * takes its shape next.
  *
  * A source scan, because that is where the evidence is. jsdom performs no layout and
  * resolves no `var()`, so a mounted component cannot be asked what size it renders at.
@@ -29,27 +26,14 @@ const SRC = join(new URL("./", import.meta.url).pathname, "..");
 const FLOOR = 12;
 
 /**
- * Every site drawn under the floor today, and how many times each is written.
+ * Every site drawn under the floor today, and how many times each is written: none.
  *
  * Keyed by the file and the selector (CSS) or the source line (TypeScript), not by line
  * number, so inserting code above one does not turn this red and rewriting one does. The
  * count is there because several inline sites are the same text: a fourth copy of
  * `fontSize: "11.5px",` in `App.tsx` is a new site, not one of the three.
  */
-const BELOW_FLOOR = new Map<string, number>([
-  // The page's element rules, carried from the old sheet at the sizes they drew.
-  ["design/tervin/app.css kbd { 10.5px }", 1],
-  ["design/tervin/app.css .label { 10.5px }", 1],
-  ["design/tervin/app.css .meta { 11.5px }", 1],
-  ["design/tervin/app.css .btn-xs { 11.5px }", 1],
-  ["design/tervin/app.css .well-mark { 11.5px }", 1],
-  // The tab strip, the pane header's readouts and the tab marker, inline in `App.tsx`.
-  ['App.tsx: fontSize: "11.5px",', 3],
-  ['App.tsx: fontSize: "10.5px",', 2],
-  ['App.tsx: style={{ flex: "none", fontSize: "10.5px" }}', 1],
-  // Two bars on the well's edge, inline in `TerminalPane.tsx`.
-  ['components/TerminalPane.tsx: fontSize: "11.5px",', 2],
-]);
+const BELOW_FLOOR = new Map<string, number>([]);
 
 /**
  * Font sizes that set the terminal's type rather than Tervin's chrome, by file and value.

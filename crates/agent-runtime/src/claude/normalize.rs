@@ -9,6 +9,7 @@
 //! guessing at them would make it quietly wrong; the third option is to show that
 //! something happened which Tervin does not model.
 
+use crate::runtime::Delivery;
 use serde_json::Value;
 use std::collections::HashMap;
 use tervin_core::events::{
@@ -42,6 +43,14 @@ struct PendingTool {
     started_at: tervin_core::Timestamp,
 }
 
+type Report = tokio::sync::oneshot::Sender<Delivery>;
+
+/// A refusal sent over `can_use_tool`. Its report is `None` once the call's result carried it.
+struct Refusal {
+    reason: String,
+    report: Option<Report>,
+}
+
 /// Normalises one Claude Code session's output stream.
 pub struct Normalizer {
     thread_id: ThreadId,
@@ -70,6 +79,9 @@ pub struct Normalizer {
     /// sent it.
     unsettled: HashMap<String, (u64, bool)>,
     pub denials: Vec<String>,
+    /// What Tervin refused over `can_use_tool`, by call id, until the call's own result says
+    /// whether that is what stopped it.
+    refusals: HashMap<String, Refusal>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
     pub raw_sink: Vec<(String, String)>,
     /// Which account this Thread runs as, used in a sign-in message.
@@ -204,6 +216,7 @@ impl Normalizer {
             cost: CostSnapshot::default(),
             unsettled: HashMap::new(),
             denials: Vec::new(),
+            refusals: HashMap::new(),
             raw_sink: Vec::new(),
             account_hint: None,
             plans_dir: None,
@@ -1178,11 +1191,11 @@ impl Normalizer {
             .map(String::from);
         let summary = summarise_tool_input(&name, &input, &self.cwd);
 
-        // A plan written to disk is still a plan. `ExitPlanMode` is only in a session's
-        // tool list when the session was *started* in plan mode, so a Thread launched
-        // any other way proposes its plan by writing the runtime's own plans directory
-        // — which is what the agent did in the session this recognition was written
-        // from, three times, while `plan.proposed` stayed at zero.
+        // A plan written to disk is still a plan. `ExitPlanMode` comes from a session in
+        // plan mode, so a Thread launched any other way mostly proposes its plan by writing
+        // the runtime's own plans directory — which is what the agent did in the session
+        // this recognition was written from, three times, while `plan.proposed` stayed at
+        // zero.
         //
         // `Write` only, and never `Edit`. An `Edit` puts `old_string` and `new_string`
         // on the wire and not the file, so the plan is not there to carry; an event
@@ -1402,6 +1415,7 @@ impl Normalizer {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let content = tool_result_text(&block);
+            let refused_by_tervin = self.settle_refusal(&id, is_error, &content);
 
             let pending = self.pending_tools.remove(&id);
             let (name, summary, command, path, lines, plan, started_at) = match pending {
@@ -1684,7 +1698,8 @@ impl Normalizer {
             }
 
             // A refusal reads as an error result mentioning permission.
-            if is_error && mentions_permission(&content) {
+            // Tervin's own is on the timeline already, under its own name.
+            if is_error && !refused_by_tervin && mentions_permission(&content) {
                 self.denials.push(summary.clone());
                 out.push(self.event(
                     format!("{name} was not permitted"),
@@ -1781,6 +1796,13 @@ impl Normalizer {
         // finished cannot hide that it was blocked part-way.
         if let Some(denials) = value.get("permission_denials").and_then(Value::as_array) {
             for denial in denials {
+                let call = denial.get("tool_use_id").and_then(Value::as_str);
+                if call
+                    .and_then(|id| self.refusals.get(id))
+                    .is_some_and(|refusal| refusal.report.is_none())
+                {
+                    continue;
+                }
                 let tool = denial
                     .get("tool_name")
                     .and_then(Value::as_str)
@@ -1982,6 +2004,11 @@ impl Normalizer {
 
     /// Record that the process ended without a result message.
     pub fn disconnected(&mut self, detail: &str) -> Vec<TervinEvent> {
+        for (_, refusal) in self.refusals.drain() {
+            if let Some(report) = refusal.report {
+                let _ = report.send(Delivery::PassedOn);
+            }
+        }
         if self.state.is_terminal() {
             return Vec::new();
         }
@@ -2027,6 +2054,39 @@ impl Normalizer {
             ));
         }
         out
+    }
+
+    /// Wait for call `id`'s result to say whether Tervin's refusal of it is what stopped it: a
+    /// hook of the person's own may have answered the runtime first (#201).
+    pub fn await_refusal(&mut self, id: String, reason: String, report: Report) {
+        let report = Some(report);
+        self.refusals.insert(id, Refusal { reason, report });
+    }
+
+    /// Forget a refusal that could not be written, which reports it as unheard.
+    pub fn forget_refusal(&mut self, id: &str) {
+        self.refusals.remove(id);
+    }
+
+    /// Whether call `id` ended with Tervin's refusal, as its result carries it.
+    fn settle_refusal(&mut self, id: &str, is_error: bool, content: &str) -> bool {
+        let Some(refusal) = self.refusals.get_mut(id) else {
+            return false;
+        };
+        // Every result contains a blank reason, so one proves nothing.
+        let stopped =
+            is_error && !refusal.reason.trim().is_empty() && content.contains(&refusal.reason);
+        if let Some(report) = refusal.report.take() {
+            let _ = report.send(if stopped {
+                Delivery::Stopped
+            } else {
+                Delivery::PassedOn
+            });
+        }
+        if !stopped {
+            self.refusals.remove(id);
+        }
+        stopped
     }
 
     /// Mark that a plan was approved and work may continue.
@@ -4458,6 +4518,37 @@ mod tests {
             }
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_refusal_is_tervins_once_and_only_where_the_calls_result_carries_it() {
+        // The recorded run: `probe-a` was refused with "driver denied" over `can_use_tool`.
+        let recorded: Vec<Value> =
+            include_str!("../../tests/fixtures/claude-stream/tool-deferred.jsonl")
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+        let call = "toolu_01KYcqcZJPptCfKX5tvDJZJt";
+        let replay = |reason: &str| {
+            let mut n = normalizer();
+            let (report, mut reported) = tokio::sync::oneshot::channel();
+            n.await_refusal(call.into(), reason.into(), report);
+            let provider = recorded
+                .iter()
+                .flat_map(|line| n.ingest(line))
+                .filter(|event| match &event.payload {
+                    EventPayload::PermissionDenied { action, .. } => action.contains("probe-a"),
+                    _ => false,
+                })
+                .count();
+            (reported.try_recv().unwrap(), provider)
+        };
+        assert_eq!(replay("driver denied"), (Delivery::Stopped, 0));
+        assert_eq!(replay("").0, Delivery::PassedOn);
+        // Something else answered first: the call's result is not what Tervin sent.
+        let (delivery, provider) = replay("Denied by the user.");
+        assert_eq!(delivery, Delivery::PassedOn);
+        assert!(provider > 0, "the runtime's own refusal went unsaid");
     }
 
     #[test]

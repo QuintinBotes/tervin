@@ -116,6 +116,7 @@ import {
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
 import { Shell } from "./shell/Shell";
+import { Button } from "./components/ui/button";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ThreadForms } from "./components/ThreadForms";
 import { ContextInspector } from "./components/ContextInspector";
@@ -300,7 +301,8 @@ const triggerThreadPorts: TriggerThreadPorts = {
  * `reportTriggerMatch`, which is where the counting and the window live.
  */
 const triggerNoticePorts: TriggerNoticePorts = {
-  show: (previous, next) => useWorkspace.getState().replaceNotice(previous, next),
+  show: (previous, next, blockId) =>
+    useWorkspace.getState().replaceNotice(previous, next, blockId),
   now: () => Date.now(),
 };
 
@@ -799,6 +801,11 @@ export default function App() {
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
         void store().refreshApprovals();
         if (p.problem) store().pushNotice(p.problem);
+      }),
+      // A merge from the queue runs those checks too, and ends whichever surface is open.
+      api.on<{ said: string | null }>(api.MERGE_EVENT, (p) => {
+        void store().refreshApprovals();
+        if (p.said) store().pushNotice(p.said);
       }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
@@ -1511,19 +1518,19 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
       style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
-        className="overlay-surface col"
+        className="overlay-surface flex min-w-0 flex-col"
         onClick={(e) => e.stopPropagation()}
         style={{ width: "min(560px, 96vw)", maxHeight: "70vh" }}
       >
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderBottom: "1px solid var(--border)",
           }}
         >
-          <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">
+          <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
+          <strong className="text-[16px] font-semibold tracking-[-0.01em]">
             {pending.replaceWith
               ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
               : `Close “${pending.title}”?`}
@@ -1534,18 +1541,18 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           {/* A replacement ends every shell in the tab, so each is named before anything
               running in them is (spec 051, US7 AS4). */}
           {pending.replaceWith && (
-            <p className="meta" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+            <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
               {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
               {pending.replaceWith.shells.join(", ")}.
             </p>
           )}
           {pending.running.length > 0 && (
             <>
-              <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
+              <p className="text-[12px] text-muted-foreground" style={{ margin: 0, textWrap: "pretty" }}>
                 {t("app.tabClose.running", { n: pending.running.length })}
               </p>
               <pre
-                className="mono selectable"
+                className="font-mono cursor-text select-text"
                 style={{
                   margin: "12px 0 0",
                   padding: "10px",
@@ -1567,7 +1574,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           {pending.unobserved.length > 0 && (
             <>
               <p
-                className="meta"
+                className="text-[12px] text-muted-foreground"
                 style={{
                   margin: pending.running.length > 0 ? "12px 0 0" : 0,
                   textWrap: "pretty",
@@ -1583,7 +1590,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               {pending.unobserved.map((reason) => (
                 <p
                   key={reason}
-                  className="meta dim"
+                  className="text-[12px] text-muted-foreground"
                   style={{ margin: "8px 0 0", textWrap: "pretty" }}
                 >
                   {reason}
@@ -1594,21 +1601,21 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         </div>
 
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             padding: "12px 16px",
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="meta grow">{t("app.tabClose.ends")}</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t("app.tabClose.ends")}</span>
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
-          <button className="btn" onClick={dismiss} autoFocus>
+          <Button variant="outline" onClick={dismiss} autoFocus>
             Cancel
-          </button>
-          <button
-            className="btn btn-danger"
+          </Button>
+          <Button
+            variant="destructive"
             data-testid="close-confirm"
             onClick={() => {
               if (pending.scope === "pane" && pending.paneId) {
@@ -1622,7 +1629,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             }}
           >
             {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -1703,11 +1710,11 @@ function ReviewWithRepository() {
       leftWidth={s.listColumnWidth}
       onResize={s.setListColumnWidth}
       left={
-        <div className="col" style={{ minHeight: 0, width: "100%" }}>
-          <div className="panel-header">
-            <span className="label">Repository</span>
+        <div className="flex min-w-0 flex-col" style={{ minHeight: 0, width: "100%" }}>
+          <div className="flex h-[38px] min-w-0 flex-none items-center gap-2.5 border-b border-border px-[13px]">
+            <span className="text-xs font-medium text-muted-foreground">Repository</span>
           </div>
-          <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+          <div className="min-h-0 min-w-0 flex-1" style={{ overflow: "auto", minHeight: 0 }}>
             <GitPanel />
           </div>
         </div>
@@ -1745,24 +1752,24 @@ function ConnectionsOverlay() {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
+        className="overlay-surface flex min-w-0 flex-col"
         style={{ width: "min(760px, 96vw)", height: "min(600px, 88vh)" }}
       >
-        <div className="grow" style={{ minHeight: 0, overflow: "auto" }}>
+        <div className="min-h-0 min-w-0 flex-1" style={{ minHeight: 0, overflow: "auto" }}>
           <ConnectionsPanel />
         </div>
         <div
-          className="row"
+          className="flex min-w-0 items-center gap-2"
           style={{
             flex: "none",
             padding: "6px 8px",
             borderTop: "1px solid var(--border)",
           }}
         >
-          <div className="grow" />
-          <button className="btn" onClick={() => s.setConnections(false)}>
+          <div className="min-h-0 min-w-0 flex-1" />
+          <Button variant="outline" onClick={() => s.setConnections(false)}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -1792,7 +1799,7 @@ function AgentsSurface() {
   // A second flag for this surface would be a second thing to find in Settings and a
   // second state to be wrong about, which is the argument written above.
   return (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+    <div className="flex min-h-0 min-w-0 flex-1 items-center gap-2" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {s.appearance.explorerSide === "left" ? (
         <>
           <ExplorerColumn where="agents" />
@@ -1832,7 +1839,7 @@ export function TwoColumn({
 }) {
   return (
     <div
-      className="grow"
+      className="min-h-0 min-w-0 flex-1"
       style={{ display: "flex", alignItems: "stretch", minWidth: 0, minHeight: 0 }}
     >
       <div
@@ -1848,7 +1855,7 @@ export function TwoColumn({
         {left}
       </div>
       <ColumnHandle onMove={(position) => onResize(position)} onNudge={(delta) => onResize(leftWidth + delta)} />
-      <div className="grow" style={{ minWidth: 0, minHeight: 0, display: "flex" }}>
+      <div className="min-h-0 min-w-0 flex-1" style={{ minWidth: 0, minHeight: 0, display: "flex" }}>
         {right}
       </div>
     </div>
@@ -2065,6 +2072,15 @@ function insertionLine(before: boolean, vertical: boolean): string {
     : `inset ${offset} 0 0 0 var(--primary)`;
 }
 
+/** The ink of a tab's mark. Amber is the foreground's: waiting is said by the glyph. */
+const TAB_TONE: Record<string, string> = {
+  teal: "text-(--activity)",
+  green: "text-success",
+  amber: "text-foreground",
+  red: "text-destructive",
+  muted: "text-muted-foreground",
+};
+
 /**
  * The shape a finished Block's status takes on a tab.
  *
@@ -2260,7 +2276,7 @@ export function TabStrip({
   return (
     <div
       ref={stripRef}
-      className={vertical ? "col" : "row tv-tabs"}
+      className={vertical ? "flex min-w-0 flex-col" : "tv-tabs min-w-0"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
       // surface area: the Terminal surface's composer draws the route pair as a
@@ -2358,7 +2374,7 @@ export function TabStrip({
          * the only statement of a state — and the sentence above it lived in `title` and
          * `aria-label`, where nobody looking at the screen could read it. The design's own
          * tab marker is a bracketed mono glyph (`Tervin.dc.html:204`) and the brackets are
-         * why it survives at 10.5px: they give the mark an outline to be read against.
+         * why it survives at the 12px floor: they give the mark an outline to be read against.
          * The colour stays as a second channel; what it no longer is, is the only one.
          *
          * **The fact is activity, and it is not the design's.** The design's glyph is the
@@ -2418,10 +2434,10 @@ export function TabStrip({
             ) : (
               <ChevronDown aria-hidden size={14} />
             )}
-            <span className="truncate" style={{ maxWidth: 120 }}>
+            <span className="min-w-0 truncate" style={{ maxWidth: 120 }}>
               {tab.group}
             </span>
-            {collapsed && <span className="dim">· {members} tabs</span>}
+            {collapsed && <span className="text-muted-foreground">· {members} tabs</span>}
           </button>
         );
         const hidden =
@@ -2445,7 +2461,7 @@ export function TabStrip({
           return withChip(
             <div
               key={tab.id}
-              className="row"
+              className="flex min-w-0 items-center gap-2"
               style={{
                 // The same box the tab occupies, so committing or cancelling does not
                 // shuffle every tab after it sideways — height and inset both, which is
@@ -2461,7 +2477,7 @@ export function TabStrip({
               }}
             >
               <input
-                className="mono"
+                className="font-mono"
                 value={renaming.value}
                 // Focused and selected on arrival, so the name can simply be typed
                 // over. Guarded, because this runs on every render of an open field
@@ -2512,7 +2528,7 @@ export function TabStrip({
                   // The face comes from `.mono`, which carries the ligature setting
                   // too. Only the size is set here: a form control inherits neither
                   // from the strip around it.
-                  fontSize: "11.5px",
+                  fontSize: "12px",
                   // The inline rung, in a 36px strip. It was `calc(--tabstrip-h - 8px)`
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
@@ -2644,14 +2660,15 @@ export function TabStrip({
             {!(mark.glyph === "[ ]" || (selected && mark.glyph === "[…]")) && (
             <span
               data-tab-activity
-              className={`tone-${mark.tone}`}
+              data-tone={mark.tone}
+              className={TAB_TONE[mark.tone]}
               style={{
                 flex: "none",
                 // The chrome's own mono, not the terminal's. `--font-mono` is whatever
                 // face the user chose for their shell and the vocabulary here includes
                 // ✓ and ✗, neither of which a shell font is required to carry.
                 fontFamily: '"Geist Mono", var(--font-mono)',
-                fontSize: "10.5px",
+                fontSize: "12px",
                 // Three advances of the chrome's own mono, held whatever is in them.
                 // ✓ and ✗ are absent from both bundled faces,
                 // so they fall to the system face and arrive at a
@@ -2694,7 +2711,7 @@ export function TabStrip({
               />
             )}
             <span
-              className="truncate"
+              className="min-w-0 truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
               // one someone chose. `full` rather than `shown` is the other half of the
               // shortening: the tab reads `tervin` and the hover still says which
@@ -2715,14 +2732,14 @@ export function TabStrip({
                 in the strip is wearing whatever its pane last called itself and will
                 change under you, and this one will not. `pinned` is the field's own word
                 and the redesign's; the sentence is in the tooltip, where there is room
-                for it. Deliberately without `.truncate` — it is four characters that
+                for it. Deliberately not truncated: it is four characters that
                 either fit or are not worth drawing, and the title beside it is the thing
                 that gives way. */}
             {tab.titlePinned && (
               <span
-                className="dim"
+                className="text-muted-foreground"
                 title={t("app.tabTitle.typed")}
-                style={{ flex: "none", fontSize: "10.5px" }}
+                style={{ flex: "none", fontSize: "12px" }}
               >
                 pinned
               </span>
@@ -2734,14 +2751,14 @@ export function TabStrip({
                 only, never a bar: `indeterminate` carries no number, and a bar drawn
                 without one would be an invention. */}
             {progress && (
-              <span className="dim tabular" title={progressTitle(progress)}>
+              <span className="text-muted-foreground tabular-nums" title={progressTitle(progress)}>
                 {progressLabel(progress)}
               </span>
             )}
             {/* What a program in this tab says about itself, with whose words they are
                 written out on the tab and not left to a tooltip. */}
             {programStatus && (
-              <span className="dim" data-program-status={programStatus.state}>
+              <span className="text-muted-foreground" data-program-status={programStatus.state}>
                 {programStatusLabel(programStatus.state)}
               </span>
             )}
@@ -2781,7 +2798,7 @@ export function TabStrip({
                 color: "var(--muted-foreground)",
                 // A span's cursor is the text caret and a button's is the arrow. This is
                 // a control, so it takes the arrow; `[data-tab-close]:hover` in
-                // `tervin/app.css` carries its hover, which an inline style cannot express.
+                // `tervin/terminal.css` carries its hover, which an inline style cannot express.
                 cursor: "default",
               }}
             >
@@ -2826,7 +2843,7 @@ export function TabStrip({
         <Plus aria-hidden size={16} />
       </button>
 
-      <div className="grow" />
+      <div className="min-h-0 min-w-0 flex-1" />
 
       {!vertical && <RecordingNote />}
 
@@ -2965,7 +2982,7 @@ function TabMenu({
           role={"checked" in item ? "menuitemradio" : "menuitem"}
           aria-checked={"checked" in item ? item.checked : undefined}
           onClick={item.run}
-          className="row truncate"
+          className="flex min-w-0 items-center gap-2 truncate"
           style={{
             width: "100%",
             // The default control height: a menu item is a control.
@@ -3075,7 +3092,7 @@ function RecordingNote() {
   return (
     <span
       data-testid="recording-note"
-      className="truncate"
+      className="min-w-0 truncate"
       data-refusing={refusing || undefined}
       // The pane's own sentence, in full, for the two states that have more to say than a
       // tab row has room for. Both are written where the event is received and are
@@ -3091,7 +3108,7 @@ function RecordingNote() {
         // on the row rather than something in it, and a size that changed with the state
         // would move the tab beside it every time a program took the grid.
         fontFamily: "var(--font-mono)",
-        fontSize: "10.5px",
+        fontSize: "12px",
         // Case and tracking are the mark, and what they mark is a refusal. All three
         // states wore this, which made the loudest text in zone 3 the one that is true
         // essentially always — `RECORDING EVERY LINE` beside a tab name truncated to make
@@ -3117,7 +3134,7 @@ function RecordingNote() {
  * headless browser, so nothing can ask how wide a row came out; the alternative to
  * estimating is a fixed count that is wrong at every width but one. Measured off the
  * design instead: labels in `DEFAULT_BINDINGS` run 8 to 19 characters and average 14,
- * which at 11.5px in the interface face is around 90px, plus a two-glyph cap and
+ * which at 12px in the interface face is around 90px, plus a two-glyph cap and
  * the gap between the pair.
  *
  * Being wrong is bounded in both directions and silent in neither: too generous and the
@@ -3130,7 +3147,7 @@ const KEY_HINT_WIDTH = 132;
 
 /**
  * Bar width not available to hints: 26px of padding at the two ends, a Hide control at
- * a `.btn-xs`'s 22px height and about 60px wide, and around 130px for the sentence
+ * a small button's 28px height and about 60px wide, and around 130px for the sentence
  * saying how many bindings were left out.
  *
  * Rounded up rather than down, because the two directions do not cost the same: too
@@ -3200,6 +3217,7 @@ function useKeyContext(): KeyContext {
 export function KeyHintBar({ keymap }: { keymap: Keymap }) {
   const context = useKeyContext();
   const [width, setWidth] = useState(() => window.innerWidth);
+  const railExpanded = useWorkspace((s) => s.railExpanded);
 
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);
@@ -3224,14 +3242,15 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
 
   // At least one, so the narrowest possible window shows a hint and a count rather
   // than a count alone.
-  const room = Math.max(1, Math.floor((width - KEY_HINT_RESERVED) / KEY_HINT_WIDTH));
+  const sidebar = sidebarIsRail(width, railExpanded) ? SIDEBAR_W.rail : SIDEBAR_W.full;
+  const room = Math.max(1, Math.floor((width - sidebar - KEY_HINT_RESERVED) / KEY_HINT_WIDTH));
   const shown = listed.slice(0, room);
   const dropped = listed.length - shown.length;
   const referenceChord = keymap.keysFor("keybindings.reference");
 
   return (
     <div
-      className="row"
+      className="flex min-w-0 items-center gap-2"
       data-testid="key-hints"
       style={{
         height: "32px",
@@ -3242,25 +3261,25 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
         // have to be the same colour or the pair reads as a mistake.
         borderTop: "1px solid var(--border)",
         gap: "13px",
-        fontSize: "11.5px",
+        fontSize: "12px",
         color: "var(--muted-foreground)",
         overflow: "hidden",
         whiteSpace: "nowrap",
       }}
     >
-      {shown.map((binding) => (
-        <span
-          key={binding.id}
-          className="row"
-          data-testid={`key-hint-${binding.id}`}
-          style={{ gap: "4px", flex: "none" }}
-        >
-          <kbd>{formatChord(binding.keys)}</kbd>
-          {binding.label}
-        </span>
-      ))}
-
-      <div className="grow" />
+      {/* The hints clip and what follows does not: Hide is the way out of this bar. */}
+      <div className="flex min-w-0 flex-1 gap-[13px] overflow-hidden">
+        {shown.map((binding) => (
+          <span
+            key={binding.id}
+            className="flex flex-none items-center gap-1"
+            data-testid={`key-hint-${binding.id}`}
+          >
+            <kbd>{formatChord(binding.keys)}</kbd>
+            {binding.label}
+          </span>
+        ))}
+      </div>
 
       {/* Named rather than linked. The reference sheet lists every binding and is one
           chord away, and a button here would be a second route to it sitting beside the
@@ -3269,21 +3288,22 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
           sheet unbound there is no key to name, so the sentence falls back to the other
           place every binding is listed. */}
       {dropped > 0 && (
-        <span className="dim" style={{ flex: "none" }}>
+        <span className="text-muted-foreground" style={{ flex: "none" }}>
           {referenceChord
             ? `${dropped} more · ${referenceChord} for all of them`
             : `${dropped} more in Settings, under Keyboard`}
         </span>
       )}
 
-      <button
-        className="btn btn-xs"
+      <Button
+        variant="outline"
+        size="sm"
         data-testid="key-hints-hide"
         title={t("app.keyHints.hide")}
         onClick={() => useWorkspace.getState().setAppearance({ keyHints: false })}
       >
         Hide
-      </button>
+      </Button>
     </div>
   );
 }
@@ -3471,30 +3491,30 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
   return (
     <div
       data-testid="clipboard-request"
-      className="row"
+      className="flex min-w-0 items-center gap-2"
       style={{
         padding: "6px 13px",
         background: "var(--accent)",
-        fontSize: "11.5px",
+        fontSize: "12px",
         gap: "6px",
         flexWrap: "wrap",
       }}
     >
-      <span className="dot dot-amber" aria-hidden="true" />
+      <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
       <span
-        className="col grow"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
         style={{ textWrap: "pretty", minWidth: 240, gap: "4px" }}
       >
         <span>
           A program on {where} asked to write {request.bytes} bytes to the clipboard.
           {targetNote ? ` ${targetNote}` : ""}{" "}
-          <code className="mono selectable" data-testid="clipboard-preview">
+          <code className="font-mono cursor-text select-text" data-testid="clipboard-preview">
             {clipboardPreview(request.text)}
           </code>
         </span>
-        {caveat && <span className="meta">{caveat}</span>}
+        {caveat && <span className="text-[12px] text-muted-foreground">{caveat}</span>}
       </span>
-      <label className="row" style={{ gap: "4px", cursor: "pointer" }}>
+      <label className="flex min-w-0 items-center gap-2" style={{ gap: "4px", cursor: "pointer" }}>
         <input
           type="checkbox"
           data-testid="clipboard-remember"
@@ -3511,20 +3531,22 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
           each other, and the contradiction is settled by the button — nobody grants a
           standing permission by refusing to use it. The store enforces the same rule on
           its own side; this is so the call site cannot be read the other way. */}
-      <button
-        className="btn btn-xs"
+      <Button
+        variant="outline"
+        size="sm"
         data-testid="clipboard-deny"
         onClick={() => answer(request.id, false, false)}
       >
         Deny
-      </button>
-      <button
-        className="btn btn-xs"
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
         data-testid="clipboard-allow"
         onClick={() => answer(request.id, true, remember)}
       >
         Allow
-      </button>
+      </Button>
     </div>
   );
 }
@@ -3551,6 +3573,8 @@ function makePane(cwd?: string): Pane {
     title: "Shell",
     ...profile,
     cwd: cwd ?? newPaneCwd(state),
+    // Not under a directory the caller or the profile chose: that one was asked for by name.
+    fallbackCwd: cwd || profile.cwd ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,

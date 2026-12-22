@@ -177,6 +177,10 @@ export function HostPluginRows() {
             ))}
           </SettingsRow>
           {row.name === "stack" && <StackSection />}
+          {/* Tervin sets the variable on a Thread it launches and on nothing typed into a pane. */}
+          {row.name === "unknot" && (
+            <SettingsNote testId="host-plugin-unknot-pane">{t("settings.hostPlugins.unknotPane")}</SettingsNote>
+          )}
           {(() => {
             const offer = asking?.row === row.name ? offers(row, read).find((o) => o.host === asking.host) : undefined;
             if (!offer) return null;

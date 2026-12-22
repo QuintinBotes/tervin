@@ -5221,7 +5221,12 @@ fn an_approval_after_the_session_ended_sends_nothing() {
     approve(&ws, &request_id);
     let done = wait_for_state(&mut b.client, &request_id, "ended");
     assert_eq!(done["sent"], json!(false), "{done}");
-    assert!(b.told().is_empty(), "{:?}", b.told());
+    // The preview may have time to read its own `stop` before it goes; nothing else reaches it.
+    let told = b.told();
+    assert!(
+        told.iter().all(|l| l.contains("\"kind\":\"stop\"")),
+        "{told:?}"
+    );
 }
 
 #[test]

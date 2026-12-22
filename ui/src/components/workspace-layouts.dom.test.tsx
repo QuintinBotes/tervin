@@ -75,6 +75,7 @@ function directory(): api.WorkspaceDirectory {
     ],
     problems: [],
     truncated: false,
+    policy: null,
     trigger_problems: [],
     command_count: 0,
     consent: { state: "given", at: "2026-11-16T09:00:00Z" },

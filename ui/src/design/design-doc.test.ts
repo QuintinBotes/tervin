@@ -159,13 +159,11 @@ describe("the type docs/DESIGN.md publishes", () => {
     expect(tv).toContain(`line-height: ${size[2]};`);
   });
 
-  it("names_the_floor_type_floor_enforces_and_the_two_sizes_it_still_lets_through", () => {
+  it("names_the_floor_type_floor_enforces_and_that_it_has_no_exception", () => {
     const test = source("design/type-floor.test.ts");
     const floor = claim(/const FLOOR = (\d+);/, "the floor in type-floor.test.ts", test)[1];
-    claim(new RegExp(`No text is drawn below ${floor}px, except the sites named in`), "the floor");
-    const kept = [...new Set([...test.matchAll(/(\d+\.\d+)px/g)].map(([, n]) => n!))].sort();
-    expect(kept).toEqual(["10.5", "11.5"]);
-    for (const size of kept) expect(section("Type"), `${size}px is not named`).toContain(`${size}px`);
+    claim(new RegExp(`No text in the chrome is drawn below ${floor}px, which`), "the floor");
+    claim(/const BELOW_FLOOR = new Map<string, number>\(\[\]\);/, "the empty list of exceptions", test);
   });
 
   it("names_the_terminal_default_the_store_opens_with", () => {
@@ -276,7 +274,7 @@ describe("the motion docs/DESIGN.md publishes", () => {
     // Every millisecond figure is written somewhere in the shipped sheets or as a
     // `duration-N` class; the table invents none.
     const corpus = [
-      APP_CSS,
+      source("design/tervin/terminal.css"),
       source("components/ui/dialog.tsx"),
       source("components/ui/dropdown-menu.tsx"),
       source("components/ui/select.tsx"),
