@@ -116,10 +116,10 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
   return (
     // A find bar pinned inside a pane, not a dialog: the terminal under it stays readable
     // and keeps the keyboard's other half, so it is drawn as a popover and nothing is
-    // made inert.
+    // made inert. Below the 34px pane header, whose buttons and branch it used to cut in half.
     <div
       role="search"
-      className="tv absolute top-3 right-3 z-[60] flex w-[min(520px,calc(100%-24px))] items-center gap-2 rounded-xl bg-popover px-3 py-2 text-popover-foreground ring-1 ring-foreground/10"
+      className="tv absolute top-[42px] right-3 z-[60] flex w-[min(520px,calc(100%-24px))] items-center gap-2 rounded-xl bg-popover px-3 py-2 text-popover-foreground ring-1 ring-foreground/10"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();

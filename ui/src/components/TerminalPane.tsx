@@ -5067,6 +5067,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const frameSub = term.onRender(frameDrawn);
     const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
     const anchorResizeSub = term.onResize(anchorToBottom);
+    // And when the screen itself gets its new height. xterm holds that back while a pane is
+    // out of sight, so a resize there offsets by the old height, which can put the screen
+    // past the bottom of the pane. xterm draws nothing it cannot see, so no render would
+    // ever come to correct it, and the pane stayed blank when its tab was opened again.
+    const anchorScreen = new ResizeObserver(anchorToBottom);
+    const anchoredScreen = term.element?.querySelector(".xterm-screen");
+    if (anchoredScreen) anchorScreen.observe(anchoredScreen);
 
     // Armed with the terminal rather than with the first Block, because the sentinel is only
     // evidence about the trims that happen after it is registered and a Block's own marker
@@ -6167,6 +6174,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       exclusiveSelectionSub.dispose();
       anchorBufferSub.dispose();
       anchorResizeSub.dispose();
+      anchorScreen.disconnect();
       // And the pane leaves the published set with it. A pane closed while `vim` was up
       // would otherwise stay in the set for the life of the window, and the strip would
       // go on saying a program owns a grid that no longer exists.

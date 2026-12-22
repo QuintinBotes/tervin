@@ -96,7 +96,8 @@ function ProviderRowView({
           {runtimesLine(row)}
         </span>
         {onTest && row.tests.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          // A test's label is the whole request, a sentence, so it wraps rather than widen the page.
+          <div className="flex flex-wrap items-center gap-2 [&_button]:h-auto [&_button]:max-w-full [&_button]:shrink [&_button]:text-left [&_button]:whitespace-normal">
             {row.tests.map((plan) =>
               pending ? (
                 <Button

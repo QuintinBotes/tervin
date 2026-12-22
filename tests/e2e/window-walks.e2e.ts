@@ -117,6 +117,9 @@ describe("what the window draws, measured", () => {
     await setCssWidth(1000, HEIGHT);
     await press(",", "Comma");
     await $('[data-testid="settings-theme-light"]').waitForExist({ timeout: 20_000 });
+    // And a provider's test button is a sentence, which did the same.
+    await $('[data-testid="settings-nav-providers"]').click();
+    await $('[data-testid^="provider-test-"]').waitForExist({ timeout: 20_000 });
     await settle();
     const wide = await browser.execute(() =>
       [...document.querySelectorAll("main, main *")]
@@ -124,5 +127,36 @@ describe("what the window draws, measured", () => {
         .map((e) => `${e.className}: ${e.scrollWidth} > ${e.clientWidth}`),
     );
     expect(wide).toEqual([]);
+  });
+
+  it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
+    // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
+    await press("1", "Digit1");
+    await setCssWidth(1280, 1000);
+    const before = await paneIds();
+    await press("t", "KeyT");
+    await browser.waitUntil(async () => (await paneIds()).some((id) => !before.includes(id)), {
+      timeoutMsg: "no new tab opened",
+    });
+    await settle();
+    const openTab = (last: boolean) =>
+      browser.execute((end: boolean) => {
+        const tabs = [...document.querySelectorAll<HTMLElement>('[data-testid="pane-tab-strip"] [role="tab"]')];
+        tabs.at(end ? -1 : 0)!.click();
+      }, last);
+    await openTab(false);
+    await settle();
+    await setCssWidth(1280, HEIGHT);
+    await settle();
+    await openTab(true);
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const screen = [...document.querySelectorAll(".xterm-screen")].find((e) => e.getClientRects().length > 0)!;
+          const pane = screen.closest("[data-pane]")!;
+          return screen.getBoundingClientRect().top < pane.getBoundingClientRect().bottom;
+        }),
+      { timeout: 5_000, timeoutMsg: "the pane's grid is below the pane" },
+    );
   });
 });
