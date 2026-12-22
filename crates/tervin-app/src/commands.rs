@@ -7344,16 +7344,32 @@ fn stored_session(
             ),
         ));
     }
-    // Of several Threads on one session, the one that restricts it most decides: a newer row
-    // with no Role does not take the session out of one. The last of equals is the newest.
-    let Some(thread) = store
-        .threads_of_session(resume_id)?
-        .into_iter()
-        .max_by_key(|t| {
-            let task = t.launch.as_ref().is_some_and(|l| l.task_id.is_some());
-            (t.role.is_some(), task, t.launch.is_some())
-        })
-    else {
+    // A Role's record holds whichever adapter opens the session: two can drive one program. Any
+    // other record is this runtime's alone, as a short id may be another agent's too.
+    let mut ran = store.threads_of_session(resume_id)?;
+    ran.retain(|t| t.role.is_some() || t.agent.runtime_id == profile.runtime_id);
+    // A newer Thread with no Role does not take the session out of one.
+    if ran.iter().any(|t| t.role.is_some()) {
+        ran.retain(|t| t.role.is_some());
+    }
+    let held =
+        |t: &tervin_core::thread::Thread| t.role.as_ref().map(|r| (r.permission, r.tools.clone()));
+    let mode_of =
+        |t: &tervin_core::thread::Thread| t.launch.as_ref().map(|l| l.permission_mode.clone());
+    let modes: std::collections::BTreeSet<_> = ran.iter().filter_map(mode_of).collect();
+    if modes.len() > 1 || ran.windows(2).any(|two| held(&two[0]) != held(&two[1])) {
+        return Err(CommandError::new(
+            "resume_ambiguous",
+            "Tervin has more than one Thread on record for this session, and they ran with \
+             different restrictions, so it does not choose between them. Resume the Thread you \
+             mean, or launch its Task again from the board.",
+        ));
+    }
+    // The last of equals, which is the newest.
+    let Some(thread) = ran.into_iter().max_by_key(|t| {
+        let task = t.launch.as_ref().is_some_and(|l| l.task_id.is_some());
+        (task, t.launch.is_some())
+    }) else {
         return Ok(None);
     };
     let Some(launch) = thread.launch.clone() else {
@@ -7372,9 +7388,10 @@ fn stored_session(
         return Err(CommandError::new(
             "resume_profile_changed",
             format!(
-                "This session ran under profile `{}`, and `{}` does not run as that one did (its \
-                 program, arguments, environment or secrets), so it is not continued under it. \
-                 Continue it under the profile it ran under, or start a new Thread.",
+                "Tervin has this session on record under profile `{}`, and `{}` does not run \
+                 as that one did (its program, arguments, environment or secrets), so it is not \
+                 continued under it. Continue it under the profile it ran under, or start a new \
+                 Thread.",
                 launch.profile_id, profile.name
             ),
         ));
@@ -7402,12 +7419,12 @@ fn stored_session(
     }))
 }
 
-/// How long a continued session has to read its first prompt. The bytes only have to leave, so
-/// this is a stopped agent's bound (#516) and not a turn's.
-const FIRST_PROMPT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a continued session has to take its first prompt: past the 60s Codex and Muse are
+/// given to acknowledge one, so it only ends a wait on an agent that stopped reading (#516).
+const FIRST_PROMPT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// Resume a session Tervin launched under a new Thread: held before the agent exists, and sent
-/// its prompt only once it is seen in the mode it ran in, which a runtime may load it out of.
+/// its prompt only once its adapter reports the mode it ran in, which an agent may load it out of.
 async fn continue_session(
     state: &AppState,
     runtime: &dyn agent_runtime::runtime::AgentRuntime,
@@ -7435,9 +7452,10 @@ async fn continue_session(
         resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
             .map_err(|why| CommandError::new("resume_mode", why))?;
-        let Some(prompt) = prompt.filter(|p| !p.trim().is_empty()) else {
+        let prompt = prompt.unwrap_or_default();
+        if prompt.trim().is_empty() && attachments.is_empty() {
             return Ok(());
-        };
+        }
         let sent =
             agent_runtime::runtime::dispatch_prompt(launched.session.as_ref(), prompt, attachments);
         match tokio::time::timeout(FIRST_PROMPT, sent).await {
@@ -7445,7 +7463,8 @@ async fn continue_session(
             Err(_) => Err(CommandError::new(
                 "launch",
                 format!(
-                    "The agent did not read the first prompt within {}s, so it was stopped.",
+                    "The agent did not take the first prompt within {}s, so it was stopped. It may \
+                     have read some of it.",
                     FIRST_PROMPT.as_secs()
                 ),
             )),
@@ -7453,7 +7472,8 @@ async fn continue_session(
     }
     .await;
     if let Err(e) = ready {
-        let _ = launched.session.shutdown().await;
+        // Waited for, because the caller then lets go of its hold and its worktree.
+        let _ = launched.session.shutdown_and_wait().await;
         return Err(e);
     }
     Ok(launched)
@@ -7498,9 +7518,9 @@ fn stored_hold(
                 return Err(CommandError::new(
                     "resume_unrecorded",
                     format!(
-                        "This session ran under the {} role, and Tervin did not record which \
-                         tools that role held then, so it does not continue it unheld. Launch \
-                         its Task again from the board.",
+                        "This session ran under the {} role, and Tervin's record does not say \
+                         all that role held it to, so it does not continue it unheld. Launch its \
+                         Task again from the board.",
                         role.name
                     ),
                 ))
@@ -8012,7 +8032,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
             ))
         })?;
     if let Err(why) = resumed_as_launched(&thread, launched.session.as_ref()).await {
-        let _ = launched.session.shutdown().await;
+        let _ = launched.session.shutdown_and_wait().await;
         return Err(refused(CommandError::new("resume_mode", why)));
     }
     Ok(ResumedThread {
@@ -8034,10 +8054,11 @@ async fn resumed_as_launched(
     let launch = thread.launch.as_ref();
     let want = launch.and_then(|l| l.permission_mode.clone());
     let now = session.session_metadata().permission_mode;
-    if thread.agent.runtime_id == "codex"
-        && now.as_deref() == Some("codex sandbox")
-        && want.as_deref() != Some(agent_runtime::codex::runtime::EXEC_MODE)
-    {
+    if thread.agent.runtime_id == "codex" && now.as_deref() == Some("codex sandbox") {
+        // `exec` reports its sandbox as its mode, and has no other to be put in.
+        if want.as_deref() == Some(agent_runtime::codex::runtime::EXEC_MODE) {
+            return Ok(());
+        }
         return Err(
             "Codex resumed this Thread on `codex exec`, which asks Tervin nothing and is not \
              what it ran on, so it was stopped again."
@@ -8108,6 +8129,22 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             format!("{runtime_name} reported no session id for this Thread, so there is nothing to resume."),
         ));
     };
+    // The same session under a Role in another Thread: this one's record, written when it was
+    // continued without the Role's hold (#718), does not take it out of that Role.
+    if thread.role.is_none() {
+        let ran = state.store.threads_of_session(&resume_id)?;
+        if let Some(role) = ran.into_iter().find_map(|t| t.role) {
+            return Err(refuse(
+                "resume_role",
+                format!(
+                    "This session ran under the {} role in another Thread, and this Thread's \
+                     record does not hold it to that role, so it is not resumed. Resume that \
+                     Thread, or launch its Task again from the board.",
+                    role.name
+                ),
+            ));
+        }
+    }
     if launch.tier != tervin_core::Isolation::Worktree {
         return Err(refuse(
             "resume_container",
@@ -16802,7 +16839,33 @@ mod tests {
     }
 
     /// A Codex app-server session as it resumes under a hold: read-only, and refusing wider.
-    struct HeldCodex;
+    struct HeldCodex(&'static str);
+
+    #[tokio::test]
+    async fn a_codex_thread_launched_on_exec_is_continued_on_exec() {
+        // `exec` reports its sandbox as its mode and refuses a change of it, so asking for the
+        // recorded `exec` again stopped every such session.
+        let mut thread = launched_thread(
+            tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+            ThreadId::new(),
+            "/w".into(),
+            "t".into(),
+            None,
+        );
+        thread.launch = serde_json::from_value(serde_json::json!({
+            "profile_id": "codex", "permission_mode": agent_runtime::codex::runtime::EXEC_MODE,
+        }))
+        .unwrap();
+        assert_eq!(
+            resumed_as_launched(&thread, &HeldCodex("codex sandbox")).await,
+            Ok(())
+        );
+        // A Thread that ran on the app-server is still not continued on `exec`.
+        thread.launch.as_mut().unwrap().permission_mode = Some("workspace-write".into());
+        assert!(resumed_as_launched(&thread, &HeldCodex("codex sandbox"))
+            .await
+            .is_err());
+    }
 
     #[async_trait::async_trait]
     impl agent_runtime::AgentSession for HeldCodex {
@@ -16828,7 +16891,7 @@ mod tests {
         }
         fn session_metadata(&self) -> agent_runtime::SessionMetadata {
             agent_runtime::SessionMetadata {
-                permission_mode: Some("read-only".into()),
+                permission_mode: Some(self.0.into()),
                 ..Default::default()
             }
         }
@@ -16894,11 +16957,16 @@ mod tests {
             held(&[Read], PermissionLevel::AsRules),
             held(&tervin_core::ToolKind::ALL, PermissionLevel::Plan),
         ] {
-            assert_eq!(resumed_as_launched(&thread, &HeldCodex).await, Ok(()));
+            assert_eq!(
+                resumed_as_launched(&thread, &HeldCodex("read-only")).await,
+                Ok(())
+            );
         }
         // A Thread that could write is still put back in the mode it ran in.
         let open = held(&[Read, Shell], PermissionLevel::AsRules);
-        assert!(resumed_as_launched(&open, &HeldCodex).await.is_err());
+        assert!(resumed_as_launched(&open, &HeldCodex("read-only"))
+            .await
+            .is_err());
     }
     use std::cell::RefCell;
 

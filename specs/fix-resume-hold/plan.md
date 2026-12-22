@@ -21,7 +21,8 @@ Before a worktree is cut (`stored_session`):
 - The Thread is looked up by the id on its row and by every id a `thread.started` event reported
   for it, since a runtime may move a Thread to a new session (`/clear`, a fork) and the earlier one
   still opens. A UUID is matched in its one written form. A row that cannot be read is an error.
-  Of several Threads on one session, one with a Role decides, then one with a Task.
+  Of several Threads on one session, those with a Role decide; where they disagree on mode, level
+  or tools the session is refused.
 - No row, or a session only seen in a pane: as before.
 - A row with no launch record (stopped, a container, a Grill, older): refused. A Role cannot be
   ruled out there, and a Grill's or container's restrictions are in no record.
@@ -41,3 +42,18 @@ another. The new Thread is recorded with the Role and the Task, so the next cont
 ## Not changed
 
 The IPC shape, the SQLite schema, the arbiter and the audit.
+
+## The review of the built diff (`review-round1.md`), and what was done
+
+NO-GO, ten findings. Fixed, each with a test: 1 (`thread_resume` on a Role-less Thread of a Role's
+session, now refused), 2 (disagreeing records, refused), 4 (Codex `exec`), 6 (Muse's effort, which
+a handoff lost too), 7 (attachments with no prompt), 9 (in part). Fixed without one: 8 (the bound is
+90s, past the adapters' own 60s, and says the prompt may have been read), 10 (base merged), and a
+failed start now waits for the agent to end before its hold goes.
+
+- 3, pre-existing, stands: an ACP session launched with no mode has no mode on record, so one the
+  agent loads in a wider mode of its own is not noticed. The Role's tools are still held.
+- 5 is intended: the Task still names the first Thread, so the new one is not resumed as the Task's.
+  Its session is continued again through `thread_start`, held.
+- 9, the rest is intended: a Role's record is held to whichever runtime names its session, since
+  two adapters can drive one program. An unrelated agent that issues the same id is refused.

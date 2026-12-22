@@ -849,6 +849,17 @@ impl World {
         self.project.join("loaded.json").exists()
     }
 
+    async fn reads_the_prompt(&self) {
+        let sent = self.project.join("prompted.txt");
+        for _ in 0..100 {
+            if sent.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the prompt never reached the agent");
+    }
+
     async fn decides_a_write(&self, id: &ThreadId) -> agent_runtime::runtime::ArbiterDecision {
         let input = serde_json::json!({ "path": "/tmp/x", "bytes": 1 });
         self.state
@@ -893,14 +904,7 @@ async fn a_roles_session_continued_as_a_new_thread_keeps_the_roles_tools() {
     let decision = world.decides_a_write(&started.thread_id).await;
     assert!(denied_by_the_reviewer(&decision), "{decision:?}");
     // The prompt still goes, once the session is known to be held.
-    let sent = world.project.join("prompted.txt");
-    for _ in 0..100 {
-        if sent.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(sent.exists(), "the prompt never reached the agent");
+    world.reads_the_prompt().await;
     // What registration records, which is what holds the next continuation.
     assert_eq!(started.role, Some(role));
     assert_eq!(
@@ -1095,6 +1099,81 @@ async fn a_newer_thread_with_no_role_does_not_take_a_session_out_of_its_role() {
         .expect("the start was refused");
     let decision = world.decides_a_write(&started.thread_id).await;
     assert!(denied_by_the_reviewer(&decision), "{decision:?}");
+    started.launched.session.shutdown().await.unwrap();
+
+    // Nor is that newer Thread resumed as itself, whose own record names no Role.
+    let refusal = refused(world.resume(&newer.id).await);
+    assert_eq!(refusal.code, "resume_role", "{}", refusal.message);
+    assert!(refusal.message.contains("Reviewer"), "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn a_session_whose_records_disagree_is_not_continued_as_the_wider_one() {
+    let Some(world) = World::start() else { return };
+    let id = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let first = world.state.store.get_thread(&id).unwrap().unwrap();
+    let mut mode = first.clone();
+    mode.launch.as_mut().unwrap().permission_mode = Some("edit".into());
+    let mut tools = first.clone();
+    tools.role = Some(reviewer(Some(&tervin_core::ToolKind::ALL)));
+    for mut newer in [mode, tools] {
+        newer.id = ThreadId::new();
+        newer.updated_at = tervin_core::now();
+        world.state.store.upsert_thread(&newer).unwrap();
+        let refusal = world.refuses_to_continue("sess-fixture", None).await;
+        assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
+        world.state.store.forget_thread(&newer.id).unwrap();
+    }
+    assert!(!world.agent_loaded());
+}
+
+#[tokio::test]
+async fn an_attachment_with_no_prompt_still_reaches_a_continued_session() {
+    let Some(world) = World::start() else { return };
+    world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let resolved = resolve_launch(&world.state, Some("fixture-acp"), None, None).unwrap();
+    let mut request: ThreadStartRequest = serde_json::from_value(serde_json::json!({
+        "prompt": "",
+        "attachments": [{ "kind": "selection", "text": "Review this" }],
+        "cwd": world.project,
+        "resume_id": "sess-fixture",
+        "share_worktree": true,
+    }))
+    .unwrap();
+    let started = tokio::time::timeout(
+        LAUNCH,
+        start_thread_agent(
+            &world.state,
+            &resolved.profile,
+            resolved.runtime.as_ref(),
+            &mut request,
+            Some(String::new()),
+        ),
+    )
+    .await
+    .expect("the start timed out")
+    .expect("the start was refused");
+    world.reads_the_prompt().await;
+    started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn another_runtimes_session_of_the_same_id_does_not_stand_for_an_unrecorded_one() {
+    // A short id two agents both use. Only a Role's record is held to across runtimes.
+    let Some(world) = World::start() else { return };
+    let (id, _) = world.launched().await;
+    world.edit(&id, |t| {
+        t.agent.runtime_id = "other-acp".into();
+        t.launch.as_mut().unwrap().identity = "another".into();
+    });
+    let started = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("refused for another runtime's session");
     started.launched.session.shutdown().await.unwrap();
 }
 

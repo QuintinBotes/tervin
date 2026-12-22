@@ -2038,7 +2038,7 @@ impl Store {
 
     /// Every Thread that ran this session, oldest first, whether it is the one the Thread is on
     /// now or an earlier one its runtime reported and moved on from: the runtime still opens
-    /// both. A UUID is matched however it is written, since a runtime reads any form of one.
+    /// both. A UUID is matched however it is asked for, since a runtime reads any form of one.
     ///
     /// An unreadable row is an error rather than left out: the caller asks what the session was
     /// restricted to, and an absence would answer "nothing".
