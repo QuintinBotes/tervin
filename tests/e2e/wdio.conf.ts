@@ -76,21 +76,24 @@ process.env.TAURI_WEBDRIVER_PORT ??= String(await freePort());
  * all of them with it, turning one broken thing into a page of red that says nothing
  * about which.
  *
- * Between the three specs pinned last the order is not alphabetical and is load-bearing.
+ * Between the four specs pinned last the order is not alphabetical and is load-bearing.
  * `persistence.e2e.ts` asserts that a restored pane says nothing above it is running,
  * which is true of a window that owns its own pseudo-terminals; `reattach.e2e.ts`
  * starts a daemon and leaves the window connected to it, after which restored panes are
  * reattached and correctly say the opposite. Running them the other way round would
  * have the first spec assert the old line about a pane that had just been taken over.
  *
- * `well.e2e.ts` is third and last, and it is the one in this list that does not restart
+ * `cards.e2e.ts` does both, kills a window over a daemon and then relaunches without one, and
+ * puts the daemon away between the two, so it runs after them.
+ *
+ * `well.e2e.ts` is last, and it is the one in this list that does not restart
  * the application: the row that did was form B's, deleted with the prototype on 2026-09-13.
  * It stays pinned here for the two reasons that never depended on that. It is a measurement
  * rather than an assertion, so it wants a window nothing is about to take from it; and it
  * fills a pane with thousands of rows and a Block card on each of them, which is not a
  * window any other spec should inherit.
  */
-const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "well.e2e.ts"];
+const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "cards.e2e.ts", "well.e2e.ts"];
 
 /**
  * The specs that have to see a window nothing has been done to yet, first.

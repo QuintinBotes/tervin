@@ -1341,7 +1341,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
         match event {
             BlockEvent::Started(block) => {
                 state.blocks.started(&block);
-                let _ = app.emit("block://started", &block);
+                let _ = app.emit("block://started", BlockSummary::from(&block));
             }
             BlockEvent::Progress {
                 block_id,
@@ -1417,7 +1417,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             let _ = origins.settle(reserved, &block);
                         }
                     }
-                    let _ = app.emit("block://finished", &to_emit);
+                    let _ = app.emit("block://finished", BlockSummary::from(&to_emit));
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
@@ -2169,6 +2169,47 @@ pub async fn block_output(state: State<'_, Arc<AppState>>, block_id: String) -> 
         )))
     })
     .await
+}
+
+/// The most lines one page of stored output holds: as many as a pane's saved history does
+/// (`serialisePane`), so a card holding one page restores as much as one read off the screen.
+const PAGE_LINES: usize = 2_000;
+
+/// The most bytes one page holds, for output whose lines are long: 2,000 lines of 500 bytes.
+const PAGE_BYTES: usize = 1024 * 1024;
+
+/// A page of a Block's stored output with its escape sequences on, for a card to draw (spec 049).
+///
+/// The page that ends at byte `before`, or the last one. Raw bytes, never JSON: the byte the
+/// page starts at, the count of lines above it and whether only the pane it ran in can draw the
+/// output (`OutputPage::pane_only`), each a little-endian `u64`, then the page.
+/// What it can read is what [`block_output`] can, and its bounds are not the caller's to set.
+#[tauri::command]
+pub async fn block_output_page(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    before: Option<u64>,
+) -> Result<tauri::ipc::Response> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        store
+            .read_output_page(&id, before, PAGE_LINES, PAGE_BYTES)
+            .map(page_response)
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// [`block_output_page`]'s answer on the wire.
+fn page_response(page: block_engine::OutputPage) -> tauri::ipc::Response {
+    let mut wire = Vec::with_capacity(24 + page.prefix.len() + page.bytes.len());
+    wire.extend_from_slice(&page.start.to_le_bytes());
+    wire.extend_from_slice(&page.lines_above.to_le_bytes());
+    wire.extend_from_slice(&u64::from(page.pane_only).to_le_bytes());
+    wire.extend_from_slice(&page.prefix);
+    wire.extend_from_slice(&page.bytes);
+    tauri::ipc::Response::new(wire)
 }
 
 #[tauri::command]
@@ -16842,6 +16883,48 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window types both events as a `BlockSummary` and nothing compares the two. A whole
+    /// `Block` has its size at `output.total_bytes`, so every listener that read `output_total`
+    /// got nothing, and no finished card was ever drawn from the store.
+    #[test]
+    fn a_block_event_carries_the_summary_the_window_reads() {
+        let mut emits = 0;
+        for source in [include_str!("commands.rs"), include_str!("agent_blocks.rs")] {
+            let host = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
+            for name in ["started", "finished"] {
+                for call in host.split(&format!("emit(\"block://{name}\", ")).skip(1) {
+                    emits += 1;
+                    assert!(
+                        call.starts_with("BlockSummary::from("),
+                        "{:?}",
+                        call.lines().next()
+                    );
+                }
+            }
+        }
+        assert_eq!(emits, 5, "an emit this test does not know how to read");
+    }
+
+    #[test]
+    fn a_page_crosses_ipc_as_raw_bytes() {
+        use tauri::ipc::IpcResponse;
+        let page = block_engine::OutputPage {
+            start: 258,
+            lines_above: 7,
+            prefix: b"\x1b[0;31m".to_vec(),
+            // Not UTF-8, which a string on the way would have replaced.
+            bytes: vec![b'a', 0xff, b'\n'],
+            pane_only: false,
+        };
+        let InvokeResponseBody::Raw(wire) = page_response(page).body().unwrap() else {
+            panic!("a page of terminal bytes went out as JSON");
+        };
+        assert_eq!(wire[..8], 258u64.to_le_bytes());
+        assert_eq!(wire[8..16], 7u64.to_le_bytes());
+        assert_eq!(wire[16..24], 0u64.to_le_bytes());
+        assert_eq!(&wire[24..], b"\x1b[0;31ma\xff\n");
+    }
 
     #[test]
     fn only_a_browser_act_or_read_request_is_held_to_its_approval_row() {

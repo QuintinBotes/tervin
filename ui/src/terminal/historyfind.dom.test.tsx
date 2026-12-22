@@ -48,10 +48,13 @@ describe("spec 049: find over cards and the grid", () => {
     const pane = await released(COMMANDS);
     const matches = cardMatches(historyCards(pane), "needle", {});
     expect(commandsMatched(matches)).toBe(2);
-    expect(findStatus({ found: true, commands: 2, onScreen: true })).toBe("in 2 commands and on screen");
-    expect(findStatus({ found: true, commands: 1, onScreen: false })).toBe("in 1 command");
-    expect(findStatus({ found: true, commands: 0, onScreen: true })).toBe("match");
-    expect(findStatus({ found: false, commands: 0, onScreen: false })).toBe("no match");
+    expect(findStatus({ found: true, commands: 2, onScreen: true, inPart: 0 })).toBe("in 2 commands and on screen");
+    expect(findStatus({ found: true, commands: 1, onScreen: false, inPart: 0 })).toBe("in 1 command");
+    expect(findStatus({ found: true, commands: 0, onScreen: true, inPart: 0 })).toBe("match");
+    expect(findStatus({ found: false, commands: 0, onScreen: false, inPart: 0 })).toBe("no match");
+    // Output it did not look at is said beside either answer.
+    expect(findStatus({ found: false, commands: 0, onScreen: false, inPart: 1 })).toBe("no match, 1 long command searched in part");
+    expect(findStatus({ found: true, commands: 1, onScreen: false, inPart: 2 })).toBe("in 1 command, 2 long commands searched in part");
     // Case and whole word are honoured as the grid's search honours them.
     expect(cardMatches(historyCards(pane), "NEEDLE", { caseSensitive: true })).toEqual([]);
     expect(commandsMatched(cardMatches(historyCards(pane), "need", { wholeWord: true }))).toBe(0);

@@ -1,6 +1,10 @@
 # Spec 049: the review gate (T010)
 
-**Status: the brief is written; the adversarial review has not run.** The build session of
+**Status, 2026-12-22: reviewed once, NO-GO, and fixed.** The review of the built diff covers (a)
+to (e) and is in `review-round1.md` with what was done about each finding. Nobody has reviewed the
+fixes. What follows is the state before it.
+
+**Status, 2026-11-15: the brief is written; the adversarial review has not run.** The build session of
 2026-11-15 could not run `codex exec --sandbox read-only`: the call was refused by the
 session's permission check before it started. Nothing below has been reviewed by anyone other
 than the agent that wrote it.

@@ -305,10 +305,13 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 A finished command is an `article` in a `feed` named "Finished commands", with `aria-posinset`
 and `aria-setsize`, named by its command, how it ended in words, and its duration ("npm test,
 exit 1, 8.4 s"). Its body is text, one element per line. A folded card says "Showing the last 10
-of 45 lines" and its button says what pressing it does. ⌘↑ from the grid's first command moves
+of 45 lines" and its button says what pressing it does. An opened card with more output above has
+a "Show earlier lines, 3000 above" button before its first line, so a keyboard needs no scrolling
+to reach it; lines that arrive are not announced. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
-to the grid. Observed in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx` and
-`app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
+to the grid. Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
+in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx`, `terminal-scrollback-vi.dom.test.tsx`
+and `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.
 
 ### Pane layouts (spec 051)

@@ -15,14 +15,17 @@ import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { clearSearch, findInPane, type FindResult, type SearchOptions } from "./TerminalPane";
+import { clearSearch, findInPane, findInStored, type FindResult, type SearchOptions } from "./TerminalPane";
 
 /** Where the matches are, in words: the finished commands and the grid are separate places. */
 export function findStatus(result: FindResult): string {
-  if (!result.found) return "no match";
-  if (result.commands === 0) return "match";
+  // Said with a match and without one: "no match" over output nothing looked at is not true.
+  const inPart =
+    result.inPart === 0 ? "" : `, ${result.inPart === 1 ? "1 long command" : `${result.inPart} long commands`} searched in part`;
+  if (!result.found) return `no match${inPart}`;
+  if (result.commands === 0) return `match${inPart}`;
   const commands = result.commands === 1 ? "in 1 command" : `in ${result.commands} commands`;
-  return result.onScreen ? `${commands} and on screen` : commands;
+  return (result.onScreen ? `${commands} and on screen` : commands) + inPart;
 }
 
 export function SearchOverlay({ paneId }: { paneId: string | null }) {
@@ -65,6 +68,13 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     }
 
     setFound(findInPane(paneId, query, true, options, true));
+    let current = true;
+    void findInStored(paneId, query, options).then((again) => {
+      if (current && again) setFound(again);
+    });
+    return () => {
+      current = false;
+    };
   }, [paneId, query, options]);
 
   // Leave no highlights behind when the overlay closes.

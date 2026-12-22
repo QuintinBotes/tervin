@@ -37,7 +37,7 @@
 //! and the Block in memory goes with the app: nothing persisted says it is running, since
 //! a Block is written only when it completes.
 
-use block_engine::{Block, BlockOutput, BlockStatus, Store};
+use block_engine::{Block, BlockOutput, BlockStatus, BlockSummary, Store};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use tervin_core::{BlockId, EventPayload, PaneId, SessionId, ThreadId};
@@ -393,7 +393,7 @@ pub fn apply(
     // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
     if let Some(block) = &update.started {
         watch.started(block);
-        let _ = app.emit("block://started", block);
+        let _ = app.emit("block://started", BlockSummary::from(block));
     }
     persist_finished(store, &update);
     for block in &update.abandoned {
@@ -404,11 +404,11 @@ pub fn apply(
             tracing::warn!("could not persist an agent Block: {e}");
         }
         watch.finished(block);
-        let _ = app.emit("block://finished", block);
+        let _ = app.emit("block://finished", BlockSummary::from(block));
     }
     if let Some(block) = update.finished {
         watch.finished(&block);
-        let _ = app.emit("block://finished", &block);
+        let _ = app.emit("block://finished", BlockSummary::from(&block));
     }
 }
 
