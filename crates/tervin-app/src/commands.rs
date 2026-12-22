@@ -5659,6 +5659,20 @@ pub async fn project_instructions(state: State<'_, Arc<AppState>>) -> Result<Pro
     .await
 }
 
+/// One `GET` of the ACP registry's index, for the picker beside Add an ACP agent.
+///
+/// No argument, so the window cannot choose the address. The host cannot tell a press from any
+/// other call: that only the button reaches this is the window's own code
+/// (`nothing_is_read_until_the_button_is_pressed`). Nothing returned is added, saved or run.
+#[tauri::command]
+pub async fn acp_registry_read() -> Result<agent_runtime::acp::registry::RegistryRead> {
+    use agent_runtime::acp::registry::{read_index, ReadError};
+    read_index().await.map_err(|e| match e {
+        ReadError::Unreachable(why) => CommandError::new("registry_unreachable", why),
+        ReadError::Unreadable(why) => CommandError::new("registry_unreadable", why),
+    })
+}
+
 /// Register a user-configured agent that speaks the Agent Client Protocol.
 ///
 /// This is the payoff of integrating with a protocol rather than with vendors: an
@@ -5751,8 +5765,9 @@ fn added_acp_agent(
         // (`thread_start`, the Task launch), and the adapter appends the spec's after
         // those, so arguments on both were passed twice.
         args: Vec::new(),
-        note: "A user-configured agent speaking the Agent Client Protocol. Tervin Rules \
-               gate every action it asks about."
+        note: "A user-configured agent. Discovery does not check that it speaks the Agent \
+               Client Protocol; in a session that does, Tervin Rules gate every action it \
+               asks about."
             .to_string(),
         install_hint: String::new(),
     };

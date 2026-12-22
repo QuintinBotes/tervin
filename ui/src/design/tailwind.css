@@ -68,6 +68,7 @@
 @source "../surfaces/settings/appearance.tsx";
 @source "../surfaces/settings/bodyparts.tsx";
 @source "../surfaces/settings/agents.tsx";
+@source "../surfaces/settings/acpregistry.tsx";
 @source "../surfaces/settings/keyboard.tsx";
 @source "../surfaces/settings/terminal.tsx";
 @source "../surfaces/settings/providers.tsx";

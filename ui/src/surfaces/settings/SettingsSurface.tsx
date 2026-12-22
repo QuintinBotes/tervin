@@ -40,6 +40,7 @@ import {
 } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from "../../lib/store";
+import { runnerOf } from "../../lib/profiles";
 import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
@@ -508,6 +509,7 @@ function ReadoutRows() {
  * is an observation, and a probe that did not answer observed nothing.
  */
 function AgentTools() {
+  const profiles = useWorkspace((s) => s.agents?.profiles) ?? [];
   const [found, setFound] = useState<api.Discovery[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   useEffect(() => {
@@ -523,15 +525,19 @@ function AgentTools() {
   if (found.length === 0) return <SettingsNote>{t("settings.tools.none")}</SettingsNote>;
   return (
     <>
-      {found.map((d, i) => (
+      {found.map((d, i) => {
+        const runner = runnerOf(d, profiles);
+        return (
         <ToolRow
           key={`${d.runtime_id}#${i}`}
           runtimeId={d.runtime_id}
-          name={d.display_name}
+          // What was looked for is npx, so the row's answer is about npx.
+          name={runner ? t("settings.tools.runner", { runner, name: d.display_name }) : d.display_name}
           path={d.available ? d.path : null}
           state={d.available ? "found" : "notFound"}
         />
-      ))}
+        );
+      })}
     </>
   );
 }

@@ -9,6 +9,10 @@ with three P2 and two P3; T066 GO on its own, and T058 and T060 NO-GO as written
 marked "round 2", so they are in the plan when spec 048 builds T058, T060 and T061 in one commit (F8). Nothing below but
 F10 is built in 033.
 
+**Built on 2026-12-22** (issue #129; `specs/feat-acpregistry-033/plan.md` has what the build added). One decision below
+changed: F1 sent no `User-Agent`, and the build brief asked for a generic one, so the request carries `User-Agent:
+acp-client`. The landed rows say so; F1 and F7 below keep the wording that was reviewed.
+
 ## Rulings after round 1
 
 The coordinating session holds this spec's architecture decisions and made these after round 1. The decisions below

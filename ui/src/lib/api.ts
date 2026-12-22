@@ -3848,6 +3848,60 @@ export const threadHandoffSend = (snapshotId: string, text: string, target: Hand
 export const agentsAddAcp = (displayName: string, binary: string, args: string[]) =>
   invoke<Discovery>("agents_add_acp", { displayName, binary, args });
 
+/** A package an entry has `npx` or `uvx` fetch when it is launched. */
+export interface RegistryPackage {
+  package: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+/** One platform's archive. Tervin downloads none of them. */
+export interface RegistryBinary {
+  archive: string;
+  cmd: string;
+  args: string[];
+  env: Record<string, string>;
+  sha256: string | null;
+}
+
+export type RegistryDistribution =
+  | { kind: "npx" | "uvx"; value: RegistryPackage }
+  | { kind: "binary"; value: Record<string, RegistryBinary> }
+  | { kind: "other"; value: { kind: string; raw: unknown } };
+
+/** One agent as the ACP registry publishes it. Nothing about it was observed by Tervin. */
+export interface RegistryEntry {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  repository: string;
+  license: string;
+  license_url: string;
+  icon: string;
+  website: string | null;
+  authors: string[];
+  distributions: RegistryDistribution[];
+}
+
+export interface RegistryRead {
+  url: string;
+  /** RFC 3339 UTC, to the second, when the reply had arrived. */
+  read_at: string;
+  /** This machine, in the registry's own spelling (`darwin-aarch64`). Never sent. */
+  platform: string;
+  version: string;
+  entries: RegistryEntry[];
+  /** How many members of the index were not agents and are not in `entries`. */
+  unreadable: number;
+}
+
+/**
+ * One `GET` of the ACP registry's index, from the host. The host cannot tell a press from any
+ * other call, so the Settings button that names the address is the only caller there may be.
+ */
+export const acpRegistryRead = () => invoke<RegistryRead>("acp_registry_read");
+
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
  *
