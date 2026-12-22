@@ -495,6 +495,8 @@ export interface ApprovalRequest {
   once_only?: boolean;
   /** The token limit that stopped this, where one did (#111). */
   limit?: { task_id: string; used: number; limit: number } | null;
+  /** The `tool_use_id` of the call this holds, where the runtime gave one (#851). */
+  call_id?: string;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */

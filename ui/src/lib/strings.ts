@@ -3445,6 +3445,7 @@ export const STRINGS = {
   "graph.gate.unanswered": "no verdict recorded",
   "graph.inspector.action": "Action",
   "graph.inspector.verdict": "Verdict",
+  "graph.tool.held": "waiting on you",
   "graph.inspector.authority": "Decided by",
   "graph.inspector.answered": "Answered in",
   "graph.inspector.deadline": "Deadline",

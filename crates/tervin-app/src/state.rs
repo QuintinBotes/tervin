@@ -4696,6 +4696,7 @@ impl TervinArbiter {
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
             }
+                request.call_id = Some(call.to_string());
             if reports {
                 self.holds.note_reports(&request.id);
             }

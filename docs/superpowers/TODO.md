@@ -945,7 +945,7 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       of every request it holds, once it is listed (`specs/fix-held-tells-window/plan.md`).
 - [ ] After a restart a Task in review cannot be read, "outside the open project", and Approve and merge is still
       offered: `worktree_roots` is filled only by the process that cut the worktree. open.
-- [ ] 010: Trace draws a call held at a gate as running, and flags it as open for minutes, while it waits on you.
-      open.
+- [x] 010: Trace draws a call held at a gate as running, and flags it as open for minutes, while it waits on you.
+      The request names its call, and Trace draws that one waiting on you (#851).
 - [ ] 048: a launched Thread's request carries no pane, so the approval card in a pane cannot appear. open.
 - [ ] 048: hint mode cannot label a link inside a finished command's card. open.
