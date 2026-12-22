@@ -66,6 +66,11 @@ Screens: `Main.png`, `TerminalSplit.png`.
 
 ### User Story 3 - An approval is answered in the pane it concerns (Priority: P1)
 
+**Corrected 2026-12-23 (#851).** A Thread Tervin launches is a child of the app on a pipe and has no pane, so its
+request is the sheet's, the waiting slot's and the Agents surface's (AS5). An agent started in a pane by hand is
+observed and sends Tervin no request. What is left for the card (AS1) is a launched session a person has continued by
+hand in a pane, which Tervin matches by its session id. The first text read as if every launched Thread sat in a pane.
+
 Screens: `Approval.png`, `ApprovalLight.png`, `Narrow.png`.
 
 **Independent Test**: `ui/src/components/approvals.dom.test.tsx`: `plain_return_with_an_approval_pending_answers_nothing`, `cmd_return_allows_once_only_the_request_in_the_focused_pane`, `cmd_period_denies_it_and_does_not_stop_the_agent`, `a_request_tervin_cannot_stop_says_observed_and_offers_no_allow`, `an_expired_hold_does_not_offer_an_answer_that_would_not_reach_the_agent`, `a_request_with_no_pane_is_still_answerable`.
@@ -206,7 +211,7 @@ Screens: `Narrow.png`, `Wide.png`.
 - **FR-006**: Merged views read the same stored data through the same commands. No Tauri command is added, removed or reshaped by this spec, and `ipc.registered.test.ts` stays green without edits. No stored row, setting or file is deleted or rewritten except the appearance record's new `theme` and `readouts` fields.
 - **FR-007**: Each pane header shows the pane's own directory and, when `git_status` answers for that directory, its branch. A branch Tervin did not read is not drawn.
 - **FR-008**: A command card states its exit as glyph plus word and its duration. Under the default (Decision 1, Option A) cards remain xterm decorations and output is not folded.
-- **FR-009**: An approval for a Thread in a pane is drawn in that pane and takes no focus. Return never answers. ⌘↵ and ⌘. answer only the request drawn in the focused pane, only while it is interceptable and its hold has not expired. Every other scope the request offers stays reachable from the card.
+- **FR-009**: An approval for a Thread in a pane (US3 says which those are) is drawn in that pane and takes no focus. Return never answers. ⌘↵ and ⌘. answer only the request drawn in the focused pane, only while it is interceptable and its hold has not expired. Every other scope the request offers stays reachable from the card.
 - **FR-010**: "Observed" is the word wherever `interceptable` or `enforceable` is false. Such a row has no Allow and no Stop. Stop is drawn only where the Thread is live and its runtime declares `interrupt` supported, as today.
 - **FR-011**: Token use, cost, machine load and tool versions are off by default, switched in Settings under Readouts, and reachable from the palette's Show group.
 - **FR-012**: Two themes from `design/tervin-theme.css`, selected as System, Dark or Light. No component branches on the theme. No colour is written outside the theme file.
@@ -280,7 +285,8 @@ real app at the pack's size in both themes; `seen.md`, "The real window, on a lo
 
 - A command's card is made when it ends; a running one is drawn in the grid (Option A, 049 Q6). So there are no
   nested steps, and a fold shows ten lines.
-- An approval from a launched Thread is a modal sheet and never the card in a pane: its request names no pane.
+- An approval from a launched Thread is a modal sheet and never the card in a pane: a launched Thread has no pane
+  (US3, corrected 2026-12-23).
 - An agent started outside Tervin has no row of its own on Agents.
 
 **Not observed:** VoiceOver on any screen, reduced motion, dragging the window by the sidebar's head, macOS

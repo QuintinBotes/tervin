@@ -183,6 +183,23 @@
     margin-top: auto;
   }
 
+  /* Hint mode's label on a link in a card, over its first letters as the grid's is. Drawn here
+     and not as an element, so React's text and a copied selection never hold it. */
+  .history-column [data-hint] {
+    position: relative;
+  }
+
+  .history-column [data-hint]::before {
+    content: attr(data-hint);
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 700;
+    pointer-events: none;
+  }
+
   .history-cleared {
     flex: none;
     height: 100%;

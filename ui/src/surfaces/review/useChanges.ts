@@ -102,6 +102,8 @@ export function useChanges() {
   const [chosen, setChosen] = useState(PROJECT);
   const [worktrees, setWorktrees] = useState<api.KeptWorktree[] | null>(null);
   const [trees, setTrees] = useState<Record<string, Tree>>({});
+  /** Why a copy's change could not be read, by its path, as of the last read. */
+  const [unread, setUnread] = useState<Record<string, string>>({});
   const [attribution, setAttribution] = useState<api.PathAttribution[] | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -124,6 +126,7 @@ export function useChanges() {
     setChosen(PROJECT);
     setWorktrees(null);
     setTrees({});
+    setUnread({});
     setAttribution(null);
     setConfirming(null);
     setReport(null);
@@ -145,7 +148,10 @@ export function useChanges() {
   }
 
   const carry = useRef<((worktree: string | null, taskId: string) => Carried | null) | null>(null);
-  const verdict = useVerdict(select, () => carry.current);
+  // Nobody approves a checkout Review has not read (#851), and a read under way replaces the last.
+  const unseen = (path: string) => loading ? t("verdict.approve.reading") : trees[path] ? null
+    : unread[path] ? t("verdict.approve.unread", { why: unread[path] }) : t("verdict.approve.reading");
+  const verdict = useVerdict(select, () => carry.current, unseen);
   // A pending Task's checkout stays reviewable after its Thread has stopped. The
   // relation was supplied by gate_list, so a branch name never grants ownership.
   const taskTree = verdict.chosen?.task.worktree ?? null;
@@ -186,9 +192,11 @@ export function useChanges() {
     }));
     if (!current()) return;
     const next: Record<string, Tree> = {};
+    const failed: Record<string, string> = {};
     for (const { key, tree, failure } of read) {
       if (tree) next[key] = tree;
       else if (failure) {
+        failed[key] = failure;
         if (key === PROJECT) setError(failure);
         pushNotice(failure);
       }
@@ -215,6 +223,7 @@ export function useChanges() {
     }
     setWorktrees(kept);
     setTrees(next);
+    setUnread(failed);
     setLoading(false);
     setLoadedAt((n) => n + 1);
     // A switch starts before the environment read answers; both identities matter.
@@ -382,7 +391,8 @@ export function useChanges() {
   const tests = testsLine(testBlock);
   const others = files.filter((d) => d !== open);
   const shown = allFiles ? others : others.slice(0, LISTED_FILES);
-  const empty: EmptyProps | null = error ? {
+  // The project's failure is not drawn over a Task's change that was read: it is a notice then.
+  const empty: EmptyProps | null = error && (chosen === PROJECT || !trees[chosen]) ? {
     absent: "The diff could not be read.", children: error,
     route: { kind: "control", label: "Try again", onPress: () => void load() },
   } : loading && keys.length === 0 ? {

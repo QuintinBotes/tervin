@@ -111,6 +111,59 @@ it("chooses_the_tasks_exact_worktree_even_when_no_live_thread_owns_it", async ()
   expect(view.getByRole("region", {name:"Task verdict"}).textContent).toContain(owned);
 });
 
+it("approve_is_not_offered_for_work_review_could_not_read_and_says_why", async () => {
+  const owned = "/repo/.worktrees/exact";
+  let refuse!: (why: unknown) => void;
+  const first = new Promise<api.FileDiff[]>((_, reject) => { refuse = reject; });
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: owned, branch: "task/exact" }))]);
+  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => (root === owned ? first : []));
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const approve = () => view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
+  const bar = () => view.getByRole("region", { name: "Task verdict" }).textContent;
+  await waitFor(() => expect(bar()).toContain("Reading this Task's change"));
+  expect(approve().disabled).toBe(true);
+
+  await act(async () => { refuse({ code: "outside_project", message: `${owned} is outside the open project.` }); });
+  await waitFor(() => expect(bar()).toContain(
+    `This Task's change could not be read here, so there is nothing to approve yet. ${owned} is outside the open project.`));
+  expect(approve().disabled).toBe(true);
+  fireEvent.click(approve());
+  expect(api.gateAnswer).not.toHaveBeenCalled();
+  // Sending it back needs no diff.
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Again" } });
+  expect((view.getByRole("button", { name: "Send back" }) as HTMLButtonElement).disabled).toBe(false);
+
+  vi.mocked(api.gitDiff).mockResolvedValue([]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(approve().disabled).toBe(false));
+
+  // What was read before a refresh is not what the refresh will find.
+  let answer!: (diff: api.FileDiff[]) => void;
+  const again = new Promise<api.FileDiff[]>((resolve) => { answer = resolve; });
+  vi.mocked(api.gitDiff).mockReturnValue(again);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(bar()).toContain("Reading this Task's change"));
+  expect(approve().disabled).toBe(true);
+  await act(async () => { answer([]); });
+  await waitFor(() => expect(approve().disabled).toBe(false));
+});
+
+it("a_task_s_change_that_was_read_is_drawn_when_the_project_s_own_could_not_be", async () => {
+  const owned = "/repo/.worktrees/exact";
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: owned, branch: "task/exact" }))]);
+  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => {
+    if (root !== owned) throw new Error("No Git repository");
+    return [];
+  });
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.getByTestId("review-empty").textContent).toContain("could not be read"));
+  await choose(view);
+  const approve = view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
+  await waitFor(() => expect(approve.disabled).toBe(false));
+  expect(view.queryByTestId("review-empty")).toBeNull();
+});
+
 it("serializes_a_double_click_until_the_answer_completes", async () => {
   const held = deferred<api.Task>();
   vi.mocked(api.gateAnswer).mockReturnValue(held.promise);

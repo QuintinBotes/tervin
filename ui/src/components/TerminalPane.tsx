@@ -2803,23 +2803,41 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
     row,
     text: buffer.getLine(row)?.translateToString(true) ?? "",
   }));
-  const targets = hintTargets(rows);
+  const targets = hintTargets([...cardLinesOnScreen(paneId), ...rows]);
   if (targets.length === 0) {
-    return { kind: "refused", reason:
-        "No link, path or hash is at the prompt or in the running command. Hint mode does not " +
-        "read finished commands: click a link in one to open it.",
-    };
+    return { kind: "refused", reason: "No link, path or hash is on screen in this pane." };
   }
   const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
-  const marks = targets.map(({ row, match, label }) => {
+  const marks = targets.flatMap(({ row, match, label, drawn }) => {
+    if (drawn) {
+      drawn.dataset.hint = label;
+      return [];
+    }
     const marker = term.registerMarker(fromCursor(row));
     const decoration =
       (marker && term.registerDecoration({ marker, x: match.start, width: label.length })) ?? null;
     decoration?.onRender((element) => paintHint(element, label));
-    return { marker: marker!, decoration };
+    return marker ? [{ marker, decoration }] : [];
   });
-  handles.hints = { targets, typed: "", marks: marks.filter((m) => m.marker) };
+  handles.hints = { targets, typed: "", marks };
   return { kind: "entered" };
+}
+
+/**
+ * The lines of finished commands' cards that hold a link and are on screen, top to bottom. A card
+ * is DOM and not grid rows, so its label is an attribute the stylesheet draws (`[data-hint]`):
+ * it scrolls with the link, and is in no text that is selected or copied.
+ */
+function cardLinesOnScreen(paneId: string): { row: number; text: string; links: HTMLElement[] }[] {
+  const column = columnsByPane.get(paneId);
+  if (!column) return [];
+  const view = column.getBoundingClientRect();
+  return [...column.querySelectorAll<HTMLElement>("[data-line]")].flatMap((line) => {
+    const box = line.getBoundingClientRect();
+    if (box.bottom <= view.top || box.top >= view.bottom) return [];
+    const links = [...line.querySelectorAll<HTMLElement>('[role="link"]')];
+    return links.length > 0 ? [{ row: -1, text: line.textContent ?? "", links }] : [];
+  });
 }
 
 function paintHint(element: HTMLElement, label: string): void {
@@ -2840,6 +2858,7 @@ function exitHints(paneId: string): void {
     decoration?.dispose();
     marker.dispose();
   }
+  for (const { drawn } of mode.targets) delete drawn?.dataset.hint;
 }
 
 /**

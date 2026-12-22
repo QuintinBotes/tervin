@@ -201,6 +201,19 @@ fn case<F: std::future::Future<Output = ()>>(body: impl FnOnce(Fixture) -> F) {
 }
 
 #[test]
+fn a_held_request_names_the_call_it_holds_so_the_timeline_can_draw_that_one_waiting() {
+    case(|f| async move {
+        let _launched = f.launch(recorded(), "").await;
+        let request = f.held().await;
+        let named = recorded()["request"]["tool_use_id"].clone();
+        assert!(named.is_string(), "the recording names its call");
+        assert_eq!(json!(request)["call_id"], named);
+        f.answer(&request, ONCE);
+        f.told().await;
+    });
+}
+
+#[test]
 fn a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_then_runs() {
     case(|f| async move {
         // An allow rule and a low rating would each answer this under Tervin's own policy.

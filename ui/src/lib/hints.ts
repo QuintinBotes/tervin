@@ -11,8 +11,10 @@ import { findLinks, type LinkMatch } from "./links";
 
 export interface HintTarget {
   label: string;
-  /** Buffer row, counted from the top of the scrollback. */
+  /** Buffer row, counted from the top of the scrollback; not read where `drawn` is set. */
   row: number;
+  /** The link as a finished command's card draws it, or absent for one in the grid. */
+  drawn?: HTMLElement;
   match: LinkMatch;
 }
 
@@ -35,9 +37,13 @@ export function hintLabels(count: number): string[] {
   return labels;
 }
 
-/** The targets on the given rows, top to bottom and left to right, each with its label. */
-export function hintTargets(rows: { row: number; text: string }[]): HintTarget[] {
-  const found = rows.flatMap(({ row, text }) => findLinks(text).map((match) => ({ row, match })));
+/**
+ * The targets on the given rows, top to bottom and left to right, each with its label. A line of
+ * a card gives the elements it drew its links as, in order, which are `findLinks`'s own.
+ */
+export function hintTargets(rows: { row: number; text: string; links?: HTMLElement[] }[]): HintTarget[] {
+  const found = rows.flatMap(({ row, text, links }) =>
+    findLinks(text).map((match, i) => ({ row, match, ...(links && { drawn: links[i] }) })));
   const labels = hintLabels(found.length);
   return found.slice(0, labels.length).map((target, i) => ({ ...target, label: labels[i]! }));
 }

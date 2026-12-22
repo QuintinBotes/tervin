@@ -84,15 +84,15 @@
 //! purpose — [`place_thread`] checks each one out under
 //! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
 //! root would refuse every question about the work agents are actually doing. What is
-//! accepted is what `AppState::worktrees` holds: a checkout this process created and
+//! accepted is what `AppState::worktrees` holds: a checkout Tervin created and
 //! has not removed. The registry is the check, never the shape of the path.
 //!
-//! That registry is also the limit on what Review can be pointed at. A worktree kept
-//! because it held uncommitted work outlives the process that made it, and after a
-//! restart it is on disk, listed by [`thread_worktrees`], and in no registry — so it
-//! is named there and not readable here. Accepting it on the strength of its branch
-//! prefix would make the shape of a path the check, which is the thing this boundary
-//! exists to not do.
+//! That registry is also the limit on what Review can be pointed at. A kept worktree
+//! outlives the process that made it, so [`thread_worktrees`] takes it back after a
+//! restart (#851), on Tervin's own record of the Thread or the Task it was cut for and
+//! git's answer that it is still this project's. One with no such record is named there
+//! and not readable here: accepting it on the strength of its branch prefix would make
+//! the shape of a path the check, which is the thing this boundary exists to not do.
 //!
 //! The remaining git commands — [`git_stage`], [`git_unstage`], [`git_branches`],
 //! [`git_log`] — still resolve against `AppState::project_root` alone. That is a limit
@@ -2492,7 +2492,12 @@ pub fn review_dir(dir: PathBuf, project: &Path, worktrees: &[ThreadWorktree]) ->
             return Ok(dir);
         }
         if scope.starts_with(&dir) {
-            return scope.canonicalize().map_err(|_| outside());
+            // The agent writes in there, and a link in the project's place leads anywhere.
+            return scope
+                .canonicalize()
+                .ok()
+                .filter(|scope| scope.starts_with(&top))
+                .ok_or_else(outside);
         }
         return Err(outside());
     }
@@ -6655,7 +6660,7 @@ pub fn retire_worktree(
 pub struct KeptWorktree {
     pub path: String,
     pub branch: String,
-    /// True while a Thread is still registered against it.
+    /// True while Tervin holds it for a Thread, running or not, so Review can read it.
     pub in_use: bool,
     /// Files git reports as changed there. `None` when git could not be asked.
     pub uncommitted: Option<usize>,
@@ -7205,14 +7210,126 @@ pub struct RecentThread {
 /// the user made themselves is theirs and is not Tervin's to list as leftovers.
 #[tauri::command]
 pub async fn thread_worktrees(state: State<'_, Arc<AppState>>) -> Result<Vec<KeptWorktree>> {
-    let git = state.git.clone();
-    let root = state.project_root();
-    let registered = state.worktree_roots();
-    blocking(move || kept_worktrees(&git, &root, &registered)).await
+    let state = Arc::clone(&state);
+    blocking(move || held_worktrees(&state)).await
 }
 
-/// All of [`thread_worktrees`] but the state lookup, so a test drives what the command
-/// runs rather than a second copy of it.
+/// All of [`thread_worktrees`], so a test drives it over a restarted `AppState`.
+///
+/// What an earlier Tervin cut is taken back here rather than at startup: each costs a few git
+/// processes a launch would wait for, and the window asks this before it reads any checkout.
+pub fn held_worktrees(state: &AppState) -> Result<Vec<KeptWorktree>> {
+    let root = state.project_root();
+    restore_worktrees(state, &root)?;
+    kept_worktrees(&state.git, &root, &state.worktree_roots())
+}
+
+/// Put the checkouts an earlier Tervin cut for this project back in [`AppState::worktrees`].
+///
+/// This widens [`confined_to_project`], so git's list only says where to look: what admits a
+/// checkout is Tervin's own row naming that exact path, for the Thread its directory is named
+/// after. An agent can add a worktree, and name it as Tervin would, but not that record.
+fn restore_worktrees(state: &AppState, project: &Path) -> Result<()> {
+    let git = &state.git;
+    let Some(repo) = git.repo_root(project) else {
+        return Ok(());
+    };
+    let Ok(cut_into) = tervin_core::paths::worktrees_dir().canonicalize() else {
+        return Ok(());
+    };
+    let Some(within) = relative_within(project, &repo) else {
+        return Ok(());
+    };
+    for listed in git.worktrees(&repo).map_err(CommandError::from)? {
+        let path = PathBuf::from(&listed.path);
+        if listed.is_current || path.parent() != Some(cut_into.as_path()) {
+            continue;
+        }
+        let Some(id) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let id = ThreadId::from_external(id);
+        if state.worktrees.read().contains_key(&id) {
+            continue;
+        }
+        let Some((cwd, branch)) =
+            recorded_checkout(state, &id, &listed.path, project, &repo, &within)
+        else {
+            continue;
+        };
+        // Last, because it is the one that costs processes.
+        if !git.is_checkout_of(&path, &repo) {
+            continue;
+        }
+        // A Thread registered meanwhile keeps its own entry.
+        state
+            .worktrees
+            .write()
+            .entry(id.clone())
+            .or_insert_with(|| ThreadWorktree {
+                path: path.clone(),
+                cwd,
+                repo: repo.clone(),
+                branch,
+            });
+        // A removal that ended before the insert found no entry to forget.
+        if !path.is_dir() {
+            state.worktrees.write().remove(&id);
+        }
+    }
+    Ok(())
+}
+
+/// Where in the checkout at `path` its Thread worked, and its branch, if Tervin recorded that
+/// path for the Thread `id` or for the Task of this project that holds it. The Task's row is
+/// read too because deleting agent history deletes the Thread's and leaves the Task in review.
+fn recorded_checkout(
+    state: &AppState,
+    id: &ThreadId,
+    path: &str,
+    project: &Path,
+    repo: &Path,
+    within: &Path,
+) -> Option<(PathBuf, String)> {
+    let place = Path::new(path).join(within);
+    let thread = state.store.get_thread(id).unwrap_or_else(|e| {
+        tracing::warn!("the record of {id} could not be read: {e}");
+        None
+    });
+    if let Some(thread) = thread.filter(|t| t.worktree.as_deref() == Some(path)) {
+        let cwd = PathBuf::from(&thread.cwd);
+        // One started beside the open project in the same repository is another project's.
+        let ours = cwd.starts_with(&place) || place.starts_with(&cwd);
+        // So is one cut from another checkout of it, which git lists here all the same. A row
+        // older than that part of the record is held to the rest.
+        let ours = ours
+            && thread
+                .launch
+                .and_then(|launch| launch.repo)
+                .is_none_or(|from| {
+                    Path::new(&from).canonicalize().ok() == repo.canonicalize().ok()
+                });
+        return thread
+            .git_branch
+            .filter(|_| ours && cwd.starts_with(path))
+            .map(|branch| (cwd, branch));
+    }
+    let tasks = state.work.tasks(&tervin_work::TaskFilter {
+        project_root: Some(crate::work::project_key(project)),
+        include_archived: true,
+        ..Default::default()
+    });
+    let task = tasks
+        .unwrap_or_else(|e| {
+            tracing::warn!("the board could not be read for {id}: {e}");
+            Vec::new()
+        })
+        .into_iter()
+        .find(|t| t.thread_id.as_ref() == Some(id) && t.worktree.as_deref() == Some(path))?;
+    Some((place, task.branch?))
+}
+
+/// The Thread worktrees git lists, each marked with whether it is in `registered`.
 pub fn kept_worktrees(
     git: &git_service::GitService,
     project_root: &Path,
@@ -16327,16 +16444,18 @@ pub(crate) fn contained_by(path: &Path, project_root: &Path, home: Option<&Path>
 /// Whether `path` is inside a worktree Tervin cut for a Thread.
 ///
 /// `worktrees` comes from [`AppState::worktree_roots`], which holds only checkouts
-/// this process created and has not removed. That is the entire grant: a Thread's
+/// Tervin created and has not removed. That is the entire grant: a Thread's
 /// work is outside the project by design, and this is how a question about it is
 /// answered without also answering questions about the rest of the disk.
 ///
 /// Canonicalised the same way [`contained_by`] canonicalises, and for the same
 /// reason — a temporary directory on macOS is reached through `/var`, which is a
-/// symlink to `/private/var`.
+/// symlink to `/private/var`. A root that is itself a link is not one Tervin cut: an agent
+/// can put one in the place of its own checkout, and it would grant wherever it leads.
 fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
     worktrees
         .iter()
+        .filter(|root| !root.is_symlink())
         .filter_map(|root| root.canonicalize().ok())
         .any(|root| path.starts_with(root))
 }
