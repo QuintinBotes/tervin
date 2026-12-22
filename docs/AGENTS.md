@@ -593,6 +593,11 @@ uncommitted file it leaves there. Where the CLI can resume (Claude Code, Codex),
 `<alias>`* starts its own resume in the same worktree, and the card says only which command it
 started there.
 
+What needs a Thread on this Mac is not offered on a host: a Grill, a handoff to or from such a run,
+an arena, and a Task made from an Unknot slice, whose confinement is a Claude Code hook here. Approve
+asks for the branch to be fetched first; the project's checks and the merge queue then read the
+fetched worktree, and a queued merge that lands removes the host's worktree as an approve does.
+
 ### Two to four agents on one Task: an arena
 
 **Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four

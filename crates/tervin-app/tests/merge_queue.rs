@@ -962,3 +962,50 @@ impl agent_runtime::AgentSession for Resumed {
         true
     }
 }
+
+/// `task` as a run on a host leaves it. No host key was recorded, so nothing here connects.
+fn on_a_host(f: &Fixture, task: &Task) {
+    let run = tervin_work::RemoteRun {
+        alias: "build-box".into(),
+        repo: "/srv/app".into(),
+        worktree: "/srv/app/.git/tervin-worktrees/run".into(),
+        session: "run".into(),
+        host_key_fingerprint: None,
+        last_seen_at: None,
+    };
+    f.board.set_task_remote(&task.id, &run).unwrap();
+}
+
+#[tokio::test]
+async fn a_queued_merge_of_a_run_on_a_host_goes_on_to_its_worktree_there() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    on_a_host(&f, &second);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.status(&second), TaskStatus::Done);
+    // Asked for, and what stopped it is said rather than dropped.
+    assert!(
+        ended.said.contains("on its host") && ended.said.contains("build-box"),
+        "{}",
+        ended.said
+    );
+}
+
+#[tokio::test]
+async fn an_approve_of_work_still_on_its_host_says_to_fetch_it_and_changes_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let mut task = f.task("First", "one", "ONE");
+    task.worktree = None;
+    f.board.update_task(&task).unwrap();
+    on_a_host(&f, &task);
+    let refused = f.decide(&task, Verdict::Approve, None).await.unwrap_err();
+    assert!(
+        refused.message.contains("build-box") && refused.message.contains("Fetch branch"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(f.status(&task), TaskStatus::InReview);
+    assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+    assert!(f.queue().rows.is_empty());
+}

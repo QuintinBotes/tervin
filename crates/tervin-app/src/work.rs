@@ -3582,6 +3582,18 @@ pub async fn decide_verdict(
     } else {
         false
     };
+    if verdict == Verdict::Approve && cut.is_none() && !merged_on_github {
+        let (board, of) = (host.board.clone(), task.clone());
+        if let Some(alias) = blocking(move || crate::remote::unfetched(&board, &of)).await? {
+            return Err(CommandError::new(
+                "verdict_checkout",
+                format!(
+                    "This Task's work is still on {alias}, so there is nothing here to merge. \
+                     Press Fetch branch on its card, read it in Review, then approve."
+                ),
+            ));
+        }
+    }
     // Before anything is stopped or removed, and until the answer is given. An Approve recorded on
     // an open pull request has returned above: it touches neither.
     let (board, held) = (host.board.clone(), task.id.clone());
@@ -3652,8 +3664,8 @@ pub async fn decide_verdict(
             cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
         }
         // A run on a host leaves its worktree there until the merge has landed here (spec 045).
-        if verdict == Verdict::Approve && board.remote_run(&expected.id).map_err(|e| CommandError::new("board_unreadable", e))?.is_some() {
-            crate::remote::remove_after_merge(&board, &expected.id, &crate::remote::Ssh::default())
+        if verdict == Verdict::Approve {
+            crate::remote::after_merge(&board, &expected.id, &crate::remote::Ssh::default())
                 .map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {}", e.message)))?;
         }
         Ok(result)
@@ -8097,6 +8109,20 @@ pub fn preview_launch(
         })?
         .to_path_buf();
     let handing = draft.purpose == LaunchPurpose::Handoff;
+    if handing {
+        // Its maker is no Thread of this window: Tervin has no record of what it did to pass on,
+        // and cannot see it stop.
+        if let Some(on) = board.remote_run(&task.id)? {
+            return Err(CommandError::new(
+                "no_handoff",
+                format!(
+                    "This Task's agent ran on {}, and only a Thread on this Mac is handed on. \
+                     Fetch its branch and decide it in Review.",
+                    on.alias
+                ),
+            ));
+        }
+    }
     let mut branches = git.branches(root)?;
     let branch_names: HashSet<String> = branches.iter().map(|b| b.name.clone()).collect();
     if handing {
@@ -8599,6 +8625,17 @@ pub fn preview_launch(
                      not carry; a Task on a host runs a CLI with a terminal interface of its own."
                         .into(),
                 );
+            } else if let Some(why) = match draft.purpose {
+                LaunchPurpose::Grill => Some("A Grill is a Thread on this Mac whose write tools Tervin refuses, and on a host Tervin refuses none. Launch the Grill on this machine."),
+                LaunchPurpose::Handoff => Some("A handoff goes from one Thread on this Mac to another. Launch it on this machine."),
+                LaunchPurpose::Work => None,
+            } {
+                unmet = Some(why.into());
+            } else if slice {
+                unmet = Some(format!(
+                    "{SLICE_HOST} Tervin runs none on a host, so nothing would hold the agent to \
+                     this Task's slice there. Launch it on this machine."
+                ));
             } else if isolation != Isolation::Worktree && unmet.is_none() {
                 unmet = Some(
                     "A Task on a host runs in a worktree there; a container is not offered on a host."
@@ -8961,6 +8998,22 @@ fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch
     Ok(())
 }
 
+/// Refuse a launch whose questions were reopened, or whose answers are no longer the ones its
+/// prompt was shown with.
+pub(crate) fn answers_still_shown(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The answers this launch would send changed since the preview. Preview again.",
+        ));
+    }
+    Ok(())
+}
+
 /// Blocking composition, independent of Tauri, with only the external runtime as
 /// a seam. The command runs the ENTIRE function on `blocking`, including SQLite,
 /// Git and the callback's async runtime bridge.
@@ -9040,16 +9093,7 @@ pub fn attempt_launch<T>(
         crate::containers::quarantine(&docker.records, &prepared.task.id, true)
             .map_err(|e| CommandError::new("launch_unmet", e.message))?;
     }
-    // Asked of the file again: a preview can stand open while its spec.md is edited.
-    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
-        return Err(CommandError::new("launch_unmet", reason));
-    }
-    if launch_decisions(board, &prepared.task)? != prepared.decisions {
-        return Err(CommandError::new(
-            "stale_preview",
-            "The answers this launch would send changed since the preview. Preview again.",
-        ));
-    }
+    answers_still_shown(board, prepared)?;
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
         return Err(CommandError::new(
             "stale_preview",

@@ -334,6 +334,8 @@ pub fn fetch(
     let run = board
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    // A verdict in another Tervin reads and removes the checkout this records (#786).
+    let _held = crate::work::hold_task(board, task)?;
     check_host_key(&run, ssh)?;
     let alias = &run.alias;
     let heard = HEARD.lock().get(task).map(|r| r.heard);
@@ -392,6 +394,23 @@ pub fn fetch(
     updated.updated_at = tervin_core::now();
     board.update_task(&updated)?;
     Ok(board.task(task)?.unwrap_or(updated))
+}
+
+/// What every path that lands a Task's merge does about its host: nothing for a Task on this
+/// machine, else [`remove_after_merge`]. The caller holds the Task. Blocking.
+pub fn after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) -> Result<()> {
+    match board.remote_run(task)? {
+        Some(_) => remove_after_merge(board, task, ssh),
+        None => Ok(()),
+    }
+}
+
+/// The host a Task's work is still on: its run was launched there and its branch not fetched.
+pub fn unfetched(board: &Board, task: &Task) -> Result<Option<String>> {
+    Ok(board
+        .remote_run(&task.id)?
+        .filter(|_| task.worktree.is_none())
+        .map(|run| run.alias))
 }
 
 /// Remove a run's worktree on its host once its merge has landed here: the Task is Done,
@@ -858,6 +877,8 @@ pub fn resume(
     let run = board
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
+    // A verdict in another Tervin removes the worktree this starts an agent in (#786).
+    let _held = crate::work::hold_task(board, task)?;
     check_host_key(&run, ssh)?;
     let alias = &run.alias;
     let report = HEARD.lock().get(task).cloned();
@@ -1072,7 +1093,8 @@ pub fn preview(
             "To sh on {alias}, on its standard input, the script below: the repository path, \
              the commit, the branch, the worktree path, the tmux session name, the agent's \
              command line ({}), and the prompt ({} bytes), which carries the Task's title, \
-             body, criteria and Spec path.",
+             criteria and Spec path and, where there are any, the answers recorded for it, the \
+             review note, Orbit's report and the Role's instructions.",
             argv.join(" "),
             prompt.len()
         ),
@@ -1184,6 +1206,9 @@ pub fn launch(
         return Err(CommandError::new("launch_unmet", reason));
     }
     let alias = &shown.alias;
+    // What was shown may have changed under an open preview, as for a launch on this machine.
+    crate::work::answers_still_shown(board, prepared)?;
+    crate::work::routing_still_consented(ledger, prepared)?;
     // Every later connection compares with this key, so a launch that cannot read one is
     // refused before anything is sent.
     let key = host_key(alias, ssh).ok_or_else(|| {
@@ -1240,6 +1265,9 @@ pub fn launch(
         )
     })
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
+    // Before the claim, as a launch on this machine holds it (#786). Only until this returns: the
+    // run is the host's tmux's, and any Tervin may reconnect to it.
+    let _held = crate::work::hold_task(board, &prepared.task.id)?;
     board.claim_task_launch(
         &prepared.task,
         &prepared.criteria,

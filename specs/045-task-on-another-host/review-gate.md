@@ -185,3 +185,20 @@ Every P1 and P2 has a test in `crates/tervin-app/tests/task_on_host.rs` that was
 - **P3-5 left.** A relaunch of the same Task on a host fails on the existing branch. The fixes on offer (`-B`, or deleting the branch) can destroy commits not yet fetched, so it needs a decision about what a relaunch does with the first run's branch.
 - **P3-6 fixed as words.** The pause sentence, in `disconnect_note` and in Settings, says that a closed lid counts only once the host notices, which can take hours, and that a session no one has attached is never paused. A client-side `ServerAliveInterval` would not make the host notice sooner.
 - **P3-7 fixed as words.** T015's line in `tasks.md` says the UI test only holds that the card adds no words, and points FR-005 at the Rust tests.
+
+## Merged with integration-97, 2026-12-22
+
+The branch was brought up to `d57bf1c1`; what integration had gained since is respected as follows.
+The independent review of this result is somebody else's.
+
+- **No schema step.** The host columns shipped as step 14; the board is at 21.
+- **#786.** `launch`, `fetch` and `resume` hold the Task, and refuse where another Tervin does.
+- **Spec 013.** A merge landed by the queue goes on to the host's worktree (`remote::after_merge`),
+  and an Approve of a run not fetched is refused before anything is stopped.
+- **Spec 012.** A Task whose agent ran on a host is not handed on. A launch here clears the host
+  columns, so a Task launched again on this Mac is not still called a host's.
+- **Specs 018 and 021.** A Grill and a slice Task are refused a host.
+- **Specs 002 and 032.** The repository's routing consent and the answers in the prompt are asked
+  again at the press.
+- **No path is NULL, not `""`.** Every path starts with an empty one, so a Task on a host would have
+  owned every directory on this Mac to `knowledge::project_of`.

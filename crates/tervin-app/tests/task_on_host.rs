@@ -18,8 +18,15 @@ use agent_runtime::profile::AgentProfile;
 use agent_runtime::runtime::{LaunchChoice, LaunchOptions};
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};
 use tervin_app::remote::{self, HostDraft, Ssh};
-use tervin_app::work::{create_task, preview_launch, LaunchDraft, PreparedLaunch, TaskDraft};
+use tervin_app::work::{
+    create_task, preview_launch, LaunchDraft, LaunchIsolation, LaunchPurpose, PreparedLaunch,
+    TaskDraft,
+};
 use tervin_core::TaskId;
+
+#[path = "support/other_tervin.rs"]
+mod other_tervin;
+use other_tervin::OtherTervin;
 
 /// What the host is given besides the repository.
 #[derive(Clone, Copy)]
@@ -282,8 +289,13 @@ impl Host {
 
     /// A Task on this host's board, in [`Host::local`], ready to preview on the host.
     pub fn board(&self) -> Board {
+        self.board_on(tervin_work::Store::open_in_memory().unwrap(), "")
+    }
+
+    /// [`Host::board`] on `store`, the Task's body opening with `body`.
+    pub fn board_on(&self, store: tervin_work::Store, body: &str) -> Board {
         let board = Board {
-            board: Arc::new(tervin_work::Store::open_in_memory().unwrap()),
+            board: Arc::new(store),
             ledger: block_engine::Store::open_in_memory().unwrap(),
             task: TaskId::from_external(""),
             args: Vec::new(),
@@ -296,7 +308,7 @@ impl Host {
             &TaskDraft {
                 spec_id: None,
                 title: "Work on a host".into(),
-                body: "Do the work over there.".into(),
+                body: format!("{body}Do the work over there."),
                 role_id: None,
                 execution_mode: None,
                 isolation: None,
@@ -312,19 +324,20 @@ impl Host {
 
     /// The launch preview for `board`'s Task on this host, as the modal would ask for it.
     pub fn preview(&self, board: &Board) -> Result<PreparedLaunch, String> {
-        self.preview_draft(
-            board,
-            &LaunchDraft {
-                task_id: board.task.to_string(),
-                profile_id: Some("fixture".into()),
-                host: Some(HostDraft {
-                    alias: ALIAS.into(),
-                    repo: self.repo.display().to_string(),
-                    disconnect: board.disconnect,
-                }),
-                ..Default::default()
-            },
-        )
+        self.preview_draft(board, &self.draft(board))
+    }
+
+    fn draft(&self, board: &Board) -> LaunchDraft {
+        LaunchDraft {
+            task_id: board.task.to_string(),
+            profile_id: Some("fixture".into()),
+            host: Some(HostDraft {
+                alias: ALIAS.into(),
+                repo: self.repo.display().to_string(),
+                disconnect: board.disconnect,
+            }),
+            ..Default::default()
+        }
     }
 
     /// The preview for `draft`, with `board`'s profile.
@@ -333,6 +346,18 @@ impl Host {
         board: &Board,
         draft: &LaunchDraft,
     ) -> Result<PreparedLaunch, String> {
+        self.preview_routed(board, draft, None)
+    }
+
+    /// [`Host::preview_draft`], with the repository routing rules `consented` to.
+    pub fn preview_routed(
+        &self,
+        board: &Board,
+        draft: &LaunchDraft,
+        consented: Option<String>,
+    ) -> Result<PreparedLaunch, String> {
+        let mut isolation = LaunchIsolation::default();
+        isolation.routing.consented = consented;
         let profile: AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "fixture", "name": "Fixture", "runtime_id": board.runtime,
             "binary": "fake-agent", "args": board.args, "model": "fixture-model",
@@ -354,7 +379,7 @@ impl Host {
             &[profile],
             &options,
             draft,
-            &Default::default(),
+            &isolation,
         )
         .map_err(|e| e.message)
     }
@@ -455,7 +480,8 @@ fn a_task_launched_on_a_host_runs_in_a_worktree_there_and_not_here() {
 
     // Not here: no checkout under this machine's worktrees, and the local Task names none.
     assert!(!host.local.join("trees").exists());
-    assert_eq!(task.worktree.as_deref().unwrap_or(""), "");
+    // None and not an empty path, which every directory on this Mac is under.
+    assert_eq!(task.worktree, None);
 }
 
 #[test]
@@ -1834,4 +1860,145 @@ fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
         .message;
     assert!(refused.contains(".env"), "{refused}");
     assert!(tree.join(".env").exists(), "an ignored file was deleted");
+}
+
+// ------------------------------------------------ What the board gained since this was built
+
+#[test]
+fn what_needs_a_thread_on_this_mac_is_refused_a_host_in_words() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let slice = Board {
+        runtime: "claude-code",
+        ..host.board_on(
+            tervin_work::Store::open_in_memory().unwrap(),
+            "From Unknot slice UK-0001 of CMP-1\n",
+        )
+    };
+    let prepared = host.preview(&slice).unwrap();
+    let why = prepared.view.launch_unmet.clone().unwrap_or_default();
+    assert!(why.contains("Unknot") && why.contains("host"), "{why}");
+    let refused = remote::launch(&slice.board, &slice.ledger, &prepared, &host.conn())
+        .unwrap_err()
+        .message;
+    assert_eq!(refused, why);
+
+    let board = host.board();
+    let grill = LaunchDraft {
+        purpose: LaunchPurpose::Grill,
+        ..host.draft(&board)
+    };
+    let prepared = host.preview_draft(&board, &grill).unwrap();
+    let why = prepared.view.launch_unmet.clone().unwrap_or_default();
+    assert!(why.contains("Grill") && why.contains("host"), "{why}");
+    assert_eq!(host.recorded(), Vec::new());
+}
+
+#[test]
+fn a_task_whose_agent_ran_on_a_host_is_not_handed_on() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let handoff = LaunchDraft {
+        purpose: LaunchPurpose::Handoff,
+        host: None,
+        ..host.draft(&board)
+    };
+    let refused = |when: &str| {
+        let why = host.preview_draft(&board, &handoff).err().expect(when);
+        assert!(why.contains(&run.alias) && why.contains("Review"), "{why}");
+    };
+    refused("before its branch is fetched");
+    // Still In progress, now with a branch and a checkout here, which is all a handoff asks.
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let trees = tempfile::tempdir().unwrap();
+    fetch(&host, &board, trees.path()).unwrap();
+    refused("after it");
+}
+
+#[test]
+fn a_launch_on_a_host_is_refused_when_what_it_was_shown_with_changed() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let board = host.board();
+    let refused = |prepared: PreparedLaunch| {
+        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+        assert_eq!(e.code, "stale_preview", "{}", e.message);
+    };
+    // A repository's routing rules nobody consents to any more.
+    refused(
+        host.preview_routed(&board, &host.draft(&board), Some("digest".into()))
+            .unwrap(),
+    );
+    // An answer given after the prompt was shown.
+    let prepared = host.preview(&board).unwrap();
+    board
+        .board
+        .record_decision(&tervin_work::Decision {
+            id: tervin_work::mint_id("dec"),
+            project_root: host.local.display().to_string(),
+            source: tervin_work::DecisionSource::Orbit,
+            question_ref: "run#q".into(),
+            question: "Which cache?".into(),
+            question_sha256: block_engine::run::spec_hash("Which cache?"),
+            chosen_option: None,
+            answer: "The disk one".into(),
+            spec_id: None,
+            task_id: Some(board.task.clone()),
+            unblocks: Vec::new(),
+            foreign_id: None,
+            written_to_file_at: None,
+            actor: tervin_work::MoveActor::Person,
+            created_at: tervin_core::now(),
+        })
+        .unwrap();
+    refused(prepared);
+    assert_eq!(host.recorded(), Vec::new(), "a host was contacted");
+    // Shown again, the answer is in the script and in what the preview says crosses.
+    let shown = host.preview(&board).unwrap().view.host.unwrap();
+    assert!(shown.stdin.contains("The disk one"), "{}", shown.stdin);
+    assert!(shown.crosses[1].contains("answers"), "{:?}", shown.crosses);
+}
+
+#[test]
+fn a_task_another_tervin_holds_is_not_launched_fetched_or_resumed_on_a_host() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let board = host.board_on(
+        tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap(),
+        "",
+    );
+    let prepared = host.preview(&board).unwrap();
+    let Some(other) = OtherTervin::holding(&board.board, &board.task) else {
+        eprintln!("skipped: no python3 to be the other Tervin");
+        return;
+    };
+    let conn = host.conn();
+    let launch = || remote::launch(&board.board, &board.ledger, &prepared, &conn);
+    assert_eq!(launch().unwrap_err().code, "agent_elsewhere");
+    drop(other);
+    launch().unwrap();
+    assert_eq!(host.recorded().len(), 1, "the one launch");
+
+    let _other = OtherTervin::holding(&board.board, &board.task).unwrap();
+    let trees = tempfile::tempdir().unwrap();
+    let fetched = remote::fetch(
+        &board.board,
+        &git_service::GitService::new(),
+        &host.local,
+        trees.path(),
+        &board.task,
+        &conn,
+    );
+    assert_eq!(fetched.unwrap_err().code, "agent_elsewhere");
+    let resumed = remote::resume(&board.board, &board.ledger, &board.task, &conn);
+    assert_eq!(resumed.unwrap_err().code, "agent_elsewhere");
+    assert_eq!(host.recorded().len(), 1, "a host was contacted");
 }
