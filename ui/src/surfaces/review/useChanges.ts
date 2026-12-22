@@ -6,6 +6,7 @@ import { describeError, errorCode, useWorkspace, type ThreadView } from "../../l
 import { t } from "../../lib/strings";
 import { useComments, type Carried, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
+import { useCheck } from "./useCheck";
 import { useFindings } from "./useFindings";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
@@ -39,7 +40,7 @@ export interface ApplyReport {
   failures: string[];
 }
 
-function lineCounts(files: api.FileDiff[]): string {
+export function lineCounts(files: api.FileDiff[]): string {
   const added = files.reduce((n, file) => n + file.added_lines, 0);
   const removed = files.reduce((n, file) => n + file.removed_lines, 0);
   return `+${added} −${removed}`;
@@ -303,11 +304,13 @@ export function useChanges() {
     : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
     : { threadId, name: name?.agent ?? thread.title };
   const comments = useComments({ here, tree: selectedKey, hunksOf, target });
-  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? [],
+  const findings = useFindings({ here, tree: selectedKey, filesOf: (key) => trees[key]?.whole ?? null,
     propose: comments.propose });
 
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
+  const check = useCheck({ tree: selectedKey, files, checked: findings.checked,
+    task: selectedKey ? verdict.rows.find((row) => row.task.worktree === selectedKey)?.task.id ?? null : null });
   const paths = useMemo(() => tree?.whole.map((file) => file.path) ?? [], [tree]);
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;
   // A file drawn as binary has no hunk on screen, whatever its unstaged part is (#589).
@@ -391,7 +394,7 @@ export function useChanges() {
   } : null;
 
   // Send back carries only the comments of the tray on screen, and says how many beside it.
-  const trayShown = !empty && name !== null && tree !== undefined;
+  const trayShown = !verdict.candidate && !empty && name !== null && tree !== undefined;
   const sendBack = (worktree: string | null, taskId: string) =>
     trayShown && worktree === selectedKey ? comments.sendBack(worktree, taskId) : null;
   useEffect(() => { carry.current = sendBack; });
@@ -402,10 +405,13 @@ export function useChanges() {
 
   return {
     verdict: { ...verdict, facts }, empty, busy,
+    check,
+    onPartner: partnerTask ? () => setPartnerFor(partnerTask.id) : null,
     partner: partnerFor ? { taskId: partnerFor, close: () => setPartnerFor(null) } : null,
     paths,
     /** The checkout on screen, "" for the project: a clean one still has commits to check. */
     root: selectedKey ?? PROJECT,
+    loadedAt,
     count: t("review.count", { n: keys.length }),
     refreshLabel: loading ? t("review.refresh.busy") : t("review.refresh"),
     // One Refresh for the diff and the verdicts: the verdict bar's own is drawn only while
@@ -422,7 +428,7 @@ export function useChanges() {
       const set = nameOf(key);
       const whole = trees[key]!.whole;
       return {
-        key, title: set.title, selected: key === selectedKey,
+        key, title: set.title, selected: key === selectedKey && !verdict.candidate,
         meta: [set.agent, t("review.files", { n: whole.length }), lineCounts(whole)].filter(Boolean).join(" · "),
         // A verdict is about one Task's tree; choosing another tree lets go of that Task.
         onSelect: () => { verdict.clearSelection(); select(key); },
@@ -438,6 +444,7 @@ export function useChanges() {
       views: [
         { label: "Commit graph", onPress: () => showReview("graph") },
         { label: "Stashes", onPress: () => showReview("stashes") },
+        { label: "Launchpad", onPress: () => showReview("launchpad") },
         // Tervin rebases an agent's copy of the repo, and not the project directory.
         ...(selectedKey ? [
           { label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) },

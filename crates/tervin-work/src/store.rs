@@ -18,6 +18,12 @@
 //! reader looks like a feature that exists. `knowledge_chunks` and `knowledge_vectors`
 //! are spec 014's, whose index of a project's text is a file of its own.
 
+mod arena;
+pub mod findings;
+pub mod merge_queue;
+
+pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_UNPICKED};
+
 use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
 };
@@ -28,9 +34,13 @@ use crate::model::{
     RouteRecord, Spec, SpecQuestion, Task, TaskGate, TaskIssue, TaskPullRequest, TaskTransition,
     VerdictCounts, VerdictEntry, VerdictList, VerdictRecord, MOST_PROPOSED, VERDICT_LIST_CAP,
 };
+use crate::routines::{
+    FireOutcome, Routine, RoutineDraft, RoutineFire, RoutineFireTask, Schedule, MAX_ROUTINE_NAME,
+};
 use crate::status::{can_transition, status_for, TaskStatus};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
+use tervin_core::work::Holder;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
     Verdict,
@@ -38,7 +48,9 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Seventeen since spec 043's `line_comments` (sixteen was spec 032's `decisions`, fifteen spec
+/// Twenty-one since spec 043's `findings` (twenty was spec 013's `merge_queue`, nineteen spec
+/// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
+/// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
 /// 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
 /// `integrations` and `notifications`, eleven spec 001's `task_issues`), and it
 /// is its own number rather than a continuation of `block-engine`'s: this is a different file
@@ -57,7 +69,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 21;
 
 /// What one numbered step does.
 ///
@@ -256,6 +268,8 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (15, Upgrade::Shaped(routes_step)),
     (16, Upgrade::Shaped(decisions_step)),
     (17, Upgrade::Shaped(line_comments_step)),
+    (18, Upgrade::Shaped(arena::step)),
+    (19, Upgrade::Shaped(routines_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -574,6 +588,56 @@ fn line_comments_step(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Spec 030 US2: routines, the date each one fired on, and what each Task of a fire came to.
+/// New tables and nothing else, so one function the batch runs too.
+///
+/// `routine_fires` is the claim: its unique key is what makes a date fire once, whatever
+/// window or process asked. It names its routine without a foreign key and keeps the name it
+/// fired under, so a fire outlives its routine.
+fn routines_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS routines (
+            id           TEXT PRIMARY KEY,
+            project_root TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            -- A `Schedule`. One that does not read is listed with why and never fires.
+            config_json  TEXT NOT NULL,
+            owner_name   TEXT,
+            owner_email  TEXT,
+            enabled      INTEGER NOT NULL,
+            active_since TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS routines_project ON routines(project_root);
+        CREATE TABLE IF NOT EXISTS routine_fires (
+            id           TEXT PRIMARY KEY,
+            routine_id   TEXT NOT NULL,
+            routine_name TEXT NOT NULL,
+            project_root TEXT NOT NULL,
+            fire_key     TEXT NOT NULL,
+            claimed_at   TEXT NOT NULL,
+            ended_at     TEXT,
+            outcome      TEXT NOT NULL
+                         CHECK (outcome IN ('claimed', 'fired', 'refused', 'missed')),
+            reason       TEXT,
+            left_over    INTEGER,
+            UNIQUE (routine_id, fire_key)
+        );
+        CREATE TABLE IF NOT EXISTS routine_fire_tasks (
+            fire_id   TEXT NOT NULL REFERENCES routine_fires(id),
+            task_id   TEXT NOT NULL,
+            outcome   TEXT NOT NULL CHECK (outcome IN ('launched', 'refused', 'failed')),
+            reason    TEXT,
+            thread_id TEXT,
+            PRIMARY KEY (fire_id, task_id)
+        );
+        "#,
+    )?;
+    Ok(())
+}
+
 /// Add `column` to `table` unless it is already there.
 ///
 /// SQLite has no `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, and a migration must never
@@ -650,7 +714,7 @@ pub enum WorkError {
     Io(#[from] std::io::Error),
     #[error("no task {0}")]
     TaskNotFound(TaskId),
-    #[error("every port number in {start}..={end} is allocated to a Task (including archived Tasks); delete a Task to release its number")]
+    #[error("every port number in {start}..={end} is allocated to a Task or an arena lane (including archived Tasks); delete a Task to release its numbers")]
     PortRangeExhausted { start: u16, end: u16 },
     #[error("no spec {0}")]
     SpecNotFound(SpecId),
@@ -1115,6 +1179,11 @@ impl Store {
 
     fn configure_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // For a routine's claim (spec 030, R3.2). A checkpoint copies it out of the WAL and the
+        // WAL is then reused, and macOS's plain `fsync` leaves the copy in the drive's cache; so
+        // a power loss could take back a claim whose agents had started, and the date would fire
+        // again. On every connection, because whichever one crosses the threshold checkpoints.
+        conn.pragma_update(None, "checkpoint_fullfsync", "ON")?;
         // Load-bearing here rather than merely tidy: every `ON DELETE CASCADE` below is
         // a promise that a Task's criteria and transitions go with it, and SQLite
         // enforces none of them with this off.
@@ -1509,6 +1578,10 @@ impl Store {
         connect_step(&tx)?;
         decisions_step(&tx)?;
         line_comments_step(&tx)?;
+        arena::step(&tx)?;
+        routines_step(&tx)?;
+        merge_queue::step(&tx)?;
+        findings::step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -2537,15 +2610,7 @@ impl Store {
         if let Some(port) = current {
             return Ok((port, false));
         }
-        let taken = {
-            let mut stmt = tx.prepare("SELECT port FROM tasks WHERE port IS NOT NULL")?;
-            let rows = stmt.query_map([], |row| row.get::<_, u16>(0))?;
-            rows.collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?
-        };
-        let port = range
-            .into_iter()
-            .find(|port| !taken.contains(port))
-            .ok_or(WorkError::PortRangeExhausted { start, end })?;
+        let port = free_port(&tx, range)?;
         tx.execute(
             "UPDATE tasks SET port = ?2, updated_at = ?3 WHERE id = ?1",
             params![id.as_str(), port, rfc3339(&at)],
@@ -2565,106 +2630,45 @@ impl Store {
         thread: &ThreadId,
         role: Option<&Role>,
     ) -> Result<()> {
+        self.claim(expected, criteria, approved_hash, None, thread, role)
+    }
+
+    /// [`Self::claim_task_launch`] for a handoff (spec 012 US4): the Task moves from `from`, the
+    /// Thread the preview named and no other, to `to`. Its checkout moves in the same write, so a
+    /// card put in Review while the agent starts is never the new Thread's over the old branch.
+    pub fn claim_task_handoff(
+        &self,
+        expected: &Task,
+        criteria: &[Criterion],
+        approved_hash: Option<&str>,
+        from: &ThreadId,
+        to: &Holder,
+        role: Option<&Role>,
+    ) -> Result<()> {
+        self.claim(
+            expected,
+            criteria,
+            approved_hash,
+            Some((from, to)),
+            &to.thread,
+            role,
+        )
+    }
+
+    fn claim(
+        &self,
+        expected: &Task,
+        criteria: &[Criterion],
+        approved_hash: Option<&str>,
+        handed: Option<(&ThreadId, &Holder)>,
+        thread: &ThreadId,
+        role: Option<&Role>,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let current = tx
-            .query_row(
-                "SELECT * FROM tasks WHERE id = ?1",
-                [expected.id.as_str()],
-                |row| Ok(task_from_row(row)),
-            )
-            .optional()?
-            .transpose()?
-            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
-        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
-        refuse_waiting(&tx, &current.id)?;
-        if current.thread_id.is_some() {
-            return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
-        }
-        if current != *expected || current.archived_at.is_some() {
-            return Err(WorkError::Invalid(
-                "The Task changed after preview. Open a fresh launch preview.".into(),
-            ));
-        }
-        if !can_transition(current.status, TaskStatus::InProgress) {
-            return Err(WorkError::IllegalTransition {
-                from: current.status,
-                to: TaskStatus::InProgress,
-            });
-        }
-        let actual_criteria = {
-            let mut statement =
-                tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
-            let rows =
-                statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
-                .into_iter()
-                .collect::<Result<Vec<_>>>()?
-        };
-        if actual_criteria != criteria {
-            return Err(WorkError::Invalid(
-                "The criteria changed after preview. Open a fresh launch preview.".into(),
-            ));
-        }
-        // The Role whose name, instructions and skills the prompt carries, in the scope
-        // `Self::role` reads. A tightened level is a change; a loosened one launches at the
-        // level shown. So is a kind of tool taken away: the launch holds the set shown (spec
-        // 012 T020).
-        if let Some(shown) = role {
-            let stored = tx
-                .query_row(
-                    "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
-                    params![shown.id.as_str(), expected.project_root],
-                    |row| Ok(role_from_row(row)),
-                )
-                .optional()?
-                .transpose()?
-                .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
-            if stored.permission > shown.permission
-                || !stored.tools.is_superset(&shown.tools)
-                || (
-                    &stored.name,
-                    &stored.instructions,
-                    stored.glyph,
-                    &stored.colour,
-                    &stored.skills,
-                ) != (
-                    &shown.name,
-                    &shown.instructions,
-                    shown.glyph,
-                    &shown.colour,
-                    &shown.skills,
-                )
-            {
-                return Err(WorkError::RoleChanged);
-            }
-        }
-        if let Some(id) = &expected.spec_id {
-            let spec = tx
-                .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
-                    Ok(spec_from_row(row))
-                })
-                .optional()?
-                .transpose()?
-                .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
-            if spec.project_root != expected.project_root
-                || spec.approved_at.is_none()
-                || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
-                || approved_hash.is_none()
-                || spec.spec_hash.as_deref() != approved_hash
-            {
-                return Err(WorkError::Invalid(
-                    "The Spec approval changed after preview. Review it before launching.".into(),
-                ));
-            }
-            // Here as well as in the preview, because a gate opened after the preview was
-            // read is only seen by a check inside the claim's own transaction.
-            if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
-                && plan_gate_open(&tx, id, Some(&expected.id))?
-            {
-                return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
-            }
-        }
+        let from = handed.map(|(from, _)| from);
+        check_launch(&tx, expected, criteria, approved_hash, from, role)?;
+        arena::refuse_an_open_arena(&tx, &expected.id)?;
         tx.execute(
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![
@@ -2673,6 +2677,9 @@ impl Store {
                 rfc3339(&tervin_core::now())
             ],
         )?;
+        if let Some((_, to)) = handed {
+            put_checkout(&tx, &expected.id, to)?;
+        }
         // They are about another Thread's work.
         forget_task_gates(&tx, &expected.id)?;
         tx.commit()?;
@@ -2681,21 +2688,31 @@ impl Store {
 
     /// Release a refused attempt's claim and its new allocation together. A port
     /// held before this attempt, or a replacement claim, belongs to another owner.
+    /// `back_to` is who a refused handoff took the Task from, and holds it again.
     /// Never used after an agent started.
     pub fn release_task_launch(
         &self,
         id: &TaskId,
         thread: &ThreadId,
         allocated_port: Option<u16>,
+        back_to: Option<&Holder>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         tx.execute(
-            "UPDATE tasks SET thread_id = NULL,
+            "UPDATE tasks SET thread_id = ?4,
                 port = CASE WHEN port = ?3 THEN NULL ELSE port END
              WHERE id = ?1 AND thread_id = ?2",
-            params![id.as_str(), thread.as_str(), allocated_port],
+            params![
+                id.as_str(),
+                thread.as_str(),
+                allocated_port,
+                back_to.map(|held| held.thread.as_str())
+            ],
         )?;
+        if let Some(held) = back_to {
+            put_checkout(&tx, id, held)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -2704,6 +2721,10 @@ impl Store {
     /// `isolation` is the tier the launch was wrapped in, never a draft's (spec 008, T020).
     /// The transition and these fields commit together; the durable claim remains
     /// when this fails, so a running agent cannot be duplicated by retrying.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a column of the one write, and its one caller has them apart"
+    )]
     pub fn finish_task_launch(
         &self,
         id: &TaskId,
@@ -2712,6 +2733,7 @@ impl Store {
         worktree: &str,
         role: Option<&RoleId>,
         isolation: Isolation,
+        actor: &MoveActor,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -2751,7 +2773,7 @@ impl Store {
                 id,
                 Some(current.status),
                 TaskStatus::InProgress,
-                &MoveActor::Person,
+                actor,
                 Some("Agent launch returned successfully."),
                 at,
             )?;
@@ -3766,6 +3788,258 @@ impl Store {
         rules_of(&tx, project_root, false)
     }
 
+    // -------------------------------------------------------------- routines
+
+    /// Save a routine from a person's draft, or refuse it.
+    ///
+    /// `owner` is who git says is saving.
+    ///
+    /// **A save that leaves one on changes nothing else about it**, so turning a routine on is a
+    /// person's yes to what is stored, and an edit begun before it was turned off, here or in
+    /// another window, cannot turn it on again. Flushed as a claim is: a switch turned off, and
+    /// said to be, must not come back on after a power loss.
+    pub fn save_routine(
+        &self,
+        project_root: &str,
+        draft: &RoutineDraft,
+        owner: (Option<String>, Option<String>),
+        at: Timestamp,
+    ) -> Result<Routine> {
+        let name = draft.name.trim();
+        if name.is_empty()
+            || name.chars().count() > MAX_ROUTINE_NAME
+            || name.contains(char::is_control)
+        {
+            return Err(WorkError::Invalid(format!(
+                "A routine needs a name of one line and at most {MAX_ROUTINE_NAME} characters."
+            )));
+        }
+        let schedule = Schedule {
+            at: draft.at.clone(),
+            days: draft.days.clone(),
+            profile_id: draft.profile_id.clone(),
+        };
+        schedule.check().map_err(WorkError::Invalid)?;
+        let mut conn = self.conn.lock();
+        flushed(&mut conn, |conn| {
+            let tx = writing(conn)?;
+            let stored = match &draft.id {
+                None => None,
+                Some(id) => Some(routine_row(&tx, project_root, id)?.ok_or_else(|| {
+                    WorkError::NotFound {
+                        kind: "routine",
+                        id: id.clone(),
+                    }
+                })?),
+            };
+            let config_json = serde_json::to_string(&schedule)?;
+            let same = stored
+                .as_ref()
+                .is_some_and(|was| was.name == name && was.config_json == config_json);
+            if draft.enabled && !same {
+                return Err(WorkError::Invalid(
+                "Save a routine switched off first, then turn it on. If you changed nothing, it \
+                 was changed after this was drawn: look at it again."
+                    .into(),
+            ));
+            }
+            let routine = Routine {
+                id: stored
+                    .as_ref()
+                    .map_or_else(|| mint_id("routine"), |was| was.id.clone()),
+                project_root: project_root.to_string(),
+                name: name.to_string(),
+                config_json,
+                schedule: Ok(schedule),
+                owner_name: owner.0,
+                owner_email: owner.1,
+                enabled: draft.enabled,
+                active_since: match &stored {
+                    // Switched on, it does not reach back to a moment that passed before it was.
+                    Some(was) if was.enabled && draft.enabled => was.active_since,
+                    _ => at,
+                },
+                created_at: stored.as_ref().map_or(at, |was| was.created_at),
+                updated_at: at,
+            };
+            tx.execute(
+                "INSERT INTO routines
+                (id, project_root, name, config_json, owner_name, owner_email, enabled,
+                 active_since, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, config_json = excluded.config_json,
+                owner_name = excluded.owner_name, owner_email = excluded.owner_email,
+                enabled = excluded.enabled, active_since = excluded.active_since,
+                updated_at = excluded.updated_at",
+                params![
+                    routine.id,
+                    routine.project_root,
+                    routine.name,
+                    routine.config_json,
+                    routine.owner_name,
+                    routine.owner_email,
+                    routine.enabled,
+                    rfc3339(&routine.active_since),
+                    rfc3339(&routine.created_at),
+                    rfc3339(&routine.updated_at),
+                ],
+            )?;
+            tx.commit()?;
+            Ok(routine)
+        })
+    }
+
+    /// One project's routines, oldest first.
+    pub fn routines(&self, project_root: &str) -> Result<Vec<Routine>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt =
+            tx.prepare("SELECT * FROM routines WHERE project_root = ?1 ORDER BY created_at, id")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(routine_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// Whether `routine` is still on, still says what it said when it was read, and has not
+    /// been off in between.
+    pub fn routine_stands(&self, routine: &Routine) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        Ok(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM routines
+              WHERE id = ?1 AND project_root = ?2 AND enabled = 1 AND config_json = ?3
+                AND active_since = ?4)",
+            params![
+                routine.id,
+                routine.project_root,
+                routine.config_json,
+                rfc3339(&routine.active_since)
+            ],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Take `key`'s date for `routine`, or `None` where it is taken, or where the routine was
+    /// turned off or changed since it was read.
+    ///
+    /// Flushed, so that a power loss cannot take it back: agents start next.
+    pub fn claim_fire(
+        &self,
+        routine: &Routine,
+        key: &str,
+        at: Timestamp,
+    ) -> Result<Option<String>> {
+        let mut conn = self.conn.lock();
+        flushed(&mut conn, |conn| {
+            take_date(conn, routine, key, FireOutcome::Claimed, None, at)
+        })
+    }
+
+    /// Record that `key`'s window ended with nothing recorded for it. `false` where something
+    /// was. Under the board's own durability: one a crash erases is written by the next tick.
+    pub fn record_missed(
+        &self,
+        routine: &Routine,
+        key: &str,
+        reason: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        take_date(
+            &mut conn,
+            routine,
+            key,
+            FireOutcome::Missed,
+            Some(reason),
+            at,
+        )
+        .map(|taken| taken.is_some())
+    }
+
+    /// What one Task of a fire came to, written as its launch returns.
+    pub fn record_fire_task(&self, fire_id: &str, task: &RoutineFireTask) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "INSERT INTO routine_fire_tasks (fire_id, task_id, outcome, reason, thread_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                fire_id,
+                task.task_id.as_str(),
+                wire(task.outcome)?,
+                task.reason,
+                task.thread_id,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// End a claimed fire. One already ended is left as it is.
+    pub fn end_fire(
+        &self,
+        fire_id: &str,
+        outcome: FireOutcome,
+        reason: Option<&str>,
+        left_over: u32,
+        at: Timestamp,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE routine_fires SET outcome = ?2, reason = ?3, left_over = ?4, ended_at = ?5
+              WHERE id = ?1 AND ended_at IS NULL",
+            params![fire_id, wire(outcome)?, reason, left_over, rfc3339(&at)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The newest fire of `routine_id`, by the date it was for.
+    pub fn newest_fire(&self, routine_id: &str) -> Result<Option<RoutineFire>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let fire = tx
+            .query_row(
+                "SELECT * FROM routine_fires WHERE routine_id = ?1
+                  ORDER BY fire_key DESC LIMIT 1",
+                params![routine_id],
+                |row| Ok(fire_from_row(row)),
+            )
+            .optional()?
+            .transpose()?;
+        fire.map(|fire| with_tasks(&tx, fire)).transpose()
+    }
+
+    /// Every fire of `project_root` recorded in `[since, now)`, oldest first.
+    pub fn fires_between(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<Vec<RoutineFire>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        let mut stmt = tx.prepare(
+            "SELECT * FROM routine_fires WHERE project_root = ?1 ORDER BY claimed_at, id",
+        )?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(fire_from_row(row)))?;
+        let mut fires = Vec::new();
+        for row in rows {
+            let fire = row??;
+            if since <= fire.claimed_at && fire.claimed_at < now {
+                fires.push(with_tasks(&tx, fire)?);
+            }
+        }
+        Ok(fires)
+    }
+
     // ----------------------------------------------------------------- notes
 
     /// Record what a program proposes about a project. A person decides later, in the
@@ -3792,20 +4066,16 @@ impl Store {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         // Counted under the write lock, so two agents cannot both take the last place.
-        let pending: i64 = tx.query_row(
-            "SELECT count(*) FROM memory_notes WHERE project_root = ?1 AND state = 'proposed'",
-            params![project_root],
-            |row| row.get(0),
-        )?;
-        if pending >= MOST_PROPOSED as i64 {
-            return Err(WorkError::Invalid(format!(
-                "{pending} notes about this project already wait for a person, which is as \
-                 many as Tervin holds. This one was not recorded."
-            )));
-        }
+        room_for_a_note(&tx, project_root)?;
         insert_note(&tx, &note)?;
         tx.commit()?;
         Ok(note)
+    }
+
+    /// Whether [`Store::propose_note`] would have a place now, for a caller about to ask
+    /// somebody about a note. A place is not held: only the proposal takes one.
+    pub fn room_for_a_note(&self, project_root: &str) -> Result<()> {
+        room_for_a_note(&self.conn.lock(), project_root)
     }
 
     /// Record a note a person wrote. Writing it is approving it.
@@ -4059,6 +4329,7 @@ impl Store {
             live_thread,
             at,
             true,
+            None,
             before_commit,
         )
     }
@@ -4074,15 +4345,16 @@ impl Store {
             false,
             at,
             false,
+            None,
             |_| Ok(()),
         )
     }
 
     /// The one body of [`Self::decide_verdict`] and [`Self::finish_merged`]; `record` is
-    /// whether this writes a verdict row.
+    /// whether this writes a verdict row, and `queued` the step landing a queued approval.
     #[allow(
         clippy::too_many_arguments,
-        reason = "`decide_verdict`'s, and one more"
+        reason = "`decide_verdict`'s, and two more"
     )]
     fn settle(
         &self,
@@ -4093,6 +4365,7 @@ impl Store {
         live_thread: bool,
         at: Timestamp,
         record: bool,
+        queued: Option<&str>,
         before_commit: impl FnOnce(&Task) -> Result<()>,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
@@ -4158,6 +4431,8 @@ impl Store {
                 to,
             });
         }
+        arena::close(&tx, &current.id, verdict, at)?;
+        merge_queue::close(&tx, &current.id, queued)?;
         // A stopped Thread's id is also its launch claim. Send back must release
         // that claim or Ready for agent could never be launched again. The answered
         // gate still records which Thread was reviewed, and its worktree is retained.
@@ -4639,7 +4914,7 @@ impl Store {
     /// unless one is already open.
     ///
     /// The Planner is the Thread a Task under a `supervised_multi_agent` Spec holds as its
-    /// `thread_id`; a plan from any other Thread opens nothing. The gate names that Spec and
+    /// `thread_id`, or a lane of its open arena; a plan from any other Thread opens nothing. The gate names that Spec and
     /// that Task. Read and written in one immediate transaction, so two windows seeing one
     /// plan open one gate between them.
     pub fn open_plan_gate(&self, planner: &ThreadId, at: Timestamp) -> Result<Option<GateRequest>> {
@@ -4648,7 +4923,11 @@ impl Store {
         let held: Option<(String, String)> = tx
             .query_row(
                 "SELECT tasks.id, specs.id FROM tasks JOIN specs ON specs.id = tasks.spec_id
-                  WHERE tasks.thread_id = ?1 AND specs.execution_mode = ?2",
+                  WHERE specs.execution_mode = ?2
+                    AND (tasks.thread_id = ?1 OR EXISTS (
+                        SELECT 1 FROM arena_lanes JOIN arenas ON arenas.id = arena_id
+                         WHERE arenas.task_id = tasks.id AND closed_at IS NULL
+                           AND arena_lanes.thread_id = ?1))",
                 params![planner.as_str(), wire(ExecutionMode::SupervisedMultiAgent)?],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -5221,6 +5500,159 @@ fn refuse_waiting(conn: &Connection, id: &TaskId) -> Result<()> {
     }
 }
 
+/// Write the checkout `held` works in, where `held` is who has the Task.
+fn put_checkout(tx: &Connection, id: &TaskId, held: &Holder) -> Result<()> {
+    tx.execute(
+        "UPDATE tasks SET branch = ?3, worktree = ?4 WHERE id = ?1 AND thread_id = ?2",
+        params![
+            id.as_str(),
+            held.thread.as_str(),
+            held.branch,
+            held.worktree
+        ],
+    )?;
+    Ok(())
+}
+
+/// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview
+/// showed, and may be launched. Read inside the transaction that claims the launch, for one
+/// agent and for an arena alike. `from` is the one Thread a handoff may take the Task from.
+fn check_launch(
+    tx: &Connection,
+    expected: &Task,
+    criteria: &[Criterion],
+    approved_hash: Option<&str>,
+    from: Option<&ThreadId>,
+    role: Option<&Role>,
+) -> Result<()> {
+    let current = tx
+        .query_row(
+            "SELECT * FROM tasks WHERE id = ?1",
+            [expected.id.as_str()],
+            |row| Ok(task_from_row(row)),
+        )
+        .optional()?
+        .transpose()?
+        .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+    refuse_pending_verdict_departure(tx, &current, TaskStatus::InProgress)?;
+    refuse_waiting(tx, &current.id)?;
+    if from.is_some() && current.thread_id.as_ref() != from {
+        return Err(WorkError::Invalid(
+            "Another Thread holds this Task now. Open a fresh launch preview.".into(),
+        ));
+    }
+    if from.is_none() && current.thread_id.is_some() {
+        return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
+    }
+    if current != *expected || current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "The Task changed after preview. Open a fresh launch preview.".into(),
+        ));
+    }
+    let startable = match from {
+        // The maker's work is what is handed on, and the card stays where it is.
+        Some(_) => current.status == TaskStatus::InProgress,
+        None => can_transition(current.status, TaskStatus::InProgress),
+    };
+    if !startable {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to: TaskStatus::InProgress,
+        });
+    }
+    let actual_criteria = {
+        let mut statement =
+            tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
+        let rows =
+            statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?
+    };
+    if actual_criteria != criteria {
+        return Err(WorkError::Invalid(
+            "The criteria changed after preview. Open a fresh launch preview.".into(),
+        ));
+    }
+    // The Role whose name, instructions and skills the prompt carries, in the scope
+    // `Self::role` reads. A tightened level is a change; a loosened one launches at the
+    // level shown. So is a kind of tool taken away: the launch holds the set shown (spec
+    // 012 T020).
+    if let Some(shown) = role {
+        let stored = tx
+            .query_row(
+                "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+                params![shown.id.as_str(), expected.project_root],
+                |row| Ok(role_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::Invalid("The selected role no longer exists.".into()))?;
+        if stored.permission > shown.permission
+            || !stored.tools.is_superset(&shown.tools)
+            || (
+                &stored.name,
+                &stored.instructions,
+                stored.glyph,
+                &stored.colour,
+                &stored.skills,
+            ) != (
+                &shown.name,
+                &shown.instructions,
+                shown.glyph,
+                &shown.colour,
+                &shown.skills,
+            )
+        {
+            return Err(WorkError::RoleChanged);
+        }
+    }
+    if let Some(id) = &expected.spec_id {
+        let spec = tx
+            .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
+                Ok(spec_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
+        if spec.project_root != expected.project_root
+            || spec.approved_at.is_none()
+            || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
+            || approved_hash.is_none()
+            || spec.spec_hash.as_deref() != approved_hash
+        {
+            return Err(WorkError::Invalid(
+                "The Spec approval changed after preview. Review it before launching.".into(),
+            ));
+        }
+        // Here as well as in the preview, because a gate opened after the preview was
+        // read is only seen by a check inside the claim's own transaction.
+        if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
+            && plan_gate_open(tx, id, Some(&expected.id))?
+        {
+            return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
+        }
+    }
+    Ok(())
+}
+
+/// The lowest number in `range` no Task and no arena lane holds, read inside the transaction
+/// that records it.
+fn free_port(conn: &Connection, range: std::ops::RangeInclusive<u16>) -> Result<u16> {
+    let (start, end) = (*range.start(), *range.end());
+    let mut stmt = conn.prepare(
+        "SELECT port FROM tasks WHERE port IS NOT NULL
+         UNION SELECT port FROM arena_lanes WHERE port IS NOT NULL",
+    )?;
+    let taken = stmt
+        .query_map([], |row| row.get::<_, u16>(0))?
+        .collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?;
+    range
+        .into_iter()
+        .find(|port| !taken.contains(port))
+        .ok_or(WorkError::PortRangeExhausted { start, end })
+}
+
 /// A board move and both launch phases can leave Review, so all three ask this
 /// inside their own transaction. Only `decide_verdict` answers the gate and moves
 /// together; a drag must never invent an answer for a decision nobody made.
@@ -5505,6 +5937,8 @@ fn move_in(
         ));
     }
     refuse_pending_verdict_departure(conn, current, to)?;
+    // A Task whose review predates Pr gates has no gate to refuse for it.
+    merge_queue::refuse_departure(conn, current)?;
     if to == TaskStatus::InProgress {
         refuse_waiting(conn, &current.id)?;
     }
@@ -5622,6 +6056,138 @@ fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Run `write` so that what it commits survives a power loss.
+///
+/// The board's `synchronous=NORMAL` allows a committed transaction to roll back then. FULL and
+/// `fullfsync` do not, and SQLite will not change either inside a transaction: both are set
+/// before it and put back after it, however it ended, and the caller holds the connection's
+/// lock throughout, so nothing else commits under them.
+fn flushed<T>(
+    conn: &mut Connection,
+    write: impl FnOnce(&mut Connection) -> Result<T>,
+) -> Result<T> {
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let written = match conn.pragma_update(None, "fullfsync", "ON") {
+        Ok(()) => write(conn),
+        Err(e) => Err(e.into()),
+    };
+    let off = conn.pragma_update(None, "fullfsync", "OFF");
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    off?;
+    written
+}
+
+/// Insert `routine`'s row for `key`, or `None` where it has one, or where the routine was
+/// switched off or changed since it was read. One statement decides both, under the write
+/// lock, so a switch turned off before the claim commits is a fire that never happens.
+fn take_date(
+    conn: &mut Connection,
+    routine: &Routine,
+    key: &str,
+    outcome: FireOutcome,
+    reason: Option<&str>,
+    at: Timestamp,
+) -> Result<Option<String>> {
+    let id = mint_id("fire");
+    let tx = writing(conn)?;
+    let taken = tx.execute(
+        "INSERT INTO routine_fires
+            (id, routine_id, routine_name, project_root, fire_key, claimed_at, ended_at,
+             outcome, reason)
+         SELECT ?1, id, name, project_root, ?2, ?3, ?4, ?5, ?6 FROM routines
+          WHERE id = ?7 AND project_root = ?8 AND enabled = 1 AND config_json = ?9
+            AND active_since = ?10
+         ON CONFLICT (routine_id, fire_key) DO NOTHING",
+        params![
+            id,
+            key,
+            rfc3339(&at),
+            (outcome != FireOutcome::Claimed).then(|| rfc3339(&at)),
+            wire(outcome)?,
+            reason,
+            routine.id,
+            routine.project_root,
+            routine.config_json,
+            rfc3339(&routine.active_since),
+        ],
+    )?;
+    tx.commit()?;
+    Ok((taken == 1).then_some(id))
+}
+
+fn routine_row(conn: &Connection, project_root: &str, id: &str) -> Result<Option<Routine>> {
+    conn.query_row(
+        "SELECT * FROM routines WHERE id = ?1 AND project_root = ?2",
+        params![id, project_root],
+        |row| Ok(routine_from_row(row)),
+    )
+    .optional()?
+    .transpose()
+}
+
+/// A stored routine. A schedule that does not read, or says what no routine may, is carried
+/// as the reason and not as a failure, so the row can be listed and saved over.
+fn routine_from_row(row: &Row<'_>) -> Result<Routine> {
+    let id: String = row.get("id")?;
+    let ts = |column: &'static str| -> Result<Timestamp> {
+        parse_ts("routines", column, &id, &row.get::<_, String>(column)?)
+    };
+    let config_json: String = row.get("config_json")?;
+    Ok(Routine {
+        project_root: row.get("project_root")?,
+        name: row.get("name")?,
+        schedule: serde_json::from_str::<Schedule>(&config_json)
+            .map_err(|e| format!("This routine's schedule does not read, so it never fires: {e}."))
+            .and_then(|schedule| schedule.check().map(|()| schedule)),
+        config_json,
+        owner_name: row.get("owner_name")?,
+        owner_email: row.get("owner_email")?,
+        enabled: row.get("enabled")?,
+        active_since: ts("active_since")?,
+        created_at: ts("created_at")?,
+        updated_at: ts("updated_at")?,
+        id,
+    })
+}
+
+fn fire_from_row(row: &Row<'_>) -> Result<RoutineFire> {
+    let id: String = row.get("id")?;
+    Ok(RoutineFire {
+        routine_id: row.get("routine_id")?,
+        routine_name: row.get("routine_name")?,
+        fire_key: row.get("fire_key")?,
+        claimed_at: parse_ts(
+            "routine_fires",
+            "claimed_at",
+            &id,
+            &row.get::<_, String>("claimed_at")?,
+        )?,
+        ended_at: parse_ts_opt("routine_fires", "ended_at", &id, row.get("ended_at")?)?,
+        outcome: serde_json::from_value(row.get::<_, String>("outcome")?.into())?,
+        reason: row.get("reason")?,
+        left_over: row.get("left_over")?,
+        tasks: Vec::new(),
+        id,
+    })
+}
+
+fn with_tasks(conn: &Connection, mut fire: RoutineFire) -> Result<RoutineFire> {
+    let mut stmt = conn.prepare(
+        "SELECT task_id, outcome, reason, thread_id FROM routine_fire_tasks
+          WHERE fire_id = ?1 ORDER BY rowid",
+    )?;
+    let mut rows = stmt.query(params![fire.id])?;
+    while let Some(row) = rows.next()? {
+        fire.tasks.push(RoutineFireTask {
+            task_id: TaskId::from_external(row.get::<_, String>(0)?),
+            outcome: serde_json::from_value(row.get::<_, String>(1)?.into())?,
+            reason: row.get(2)?,
+            thread_id: row.get(3)?,
+        });
+    }
+    Ok(fire)
+}
+
 /// The transaction every board write runs in: immediate, so the write lock is held from the
 /// start, and with the stamp read first, so a later build that migrated the file since this
 /// handle opened it is waited for and then refused rather than written over by this build's
@@ -5664,6 +6230,21 @@ fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result
         .collect::<Result<Vec<_>>>()?;
     in_acting_order(&mut rules);
     Ok(rules)
+}
+
+fn room_for_a_note(conn: &Connection, project_root: &str) -> Result<()> {
+    let pending: i64 = conn.query_row(
+        "SELECT count(*) FROM memory_notes WHERE project_root = ?1 AND state = 'proposed'",
+        params![project_root],
+        |row| row.get(0),
+    )?;
+    if pending >= MOST_PROPOSED as i64 {
+        return Err(WorkError::Invalid(format!(
+            "{pending} notes about this project already wait for a person, which is as many \
+             as Tervin holds. This one was not recorded."
+        )));
+    }
+    Ok(())
 }
 
 fn insert_note(conn: &Connection, note: &MemoryNote) -> Result<()> {
@@ -6750,6 +7331,58 @@ mod tests {
     }
 
     #[test]
+    fn a_handoff_takes_a_task_only_from_the_thread_named_and_a_refused_one_gives_it_back() {
+        let (_dir, store) = store();
+        let (maker, next) = (ThreadId::new(), ThreadId::new());
+        let mut task = a_task("T-HAND", TaskStatus::InProgress);
+        task.thread_id = Some(maker.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let holder = || store.task(&task.id).unwrap().unwrap().thread_id;
+        let held = |thread: &ThreadId, at: &str| Holder {
+            thread: thread.clone(),
+            branch: Some(at.into()),
+            worktree: Some(format!("/w/{at}")),
+        };
+        let checkout = || {
+            let task = store.task(&task.id).unwrap().unwrap();
+            (task.branch.unwrap(), task.worktree.unwrap())
+        };
+        let to = held(&next, "next");
+        let claim = |from: &ThreadId| store.claim_task_handoff(&task, &[], None, from, &to, None);
+
+        let error = claim(&ThreadId::new()).expect_err("another Thread's Task was taken");
+        assert!(error.to_string().contains("Another Thread"), "{error}");
+        assert_eq!(holder(), Some(maker.clone()));
+
+        claim(&maker).expect("the named Thread's Task is handed on");
+        assert_eq!(holder(), Some(next.clone()));
+        // With the claim, so a Review opened before the agent has started reads its checkout.
+        assert_eq!(checkout(), ("next".into(), "/w/next".into()));
+        claim(&maker).expect_err("one handoff was claimed twice");
+
+        store
+            .release_task_launch(&task.id, &next, None, Some(&held(&maker, "made")))
+            .expect("released");
+        assert_eq!(holder(), Some(maker.clone()));
+        assert_eq!(checkout(), ("made".into(), "/w/made".into()));
+        // A release that comes again finds another holder and changes nothing.
+        store
+            .release_task_launch(&task.id, &next, None, Some(&held(&next, "wrong")))
+            .expect("nothing to release");
+        assert_eq!(checkout(), ("made".into(), "/w/made".into()));
+
+        // Work already in review is a person's to answer, not an agent's to take.
+        let mut reviewed = a_task("T-REVIEWED", TaskStatus::InReview);
+        reviewed.thread_id = Some(maker.clone());
+        store
+            .create_task(&reviewed, &MoveActor::Person)
+            .expect("filed");
+        store
+            .claim_task_handoff(&reviewed, &[], None, &maker, &held(&next, "next"), None)
+            .expect_err("a Task in review was handed on");
+    }
+
+    #[test]
     fn neither_launch_claim_nor_launch_completion_bypasses_a_pending_verdict() {
         let (_dir, store) = store();
         let task = a_task("T-CLAIM", TaskStatus::InReview);
@@ -6777,6 +7410,7 @@ mod tests {
                 "/tmp/agent-task",
                 None,
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect_err("launch completion must not move review to in progress")
             .to_string();
@@ -6802,6 +7436,7 @@ mod tests {
                 "/tmp/t-tier",
                 None,
                 Isolation::Container,
+                &MoveActor::Person,
             )
             .expect("the launch completes");
         assert_eq!(launched.isolation, Isolation::Container);
@@ -8477,7 +9112,9 @@ mod tests {
         // A launch that was let go and claimed again is other work too.
         store.begin_task_gates(&task.id, "three").unwrap();
         assert!(recorded("three"));
-        store.release_task_launch(&task.id, &on, None).unwrap();
+        store
+            .release_task_launch(&task.id, &on, None, None)
+            .unwrap();
         let free = store.task(&task.id).unwrap().unwrap();
         store
             .claim_task_launch(&free, &[], None, &ThreadId::new(), None)
@@ -11810,6 +12447,7 @@ mod tests {
                 "/tmp/t-role-gone",
                 Some(&role.id),
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect("the finish of a running agent was refused");
         assert_eq!(finished.status, TaskStatus::InProgress);
@@ -11835,6 +12473,7 @@ mod tests {
                 "/tmp/t-role-theirs",
                 Some(&theirs.id),
                 Isolation::Worktree,
+                &MoveActor::Person,
             )
             .expect("the finish completes");
         assert_eq!(finished.role_id, None);
@@ -12003,11 +12642,19 @@ mod tests {
         );
         refused_as_later(
             "release_task_launch",
-            store.release_task_launch(&task.id, &thread, None),
+            store.release_task_launch(&task.id, &thread, None, None),
         );
         refused_as_later(
             "finish_task_launch",
-            store.finish_task_launch(&task.id, &thread, "b", "/tmp/w", None, Isolation::Worktree),
+            store.finish_task_launch(
+                &task.id,
+                &thread,
+                "b",
+                "/tmp/w",
+                None,
+                Isolation::Worktree,
+                &MoveActor::Person,
+            ),
         );
         refused_as_later("update_task", store.update_task(&task));
         refused_as_later(
@@ -13313,5 +13960,89 @@ mod route_tests {
             mode, "delete",
             "the CLI's open switched the board's journal"
         );
+    }
+
+    /// Spec 030, R3.2: a claim must outlive a power loss, and nothing else on the connection
+    /// may pay for it. That the disk obeys is SQLite's and the drive's to keep, not seen here.
+    #[test]
+    fn the_claim_leaves_the_board_connection_at_normal_after_it_commits_and_after_it_fails() {
+        let (_dir, store) = store();
+        let at = tervin_core::now();
+        let draft = RoutineDraft {
+            id: None,
+            name: "Nightly".into(),
+            at: "02:00".into(),
+            days: vec![crate::routines::Day::Mon],
+            profile_id: "p".into(),
+            enabled: false,
+        };
+        let made = store
+            .save_routine("/p", &draft, (None, None), at)
+            .expect("saved");
+        let on = RoutineDraft {
+            id: Some(made.id),
+            enabled: true,
+            ..draft
+        };
+        let routine = store
+            .save_routine("/p", &on, (None, None), at)
+            .expect("turned on");
+        let flushes = || {
+            let conn = store.conn.lock();
+            let read = |name: &str| -> i64 {
+                conn.pragma_query_value(None, name, |row| row.get(0))
+                    .expect("a pragma")
+            };
+            (
+                read("synchronous"),
+                read("fullfsync"),
+                read("checkpoint_fullfsync"),
+            )
+        };
+        assert_eq!(flushes(), (1, 0, 1), "NORMAL, and checkpoints flushed");
+        assert!(store
+            .claim_fire(&routine, "2026-11-16", at)
+            .expect("claimed")
+            .is_some());
+        assert_eq!(flushes(), (1, 0, 1));
+        store
+            .conn
+            .lock()
+            .execute_batch("DROP TABLE routine_fire_tasks; DROP TABLE routine_fires;")
+            .expect("dropped");
+        store
+            .claim_fire(&routine, "2026-11-17", at)
+            .expect_err("no table to claim in");
+        assert_eq!(flushes(), (1, 0, 1));
+        assert!(
+            store.conn.lock().is_autocommit(),
+            "a transaction was left open"
+        );
+    }
+
+    /// The order both rest on, which no test can watch a disk for. A switch turned off is
+    /// here too: one a power loss turned on again would launch agents (review finding 6).
+    #[test]
+    fn a_claim_and_a_save_are_made_with_both_flushes_on() {
+        let source = include_str!("store.rs");
+        let of = |from: &str, to: &str| {
+            source
+                .split_once(from)
+                .and_then(|(_, rest)| rest.split_once(to))
+                .unwrap_or_else(|| panic!("no {from}"))
+                .0
+        };
+        for (from, to) in [
+            ("pub fn save_routine(", "pub fn routines("),
+            ("pub fn claim_fire(", "pub fn record_missed("),
+        ] {
+            assert!(of(from, to).contains("flushed(&mut "), "{from}");
+        }
+        let body = of("\nfn flushed<", "\n}\n");
+        let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("no {text}"));
+        assert!(at("\"synchronous\", \"FULL\"") < at("write(conn)"));
+        assert!(at("\"fullfsync\", \"ON\"") < at("write(conn)"));
+        assert!(at("write(conn)") < at("\"fullfsync\", \"OFF\""));
+        assert!(at("write(conn)") < at("\"synchronous\", \"NORMAL\""));
     }
 }

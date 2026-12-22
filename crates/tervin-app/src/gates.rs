@@ -13,7 +13,7 @@
 //! The whole run is on a thread of its own and blocks there: it waits on a person, on a
 //! process and on SQLite, and none of those may hold up the events of the agent beside it.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{hash_map::Entry, HashMap, VecDeque};
 use std::io::Read;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ use rules_engine::{ActionContext, ActionKind, ApprovalRequest, Decision, RulesEn
 use tauri::Emitter;
 use tervin_core::{RunId, ThreadId, Timestamp};
 use tervin_work::{GateResult, Isolation, ProjectGate, Store as Board, Task, TaskGate, TaskId};
+use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::recorder::{audit_row, Recorder};
 use crate::state::{AppState, HeldAnswer, Holds};
@@ -44,6 +45,9 @@ const DRAIN: Duration = Duration::from_secs(2);
 
 /// The Tasks whose checks are running here, and whether to run them again once they end.
 static RUNNING: LazyLock<Mutex<HashMap<TaskId, bool>>> = LazyLock::new(Mutex::default);
+
+/// How often a wait looks again: for a run to end, and at whether a held check is still wanted.
+const LOOK: Duration = Duration::from_millis(200);
 
 /// The process groups of the checks running here.
 static GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
@@ -92,6 +96,12 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
         }
         running.insert(id.clone(), false);
     }
+    claimed(host, id).map(drop)
+}
+
+/// Run the checks of a Task this caller has put in [`RUNNING`], and answer with why they do not
+/// pass, or `None` where every one did.
+fn claimed(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
     let claim = Claim(id);
     let ended = loop {
         let ended = once(host, id);
@@ -109,6 +119,26 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
     };
     (host.changed)();
     ended
+}
+
+/// A run of this caller's own on the work as it is now, and why it does not pass. One already
+/// going here began on what was there before, so it is let end first, and nothing it recorded is
+/// read.
+pub(crate) fn pass_now(host: &Host, id: &TaskId) -> Result<(), String> {
+    loop {
+        if let Entry::Vacant(free) = RUNNING.lock().entry(id.clone()) {
+            free.insert(false);
+            break;
+        }
+        std::thread::sleep(LOOK);
+    }
+    claimed(host, id)?.map_or(Ok(()), Err)
+}
+
+/// Whether what the last run recorded still says every check passed: a check list that was
+/// changed, or work given to the Thread since, forgets it.
+pub(crate) fn still_passed(board: &Board, task: &Task) -> Result<bool, tervin_work::WorkError> {
+    Ok(first_unpassed(board, task)?.is_none())
 }
 
 /// Gives a Task's checks back if the run panics.
@@ -131,16 +161,26 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
             );
         }
     };
+    let host = host(state, {
+        let emit = emit.clone();
+        move || emit(None)
+    });
+    std::thread::spawn(move || {
+        if let Err(problem) = run(&host, &id) {
+            emit(Some(&problem));
+        }
+    });
+}
+
+/// What a run in this window reads and writes, telling a person of a check that needs them.
+pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -> Host {
     let store = state.store.clone();
-    let host = Host {
+    Host {
         board: state.work.clone(),
         recorder: state.recorder.clone(),
         rules: state.rules.clone(),
         holds: state.holds.clone(),
-        changed: Box::new({
-            let emit = emit.clone();
-            move || emit(None)
-        }),
+        changed: Box::new(changed),
         asked: Box::new({
             let (rules, holds) = (state.rules.clone(), state.holds.clone());
             move |request| {
@@ -164,12 +204,7 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
                 );
             }
         }),
-    };
-    std::thread::spawn(move || {
-        if let Err(problem) = run(&host, &id) {
-            emit(Some(&problem));
-        }
-    });
+    }
 }
 
 /// A Thread finished: check the Task it was working on, where there is one and its project
@@ -255,6 +290,22 @@ fn unpassed(board: &Board, thread: &ThreadId) -> Result<Option<String>, tervin_w
     let Some(task) = board.task_on_thread(thread)? else {
         return Ok(None);
     };
+    Ok(first_unpassed(board, &task)?.map(|(gate, what)| {
+        format!(
+            "{what}, so the task cannot be marked complete yet. You can run `{}` to see what it \
+             finds, but only Tervin's own run counts: it runs the checks when this turn \
+             completes, so leave the task open.",
+            gate.command
+        )
+    }))
+}
+
+/// The first of a project's checks that has not passed on a Task's last run, and what is known
+/// of it.
+fn first_unpassed(
+    board: &Board,
+    task: &Task,
+) -> Result<Option<(ProjectGate, String)>, tervin_work::WorkError> {
     // The list first: changing it forgets the results in the same write, so results read after
     // it are never older than it.
     let gates = board.project_gates(&task.project_root)?;
@@ -263,35 +314,34 @@ fn unpassed(board: &Board, thread: &ThreadId) -> Result<Option<String>, tervin_w
         let last = ran.iter().find(|r| {
             r.position == position as i64 && r.name == gate.name && r.command == gate.command
         });
-        let name = &gate.name;
         let what = match last {
-            Some(r) if r.result == GateResult::Pass => return None,
-            Some(r) if r.result == GateResult::Fail => {
-                format!(
-                    "This Task's check \"{name}\" did not pass when Tervin last ran it ({})",
-                    r.said
-                )
-            }
-            Some(r) => format!(
-                "Tervin could not verify this Task's check \"{name}\" ({})",
-                r.said
-            ),
+            Some(r) => unpassed_words(r)?,
             None => format!(
-                "Tervin has no result for this Task's check \"{name}\" on the work as it is now"
+                "Tervin has no result for this Task's check \"{}\" on the work as it is now",
+                gate.name
             ),
         };
-        Some(format!(
-            "{what}, so the task cannot be marked complete yet. You can run `{}` to see what it \
-             finds, but only Tervin's own run counts: it runs the checks when this turn \
-             completes, so leave the task open.",
-            gate.command
-        ))
+        Some((gate, what))
     }))
+}
+
+/// What is known of a check that ran and did not pass.
+fn unpassed_words(ran: &TaskGate) -> Option<String> {
+    let (name, said) = (&ran.name, &ran.said);
+    match ran.result {
+        GateResult::Pass => None,
+        GateResult::Fail => Some(format!(
+            "This Task's check \"{name}\" did not pass when Tervin last ran it ({said})"
+        )),
+        _ => Some(format!(
+            "Tervin could not verify this Task's check \"{name}\" ({said})"
+        )),
+    }
 }
 
 /// Let go in so many words: closing the file would leave it held by any process that is
 /// being started at that moment and has not yet closed its copy.
-struct Lock(std::fs::File);
+pub(crate) struct Lock(std::fs::File);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -299,37 +349,47 @@ impl Drop for Lock {
     }
 }
 
-/// The lock that keeps two Tervin processes from checking one Task at once. The system lets
-/// it go when the process ends, however it ends.
-fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
+/// Who holds a lock beside the board file.
+pub(crate) enum Held {
+    /// This caller, until it lets go. A board in memory is one process's, and has no file.
+    Here(Option<Lock>),
+    Elsewhere,
+}
+
+/// Take the lock called `name` beside the board file, which keeps two Tervin processes off one
+/// thing at once. The system lets it go when the process ends, however it ends.
+pub(crate) fn hold(board: &Board, name: &str) -> std::io::Result<Held> {
     let Some(path) = board.path() else {
-        return Ok(None);
+        return Ok(Held::Here(None));
     };
     let dir = path.with_extension("checks");
-    let open = || {
-        std::fs::create_dir_all(&dir)?;
-        std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join(id.as_str()))
-    };
-    let file = open().map_err(|e| format!("The checks could not be started: {e}"))?;
+    std::fs::create_dir_all(&dir)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(name))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Lock(file))),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err("Another Tervin is running this Task's checks.".to_string())
-        }
-        Err(std::fs::TryLockError::Error(e)) => {
-            Err(format!("The checks could not be started: {e}"))
-        }
+        Ok(()) => Ok(Held::Here(Some(Lock(file)))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Held::Elsewhere),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
 }
 
-fn once(host: &Host, id: &TaskId) -> Result<(), String> {
+/// One Task's checks, for this process alone.
+fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
+    match hold(board, id.as_str()) {
+        Ok(Held::Here(lock)) => Ok(lock),
+        Ok(Held::Elsewhere) => Err("Another Tervin is running this Task's checks.".to_string()),
+        Err(e) => Err(format!("The checks could not be started: {e}")),
+    }
+}
+
+/// One run, and why it did not pass, from what this run saw and nothing another recorded.
+fn once(host: &Host, id: &TaskId) -> Result<Option<String>, String> {
     let said = |e: tervin_work::WorkError| e.to_string();
     let Some(task) = host.board.task(id).map_err(said)? else {
-        return Ok(());
+        return Ok(None);
     };
     let (Some(worktree), Some(thread)) = (&task.worktree, &task.thread_id) else {
         return Err(format!("{} has no work to check yet.", task.key));
@@ -346,7 +406,7 @@ fn once(host: &Host, id: &TaskId) -> Result<(), String> {
         let Some((result, said_word, output)) =
             check(host, &task, thread, Path::new(worktree), &gate)
         else {
-            break;
+            return Ok(Some("Its work was given back while its checks ran".into()));
         };
         let outcome = TaskGate {
             position: position as i64,
@@ -362,11 +422,14 @@ fn once(host: &Host, id: &TaskId) -> Result<(), String> {
             .record_task_gate(id, &run, &outcome)
             .map_err(said)?;
         (host.changed)();
-        if !recorded || result != GateResult::Pass {
-            break;
+        if !recorded {
+            return Ok(Some("Its checks were changed while they ran".into()));
+        }
+        if let Some(what) = unpassed_words(&outcome) {
+            return Ok(Some(what));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Whether a Task is still in progress or in review with the Thread whose work this is.
@@ -488,7 +551,7 @@ fn allowed(
     };
     let requested = audit_row(Some(thread), &ctx.actor, &gate.command, "requested", None);
     host.recorder.queue(move |rows| rows.audit(requested));
-    let mut answer = None;
+    let mut answer: Option<tokio::sync::oneshot::Receiver<HeldAnswer>> = None;
     // Before anything can answer it, or an answer could arrive to nobody.
     let held = |request: &mut ApprovalRequest| {
         answer = Some(host.holds.hold(request.id.clone(), None));
@@ -535,7 +598,27 @@ fn allowed(
         Decision::RequireApproval { request } => {
             (host.asked)(&request);
             (host.changed)();
-            match answer.and_then(|answer| answer.blocking_recv().ok()) {
+            let heard = answer.and_then(|mut answer| loop {
+                match answer.try_recv() {
+                    Ok(answer) => break Some(answer),
+                    Err(TryRecvError::Closed) => break None,
+                    Err(TryRecvError::Empty) => {}
+                }
+                // Nobody is asked about a Task that was sent back or rejected meanwhile. An
+                // answer that came first is in the receiver, and is read above.
+                if !still_on(host, &task.id, thread) && host.holds.stop_waiting(&request.id) {
+                    host.rules.withdraw(&request.id);
+                    crate::state::withdraw_banner(
+                        &host.recorder,
+                        &request.id,
+                        crate::macos::notify::withdraw,
+                    );
+                    (host.changed)();
+                    break None;
+                }
+                std::thread::sleep(LOOK);
+            });
+            match heard {
                 Some(HeldAnswer::Approved) => Ok(()),
                 // Not "a person": a tool on the control socket may answer too.
                 Some(HeldAnswer::Denied { reason }) => {

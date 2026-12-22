@@ -368,7 +368,7 @@ export function useThreads() {
       // A card read back from the database has no events until it is opened.
       // `openStoredThread` fetches them and derives the state from the stream, which is
       // the true one where the stored column is only what was last written to it.
-      if (thread.storedOnly) void s.openStoredThread(thread.id);
+      if (thread.storedOnly) void s.openStoredThread(thread.id).catch((error) => s.pushNotice(describeError(error)));
       else s.setActiveThread(thread.id);
       // Middle click selects without moving the reader, which is what "in the background"
       // means for a column that stands beside the well rather than in front of it.
@@ -476,8 +476,9 @@ export function useThreads() {
                 onSelect: () =>
                   void api
                     .threadResume(thread.id)
-                    .then(() => {
+                    .then((resumed) => {
                       s.pushNotice(t("threads.resume.done", { title: thread.title }));
+                      for (const notice of resumed.attachment_notices) s.pushNotice(notice);
                       // Its history before the restart, under what it does now.
                       void s.loadThreadEvents(thread.id).catch(() => {});
                     })

@@ -228,6 +228,17 @@ decided question is not answered twice: changing an answer is writing the questi
 words. The Specs row, the Board card and the finding that stops an approval count open questions by
 one rule, `work::is_open`, and a launch prompt lists the decisions on its Task and its Spec.
 
+**A spec-kit answer is open until it is in the file** (spec 032 US2, decided 2026-12-22). A Resolve on
+a `[NEEDS CLARIFICATION: ...]` marker writes the row and no file, and nothing counts it: whether the
+question is open is read from `spec.md` alone, so the Specs row, the card of a Task imported from the
+feature and its launch, which is refused while one is open, go on saying it is. Save
+(`clarifications_write`) adds the bullets under `## Clarifications` in `/speckit-clarify`'s own form and
+changes no other byte. It refuses a file that is not the one shown, and parses what it is about to
+write first: an answer that would not read back as this question's answer is not written. Which answers
+are unsaved is asked of the file too, so a bullet taken out by `git checkout` is open and can be saved
+again, and the row's own mark of when it was written decides nothing. An Orbit run and a partner's
+implementation run on such a Task are refused as its launch is.
+
 `Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
 offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
 that is not offered carries the probe's own sentence, rather than the tier being left out of the
@@ -257,6 +268,20 @@ sentence is drawn and chooses nothing, and whether a host held a tool set is the
 to say. `ToolKind` is in `tervin-core` rather than beside it, because each adapter in
 `agent-runtime` keeps the table of its own tool names per kind, and `agent-runtime` cannot
 see this crate.
+
+`routines.rs` is spec 030's routines: at a local time on the days a person chose, launch the Tasks
+that are ready for an agent. The module holds the pure parts, what a schedule may say and which
+moments are due or missed, from an instant handed in. `tervin-app/src/routines.rs` looks at the
+schedules every half minute while Tervin is open and launches through `work::prepare_launch` and
+`work::launch_prepared`, the pair the Launch dialog and `tervin ctl launch-task` use, as
+`Actor::Trigger`. **A fire gets no more than a press would**: it names no Role and no tier, so each
+Task keeps its own, and it refuses what nobody is there to judge: a runtime that does not declare
+`native_permission_bridge` `Supported`, a program with no absolute path (the launch changes
+directory first), a Task whose tier is a container, and a Task no person made ready. It answers no
+request, and a source scan in the module holds that. The switch is read in the claim, before each
+Task and again just before the agent starts (`work::routine_may_start`, with the open project and
+the Task's status), and a save that turns one on may change nothing else about it. Nothing that parses `.tervin/` knows a routine exists,
+so a clone brings none.
 
 `board_rules.rs` is spec 012's board rules, and the rows are 012's own `board_rules` table:
 when a Task moves into one status, move it to another. A rule has one effect, a move, and only
@@ -291,8 +316,8 @@ anything else is one raw row with the reason, never a finding guessed out of it,
 finding anywhere in the output makes the whole output raw rather than drawing the ones before it.
 The reviewer's `severity` is its own word and is never mapped onto another scale, and `state`,
 `verified_by` and `at` are never read from a reviewer at all, because they are Tervin's record of
-what a person or a check did. Nothing stores a finding yet: the `findings` table spec 043 plans is
-a board schema step that has not been taken, so the module has no store and no command.
+what a person or a check did. The module has no store and no command: `store/findings.rs` keeps what
+it read, and `reviewers.rs` in `tervin-app` holds the commands.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
@@ -411,9 +436,26 @@ runs only an entry whose argv equals what the file says, with the change set the
 its standard input, in the project or a Thread's checkout, with an empty environment but `HOME` and
 launchd's `PATH`. It keeps 1 MiB of output plus a one-byte probe and the last 4 KiB of errors, has no
 timeout, and reads findings through `tervin_work::findings` only from a run that exited 0 and was
-handed the whole input. Stop answers `true` only when it is what ended the run. Nothing is stored:
-runs and findings are the window's for the visit, and a finding is a candidate until the person
-verifies it. Tervin's own process opens no connection here; the reviewer may.
+handed the whole input. Stop answers `true` only when it is what ended the run. The
+findings are kept in the board's `findings` table on the one unfinished Task Review drew the change
+set under, where it still holds it as the reviewer starts,
+each a candidate until the person verifies or drops it; where no Task holds it they are the window's
+for the visit, and the answer says so. The run is not stored. `finding_list` and `finding_judge`
+reach only that Task's rows. Tervin's own process opens no connection here; the reviewer may.
+
+`tervin-app/src/lane_findings.rs` (spec 026 US3) verifies a kept finding from a Block and from
+nothing else: one that started after the finding was kept, in the Task's checkout, whose command
+is the finding's one-line failing case and which exited non-zero, 126 and 127 aside. It runs
+nothing, exit 0 changes nothing, and a partner's failing case is prose, so it is never matched.
+
+The same module starts the one check, Run Ponytail in Review: a Claude Code Thread in the checkout
+the Task holds, without Claude Code's edit, shell and subagent tools, sent the lead and the change
+set the sheet showed. `check_sheet` answers why it cannot run and `check_run` starts it, one per
+Task, under the verdict lock, only where git says the path is still the Task's checkout on its
+branch and the profile is the one that was shown. A verdict that releases the Task stops it. The
+Thread carries no launch record, so it is not resumed with its tools. When it ends, its last
+message goes through `tervin_work::findings`, each finding is kept a candidate under `ponytail`,
+`check://ended` says what became of it, and its session and registration go.
 
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
@@ -423,15 +465,35 @@ observed. `orbit_doctor` reads the version and checks. `orbit_preview` shows the
 command and what the project's `.orbit/config.yaml` lets Orbit run and send. `orbit_launch`
 checks the command and the file's SHA-256 again. Only a person's press through Tervin Rules
 starts `orbit_init`, `orbit_launch`, `orbit_resume` or `orbit_verify`. A FAIL or INCOMPLETE from
-Verify needs a reason on Approve, recorded in the verdict note.
+Verify needs a reason on Approve, recorded in the verdict note. The reason is sent with the tree of
+the verify it was written over, and the host refuses it for any other. Merge takes the reason the
+Approve recorded while Orbit's last verify names the same tree, and asks again for another; the
+reason has to be in the run's record as well as in the note, which a person can write anything in.
+A verify that named no tree is matched to nothing.
 
 `orbit_runs` reads this project's records from `orbit/<run_id>.json` under Tervin's data
 directory. `orbit_refresh` asks Orbit for questions and status. `orbit_report` matches criteria
-by their exact text and leaves a person's ticks alone. Without a branch, Review compares the
-two full commit ids in the report. Each run or resume child gets one sealed Ledger row on
+by their exact text and leaves a person's ticks alone. Without a branch, Review draws
+the diff of the two full commit ids Approve would merge, in place of the checkout's own changes,
+and holds Approve until that very range is on screen. `orbit::cut` says what Approve and merge
+would do with the second (T031): the branch `task/<key>`, with the run's id added where that name is taken, and the
+branch it is merged into. The press sends all of that back and the host refuses anything else
+(`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
+where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
+own ref keeps the candidate. Whose work is in Review is read from the board's moves: it is the last
+run's unless somebody else took the Task up again after that run's child began. A worktree an
+earlier attempt left is then neither merged nor removed. Approve is refused with the reason
+(`orbit_candidate_unmerged`) when no report was read or the run's record cannot be, when Git does
+not hold the candidate, when its base is not where it meets the current branch (a squash would
+bring commits Review did not show), when both branch names are taken, or when Orbit delivered a
+branch of its own; and `orbit_verify_refuses` asks for another verify when the failing one is of
+another tree than the candidate's. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
-the seal and can grow on Resume. At startup a child whose end the window missed gets an
+the seal and can grow on Resume. The report Review last read is kept, as printed, in the run's
+record; when the newest verdict on work Orbit did is Send back, the Task's next launch prompt
+carries it under "Reported by orbit", through `ContextBundle::from_orbit` in `agent-runtime`, and
+Resume drops it with the candidate it described. At startup a child whose end the window missed gets an
 `Unobserved` row and a status read, so the card follows Orbit's answer.
 
 `tervin-app/src/scf.rs` (spec 042) reads Swarm Code Factory from outside, as `orbit.rs` reads
@@ -460,14 +522,39 @@ name. A clean scan, a missing config or a missing plugin leaves the decision
 to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
-`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
-`stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
-the child, never removes a partner's worktree or branch, and runs nothing until a person presses the
-sheet's Confirm, whose exact command goes to Tervin Rules as the person's own line. The child gets one
-sealed Ledger row on exit with the command as intent and the exit as observed. What the partner said
-is read from its state directory, checked against the stack's two schemas, and drawn as the partner's
-own report beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the
-stack's version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
+`tervin-app/src/circuit_breaker.rs` (spec 022) asks circuit-breaker, a separate program that keeps a
+debugging session in `.claude/circuit-breaker/state.json`, whether the session's phase permits a call,
+before publish-guard and the rules. **A deny wins on both sides and neither side can loosen the other**:
+`cb check` exiting 2 refuses with no sheet, and exiting 0 approves nothing. Only that exit is
+circuit-breaker's refusal, and its audit row's actor and authority say so. Every other end (another exit,
+two seconds passing, `cb` not on PATH, a `cb` that is another program) is refused in Tervin's own name,
+because circuit-breaker decided nothing. With no session file at or above the call's directory, or the
+one the Thread was started in, no process starts. The second directory is there because an agent can
+`cd` out of the project, and must not leave its session behind; it is known from before the agent starts
+(`AppState::started_in`). A host's own names for a shell or a file
+write are turned into `Bash` and `Edit` from the `ActionKind` the arbiter picked, because `cb` lets a
+name it has not heard of through. `cb` is asked when the call arrives, so a call held for a person is
+answered under the phase it was asked in. It holds only what reaches the arbiter: `codex exec` never
+asks. The session is read through `cb` and never parsed as its file.
+
+The same module reads the session for the window: `read` for Review's Circuit breaker section and `phases`
+for the clause on a running Agent's row, which starts `cb` only where the session file's size or time
+moved. What the session records is its agent's word. A gate or an experiment says "observed in Block"
+only where an agent's Block in that checkout has the same command and the same end and started in the
+phase the record was made in; anything less stays "reported by the agent". `tell` is the one route to
+`cb acknowledge`, `cb interrupt` and `cb end`, which `cb` refuses to an agent: its command answers a
+press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
+verb and no MCP tool.
+
+`tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's
+own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
+it, unchanged, writes no stack variable of its own for the child, never removes a partner's
+worktree or branch, and runs nothing until a person presses the sheet's Confirm, whose exact
+command goes to Tervin Rules as the person's own line. The child gets one sealed Ledger row on
+exit with the command as intent and the exit as observed. What the partner said is read from its
+state directory, checked against the stack's two schemas, and drawn as the partner's own report
+beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the stack's
+version, `stack-graph status`, `stack-doctor` only when a person asks, and whether rtk and
 graphify are on PATH.
 
 `tervin-app/src/warden.rs` (spec 019) is what Tervin knows of Warden, the owner's QA platform,
@@ -500,6 +587,13 @@ The refusal points to the verdict bar. `request_gate` remains insert-only and `a
 remains answered-once. The Pr answer is `approve`; `approved` belongs to Spec and Plan gates.
 Legacy cards with no gate remain reviewable. Send back and Reject require a nonblank note
 both at the host and in the controls.
+
+One process runs a Task's agent at a time, and the others are told so (#786). `work::hold_task`
+takes an `flock` on `<board file>.task-locks/<task id>`. A launch and a resume keep it for as long
+as the Thread is registered; a delete, a verdict, the end of a merged pull request, an arena's
+reservation and whatever may remove a checkout take it while they run, and answer `agent_elsewhere` when another Tervin has it. The kernel ends the hold
+with its process, so a crash blocks nobody and no pid is compared. Holds are counted within a
+process, which never refuses itself. An agent that outlives a killed Tervin is not seen by this.
 
 The host serializes verdicts with Stop Thread and archive. `Store::decide_verdict` rereads the
 reviewed Task under an immediate transaction, checks the exact open gate, writes the Person
@@ -634,7 +728,9 @@ host name, user and port each time. They are read by `Store::remote_run` and wri
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
-`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+`Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
+`routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -810,8 +906,18 @@ again.
   `pty_attach` deliberately builds its pane with no thread id. What survives is its row: the launch
   record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
   it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
-  mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
-  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`).
+  mode, Role and token limit it ran with; it sends no prompt, and refuses with a sentence where any of
+  those cannot be established (`crates/tervin-app/tests/thread_resume.rs`). `thread_start` with a
+  `resume_id` continues a session as a new Thread, and holds it the same way: `stored_session` finds
+  the Thread that ran it, by any session id its runtime reported, and the new one keeps the mode,
+  Role and token limit on that Thread's record or is refused; so does `thread_resume` where another
+  Thread's record puts the session under a Role. A Thread launched for no Task had no hold and gets
+  none, and a session seen only in a pane, or in no record, is continued as asked (#718). An ACP
+  agent launched with no mode named is held to the one it reported when its session opened, kept
+  apart from a mode anyone asked for: a session it loads in another is put back in it before
+  anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
+  changes neither. Where neither is on record, as for a session stored before Tervin kept the
+  reported one, the session goes on and a notice says its mode was not checked (#782).
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
@@ -834,7 +940,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 17 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 21 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1076,7 +1182,9 @@ not met by this machine's project rules, #659) and `tervin ctl try-command` (as 
 under) answer through it, so an agent is told what the person is.
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
-(`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). Each of its rules carries
+(`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). The `.tervin/` panel lists
+it with its rule count or its problem (`project_rules::listed`, which puts nothing in force), apart from
+the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
 cut from it; an action that cannot be placed meets its denies and asks and
@@ -1121,6 +1229,11 @@ variable that names a program, and a line whose text names a way into a terminal
 gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not read, configuration files
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
 `c1a352a` still holds every line.
+
+An agent's file write under `.claude/circuit-breaker/` always waits for a person, once each time: no
+allow rule and no grant answers for it, because that file is the session the agent is held to (spec 022
+FR-007). A deny rule still refuses it. A command that writes there is circuit-breaker's to refuse, or
+the classifier's to rate.
 
 `rules-engine/src/reads.rs` answers one narrower question, for a Role's permission level: whether a
 command line only reads. It is a list of commands and nothing else, so a line it does not recognise
@@ -1340,8 +1453,15 @@ that asks nothing.
 `agent-runtime/src/registry.rs`, which is the `RuntimeRegistry` of adapters this build runs. An
 index entry is somebody else's description of an agent nobody here has run, so it parses into a
 value and nothing more: a missing field is empty rather than a failed index, and a distribution kind
-this build does not know is kept whole rather than dropped from the list. Fetching the index is an
-outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
+this build does not know is kept whole rather than dropped from the list. So is a known kind whose
+command could not be restated as published, because a form filled from what was left would run
+something else.
+
+`read_index` is the one request, and `acp_registry_read` its one caller: a fixed address, no proxy,
+redirect or retry, ten seconds and 4 MiB, sent on the press of the button that names the host and
+written nowhere. Choosing an entry fills the Add form at most, and only where the form can hold the
+whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
+the runner's version as the runner's and no gate until something has seen the agent.
 
 ### A route names the rule that picked it, and picks only among the person's profiles
 
@@ -1435,6 +1555,70 @@ Settings records is to what was on screen. Build image types a `docker build` li
 presses nothing; the line labels the image with that digest, and the image row says "labelled"
 where the label read back equals the digest consented to, never "built from".
 
+### An arena is several launches and one ordinary Task
+
+`tervin-app/src/work/arena.rs` gives one Task to two, three or four agents at once (spec 031). Each
+lane goes through the launch every Task gets, in a worktree on `task/<key>-<letter>`, and the
+verdict is the one every Task gets. What an arena adds is what happens between those two.
+
+**A lane carries its own claim.** `tasks.thread_id` names one Thread, so while nobody has picked it
+names none, and each `arena_lanes` row holds a Thread, a branch, a worktree and a port instead.
+`Store::reserve_arena` claims every lane in the transaction that compares the Task with its
+preview, so a refusal claims none. `Store::pick_arena_lane` copies the picked lane's four columns
+onto the Task, and from there it is an ordinary Task under review. That is why `give_verdict`, the
+squash and the approved cleanup take no arena argument.
+
+**One fetch, one base, one prompt.** The base is fetched and checked once for all lanes, and every
+lane is sent the same bytes. Two lines of the ordinary prompt would differ, the branch and the
+port, so an arena's prompt says where each agent finds its own. A preview whose lanes would be sent
+different prompts is refused: work done from two prompts is not a comparison.
+
+**The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
+losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
+unwritten verdict removes nothing. Removal is git's own and never forced: uncommitted work keeps
+its worktree and the lane says so, and every branch that ran is kept. A lane whose agent this
+window did not see stop keeps its worktree too, until the Task is archived.
+
+**`AppState::verdicts` is the one lock.** `arena_launch` holds it for each lane's start and
+registration, and a verdict holds it throughout, so a verdict finds every started lane registered
+and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
+window holds first, and refuses when a stop cannot be confirmed.
+
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+
+### An approval waits as a row, and is not a verdict until it lands
+
+`tervin-app/src/work/merge_queue.rs` merges approved Tasks one at a time (spec 013 US2). Approve and
+merge squashes at once where nothing is ahead of the Task and its branch already holds the target's
+newest commit. Any other approval is a row of `merge_queue`, with the commit and the target branch
+it was given for. **No verdict is recorded and the Pr gate stays open until the merge lands**, so
+nothing that moves a card can finish a queued Task, a Task with no gate is refused a move by its row,
+and a Send back or a Reject takes the row out in that verdict's own transaction.
+
+**What lands is the commit that was checked.** A step takes the first row, rebases its branch onto the
+target in the Task's own worktree, and makes it one commit there (`GitService::squash_branch`, the
+person's hooks included). The project's checks run on that commit (`gates.rs`, under Rules as any run
+of them), in a run of the step's own whose results it reads and nobody else's. Then the target is
+moved to it by a fast-forward or not at all, only while the worktree is clean at that commit, the
+target is where it was, the row is still that step's, and a pull request, Orbit, Unknot and a resumed
+Thread have each been asked again. A step that does not land puts the branch's own commits back.
+
+The checks run without `AppState::verdicts`, so a person can answer meanwhile, and a Send back or a
+Reject withdraws a check that waits for a person. One file lock per repository, keyed on the git
+directory its worktrees share and let go by the system when a process ends, keeps two steps, or a
+step and an Approve, from merging at once.
+
+The row holds the one commit before the checks start, so a merge has landed where the target holds
+that commit and by no other sign. A step asks that first: a process that ended, or a board that could
+not be written, between git's move and the board's leaves a row the next step only records, and no
+verdict on that Task is taken until it has. A conflict is left in the worktree for Review's Conflicts
+section, and what a person makes of it is what Merge next merges, up to the number of commits the
+rebase was replaying; more than that is work nobody approved. A process that ends between the rebase
+and the note of it asks for the approval again. An approval of a stopped, up to date branch merges it
+without the checks: that is a person's own answer, and Review says so beside it.
+
+`crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -1454,7 +1638,7 @@ archiving it does not, because the card can return and must not share its record
 with another card. Exhaustion is a typed refusal rather than a collision.
 
 `Store::allocate_task_port` in `tervin-work` reads the port column directly across every
-project and archived Task, inside the same immediate transaction that writes the allocation.
+project, archived Task and arena lane, inside the same immediate transaction that writes the allocation.
 The board's default filter would hide archived owners. The transaction also serializes
 separate connections to the same database; a mutex on one Store would cover only that
 instance. Only the port and its edit timestamp are written, so this path cannot restore a
@@ -1626,7 +1810,7 @@ verdict's cleanup, archive and a failed Task launch all reach it, and
 `no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine` fails on a
 `remove_worktree` call anywhere else in `tervin-app/src`. A refusal from git keeps the checkout.
 
-### A checkpoint is taken before each prompt, and kept where the project never sees it (spec 017)
+### A checkpoint is taken before each prompt and after each command, and kept where the project never sees it (spec 017)
 
 Before a prompt reaches an agent working in a worktree of its own (`thread_send`, a launch with
 a first prompt, a Task's launch, a handoff packet, a Send back note), `tervin-app/src/checkpoints.rs` records the worktree's files
@@ -1634,9 +1818,10 @@ through `git-service/src/checkpoint.rs`, so the person can put them back as they
 turn. The store is a bare repository at `<data_dir>/checkpoints/<thread>.git`, one per Thread,
 with no alternates: three rounds of review in 2026-11 found that refs, objects or an index written
 into the project reach a mirror push, a configured hook or filter, or a branch through a symbolic
-ref, so nothing is. The only `git` run in the project is a contained `ls-files`, which decides
-what a checkpoint holds: every file git tracks or lists as untracked there, ignored files
-excepted. The store's own `git` reads no global or system configuration or attributes file and
+ref, so nothing is. The only `git` run in the project is contained and reads: `ls-files`, which decides
+what a checkpoint holds (every file git tracks or lists as untracked there, ignored files
+excepted, and the same of each submodule, asked of its own git), and `rev-parse` for the tree of
+`HEAD`. A repository only cloned inside the worktree is left alone. The store's own `git` reads no global or system configuration or attributes file and
 takes its attributes from the empty tree, so no filter, hook or line-ending rule runs or changes a
 byte. The checkpoints directory is owner-only, and a store holding anything `git init --bare` did
 not write (a `commondir`, alternates, an attributes file, a hook, another configuration key) is
@@ -1647,13 +1832,37 @@ the project's own directory, and while an agent process runs for the Thread or s
 mid-turn: Claude takes a prompt mid-answer and reports no turn, so a running process is the
 test. A per-Thread gate is held from a prompt's checkpoint until the prompt is with the agent, and
 by a restore from that test until its last write. The restore first takes a checkpoint of the
-worktree as it is, refuses when a path it would write is an ignored file (one no checkpoint
-holds), then `git read-tree -m -u` moves the files from that checkpoint to the chosen one: git
-writes only inside the worktree and never through a link, refuses before writing when a file
-changed after that checkpoint, and leaves commits alone. So the person's own uncommitted work
+worktree as it is, leaves a submodule alone when the chosen checkpoint did not look at it (a
+checkpoint's message names the ones it holds, because an empty one leaves no file to show it),
+refuses when a file no checkpoint holds, or a repository of its own, is where it would write, then
+`git checkout --no-overwrite-ignore` on the store's own `HEAD` moves the files from that checkpoint to
+the chosen one. Not `read-tree -m -u`, which overwrites an ignored file saved since that question was
+asked. git writes only inside the worktree and never through a link, refuses before writing when a file
+changed after that checkpoint, and leaves commits alone; it exits 0 having failed to write a file, so
+what is there afterwards is read back. So the person's own uncommitted work
 there is the checkpoint the restore answers with, also when it fails partway, and restoring it is
-the undo. A checkpoint that could not be taken is said beside the prompt, which still goes. The
-store goes with the worktree, in `remove_thread_worktree`, and a kept worktree keeps it.
+the undo. A checkpoint that could not be taken is said beside the prompt, which still goes, or as a
+notice (`checkpoint://refused`) where the prompt came from a Task's launch, a handoff or a Send
+back. The store goes with the worktree, in `remove_thread_worktree`, which tells every window
+(`checkpoint://forgotten`), and a kept worktree keeps it.
+
+**After a command** that finishes in such a worktree, an agent's or a person's in a pane opened
+there, `checkpoints::after_block` queues one more, after `block://finished` and on its own thread.
+One worker per Thread waits for the gate and takes one checkpoint for every command that finished
+meanwhile. A command keeps the count of restores (`checkpoints::restores`) from the moment it ended, so
+one that ended before a restore wrote is told it has no checkpoint, whenever it was queued. A store is
+deleted, and none is made, only for a Thread whose worktree Tervin removed: a directory that is missing
+may be one that was moved. What names the command's checkpoint is a ref in the same store,
+`refs/tervin/blocks/<new|same>/<clean|dirty>/<block>`, written in one transaction with the checkpoint, so no database holds it. `clean` is written only when
+the checkpoint's tree is `HEAD`'s own id; anything else says nothing. The window hears
+`block://checkpoint` and draws a chip on the command's card, and History's Runs lists a Thread's
+through `checkpoint_blocks`. **It is the worktree just after the command, never what the command
+changed**: an edit made in the same moment is in it, and every sentence is worded for that. No chip
+is drawn while a command runs, because nothing exists to name yet and the checkpoint can still be refused.
+
+**A store stops growing at 2 GiB** (`git_service::STORE_BYTES`). The size of what a checkpoint would add is
+counted before any file is stored, and one that would pass it is refused with the largest file's name.
+The checkpoint a restore takes first is exempt: refusing that one would refuse the restore, or lose the files.
 
 ### Review's git sections, and which checkouts they touch (spec 013)
 
@@ -2154,7 +2363,7 @@ path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/
 makes the same claim and the same test scans it: it parses a `spec.md` (the H1, the bold header
 lines, stories with their Independent Test, `FR-###` and `SC-###` lines, every `[NEEDS
 CLARIFICATION: ...]` marker as one question, resolved only by a `## Clarifications` bullet whose
-question quotes it) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
+question quotes it and quotes no longer marker it is part of) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
 the `(depends on ...)` and Convergence tails), and returns values. It opens nothing, so discovery,
 the link checks and the size bound stay with the caller that composes the path, as they do for
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
@@ -2163,7 +2372,8 @@ is counted there too rather than imported twice. A feature is keyed by its direc
 its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
 it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
 directory below the project by descriptor with no link followed. A feature has no board row, and
-every command that writes a Spec refuses that id.
+every command that writes a `.tervin/specs` Spec refuses that id. Two commands write under `specs/`,
+each on a person's press: `speckit_save_ticks`, below, and `clarifications_write`.
 
 A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
 and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
@@ -2205,6 +2415,12 @@ what it showed or nothing: the host reads GitHub again, writing nothing from tha
 draft that differs. Each `gh issue create` passes Rules as the person's own command while the same
 project is open, is their Run, and is recorded only where `gh` answers with an address on the
 repository shown. A label the repository lacks is left off and named, rather than created.
+
+Launchpad (spec 013 US5) is the other way round and the same `gh`: `Issues::launchpad` lists what is
+open on the one repository `origin` names, up to 50 issues and 50 pull requests, and
+`Issues::take` reads one issue of the repository that was listed and files it as a Task whose body says
+whose words they are, recorded on `task_issues`. It changes nothing on GitHub, and a launch's prompt
+does not carry the body. An issue a Task already holds is refused, naming the Task.
 
 **A project's checks run on a Task's work when its Thread completes**, in
 `tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
@@ -2529,6 +2745,16 @@ Codex still handshake. A modern request at another version is refused with both 
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
 
+**The host's yes is not the person's.** A modern client that declares form elicitation is answered
+`input_required` before a note is proposed, and its retry carries the answer beside a
+`requestState`. The state is attacker-controlled by the revision's own rule, so it is sealed with an
+HMAC key only this process holds, binds the note's text and the project, and lapses in five minutes; an
+answered one is remembered for the life of the process and refused if it returns, because the seal
+alone does not make it single-use. A modern request that carries a forged state, or a good one with
+no answer where no form can be shown again, is refused rather than sent down the path that asks
+nothing. No approval rests on the answer: a confirmed note is still `proposed`, and the Ledger names
+the client, never a person.
+
 ### A note is a person's decision
 
 `tervin-app/src/knowledge.rs` is spec 014's host half. An agent proposes a note about a project
@@ -2731,7 +2957,7 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are eleven
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are fifteen
 moments and `ledger.rs`'s header names each: a Block closing (a pane's, or an agent session's through
 `record_agent_block`, #303: an ACP terminal Tervin started, or a call the host named, paired with its own
 result and with the decision made for it by the host's call id, which the arbiter writes on the call's
@@ -2740,9 +2966,10 @@ answering (as `external tool "mcp"`, whoever the client was), a Board launch's c
 as described above, a pull request being opened or merged from Review, a project's check
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
-agent (spec 028), a connector test a person pressed (spec 015), and the end of an Orbit run or
-resume child (spec 018). A refused, failed,
-possibly sent or only queued handoff has no row.
+agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
+resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), a circuit-breaker
+command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
+ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
@@ -3100,6 +3327,39 @@ decaying average over up to a minute of real time, which is the argument for `MA
 machine, and one a second would be a readout spending 2.7% of a core to move the number it reports.
 The readout is drawn in the focused pane's header, under its switch in Settings, Readouts, since the
 status bar went in spec 048 phase 3.
+
+## review-voice is a program Tervin runs, not code it loads
+
+`tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
+as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
+directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
+`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
+path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
+the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
+created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and
+nothing runs. A file removed between that look and review-voice's own open would be made again by it.
+
+Three rules hold the process. A child is spawned and registered under one lock, which `stop_all` takes
+and closes on the way out, so none starts after the sweep. The bound stops the group and then the leader
+by pid, read with `waitid(WNOWAIT)` so a reaped pid is never signalled, and a child SIGKILL does not end
+is left to a thread that waits. And a press is bounded as a whole, its file lookups included, so a dead
+network mount costs a thread and not the press; what the command did is then said to be unknown, and
+a lookup that comes back after its press ended starts nothing.
+
+`tervin-app/src/review_voice_run.rs` is the one verb that sends anything. `review_voice_prepare` builds
+the sheet and `review_voice_run` runs that sheet once. review-voice reads `HEAD` more than once and an
+agent may be committing to the checkout, so it is run in a repository of Tervin's own that borrows the
+checkout's objects and has `HEAD` at the one commit; the diff on the sheet is `diff.patch` as
+review-voice itself wrote it there. That repository has no configuration, so no `textconv`, filter or
+hook runs, and a partial clone is refused because reading it would fetch. A review is stopped at 45
+minutes, by the person, or when Tervin quits, and a small shell in its process group ends it once
+Tervin is no longer its parent. Git calls and agents review-voice starts in process groups of their own
+are its to end. The programs and the store named on the sheet are compared again before the run. Each
+review is a Ledger Run, held in a marker with its owner's pid until the row is written, so another
+Tervin on the same database leaves it alone.
+
+An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a
+version that was superseded. `policy rollback` is not offered: its scope cannot name a row exactly.
 
 ## A version has three answers, and two of them are not a number
 
@@ -3681,13 +3941,12 @@ reveal and the inspector toggle to the right end of the Terminal's tab band.
 
 **What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
 `ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
-surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads only the folders
-and files `ui/src/design/redrawn.ts` lists, because a utility emitted for a word in a file that
-still writes an old class name would restyle that element. The two themes are
-`ui/src/design/theme.css`, the only redrawn file that writes a colour, and `applyTheme` in
-`store.ts` puts `dark` and `terminal-dark` on the root. `ui/src/design/tervin/app.css` styles the
-class names `App.tsx`, `TerminalPane.tsx` and `ui/src/terminal/` still write, in a cascade layer
-between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
+surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads the folders
+and files `ui/src/design/redrawn.ts` lists, which is all of `ui/src`: a class only an unread file
+uses is never emitted, and nothing says so. The two themes are `ui/src/design/theme.css`, the only
+file that writes a colour of the interface's, and `applyTheme` in `store.ts` puts `dark` and
+`terminal-dark` on the root. `ui/src/design/tervin/app.css` holds the page's element rules, in a
+cascade layer between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
 `docs/DESIGN.md` the tokens and the rules.
 
 **A surface is fetched when it is opened, and two are not.** The switch is
@@ -3932,9 +4191,25 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
   grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
   `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
-- **Not built yet:** the redraw from stored bytes over a paged raw-output command (spec 049,
-  T011 to T013, under review). Until it lands a card is the screen's rows, and a Block whose head
-  the scrollback had trimmed says so instead of drawing it whole.
+- **The body is then the store's.** Once a card's record says the command finished, the last page
+  of its stored bytes takes the snapshot's place, parsed by a `Terminal` that is never opened
+  (`outputparse.ts`). `block_output_page` cuts pages from the end, because a fold shows the last
+  lines: at most 2,000 lines or 1 MiB, raw bytes over IPC, with the byte the page starts at, the
+  count of lines above it and the colour in effect there. That prefix is written from parsed
+  numbers and never copied out of the output, so it can style a page and do nothing else. The
+  pages above load as an opened card is scrolled to them, and go when it is folded or left far
+  behind. Output over 8 MiB is read only when somebody opens it, and its fold names the size.
+- **The screen's rows stay where the store would draw less.** A page is parsed on its own, so the
+  host judges the whole output before it cuts any: `OutputScan` lists the sequences known to stay
+  on their own line (colour, erasing in a line, moving along one, a short OSC) and answers
+  `pane_only` for output holding anything else, or a line longer than a page. A cursor-up lands by
+  the pane's height and the row the command began on, which nobody stored. A Block cut at the capture limit has lost the lines the screen still
+  has; and a page that will not read is said on the card. A page is an error, and not a shorter
+  answer, when the spill file is gone or holds less than the command wrote.
+- **⌘F reads what is not loaded.** The text of a long command is read by the page while the
+  find bar is open, drawn as a card draws it and kept as text, for its last 10,000 lines, and
+  stepping to a match loads the pages to it.
+  The bar says "1 long command searched in part" wherever it did not look at everything.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
@@ -4508,6 +4783,12 @@ same text written out again in TypeScript. There is no shared constant, no gener
 no test that the two spellings match. **A typo on either side compiles, passes every suite, and
 produces an event that silently never arrives.** The listener simply never fires, which looks
 exactly like a thing that did not happen.
+
+**The payload had the same gap, and that one was a defect.** The window typed both `block://` events
+as a `BlockSummary` while the host sent a whole `Block`, which has its size at `output.total_bytes`,
+so `output_total` was always undefined there. Both now send `BlockSummary::from(&block)`:
+`a_block_event_carries_the_summary_the_window_reads` holds the emits and
+`a_block_is_announced_as_the_store_would_read_it_back` holds the fields to the store's own read.
 
 That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
 with nothing binding them. It is recorded here rather than fixed because fixing it is a change

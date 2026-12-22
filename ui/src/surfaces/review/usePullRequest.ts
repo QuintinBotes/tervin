@@ -91,12 +91,14 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
   busy: boolean;
   onMerged: (taskId: string, line: string) => void;
   /** The reason to merge over Orbit's failing verify: `null` while one is needed and empty. */
-  orbitOverride?: string | null;
+  orbitOverride?: api.OrbitOverride | null;
 }) {
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const thread = useWorkspace((s) => task?.thread_id ? s.threads[task.thread_id] : undefined);
   const taskId = task?.id ?? null;
-  const key = taskId === null ? null : `${here}\u0000${taskId}`;
+  // The branch too: a lane picked from an arena gives the Task one, and the answer about the
+  // Task without it is not about the work an Approve would now merge.
+  const key = taskId === null ? null : `${here}\u0000${taskId}\u0000${task?.branch ?? ""}`;
   const [held, setHeld] = useState(() => nothing(key));
   if (held.key !== key) setHeld(nothing(key));
   // Of the window and not of the Task: the host takes one at a time.
@@ -332,7 +334,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       mergeLine: pr?.merge.kind === "absent" ? `Merge is not offered. ${pr.merge.reason}` : null,
       said: held.said,
       failure: held.problem,
-      launchpad: "Launchpad, the issues and pull requests across your repositories, needs the connector from spec 015 and lists nothing in this build.",
+      launchpad: t("launchpad.where"),
     },
   };
 }

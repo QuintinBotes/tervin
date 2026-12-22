@@ -340,14 +340,13 @@ pub enum RuleCategory {
 }
 
 impl PolicyRule {
-    /// [`Pattern::holds_back`]; the built-in Force push rule also holds back every push git's
-    /// own reader finds forced, which its regex cannot spell: `git -C dir push --force`,
-    /// `-uf`, `+main` (#152).
+    /// [`Pattern::holds_back`]; the built-in Force push, Hard reset and Git clean rules also
+    /// hold back every line git's own reader finds doing it, which a regex cannot spell:
+    /// `git -C dir push --force`, `-uf`, `+main` (#152), `git -C dir reset --hard` (spec 037).
     fn holds_back(&self, action: &str) -> bool {
         self.pattern.holds_back(action)
             || self.source == RuleSource::BuiltIn
-                && self.id == "built_in.force_push"
-                && crate::git::forces_a_push(action)
+                && crate::git::does_what_a_rule_asks_about(&self.id, action)
     }
 
     /// [`Self::holds_back`], for a request that is a control request or a command line. A deny
@@ -817,6 +816,32 @@ fn file_of(ctx: &ActionContext) -> File {
     Some(Some(path.components().collect()))
 }
 
+/// Whether the file this action names is in circuit-breaker's session directory. An agent that
+/// may write there can rewrite the session that holds it, so no rule or grant answers for a
+/// person (spec 022 FR-007). Compared without case, as macOS opens it, and with `..` taken out
+/// of the text; a link elsewhere that leads there is not followed, for [`file_of`]'s reason.
+fn is_breaker_record(ctx: &ActionContext) -> bool {
+    // Not the kind: an ACP agent's `fs/write_text_file` arrives as a tool call (review round 1).
+    if ctx.terms.reads {
+        return false;
+    }
+    let Some(Some(path)) = file_of(ctx) else {
+        return false;
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            part => parts.push(part.as_os_str().to_string_lossy().to_lowercase()),
+        }
+    }
+    parts
+        .windows(2)
+        .any(|pair| pair[0] == ".claude" && pair[1] == "circuit-breaker")
+}
+
 /// The file `path` is on disk, links followed: canonical where it exists, and for one not there
 /// yet its canonical directory and its name. `None` for a link that leads nowhere, whose target
 /// can change without its path doing so, and for anything else that cannot be read.
@@ -1188,7 +1213,8 @@ impl RulesEngine {
         }
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
-        let human_once = human_once || changes || at_limit.is_some();
+        let record = is_breaker_record(ctx);
+        let human_once = human_once || changes || at_limit.is_some() || record;
 
         // 2. A rule that always asks overrides both grants and classification.
         let forced_prompt = rules
@@ -1334,6 +1360,9 @@ impl RulesEngine {
                  critical.",
                 overridden.as_deref().unwrap_or_default()
             ),
+            _ if record => "This is circuit-breaker's record of the session the agent is held \
+                            to, so a person decides each write to it."
+                .to_string(),
             _ if changes && (!risky || switched_off) => {
                 "This Thread's Role asks before anything that is not a read.".to_string()
             }
@@ -1501,6 +1530,14 @@ impl RulesEngine {
     /// somebody answered it first.
     pub fn withdraw(&self, request_id: &RequestId) -> bool {
         self.pending.write().remove(request_id).is_some()
+    }
+
+    /// Say that nothing waits on `request_id` any more. It stays, so a late answer can be told
+    /// it reached nobody, and what draws it stops saying the agent waits for as long as it takes.
+    pub fn let_go(&self, request_id: &RequestId) {
+        if let Some(pending) = self.pending.write().get_mut(request_id) {
+            pending.request.holds_until = Some(tervin_core::now());
+        }
     }
 
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
@@ -1742,7 +1779,7 @@ pub fn default_rules() -> Vec<PolicyRule> {
             "built_in.git_clean",
             DeletingFiles,
             "Git clean",
-            regex(r"git\s+clean\b.*-[a-zA-Z]*[fdx]"),
+            regex(r"git\s+clean\b.*-[a-zA-Z]*[fdxX]"),
             &["git.clean"],
             "Deletes untracked files that Git cannot restore.",
         ),
@@ -3881,6 +3918,107 @@ mod tests {
     }
 
     #[test]
+    fn the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one() {
+        // Spec 037 US1.2, as #152 did for a push: over a standing grant the rule overrides.
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        for (id, line) in [
+            ("built_in.hard_reset", "git -C repo reset --hard"),
+            ("built_in.hard_reset", "git -c a=b reset --hard HEAD~1"),
+            ("built_in.hard_reset", "(git --no-pager reset --hard)"),
+            ("built_in.git_clean", "git -C repo clean -fdx"),
+            ("built_in.git_clean", "git --no-pager clean --force"),
+            // Ignored files alone. The classifier asks about it as an option it does not read,
+            // so only the regex spells it.
+            ("built_in.git_clean", "git clean -X"),
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            let request = require(e.evaluate(line, ActionKind::Command, &here));
+            let rule = default_rules().into_iter().find(|r| r.id == id).unwrap();
+            assert_eq!(request.reason, rule.reason, "{line}");
+        }
+        for line in [
+            "git -C repo reset HEAD a.txt",
+            "git -C repo status",
+            "git --no-pager log -- reset --hard",
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            assert!(
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &here),
+                    Decision::Allow { .. }
+                ),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_git_rule_matches_less_than_its_regex() {
+        // The reader is added to each regex and never replaces it: forms only the text shows.
+        for (id, lines) in [
+            (
+                "built_in.force_push",
+                &[
+                    "git push --force",
+                    "git push --force-with-lease",
+                    "git push --force-with-lease=refs/heads/main:deadbeef",
+                    "git push --mirror",
+                    "git push -f",
+                    "ssh host 'git push --force'",
+                    "echo 'git push --force'",
+                ][..],
+            ),
+            (
+                "built_in.hard_reset",
+                &[
+                    "git reset --hard",
+                    "git reset --harder",
+                    "watch git reset --hard",
+                ][..],
+            ),
+            (
+                "built_in.git_clean",
+                &[
+                    "git clean -f",
+                    "git clean -fd",
+                    "git clean -dx",
+                    "git clean -x",
+                    "git clean --force",
+                    "git clean --dry-run",
+                    "xargs git clean -fd",
+                ][..],
+            ),
+        ] {
+            let rule = default_rules().into_iter().find(|r| r.id == id).unwrap();
+            for line in lines {
+                assert!(rule.pattern.matches(line), "the regex: {line}");
+                assert!(rule.holds_back(line), "the rule: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_built_in_rule_that_holds_back_is_widened_by_gits_reader() {
+        // An allow is asked `allows`, never `holds_back`; and a person's rule with a borrowed id
+        // means what its pattern says.
+        let mut mine = PolicyRule::new(
+            "Mine",
+            Pattern::Exact {
+                command: "git reset --hard".into(),
+            },
+            Effect::Allow,
+        );
+        mine.id = "built_in.hard_reset".into();
+        assert!(!mine.holds_back("git -C repo reset --hard"));
+        assert!(!mine.allows("git -C repo reset --hard", false));
+        mine.source = RuleSource::BuiltIn;
+        assert!(!mine.allows("git -C repo reset --hard", false));
+    }
+
+    #[test]
     fn a_rule_switched_off_takes_nothing_else_with_it() {
         let all: Vec<String> = default_rules()
             .into_iter()
@@ -4055,6 +4193,53 @@ mod tests {
         rule.source = RuleSource::Project;
         rule.within = Some(std::fs::canonicalize(root).unwrap().display().to_string());
         rule
+    }
+
+    /// An agent's write to `path`, as the arbiter asks about one.
+    fn agent_write(e: &RulesEngine, path: &str) -> Decision {
+        let terms = Terms::default();
+        let ctx = ActionContext::agent("claude-code", "/p/src", ThreadId::new(), true, terms)
+            .naming_file(Some(path));
+        e.evaluate_with(
+            &format!("Write {path}"),
+            ActionKind::FileWrite,
+            &ctx,
+            tervin_core::Answering::Policy,
+        )
+    }
+
+    #[test]
+    fn an_agent_write_to_circuit_breakers_session_waits_for_a_person_whatever_a_rule_allows() {
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "writes",
+            Pattern::Prefix {
+                prefix: "Write".into(),
+            },
+            Effect::Allow,
+        ));
+        for path in [
+            "/p/.claude/circuit-breaker/state.json",
+            "../.claude/circuit-breaker/state.json",
+            "/p/.claude/x/../circuit-breaker/state.json",
+            "/p/.Claude/Circuit-Breaker/state.json",
+        ] {
+            let request = require(agent_write(&e, path));
+            assert!(request.reason.contains("circuit-breaker"), "{path}");
+            assert_eq!(request.available_scopes, [ApprovalScope::Once], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_write_beside_circuit_breakers_session_is_decided_as_before() {
+        let e = engine();
+        for path in [
+            "/p/.claude/settings.md",
+            "/p/circuit-breaker/a.md",
+            "/p/.claude/circuit-breaker/../a.md",
+        ] {
+            assert_eq!(word(&agent_write(&e, path)), "allow", "{path}");
+        }
     }
 
     #[test]

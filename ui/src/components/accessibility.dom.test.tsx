@@ -33,7 +33,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isRedrawn } from "../design/redrawn";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import { SURFACES as DOCK_SURFACES, runAction } from "../App";
 import type * as api from "../lib/api";
@@ -415,8 +414,9 @@ describe("what a screen reader can reach in the workspace", () => {
     // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
     // The surface's own title, which is the heading the rotor lands on for the agents, and
-    // since spec 048 one heading per group the design draws, each with its count.
-    expect(headings()).toContain("Agents");
+    // since spec 048 one heading per group the design draws, each with its count. Waited for,
+    // because the surface is lazy and draws nothing until its chunk has arrived.
+    await waitFor(() => expect(headings()).toContain("Agents"));
     // Two: the waiting Thread and the request no Thread is behind, as the sidebar's slot
     // counts them.
     expect(headings()).toContain("Waiting on you2");
@@ -1515,11 +1515,10 @@ describe("the focus ring", () => {
     // it would fail the product against its own explanation of the fix.
     const written: string[] = [];
     for (const { path, text } of sources()) {
-      // The folders spec 048 has redrawn are not read. A shadcn component draws its ring
-      // from `--ring` with `focus-visible:` classes, which is that system's one answer
-      // rather than a component's own, and what this scan finds there is a button variant
+      // The vendored components are not read: one draws its ring from `--ring` with
+      // `focus-visible:` classes, and what this scan finds there is a button variant
       // *named* `outline`, not a declaration.
-      if (isRedrawn(path)) continue;
+      if (path.startsWith("components/ui/")) continue;
       text.split("\n").forEach((line, i) => {
         const code = line.trim();
         if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
@@ -1539,7 +1538,7 @@ describe("the focus ring", () => {
     // The two that remained were `PaneTree`'s focused-pane marker, and they were an
     // exemption a test had to enumerate by file *and line number* to keep honest — the
     // assertion moved every time something above it in the file did. The marker is now
-    // `[data-pane][data-focused] > [data-pane-ring]` in `tervin/app.css` (a layer above the
+    // `[data-pane][data-focused] > [data-pane-ring]` in `tervin/terminal.css` (a layer above the
     // well since #204), where the argument for it lives beside
     // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
     // it says which pane has the keyboard rather than which control a press acts on. The
@@ -1549,14 +1548,14 @@ describe("the focus ring", () => {
     expect(
       written,
       `A component is writing an outline. The focus ring and the focused-pane marker are ` +
-        `both rules in tervin/app.css, and a component may not answer either question for itself.`,
+        `rules in tervin/app.css and tervin/terminal.css, and a component may not answer either question for itself.`,
     ).toEqual([]);
 
     // And the marker did not simply vanish, which is what an empty list above would
     // otherwise be indistinguishable from: the rule that replaced those two lines, and
     // the component still saying which pane is focused.
     const marker = /\[data-pane\]\[data-focused\] > \[data-pane-ring\]\s*\{([^}]*)\}/.exec(PAGE_CSS);
-    if (!marker) throw new Error("tervin/app.css no longer marks the focused pane");
+    if (!marker) throw new Error("tervin/terminal.css no longer marks the focused pane");
     expect(marker[1]).toContain("outline: 1.5px solid var(--primary)");
     expect(marker[1]).toContain("outline-offset: -1px");
     const paneTree = sources().find((s) => s.path === "components/PaneTree.tsx")!;
@@ -1764,7 +1763,7 @@ describe("motion under the system setting", () => {
 
     // The bell is the one animation declared under the *opposite* preference rather than
     // left to be shortened to nothing: an animation that fades a border out in 0.01ms
-    // would leave the mark timed by its attribute alone, which is what `tervin/app.css`
+    // would leave the mark timed by its attribute alone, which is what `tervin/terminal.css`
     // wants. It is the only one that may be, and the census below is what says so.
     const pulses = all.filter((r) => r.rule.style.getPropertyValue("animation").includes("bell"));
     expect(pulses.length).toBeGreaterThan(0);

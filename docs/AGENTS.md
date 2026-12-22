@@ -15,7 +15,7 @@ A practical guide to the part that is genuinely different from other terminals.
 | The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies. |
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
 | Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
-| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. |
+| An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. The button there reads the ACP project's registry, and choosing an entry fills the form for you to read and add; reading the list runs and verifies none of them. |
 | OpenAI's Codex, asked before it leaves its sandbox | **Codex** | Held open over `codex app-server`: each command it asks to run outside its sandbox comes to you, to allow once or deny; file changes and network access it asks for are declined. What the sandbox allows runs unasked and is observed. See below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |
 
@@ -39,7 +39,9 @@ default is `default_profile`'s runtime. The profile is then yours: `default_prof
 that runtime, else the first profile in the file that does. A rule naming a runtime no profile
 runs, a profile id included, is skipped and the answer says so. An unknown key, two rules with
 one id, or an id, category or agent that is not a plain word makes the file a reported error,
-as any typo in `agents.toml` is, rather than a rule that quietly never fires. Keywords are
+as any typo in `agents.toml` is, rather than a rule that quietly never fires. Settings, Agent tools
+says how many rules are loaded, how many of them are off and the default, and, while the file on
+disk is refused, why, beside the count that is still in use. Keywords are
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 
@@ -181,6 +183,27 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
+## With circuit-breaker
+
+[circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
+phase says what an agent may do: in `OBSERVE` it reads and changes nothing. When a session is open in
+the project a Thread was started in, or where the call stands, Tervin asks circuit-breaker's `cb`
+before its own rules, for every agent that asks Tervin.
+
+- **A refusal by either one stands.** circuit-breaker's refusal reaches the agent in its own words, with
+  no question to you. What it permits still goes to Tervin Rules, which ask or refuse as they always do.
+- **No answer is a refusal, in Tervin's name.** `cb` not found, no answer in two seconds, or a session
+  file of another version refuses every call, reads included, and says which.
+- **`cb` has to be on your PATH.** The plugin does not put it there: link circuit-breaker's own `bin/cb`
+  into a directory that is. A wrapper script, or another program called `cb`, is not used.
+- **A Thread that does not ask Tervin is not held by this.** `codex exec` never asks, and Codex over
+  the app-server asks only about what its sandbox would block.
+- **What you can see and do.** A running Agent's row starts with the phase, with `observed` where the
+  agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
+  `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
+  with nothing uncommitted has no diff to choose, so its session is offered there by name.
+- **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
+
 ## Muse Code
 
 **Not launchable yet, and Settings does not list it.** The adapter is built
@@ -279,13 +302,38 @@ Both routes exist only for a session Tervin can see in a pane of this window. A 
 Tervin started has no pane at all — its agent is a child of the app, not of a shell —
 so there is nothing to cross to and nothing is offered.
 
+## A routine launches ready Tasks at a time you chose
+
+Settings, Advanced, Routines. A routine is a name, a time, some days and an agent. While it is on
+and Tervin is open, it launches this project's Tasks that are **Ready for agent** at that time,
+newest first, at most ten a fire. A Task you file by hand starts out ready for an agent, so a
+routine that is on will take it. A new routine is saved switched off, and so is a change to one.
+
+- **It is your press, made without you.** Each Task launches as the Launch dialog would open on
+  it, with its own Role and the agent as Settings has it, in a new worktree. Every launch can use paid
+  tokens. The Ledger files it under the routine, with the git name of whoever saved it.
+  Orbit's report on work you sent back is left out of its prompt, since nobody reads that first.
+- **It answers nothing.** Your rules decide what its agent asks to do, as on any Thread, and what
+  they leave to you waits for you. The routine gives no approval and no verdict and merges nothing.
+  Only an agent that waits for that answer can be chosen: the ACP agents today. Settings says why
+  each other one cannot. That says nothing about an action an agent takes without asking.
+- **Some Tasks are left for you**: one that launches in a container, and one an outside tool made
+  ready. The routine's row says which was refused first and why.
+- **A date fires at most once, within two minutes of its time.** If Tervin was closed, asleep or
+  on another project then, nothing is launched later: the row says the date was missed, and that no
+  fire was recorded, because Tervin did not see why. At most a week of missed dates is recorded.
+- **Turning it off stops it**, also in the middle of a fire, and so does opening another project.
+  An agent already started or starting keeps running. There is no delete and no way to fire one now.
+
+A routine is made in Settings and nowhere else. Nothing in `.tervin/` can carry one or turn one on.
+
 ## A trigger is a way a Thread starts
 
 A trigger is a regular expression matched against a pane's output — one line at a time,
 escape sequences already removed — and a list of things a match asks for. Most of them
 stay inside the window: a line on the notice rail, a note written onto the Block. One
-does not. **Start a Thread** is the only path in Tervin that sends text to a provider
-without a person pressing anything, so it is built to be asked for rather than arrived
+does not. **Start a Thread** and a routine are the only paths in Tervin that send text to a provider
+without a person pressing anything, so each is built to be asked for rather than arrived
 at.
 
 **The asking is `attach_output`, and it travels with the action.** A `start_thread` that
@@ -522,6 +570,37 @@ executable, host paths that do not reach inside, so Container is not offered for
 profile until a Claude in a container has been observed asking through Tervin. A container
 limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
 
+### Two to four agents on one Task: an arena
+
+**Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four
+agents at once. You choose each lane's profile, model and effort; the Role and the base are the
+same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
+`task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
+Lanes are worktrees only, so a Task or a project set to
+launch in a container is refused one.
+
+The card shows a row per lane. When the agents are done, move the Task to Review. Review shows each
+lane's changed files, how many are not committed, the last test run seen in its Thread, and what it
+committed. Pick one lane; the pick is yours and is made once. Approve and Send back are then about
+that lane's work. Reject needs no pick.
+
+- **Any verdict stops the other lanes' agents** that this window holds.
+- **Approve removes the other lanes' worktrees and keeps their branches.** A worktree with
+  uncommitted work is kept, and the lane says so. Files git ignores go with a worktree, as they do
+  for any Task, so an agent's only copy of something should not be in one.
+- **Approve is of the commit Review showed.** If the lane has moved since, nothing is merged and
+  Review asks to be read again.
+- **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
+  nothing uncommitted.
+
+The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+lane, and no lane's agent is held to one.
+
+If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in
+its menu, does that without another launch; then move it to Review.
+
+A Task takes one arena. After a Send back it is launched again as any other Task is.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
@@ -592,9 +671,10 @@ so the CLI falls back to its default and runs anyway, and a typo would produce a
 that looks like it is running at the effort you asked for and is not.
 
 **Start mode is offered before launch because plan mode can only be chosen there.** An
-agent proposes a plan by calling `ExitPlanMode`, and it only does that when it started in
-plan mode — the tool is in a session's tool list only then — so a Thread launched in auto
-never produces one *that way*, however patiently you wait for it. Four modes are offered:
+agent proposes a plan by calling `ExitPlanMode`, and it does that to leave plan mode, so a
+Thread launched in auto produces one *that way* only if the agent enters plan mode itself: the
+tools for both are in the list of a session whose permission prompts Tervin answers. Four modes
+are offered:
 Plan, Auto, Accept edits and Manual. `bypassPermissions` is deliberately not among them —
 Tervin will not present a one-click way to disable every check, because that cannot be
 reconciled with telling you your actions are reviewable.
@@ -757,7 +837,12 @@ than Tervin's.
 An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
-the answer you give is the one the agent gets. Tervin Rules answer an ACP request on their
+the answer you give is the one the agent gets. What Claude Code asks there is yours to allow
+once or deny. A deny rule, a Role that lacks the tool, circuit-breaker or publish-guard can
+refuse it before you, and a tool on the control socket can deny one that waits; no allow rule or
+earlier approval allows it. If the agent withdraws the question or its session ends first,
+nothing is allowed, and an answer given after that says it was not delivered. Tervin Rules
+answer an ACP request on their
 own only when the agent labels it `execute` and its command line is one Tervin can read. Any
 other, such as an approval `scf-cli acp` relays from Swarm Code Factory, comes to you to allow
 once or deny: only a deny rule answers it without you.
@@ -788,6 +873,13 @@ the runtime treats the late hook as no answer. Nobody answering is **not** recor
 the audit row says the request went unanswered and the request stays in the pending set. A
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
+
+**An agent's request cannot be edited.** No runtime can be handed a different command, so the sheet
+draws the line read-only and the host refuses an edit, whichever route asked: the request stays
+waiting for an answer it does take. A line a workflow, a notebook or a trigger is about to run can
+be. Editing it **denies the original**, which is in the audit log as denied before the edited line is
+put to Tervin Rules as a line of its own: nothing you allowed about the first one answers for it. If
+that denial cannot be written, the edited line goes nowhere and Tervin says why.
 
 ### What "for this workspace" covers
 
@@ -863,9 +955,11 @@ for everything put to Tervin Rules; anything else found on the same line is stil
 `sudo rm -rf build` still asks for the `rm`. Two ship switched off, installing packages and network
 requests, and ask once you switch them on. The force push switch covers every `git push`, because a
 push does not always say what it overwrites. `rm` of `/`, of your home folder or of the whole
-project, written as such, always asks. What one of these asks about beyond the pattern its row shows,
-such as a plain `git push` or any delete, is not asked about again once you have approved that same
-command for a task or a workspace.
+project, written as such, always asks. The rules for a force push, a hard reset and a git clean match
+their pattern and also every spelling Tervin reads as the same git command, such as
+`git -C dir reset --hard`, and each asks every time. What a built-in rule asks about beyond what its
+row says, such as a plain `git push` or any delete, is not asked about again once you have approved
+that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
 and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
@@ -921,6 +1015,21 @@ the runtime reaches it only after hooks, deny
 rules, the permission mode and allow rules have left the call undecided, or an ask rule sent it
 there, so answering it `allow` is a person answering the question the runtime asked, and it
 skips nothing a deny rule would have stopped.
+
+Tervin asks for that prompt by passing `--permission-prompt-tool stdio`; without it Claude Code
+refuses such a call and asks nobody (observed on 2.1.340). It is not passed where your profile's
+arguments name a prompt tool of their own, which then answers instead of Tervin. Four things to
+know:
+
+- A call Tervin Rules held at the hook, and you allowed, can be asked about a second time, because
+  Claude Code's own question comes after the hook.
+- If you have a `PermissionRequest` hook of your own, Claude Code runs it beside this question and
+  takes whichever answers first. Your Allow once can come before your hook's refusal, and your
+  hook's allow before your answer.
+- Claude Code now waits where it used to refuse and go on, so a Thread nobody is watching stops at
+  its first such call until somebody answers.
+- The same argument gives the agent `AskUserQuestion` (recorded on 2.1.325). Tervin has no place to
+  show that question yet, so it refuses the call and tells the agent to ask in its reply.
 
 ## Your own hooks
 
@@ -1001,8 +1110,9 @@ Each row cites the vendor page it was read from, on 2026-11-19 (`agent_runtime::
 `specs/038-agent-skills/research.md`). A host with no row, Muse and the generic agents among them,
 is said to be one Tervin has not confirmed, and no skill is claimed for it. Found in a directory a
 host reads is not loaded: the `skills` capability is Partial for that reason. A Thread's Skills
-line, read on a press, marks a skill Claude Code's own session report named as reported by the
-host, by name only, since the report names no folder.
+line, read on a press, marks a skill the host itself named as reported by the host, by name only:
+Claude Code in its session report, and Codex when asked for the skills it finds for the Thread's
+directory, plugin and bundled ones included. A skill turned off in Codex is not marked.
 
 **A Role names skills** (Settings → Advanced → Roles), from your own directories only. At launch
 each name is written into the prompt, as one `Skills:` line, only when one of your own skills of
@@ -1044,6 +1154,17 @@ unauthenticated. The file is refused, naming the server, for plain `http` to any
 machine, a user name or password in the URL, or an `Authorization` header written into
 `headers`. An HTTP server goes only to an agent that declares HTTP MCP support; any other is
 told it was left out. Stdio entries are read and passed on exactly as before.
+
+SCF's own MCP server is one of these. SCF's source answers at `/api/v1/mcp` under the server's
+address (read on SCF's `main` at `18f79c0`; not seen on a running server from here), so an ACP agent
+gets it from this entry, with your own address and variable:
+
+```json
+{ "mcpServers": { "scf": { "type": "http", "url": "https://scf.example/api/v1/mcp",
+                           "bearerTokenEnv": "SCF_TOKEN" } } }
+```
+
+Naming the server in Settings, Integrations does not write it: `mcp.json` is yours to edit.
 
 A stdio server may take `"envFrom": ["NAME", ...]`: each variable is read as the session starts,
 from Tervin's environment and then your login shell, and given to that server under its own name,
@@ -1087,6 +1208,13 @@ agent gave for itself, until you approve or refuse it; at most twenty wait at a 
 has no way to approve one. Approved notes are written to `.tervin/memory/<project>.md`, ignored by
 git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
 take an approved one back.
+
+An MCP client that speaks revision 2026-07-28 and can show a form is asked first to put the note's
+words to whoever is using it. A decline or a cancel there records no note, only a Ledger row saying
+the client declined. A yes there is not your approval: the proposal still waits in Diagnostics, and
+its Ledger row says *the client confirmed*, because Tervin cannot see who answered. The question
+is good for five minutes and one answer. A client that cannot be asked proposes as before, and
+its row says `no host confirmation` and why.
 
 **Project files.** A third switch, *Project files over MCP*, off by default and read only while
 the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
@@ -1208,6 +1336,15 @@ return), so the next agent is shown a command that differs from the refused one 
 that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
 cannot read it as attribution.
 
+**A report from Orbit** goes into a Task's next launch prompt after you Send back work an Orbit run
+did (#170). It is the report Review last read, field by field and value for value, under
+**Reported by orbit** and labelled "orbit (self-reported)". Its evidence is drawn as "orbit verify"'s
+result, never as something Tervin saw run. A report over the prompt's ceiling is cut from its end,
+and the prompt says how many lines went. The launch modal shows the text before anything is sent,
+and a launch through `tervin ctl launch-task`, which shows nobody its prompt, leaves it out.
+The fixture behind the tests was written from Orbit's types; no recorded run's report has been put
+through it.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
@@ -1244,6 +1381,23 @@ prompt that merely looks like a packet, or repeats one, is not marked.
 
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
+
+### A Task handed from one Role to the next
+
+A Role can carry a rule, "to Reviewer when tests pass" or "to Reviewer". Once what it waits for is
+recorded, the Task's card on the Board says so: "Handoff ready: to Reviewer, because tests passed
+in Block … at 10:42". It is history and never a claim about the work now: the Thread's newest
+*finished* command exited 0 with tests passed and none failed, or the Thread's last turn
+ended and it was asked nothing since. A command still running is not recorded, so it withdraws nothing until it ends.
+
+Nothing hands a Task on by itself. **Launch handoff** opens the launch dialog with the receiving
+Role, a branch of its own cut from the last commit on the Task's branch, and the whole prompt: the
+Task, and the packet of the Thread that worked on it. The launch is refused while that Thread can
+still take a prompt, and while its worktree holds uncommitted changes, in a submodule or not, which the next
+agent would start without. It is also refused until every process that worked there has gone. After it, the Task belongs to the new Thread; the earlier worktree and branch stay.
+If the prompt does not reach the new agent, Tervin says so and the new Thread holds the Task. The
+launch's Run keeps the sha256 of the prompt and no copy of the packet, so forgetting the earlier
+Thread leaves none in the ledger.
 
 ### Work that has moved more than once
 
@@ -1353,7 +1507,9 @@ over a real ACP pipe, and nobody has watched it in a running window yet.
 A reviewer you name in `reviewers.toml` gets the change set only when you press Run on its sheet,
 which lists every file, the arguments and what else the program is handed. What it prints is read
 as findings, each the reviewer's claim and a candidate until you verify it; only a verified one is
-offered to the comment tray, and from there only Send or Send back sends it. This is **Partial**: it is tested
+offered to the comment tray, and from there only Send or Send back sends it. Findings are kept on the
+Task holding the change set until you drop them; where no Task holds it they last for the visit, and
+the run says so. This is **Partial**: it is tested
 with `/bin/sh` reviewers over real pipes and at the window's boundary, and no real reviewer has
 been run in a running window yet.
 
@@ -1410,6 +1566,28 @@ branch that merges through a queue has no Merge, because the queue could merge a
 the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
 neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
 waits: approving would merge here and delete a branch that may be under review there.
+
+## Review Voice
+
+Settings, Advanced, Review Voice runs your own code reviewer, the review-voice plugin (1.30.0 or newer).
+Tervin runs the `review-voice.mjs` whose path you save there, or with none saved the one enabled install
+a host lists. Opening the page runs nothing. Read review-voice's store shows its `status` and its policy
+versions in its own words, Propose rules runs its `calibrate` once, and Approve makes a pending version
+the active one. Approve is refused for a version that was approved before: going back to one is
+`/review-voice:policy`'s. Tervin never creates the store; `/review-voice:init` does.
+
+In Review, Review commits with Review Voice builds a sheet for the commits on the checkout against the branch you
+name. The sheet shows the exact diff, the convention documents and the command, and says what else
+review-voice's agents may read, which includes its stored reviews and its configuration; nothing is sent until you press Run. A review goes to Claude through your
+own Claude Code, on whichever account that is signed in to, which Tervin does not check. It covers commits and not uncommitted work, and is always of the
+commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
+reasons, are drawn as review-voice printed them. Keep, Dismiss,
+Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
+rules reads. Why these findings shows its `explain` for the run. Tervin posts nothing to GitHub. Stop, 45 minutes or
+quitting Tervin ends a review.
+
+This is **Partial**: it is tested on the real program with temporary stores and canned agent answers, and nobody has watched it in
+a running window.
 
 ## Driving Tervin from outside
 
@@ -1914,7 +2092,7 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/claude/mod.rs:443` | Claude Code `model_selection` | live: the 2026-11-16 runs launched 2.1.325 with `--model haiku` |
 | `crates/agent-runtime/src/claude/mod.rs:449` | Claude Code `multi_turn` | live: `a_subagent_is_started_once_and_finished_once` opens a session with no prompt and sends one over the open stdin. A second prompt after a finished turn is not separately recorded |
 | `crates/agent-runtime/src/claude/mod.rs:970` | Claude Code `observed_termination` | pipe: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes` |
-| `crates/agent-runtime/src/claude/mod.rs:1233` | Claude Code `native_permission_bridge`, per session, once the hook or `can_use_tool` has called in | live: `the_real_cli_honours_a_refusal`, and `an_unreachable_tervin_denies_the_call_on_this_runtime` on 2.1.318 |
+| `crates/agent-runtime/src/claude/mod.rs:1233` | Claude Code `native_permission_bridge`, per session, once the hook or `can_use_tool` has called in | live: `the_real_cli_honours_a_refusal`, and `an_unreachable_tervin_denies_the_call_on_this_runtime` on 2.1.318; pipe, for `can_use_tool`: `a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_then_runs` (`tervin-app/tests/claude_asks.rs`), a request recorded from 2.1.325 |
 | `crates/agent-runtime/src/codex/runtime.rs:251` | Codex `resume` | live: `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`, codex-cli 0.169.0; on `exec`, `codex_exec_starts_each_command_in_a_fresh_shell`, 2026-11-16 |
 | `crates/agent-runtime/src/codex/runtime.rs:254` | Codex `tool_events` | live: `codex_exec_starts_each_command_in_a_fresh_shell` and `codex_app_server_starts_each_command_in_a_fresh_shell`, codex-cli 0.169.0, 2026-11-16 |
 | `crates/agent-runtime/src/codex/runtime.rs:288` | Codex `model_selection` | live: the 2026-11-16 runs launched codex-cli 0.169.0 with `gpt-6-luna` |

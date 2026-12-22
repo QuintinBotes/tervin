@@ -10,14 +10,15 @@
  * first, because what it discards is in no commit and not in the index.
  */
 
-import { Fragment, useId, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
-import type { Deletion, DeletionCheck, Hunk } from "@/lib/api";
+import type { Deletion, DeletionCheck, FileDiff, Hunk } from "@/lib/api";
+import { lineCounts } from "@/surfaces/review/useChanges";
 import { DiffView, hunkHeader } from "./DiffView";
 import { StateGlyph } from "./StateGlyph";
 import { TestsLine } from "./TestsLine";
@@ -321,6 +322,55 @@ export function ChangeSetDetail({
   );
 }
 
+/** What git's header says beside the lines: a mode, a rename, a new or deleted file. */
+function headerNotes(file: FileDiff): string {
+  return file.raw_header.slice(1).filter((line) => !/^(index|---|\+\+\+) /.test(line)).join(" · ");
+}
+
+/**
+ * The range an Approve of Orbit's work merges (spec 018 T031). Two commits, so nothing here
+ * stages, discards or comments; every file is listed, and its lines are drawn when opened.
+ */
+export function CandidateDetail({ candidate }: { candidate: NonNullable<Review["verdict"]["candidate"]> }) {
+  const { files, problem, range } = candidate;
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 text-[15px] font-semibold">{t("orbit.diff.title")}</h2>
+        <span className="text-xs text-muted-foreground">
+          {[range, files && t("review.filesChanged", { n: files.length }), files && lineCounts(files)].filter(Boolean).join(" · ")}
+        </span>
+      </div>
+      {problem ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="m-0 text-sm [overflow-wrap:anywhere] text-destructive">{problem}</p>
+          <Button variant="outline" onClick={candidate.again}>{t("orbit.diff.again")}</Button>
+        </div>
+      ) : !files && <p role="status" className="m-0 text-sm text-muted-foreground">{t("orbit.diff.loading")}</p>}
+      {files?.map((file, i) => {
+        const shown = open[file.path] ?? i === 0;
+        const notes = headerNotes(file);
+        return (
+          <article key={file.path} data-testid="candidate-file" className="flex-none overflow-hidden rounded-xl border bg-card">
+            <button type="button" aria-expanded={shown}
+              onClick={() => setOpen((held) => ({ ...held, [file.path]: !shown }))}
+              className="flex w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-muted">
+              <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{file.path}</span>
+              <span className="text-xs text-muted-foreground">{file.binary ? "binary" : lineCounts([file])}</span>
+            </button>
+            {notes && <p className="m-0 border-t px-3.5 py-2 font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">{notes}</p>}
+            {shown && file.binary && (
+              <p className="m-0 border-t px-3.5 py-2 text-sm text-muted-foreground">{t("review.binary", { path: file.path })}</p>
+            )}
+            {shown && file.hunks.length > 0 && <DiffView hunks={file.hunks} />}
+          </article>
+        );
+      })}
+    </>
+  );
+}
+
 /**
  * Outside reviewers on this change set (spec 043 US2): Review with <name>, the sheet that says
  * what goes to which program, each run with its findings under "From reviewers".
@@ -388,7 +438,9 @@ export function ReviewersPanel({ findings }: { findings: Detail["findings"] }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">{f.state}</span>
                 {f.verify && <Button variant="outline" size="xs" onClick={f.verify}>Verify</Button>}
+                {f.fill && <Button variant="outline" size="xs" onClick={f.fill}>Fill a pane with the failing case</Button>}
                 {f.propose && <Button variant="outline" size="xs" onClick={f.propose}>Comment with it</Button>}
+                <Button variant="ghost" size="xs" onClick={f.drop}>Drop</Button>
               </div>
             </div>
           ))}

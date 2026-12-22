@@ -11,17 +11,18 @@ import { Files } from "lucide-react";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { useBreaker } from "@/surfaces/review/useBreaker";
 import type { useConflicts } from "@/surfaces/review/useConflicts";
 import type { useOverlap } from "@/surfaces/review/useOverlap";
 import type { useReach } from "@/surfaces/review/useReach";
 import type { Press } from "@/surfaces/review/usePresses";
 
 /** A titled band above the change sets, scrolling inside itself so it never hides them. */
-function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+export function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return (
     <section
       aria-label={title}
-      data-testid={`review-${title.toLowerCase()}`}
+      data-testid={`review-${title.toLowerCase().replaceAll(" ", "-")}`}
       className={cn("flex max-h-64 flex-none flex-col gap-1.5 overflow-auto border-b px-3 py-2 text-xs select-text", className)}
     >
       <h2 className="m-0 text-xs font-medium text-muted-foreground">{title}</h2>
@@ -30,7 +31,7 @@ function Section({ title, className, children }: { title: string; className?: st
   );
 }
 
-function Problem({ children }: { children: ReactNode }) {
+export function Problem({ children }: { children: ReactNode }) {
   return <p role="alert" className="m-0 text-destructive">{children}</p>;
 }
 
@@ -98,6 +99,48 @@ export function Asks({ press, busy }: { press: Press; busy: boolean }) {
       </Button>
       <Button variant="outline" size="sm" onClick={press.confirm.onCancel}>Cancel</Button>
     </div>
+  );
+}
+
+/** circuit-breaker's session here: what it holds, whose word each row is, and a person's three verbs (spec 022). */
+export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBreaker> }) {
+  const { busy } = breaker;
+  return (
+    <Section title="Circuit breaker">
+      {breaker.problem && <Problem>{breaker.problem}</Problem>}
+      {breaker.done && <p role="status" className="m-0">{breaker.done}</p>}
+      {breaker.place && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{breaker.place.text}</span>
+          <Button variant="outline" size="sm" onClick={breaker.place.back.onPress}>{breaker.place.back.label}</Button>
+        </div>
+      )}
+      {breaker.absent && <p className="m-0 text-muted-foreground">{breaker.absent}</p>}
+      {breaker.header && <p className="m-0" data-testid="review-breaker-header">{breaker.header}</p>}
+      {breaker.stale && <p className="m-0 font-medium">{breaker.stale}</p>}
+      {breaker.stop && <p className="m-0">{breaker.stop}</p>}
+      {([["Hypotheses", breaker.hypotheses], ["Experiments", breaker.experiments], ["Gates", breaker.gates]] as const)
+        .filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
+          <div key={title} role="group" aria-label={title} className="flex flex-col gap-1">
+            <h3 className="m-0 text-xs font-medium text-muted-foreground">{title}</h3>
+            {rows.map((row) => (
+              <div key={row.key} data-testid="review-breaker-row" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{row.text}</span>
+                {row.tag && <span className="text-muted-foreground">{row.tag}</span>}
+                {"acknowledge" in row && row.acknowledge && <Asks press={row.acknowledge} busy={busy} />}
+              </div>
+            ))}
+          </div>
+        ))}
+      {breaker.actions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {breaker.actions.map((press) => <Asks key={press.label} press={press} busy={busy} />)}
+        </div>
+      )}
+      {breaker.elsewhere.map((go, at) => (
+        <Button key={at} variant="outline" size="sm" className="self-start" onClick={go.onPress}>{go.label}</Button>
+      ))}
+    </Section>
   );
 }
 

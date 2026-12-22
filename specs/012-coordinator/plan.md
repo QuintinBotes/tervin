@@ -1177,7 +1177,9 @@ D19 approvals and D20 and D21 the IPC surface, each with the round 3 finding tha
   evidence to persisted completed Blocks, drops the unfinished-Block withdrawal and its test, and
   says that limit; a test inserting an unfinished row would not verify the real producer path.
   Until then nothing proposes a handoff, and T012's sentence keeps "This build does not yet
-  propose or launch a handoff." throughout.
+  propose or launch a handoff." throughout. *(2026-12-22)* Revisited that way and built, T025 to
+  T029: `specs/feat-remainders-d-protected/plan.md`. T012's sentence now ends "The Task's card says
+  when it is due, and you launch it."
 
 ## Project Structure
 

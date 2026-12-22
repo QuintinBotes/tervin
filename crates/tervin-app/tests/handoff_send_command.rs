@@ -83,6 +83,7 @@ impl World {
                     path: PathBuf::from("/tmp"),
                     reason: "fixture".into(),
                 },
+                task_hold: None,
             },
         );
     }
@@ -229,6 +230,47 @@ async fn a_busy_thread_is_refused_before_the_packet_is_taken() {
     assert_eq!(world.state.handoff_snapshots.guard().in_flight(), 0);
     assert!(world.still_prepared(&id), "the refusal took the packet");
     let _ = session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_thread_forgotten_while_its_packet_waits_for_the_checkpoint_is_never_sent() {
+    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let Some((session, received)) = acp_agent(dir.path(), false).await else {
+        return;
+    };
+    let to = ThreadId::new();
+    world.register(&to, session.clone());
+    let (id, prompt) = world.prepared();
+
+    // The send stops where the checkpoint is taken, with the packet already in its hands.
+    let checkpoint = tervin_app::checkpoints::held(to.as_str())
+        .lock_owned()
+        .await;
+    let target = HandoffTarget::Thread {
+        thread_id: to.to_string(),
+    };
+    let send = world.send(&id, &prompt, target, || unreachable!("nothing is launched"));
+    let forget = async {
+        while world.state.handoff_snapshots.guard().in_flight() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let forgotten = world
+            .state
+            .handoff_snapshots
+            .forget_thread(&world.state.store, &world.from);
+        drop(checkpoint);
+        forgotten.unwrap()
+    };
+    let (sent, _) = tokio::join!(send, forget);
+
+    let Err(error) = sent else {
+        panic!("a forgotten Thread's packet was sent");
+    };
+    assert_eq!(error.code, "handoff_forgotten");
+    let _ = session.shutdown_and_wait().await;
+    let received = std::fs::read_to_string(&received).unwrap_or_default();
+    assert_eq!(received, "", "the agent was handed the forgotten text");
 }
 
 /// A profile on the ACP agent `AppState` registers. ACP has no model selector and offers

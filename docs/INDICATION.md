@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 99 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 98 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 105 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 104 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 99 expressions and 98 controls, all of them accounted for in
+the tree, and it is current: 105 expressions and 104 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -186,7 +186,7 @@ so.
 | `forgetLayout` | nothing | notice, and the row stays | present |
 | `refreshApprovals` | nothing | a notice naming what is lost: this is the read that says an agent is stopped waiting on a person | present |
 | `resolveApproval` | the sheet and the inspector card both say "Recording your decision…" — see §5 | notice; the request stays pending, so the gate is still up and the sheet is still asking | fixed here |
-| `openStoredThread` | nothing, and the surface switches only after the events arrive | both callers `.catch` into a notice | recorded — the read is capped at 5000 events from SQLite and has never been measured from a cold cache. If it is ever slow, the button reads as dead, which is this document's own subject. Named here rather than pre-emptively decorated. |
+| `openStoredThread` | nothing, and the surface switches only after the events arrive | both callers `.catch` into a notice | recorded — the read is capped at the newest 5,000 events and 15,000 older ones from SQLite and has never been measured from a cold cache. If it is ever slow, the button reads as dead, which is this document's own subject. Named here rather than pre-emptively decorated. |
 | `refreshThreadInfo` | the poll is invisible by design — see §7 | swallowed, with the reason: the Thread may have ended between render and fetch. A `null` answer is different and is acted on: the composer stops asserting a turn on a dead session, and a held prompt is dropped with a notice naming its text | present |
 | `refreshConnections` | nothing | notice | present |
 | `openConnection` | the pane appears | notice, and no pane | present |
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-99 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 99 are below: 98 controls and, as in §1's `.catch` count, one comment
+105 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 105 are below: 104 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -351,6 +351,7 @@ settles it, and nobody has done that hover.
 | `ThreadPanel` · mode picker | busy, or there is no running process to set a mode on | "no running process to set it on" beside the control, and a `title` naming which of the two and where the next Thread's mode is set instead | fixed here |
 | `ThreadPanel` · the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains " · second profile under this id", which is `thread.profile.shadowedTag` verbatim, plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu, which is `shell/DefaultAgentChip.tsx` since the v3 cluster and which the census does now reach: grep 3 and `indication.dom.test.tsx` walk `ui/src/shell` beside `ui/src/components`, because a scan scoped to where the components used to live goes quiet at exactly the moment they move | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` · Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
+| `ThreadPanel` · Show earlier events | the read is out | the label changes to "Reading earlier events"; a read that fails is a notice and the button comes back | present |
 | `ThreadPanel` · End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` · Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
@@ -364,6 +365,8 @@ settles it, and nobody has done that hover.
 | `settings/appearance.tsx` · the chrome choices | retired: the Theme row is System, Dark and Light, and none is ever dimmed | none needed | the dimmed Paper and Graphite choices went with the chromes in spec 048 |
 | `settings/controls.tsx` · `BusyButton`, the shared busy-button primitive | nothing of its own: `busy` is a pass-through, and it renders whichever of `SettingsButton`'s two spellings the flag asks for | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Six controls in Settings have this shape, and the union on `SettingsButtonProps` is what stops any of them being dim and silent: `disabled={busy}` does not compile without a reason beside it. `ChoiceRow` beside it is the second pass-through, for a `ToggleGroup` rather than a button, and it has no disabling caller since the chrome pair above it went; the rows under it that name a section file are describing controls whose expression is one of these two | recorded, and it replaced `Choice`, which was `SettingsPanel.tsx`'s and went with that file |
 | `surfaces/review/VerdictBar.tsx` · the verdict's three endings | a verdict is being sent, or the gate is not waiting on one | the reason drawn as text beside each button and joined to it by `aria-describedby`. Three expressions | added by spec 048 phase 7, which redrew the bar on the stock Button |
+| `surfaces/review/VerdictBar.tsx` · Pick a lane | a verdict or a pick is being recorded, or the list is being read | the reason drawn as text beside the button by the same `Action`. One expression | added by spec 031 (#127) |
+| `surfaces/review/VerdictBar.tsx` · Show what a lane committed | its diff is being read | the label reads "Reading what Lane B committed". One expression | added by spec 031 (#127) |
 | `surfaces/review/VerdictBar.tsx` · Draft pull request | a draft is being composed | "Composing the draft" drawn as text beside the button by the same `Action`, joined to it by `aria-describedby`. One expression | added by spec 013 T030 |
 | `surfaces/review/VerdictBar.tsx` · Refresh pull request, Create pull request, Merge pull request, Send ticked to the agent | a read, a write or a verdict is in flight, nothing is ticked, or the Task has no Thread to send to | the reason drawn as text beside each button by the same `Action`. Four expressions, and each hands its reason to `Action`. Approve is dimmed by the first read too, "Reading the pull request", because the answer decides which Approve it is | added by spec 043 US3 |
 | `surfaces/board/NewTask.tsx` · the fields, Cancel and File task | the Task is being filed | the label reads "Filing…". Three expressions: the fieldset, so that what is drawn is what is filed, and the two buttons | added by spec 001, `feat-factory` |
@@ -371,10 +374,13 @@ settles it, and nobody has done that hover.
 | `surfaces/board/SendBack.tsx` · the note, Cancel and Send back | the note is being sent, or it is empty | the empty field beside it, and nothing while it sends. Three expressions | added by spec 001, `feat-factory` |
 | `surfaces/settings/SettingsSurface.tsx` · Rules, try a command | the line is empty | a `title` that says to type a command line first; the field's own sentence says what trying does. One expression | added by `feat-rules-trial` (#101) |
 | `design/tervin/ReviewGit.tsx` · Reach | Proofmesh is being asked | the label changes to "Asking Proofmesh…" for as long as it is. *Not one of the 79*: `design/` is outside the scan | added by `feat-proofmesh-views` (#340) |
+| `design/tervin/ReviewVoice.tsx` · Review commits with Review Voice | the sheet is being built from local commits | the label changes to "Reading the commits…". A finding's presses and Why these findings dim, for the length of one read or write of review-voice's store. While a review runs its row counts minutes and seconds beside Stop. *Not one of the 79*: `design/` is outside the scan | added by spec 020 US1 (#115) |
 | `surfaces/settings/checks.tsx` · a project's checks | the list is being saved | nothing but the dim, for the length of one write to the board: the fieldset dims what it is saving. One expression | added by spec 001, `feat-factory` |
 | `surfaces/settings/hostplugins.tsx` · Install on a host, and Run under its listed lines | a sequence is running anywhere in the window, or the hosts are being read again after one | nothing but the dim, for the length of the run or the read: the run says where it is on the notice rail and, when it ends, in a sentence under the rows; the read ends with the rows redrawn, and an offer the new answer no longer makes disappears with its Run. Two expressions | added by spec 004 (`feat-plugins-004`) |
 | `surfaces/settings/stack.tsx` · Run stack-doctor | the doctor is running | nothing but the dim, for the length of one run: the lines it printed replace the old ones, under their exit, when it ends. One expression | added by spec 026 (`feat-stack-026`) |
+| `surfaces/settings/acpregistry.tsx` · Read the ACP registry, and an entry's own choice | the registry is being read; for a choice, an added agent is being saved | the first's label changes to say it is reading, for as long as it is; a choice dims while Add beside it says "Adding…". Two expressions | added by spec 033 US5 (#129) |
 | `surfaces/specs/SpecFiles.tsx` · Import tasks.md, Tick what is done in tasks.md | either of them is running | nothing but the dim: the count above them changes when it ends. Two expressions | added by spec 001, `feat-factory` |
+| `surfaces/specs/SpecFiles.tsx` · Save N answers to spec.md | the save, or anything else on the feature, is running | nothing but the dim: when it ends the control goes, or the reason it was refused is drawn beside it. One expression | added by spec 032 US2, `feat-decisions-032c` |
 | `surfaces/specs/SpecFiles.tsx` · File as GitHub issues… | an import or a tick is running | nothing but the dim, as the two beside it, whose count changes when it ends. One expression | added by spec 001 T015, `feat-001-008` |
 | `surfaces/specs/IssuesSheet.tsx` · Cancel and Create issues | the issues are being sent | the label reads "Sending…". Two expressions | added by spec 001 T015, `feat-001-008` |
 | `surfaces/specs/SpecFiles.tsx` · `Guarded`, the Specs view's guarded button | the action's own precondition, which the caller passes as a reason | the reason drawn beside the control and joined by `aria-describedby`, the rule the old `Button`'s union used to hold | added by spec 048 phase 7 |

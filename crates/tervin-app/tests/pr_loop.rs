@@ -20,6 +20,10 @@ use tervin_core::binaries::Located;
 use tervin_core::{ThreadId, Verdict};
 use tervin_work::{PullRequestState, Task, TaskStatus};
 
+#[path = "support/other_tervin.rs"]
+mod other_tervin;
+use other_tervin::OtherTervin;
+
 const REPO: &str = "owner/repo";
 const BRANCH: &str = "task/change";
 const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"isMergeQueueEnabled":false,"reviewThreads":{"totalCount":101,"nodes":[
@@ -225,6 +229,7 @@ impl Fixture {
                 }
                 Ok(Gate::EnforcedAllow)
             }),
+            publish_guard: Arc::new(|| None),
         }
     }
 
@@ -356,6 +361,44 @@ async fn opening_a_pull_request_runs_one_gh_command_holding_the_draft_it_was_giv
         run.task_id, None,
         "a Task's newest Run is what the next draft's trace is composed from"
     );
+}
+
+#[tokio::test]
+async fn a_body_publish_guard_refuses_is_never_sent_and_a_clean_one_is() {
+    let Some(f) = Fixture::new() else { return };
+    // Refuses where what it was handed on standard input holds the body's own words.
+    let script = f.dir.path().join("guard");
+    std::fs::write(
+        &script,
+        r#"grep -q 'What it is for' && printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"stand-in found a term"}}'; exit 0"#,
+    )
+    .unwrap();
+    let mut requests = f.requests();
+    requests.publish_guard = Arc::new(move || {
+        Some(tervin_app::publish_guard::Guard {
+            node: "/bin/sh".into(),
+            script: script.clone(),
+            env: Vec::new(),
+        })
+    });
+    let shown = draft();
+    assert!(shown.body.contains("What it is for"));
+    let refused = requests
+        .create(&f.task.id, &shown, &f.serial)
+        .await
+        .unwrap_err();
+    assert!(refused.message.contains("stand-in found a term"));
+    assert!(f.ran(["pr", "create"]).is_empty() && f.asked.lock().unwrap().is_empty());
+
+    let clean = CreateDraft {
+        body: "Nothing private".into(),
+        ..shown
+    };
+    requests
+        .create(&f.task.id, &clean, &f.serial)
+        .await
+        .unwrap();
+    assert_eq!(f.ran(["pr", "create"]).len(), 1);
 }
 
 #[tokio::test]
@@ -815,6 +858,13 @@ async fn a_read_that_finds_the_approved_commit_merged_finishes_the_task_and_no_o
     );
 
     f.answer("pr-list", &f.listed("MERGED", &f.head));
+    if let Some(other) = OtherTervin::holding(&f.board, &f.task.id) {
+        let seen = f.status().await;
+        assert!(!seen.finished, "finished under another Tervin's agent");
+        assert!(seen.problem.unwrap().contains("Another Tervin"));
+        assert_eq!(f.task_now().status, TaskStatus::InReview);
+        drop(other);
+    }
     assert!(f.status().await.finished);
     assert_eq!(f.task_now().status, TaskStatus::Done);
     assert_eq!(f.board.verdicts(&f.task.id).unwrap().len(), 1);
@@ -1113,6 +1163,41 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
     );
 }
 
+/// Orbit's last verify of the Task's candidate failed on `tree`.
+fn orbit_failed(f: &Fixture, root: &Path, tree: Option<&str>) {
+    tervin_app::orbit::record_verified(
+        &f.dir.path().join("orbit"),
+        root,
+        &f.task.id,
+        tervin_app::orbit::VerifyView {
+            verdict: tervin_app::orbit::VerifyVerdict::Fail,
+            sentence: format!(
+                "Orbit verify: FAIL on {}, as reported by orbit",
+                tree.unwrap_or("an unknown tree")
+            ),
+            tree_hash: tree.map(Into::into),
+            reasons: vec!["unit failed".into()],
+        },
+    )
+    .unwrap();
+}
+
+/// Orbit verified the same run again, which keeps the rest of its record.
+fn verified_again(f: &Fixture, tree: Option<&str>) {
+    let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+    let text = std::fs::read_to_string(&record).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json["verify"]["tree_hash"] = tree.into();
+    std::fs::write(&record, json.to_string()).unwrap();
+}
+
+fn over(tree: Option<&str>) -> tervin_app::orbit::Override {
+    tervin_app::orbit::Override {
+        reason: "Flaky check, rerun green".into(),
+        tree_hash: tree.map(Into::into),
+    }
+}
+
 #[tokio::test]
 async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
     let Some(f) = Fixture::new() else { return };
@@ -1121,33 +1206,21 @@ async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
     f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
     // Orbit's verify ran after the Approve and failed the candidate. Its record names the
     // project as it was opened, here through a link, not in the Task's canonical form.
-    let dir = f.dir.path().join("orbit");
     let alias = f.dir.path().join("alias");
     std::os::unix::fs::symlink(&f.task_now().project_root, &alias).unwrap();
-    tervin_app::orbit::record_verified(
-        &dir,
-        &alias,
-        &f.task.id,
-        tervin_app::orbit::VerifyView {
-            verdict: tervin_app::orbit::VerifyVerdict::Fail,
-            sentence: "Orbit's checks failed".into(),
-            tree_hash: None,
-            reasons: vec!["unit failed".into()],
-        },
-    )
-    .unwrap();
+    orbit_failed(&f, &alias, None);
     let refused = f.merge().await.unwrap_err();
     assert_eq!(refused.code, "orbit_verify_refuses");
     assert!(f.ran(["pr", "merge"]).is_empty());
     let merged = f
         .merge_shown(MergeShown {
-            orbit_override: Some("Flaky check, rerun green".into()),
+            orbit_override: Some(over(None)),
             ..f.shown()
         })
         .await
         .unwrap();
     assert!(merged.merged);
-    let kept = std::fs::read_dir(&dir)
+    let kept = std::fs::read_dir(f.dir.path().join("orbit"))
         .unwrap()
         .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
         .collect::<String>();
@@ -1155,6 +1228,149 @@ async fn a_merge_after_a_later_orbit_fail_is_refused_until_a_reason_is_given() {
         kept.contains("Override reason: Flaky check, rerun green"),
         "{kept}"
     );
+}
+
+#[tokio::test]
+async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_again_for_another() {
+    for (then, merges) in [
+        (Some("a".repeat(40)), true),
+        (Some("b".repeat(40)), false),
+        // A verify that named no tree is matched to nothing.
+        (None, false),
+    ] {
+        let Some(f) = Fixture::new() else { return };
+        f.open();
+        f.status().await;
+        let root = std::path::PathBuf::from(f.task_now().project_root);
+        let given = then.as_ref().map(|_| "a".repeat(40));
+        orbit_failed(&f, &root, given.as_deref());
+        work::decide_verdict(
+            f.host(),
+            &f.task.id,
+            None,
+            Verdict::Approve,
+            None,
+            Some(&f.head),
+            Some(&over(given.as_deref())),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        verified_again(&f, then.as_deref());
+        let merged = f.merge().await;
+        if merges {
+            assert!(merged.unwrap().merged);
+        } else {
+            assert_eq!(merged.unwrap_err().code, "orbit_verify_refuses");
+            assert!(f.ran(["pr", "merge"]).is_empty());
+        }
+    }
+}
+
+/// Review of #786: the reason was kept with Orbit's run before the verdict was refused.
+#[tokio::test]
+async fn an_approve_refused_for_another_tervins_agent_keeps_no_reason() {
+    let Some(f) = Fixture::new() else { return };
+    let root = PathBuf::from(f.task_now().project_root);
+    orbit_failed(&f, &root, None);
+    let Some(_other) = OtherTervin::holding(&f.board, &f.task.id) else {
+        return;
+    };
+    let refused = work::decide_verdict(
+        f.host(),
+        &f.task.id,
+        None,
+        Verdict::Approve,
+        None,
+        None,
+        Some(&over(None)),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "agent_elsewhere", "{}", refused.message);
+    let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+    let kept = std::fs::read_to_string(record).unwrap();
+    assert!(!kept.contains("Flaky check"), "{kept}");
+}
+
+#[tokio::test]
+async fn an_ordinary_verdict_note_that_reads_like_a_reason_is_not_one() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    let root = std::path::PathBuf::from(f.task_now().project_root);
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    let claim = |tree: &str| {
+        format!("Orbit verify: FAIL on {tree}, as reported by orbit. Override reason: x")
+    };
+    // A real reason over `a`, whose own words, like the note beside it, name `b`.
+    orbit_failed(&f, &root, Some(&a));
+    let reason = tervin_app::orbit::Override {
+        reason: format!("flaky\n{}", claim(&b)),
+        tree_hash: Some(a.clone()),
+    };
+    work::decide_verdict(
+        f.host(),
+        &f.task.id,
+        None,
+        Verdict::Approve,
+        Some(&claim(&b)),
+        Some(&f.head),
+        Some(&reason),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    verified_again(&f, Some(&b));
+    assert_eq!(f.merge().await.unwrap_err().code, "orbit_verify_refuses");
+    // And the reason that was given still answers its own tree.
+    verified_again(&f, Some(&a));
+    assert!(f.merge().await.unwrap().merged);
+}
+
+#[tokio::test]
+async fn a_reason_an_earlier_approve_gave_does_not_answer_for_the_newest() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    let root = std::path::PathBuf::from(f.task_now().project_root);
+    let tree = "a".repeat(40);
+    let approve = |reason: Option<tervin_app::orbit::Override>| {
+        let f = &f;
+        async move {
+            work::decide_verdict(
+                f.host(),
+                &f.task.id,
+                None,
+                Verdict::Approve,
+                Some("Read it"),
+                Some(&f.head),
+                reason.as_ref(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let verdict = |word: &str| {
+        let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+        let text = std::fs::read_to_string(&record).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        json["verify"]["verdict"] = word.into();
+        std::fs::write(&record, json.to_string()).unwrap();
+    };
+    orbit_failed(&f, &root, Some(&tree));
+    approve(Some(over(Some(&tree)))).await;
+    // The checks passed, and the Approve that stands was given on that.
+    verdict("pass");
+    approve(None).await;
+    verdict("fail");
+    assert_eq!(f.merge().await.unwrap_err().code, "orbit_verify_refuses");
 }
 
 // ------------------------------------------------- spec 021 T038: a slice's merge and Unknot

@@ -191,6 +191,12 @@ Whether the four landmarks are the right four, whether the surface headings are 
 sensible levels for a rotor, and whether the count and waiting sentences are the ones somebody
 listening would want. These are judgements about an experience and they are unmade.
 
+**Nobody has listened to the Graph surface or to its preview beside a terminal.** The markup is
+read by tests: each node on the surface is a button with a name and `aria-pressed`, the playhead
+is a slider whose value is the readout, and the preview is one image with a sentence for a name.
+Whether a fleet can be followed that way, and how long tabbing past two hundred nodes takes, is
+not known.
+
 ---
 
 ## 3. Live regions: what interrupts, and what deliberately does not
@@ -268,7 +274,7 @@ progress count. The last of those has a rule of its own — see `docs/INDICATION
   — `leaves_the_keyboard_where_a_click_put_it_when_the_field_closes_by_losing_focus`.
 - **The focus ring is one rule and no component may answer the question locally.**
   `outline: 2px solid var(--ring)` at `2px` offset, in `design/tervin/app.css`, and
-  `--primary` on a strip inside a pane. The exemptions are xterm's own helper textarea,
+  `--primary` on a field in a strip inside a pane (`tervin/terminal.css`). The exemptions are xterm's own helper textarea,
   because the terminal draws its own cursor, and a target focused by script that is in no
   tab order. The stock components draw shadcn's own 3px ring in `--ring`.
   `no_component_answers_the_focus_question_for_itself` asserts the list of components
@@ -305,10 +311,13 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 A finished command is an `article` in a `feed` named "Finished commands", with `aria-posinset`
 and `aria-setsize`, named by its command, how it ended in words, and its duration ("npm test,
 exit 1, 8.4 s"). Its body is text, one element per line. A folded card says "Showing the last 10
-of 45 lines" and its button says what pressing it does. ⌘↑ from the grid's first command moves
+of 45 lines" and its button says what pressing it does. An opened card with more output above has
+a "Show earlier lines, 3000 above" button before its first line, so a keyboard needs no scrolling
+to reach it; lines that arrive are not announced. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
-to the grid. Observed in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx` and
-`app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
+to the grid. Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
+in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx`, `terminal-scrollback-vi.dom.test.tsx`
+and `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.
 
 ### Pane layouts (spec 051)
@@ -358,7 +367,7 @@ word is always beside it. Most of the product keeps it: the Deck's rows, its bac
 rows, the approval sheet's level, the inspector's status and the supervisor row all draw
 the word and colour it.
 
-A `.dot` is a 6px disc with no text in it, and as a bare `<span>` it is not in the
+A dot is a 6px disc with no text in it, and as a bare `<span>` it is not in the
 accessibility tree at all — not even as an unnamed node. A `title` on one is therefore
 drawn for the pointer and for nobody else. Eight dots were the whole statement of a state
 and are now named with `role="img"`: the tab strip's activity marker, the profile marker
@@ -367,7 +376,7 @@ History's slowest list, a Thread diagnostic's severity, and two rows in Settings
 an adapter's binary resolved and whether an MCP session is still running — plus the shell
 integration row.
 
-**The first sweep was by hand**, over every `.dot` in `ui/src`. Two of the eight are held
+**The first sweep was by hand**, over every dot in `ui/src`. Two of the eight are held
 by name, `the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it` and
 `the_profile_marker_says_sensitive_rather_than_turning_amber`, and
 `ui/src/design/dots.test.ts` now holds the rest as a scan:
@@ -375,15 +384,13 @@ by name, `the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it` 
 that finds a dot written as a ternary and ignores one written in a comment, which is what
 the two earlier attempts at a scan got wrong.
 
-**The redrawn interface draws state through one component.** `design/tervin/StateGlyph.tsx`
+**The interface draws state through one component.** `design/tervin/StateGlyph.tsx`
 cannot draw a state without its word, and the two waiting states, the only readers of the
 attention colour among the glyphs, are a pause and a question mark as well as magenta.
 `every_state_draws_a_glyph_and_a_word` holds it.
 
-**Text is 12px or larger in the chrome, with named exceptions.** The interface is Inter at
-14px. `ui/src/design/type-floor.test.ts` fails on any size below 12px except the sites it
-names: the key caps and the section label at 10.5px, and the metadata line and a few inline
-sizes at 11.5px, all kept from the old system because changing them moves what is on screen.
+**Text is 12px or larger in the chrome.** The interface is Inter at 14px.
+`ui/src/design/type-floor.test.ts` fails on any size below 12px, and names no exception.
 The terminal's size is the user's and is not held to it.
 
 **Text clears 4.5:1 in both themes, except two kept colours.**

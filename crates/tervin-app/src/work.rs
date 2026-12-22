@@ -86,6 +86,11 @@
 //! They accept no filesystem path. The verdict table records the human decision;
 //! ruling AF deliberately adds nothing to the sealed command ledger.
 //!
+//! [`merge_queue::merge_queue_list`] and [`merge_queue::merge_queue_next`] (spec 013 US2) take
+//! nothing. The second puts the first approved Task that waits on the project's branch in the
+//! worktree its row names, runs the project's checks there under `crate::gates`' rules, and
+//! squashes it as an approval does.
+//!
 //! [`run_list`], [`run_trace`], [`run_trace_markdown`] and [`run_trace_statement`] read the
 //! machine's ledger,
 //! like `ledger_recent`; their ids and optional Task/Spec filters are SQL values, never
@@ -114,10 +119,13 @@
 //! bounds the Spec reads use, under the Spec operation lock, to refuse an id it does not write.
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
-//! that file's lines for the Tasks that are done.
+//! that file's lines for the Tasks that are done, and [`clarifications_write`] adds the answers a
+//! person gave to that feature's questions to its `spec.md`; [`question_resolve`] writes neither.
 //! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
 //! other path; what they reach is GitHub, through the person's own `gh` in the open project,
 //! under `crate::issues`' rules: each create passes Rules as the person's command.
+//! [`launchpad_list`] and [`launchpad_take`] take no path either and only read GitHub, the same
+//! way; the second files a Task.
 //! [`project_gates_list`], [`project_gates_save`] and [`task_gates_run`] take no path: a check
 //! runs where its Task's row says the launch cut a worktree, under `crate::gates`' rules.
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
@@ -138,7 +146,8 @@
 //!
 //! *The three `comment_*` commands take a checkout path and open no file.* [`comment_list`],
 //! [`comment_save`] and [`comment_delete`] compare `worktree` as a string with the `worktree`
-//! of this project's unfinished Tasks, and use it for nothing else: it names which Task's
+//! of this project's unfinished Tasks, and use it for nothing else (`finding_list` and
+//! `finding_judge` in `reviewers.rs` do the same for `findings`): it names which Task's
 //! `line_comments` rows they read or write, scoped to the project key `AppState` holds, and a
 //! path no one Task holds reaches no row.
 //!
@@ -334,6 +343,9 @@
 //! interrupted state from a save that never happened by the pair `status` and
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
+pub mod arena;
+pub mod merge_queue;
+
 use crate::commands::{blocking, CommandError, Expected, Result};
 use crate::orbit;
 use crate::pull_request::{
@@ -387,12 +399,12 @@ const MAX_SLUG: usize = 100;
 /// replacement inode would let two hosts each believe they held the same lock.
 /// SQLite writes still commit separately so a crash cannot undo invalidation after
 /// a file replacement. External editors do not participate in this host protocol.
-struct SpecOperation {
+pub(crate) struct SpecOperation {
     _file: Option<std::fs::File>,
     _memory: Option<parking_lot::MutexGuard<'static, ()>>,
 }
 
-fn spec_operation(board: &Board) -> Result<SpecOperation> {
+pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     let Some(path) = board.path() else {
         // In-memory boards cannot be shared across processes. This conservative
         // gate also avoids retaining one registry entry for every temporary board.
@@ -458,6 +470,86 @@ fn spec_operation(board: &Board) -> Result<SpecOperation> {
             "Spec file operations need the Unix host's process lock on this build.",
         ))
     }
+}
+
+/// Every Task this process holds, by lock file, with how many holds are on it.
+static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::fs::File, usize)>> =
+    parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+/// This process's hold on a Task: while one exists no other Tervin on the same board can launch,
+/// delete, or give a verdict on it (#786). The kernel ends it with the process, however that dies.
+///
+/// `None` for a board in memory, which no other process can open.
+pub struct TaskHold(Option<PathBuf>);
+
+impl Drop for TaskHold {
+    fn drop(&mut self) {
+        let Some(path) = &self.0 else { return };
+        let mut holds = TASK_HOLDS.lock();
+        let Some((file, count)) = holds.get_mut(path) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            // Said rather than left to the close: a child between its fork and its exec still
+            // has the file open.
+            let _ = file.unlock();
+            holds.remove(path);
+        }
+    }
+}
+
+/// Hold `task` for this process, or refuse because another Tervin does. A process never refuses
+/// itself, so what a window may do to its own agents is decided where it always was.
+///
+/// The lock file is never unlinked, for [`SpecOperation`]'s reason.
+pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(board) = board.path() else {
+        return Ok(TaskHold(None));
+    };
+    let failed = |e: std::io::Error| {
+        CommandError::new(
+            "task_lock",
+            format!("Whether another Tervin runs this Task's agent could not be checked: {e}"),
+        )
+    };
+    let mut dir = board.canonicalize().map_err(failed)?.into_os_string();
+    dir.push(".task-locks");
+    let path = PathBuf::from(dir).join(task.as_str());
+    let mut holds = TASK_HOLDS.lock();
+    if let Some((_, count)) = holds.get_mut(&path) {
+        *count += 1;
+        return Ok(TaskHold(Some(path)));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&path)
+        .map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(CommandError::new(
+                "agent_elsewhere",
+                "Another Tervin on this Mac holds this Task: it is running the Task's agent, or \
+                 changing the Task now. Stop the agent there or quit that Tervin, then try again.",
+            ));
+        }
+        // Only a file system with no flock goes on without one, as a file write does (#463).
+        Err(std::fs::TryLockError::Error(e))
+            if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {}
+        Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+    }
+    holds.insert(path.clone(), (file, 1));
+    Ok(TaskHold(Some(path)))
 }
 
 /// One Spec, as a row in the list.
@@ -571,7 +663,8 @@ impl From<&Decision> for DecisionView {
 }
 
 /// Whether a question still waits on an answer. The one rule the Specs row, the Board card
-/// and the blocking finding all count by (spec 032 FR-004).
+/// and the blocking finding all count by (spec 032 FR-004). A spec-kit question's `resolution`
+/// is its file's alone, so an answer given here and not saved yet leaves it open.
 pub fn is_open(question: &SpecQuestionView) -> bool {
     question.resolution.is_none()
 }
@@ -680,10 +773,118 @@ pub struct TaskCard {
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
     /// How many of its Spec's questions are open, by [`is_open`]; 0 with no Spec, and where
-    /// the Spec's file could not be read, which its Spec row says.
+    /// the Spec's file could not be read, which its Spec row says. An imported Task's Spec is
+    /// the spec-kit feature it came from.
     pub open_questions: usize,
-    /// Its Spec's file name, for the card's "N open questions on <slug>".
+    /// Its Spec's file name, or its feature's directory, for the card's "N open questions on <slug>".
     pub spec_slug: Option<String>,
+    /// Its arena with every lane, open or closed (spec 031). What a lane's agent is doing is the
+    /// window's to say: a row records what this process did, not what a process is doing now.
+    pub arena: Option<tervin_work::Arena>,
+    /// The handoff its Role's rule asks for, once what the rule waits for was recorded (spec 012
+    /// US4). Filled by `task_list` alone, which can read the Thread's record.
+    pub handoff: Option<HandoffReady>,
+}
+
+/// A handoff a person may launch. Nothing launches one by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HandoffReady {
+    /// The receiving Role's name, from the first rule that names a Role in the project.
+    pub to_role: String,
+    pub because: HandoffBecause,
+}
+
+/// What was recorded, and when. History, never a claim about the work now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HandoffBecause {
+    /// The Thread's recorded Block that ended last exited 0 with tests passed and none failed. A command
+    /// still running is not recorded, so it withdraws nothing until it ends.
+    TestsPassed {
+        block_id: tervin_core::BlockId,
+        passed: u32,
+        at: tervin_core::Timestamp,
+    },
+    /// The Thread reported it was done, and nothing was asked of it since.
+    ThreadCompleted { at: tervin_core::Timestamp },
+}
+
+/// Fill in [`TaskCard::handoff`]. A Thread whose record cannot be read proposes nothing and costs
+/// no card.
+pub fn propose_handoffs(
+    cards: &mut [TaskCard],
+    board: &Board,
+    store: &block_engine::Store,
+    project: &str,
+) -> Result<()> {
+    let roles = board.roles(project)?;
+    let tools = coordinator_roles(&roles);
+    for card in cards {
+        let task = &card.task;
+        let (Some(thread), Some(role)) = (&task.thread_id, &task.role_id) else {
+            continue;
+        };
+        if task.status != TaskStatus::InProgress || task.archived_at.is_some() {
+            continue;
+        }
+        let Some((target, when)) = roles
+            .iter()
+            .find(|r| &r.id == role)
+            .and_then(|role| tervin_work::coordinator::handoff_target(&role.handoff_rules, &tools))
+        else {
+            continue;
+        };
+        match handoff_because(store, thread, when) {
+            Ok(because) => {
+                card.handoff = because.map(|because| HandoffReady {
+                    to_role: target.name.clone(),
+                    because,
+                })
+            }
+            Err(e) => tracing::warn!("a Task's handoff could not be read: {e}"),
+        }
+    }
+    Ok(())
+}
+
+fn handoff_because(
+    store: &block_engine::Store,
+    thread: &ThreadId,
+    when: tervin_work::coordinator::When,
+) -> std::result::Result<Option<HandoffBecause>, block_engine::StoreError> {
+    match when {
+        tervin_work::coordinator::When::TestsPass => {
+            let last = store.last_ended_block(thread)?;
+            Ok(last.and_then(|b| {
+                let tests = b.parsed.tests.as_ref()?;
+                (b.exit_code == Some(0) && tests.passed > 0 && tests.failed == 0).then(|| {
+                    HandoffBecause::TestsPassed {
+                        passed: tests.passed,
+                        at: b.ended_at.unwrap_or(b.started_at),
+                        block_id: b.id.clone(),
+                    }
+                })
+            }))
+        }
+        tervin_work::coordinator::When::ThreadEnds => {
+            let kinds = ["thread.completed", "user.prompted", "thread.failed"];
+            let last = store.newest_thread_event(thread, &kinds)?;
+            Ok(last
+                .filter(|e| matches!(e.payload, tervin_core::EventPayload::ThreadCompleted { .. }))
+                .map(|done| HandoffBecause::ThreadCompleted { at: done.ts }))
+        }
+    }
+}
+
+/// The project's Roles as the coordinator reads them.
+fn coordinator_roles(roles: &[Role]) -> Vec<tervin_work::coordinator::RoleTools> {
+    roles
+        .iter()
+        .map(|r| tervin_work::coordinator::RoleTools {
+            name: r.name.clone(),
+            tools: r.tools.clone(),
+        })
+        .collect()
 }
 
 /// Which cards a listing is asking for.
@@ -1137,6 +1338,9 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     } else {
         "\nNo Role was recorded on this Run.\n"
     });
+    if let Some((lane, of)) = arena::seat_in(&run.intent) {
+        text.push_str(&format!("Arena lane {lane} of {of}.\n"));
+    }
     text.push_str("Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
     if run.task_id.is_none() {
         text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
@@ -1293,6 +1497,21 @@ pub fn pr_destination(url: Option<&str>) -> PrDestination {
     PrDestination::Other { url }
 }
 
+/// The newest Run of an agent on a Task, and its newest of any kind where no agent's is among
+/// its last 200: a check or a merge of the work is not the work.
+pub(crate) fn newest_work(
+    store: &block_engine::Store,
+    task: &TaskId,
+) -> Result<Option<block_engine::run::SealedRun>> {
+    let mut runs = store
+        .list_runs(Some(task), None, 200, None)
+        .map_err(|e| CommandError::new("ledger_unreadable", e))?;
+    let at = runs
+        .iter()
+        .position(|run| matches!(run.run.actor, block_engine::run::Actor::Agent { .. }));
+    Ok((!runs.is_empty()).then(|| runs.swap_remove(at.unwrap_or(0))))
+}
+
 /// Compose the draft for one Task from its Spec, its newest Run's trace and `origin`.
 pub fn compose_pr(
     board: &Board,
@@ -1317,12 +1536,7 @@ pub fn compose_pr(
         }
         None => body.push_str("No Spec: this Task was filed on the board directly.\n\n"),
     }
-    let newest = store
-        .list_runs(Some(&task.id), None, 1, None)
-        .map_err(|e| CommandError::new("ledger_unreadable", e))?
-        .into_iter()
-        .next();
-    match newest {
+    match newest_work(store, &task.id)? {
         Some(run) => body.push_str(&render_run_trace_markdown(&read_run_trace(
             store,
             &run.run.id,
@@ -1351,15 +1565,26 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 /// Everything a pull request command touches. `permit` runs once, on the press, and puts the
 /// exact command to Rules as the person's own.
 async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
-    let app = state.clone();
+    let (app, root) = (state.clone(), state.project_root());
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(PullRequests {
         gh,
         board: state.work.clone(),
         store: state.store.clone(),
         git: state.git.clone(),
-        root: state.project_root(),
-        permit: Arc::new(move |command| permit(&app, command)),
+        root: root.clone(),
+        permit: Arc::new(move |command| {
+            // `permit` reads the open project's policy, and publish-guard's read before it is
+            // time enough to open another.
+            if project_key(&app.project_root()) != project_key(&root) {
+                return Err(CommandError::new(
+                    "rules",
+                    "The open project changed, so nothing was sent.",
+                ));
+            }
+            permit(&app, command)
+        }),
+        publish_guard: Arc::new(crate::publish_guard::Guard::locate),
     })
 }
 
@@ -1567,6 +1792,12 @@ fn partner_host(
     let root = state.project_root();
     let project = root.clone();
     let previewing = state.clone();
+    // Only the sheet and the launch run the wrapper; a stop or a poll starts no login shell.
+    let (env, partners_from) = if stack {
+        crate::stack::partner_env()
+    } else {
+        (crate::stack::child_env(), String::new())
+    };
     Arc::new(crate::partner::Host {
         stack: if stack {
             crate::stack::install_path()
@@ -1576,7 +1807,8 @@ fn partner_host(
         board: state.work.clone(),
         store: state.store.clone(),
         root,
-        env: crate::stack::child_env(),
+        env,
+        partners_from,
         permit: Arc::new(move |line| {
             if project != state.project_root() {
                 return Err(CommandError::new(
@@ -1680,11 +1912,15 @@ pub async fn stack_status(state: State<'_, Arc<AppState>>) -> Result<crate::stac
     let root = state.project_root();
     blocking(move || {
         let stack = crate::stack::install_path();
-        let env = crate::stack::child_env();
+        // A login shell is started only where there is a wrapper to run under its value.
+        let (env, partners_from) = match &stack {
+            Ok(_) => crate::stack::partner_env(),
+            Err(_) => (crate::stack::child_env(), String::new()),
+        };
         Ok(crate::stack::status_at(
             stack.as_deref().map_err(String::as_str),
             &root,
-            &env,
+            (&env, partners_from),
             &tervin_core::binaries::locate_without_probe,
         ))
     })
@@ -1822,7 +2058,9 @@ pub async fn merge_pull_request(
     blocking(move || {
         let task = task_row(&board, &project, &of)?;
         let root = Path::new(&task.project_root);
-        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_deref())? {
+        let approved = orbit::approve_note(&board, &of)?;
+        if let Some(line) = orbit::approval(&dir, root, &of, reason.as_ref(), approved.as_deref())?
+        {
             orbit::note_override(&dir, root, &of, &line)?;
         }
         Ok(())
@@ -1843,7 +2081,13 @@ pub async fn merge_pull_request(
 /// verdict lock.
 async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
-    let task = blocking(move || task_row(&board, &project, &of)).await?;
+    let (task, _held) = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let held = hold_task(&board, &task.id)?;
+        Ok((task, held))
+    })
+    .await?;
+    arena::stop_losers(host, &task).await?;
     stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;
     crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
     let board = host.board.clone();
@@ -1853,7 +2097,9 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
             .map(drop)
             .map_err(|e| CommandError::new("verdict_failed", e))
     })
-    .await
+    .await?;
+    arena::retire_losers(host, id).await;
+    Ok(())
 }
 
 /// Every Spec in the open project, newest file first.
@@ -1919,6 +2165,25 @@ pub async fn speckit_save_ticks(
     .await
 }
 
+/// Write the answers a person gave to a spec-kit feature's questions into its `spec.md`, and say
+/// how many (spec 032 US2). `shown_sha256` is the digest of the file they were looking at, and
+/// `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn clarifications_write(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+    shown_sha256: String,
+) -> Result<usize> {
+    let feature = speckit_feature(&spec_id)?;
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        crate::speckit::save_answers(&board, &root, &expected_project, &feature, &shown_sha256)
+    })
+    .await
+}
+
 /// Everything an issue command touches. `permit` runs once per issue, on the press, and puts
 /// the exact command to Rules as the person's own.
 async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
@@ -1954,6 +2219,32 @@ pub async fn speckit_issues(
     issues(&state)
         .await?
         .view(&expected_project, &feature)
+        .await
+}
+
+/// The open issues and pull requests of the one repository `origin` names, read through `gh`
+/// when the person opens Launchpad or refreshes it. `expected_project` is checked as
+/// [`task_create`] checks it, before GitHub is asked.
+#[tauri::command]
+pub async fn launchpad_list(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+) -> Result<crate::issues::Launchpad> {
+    issues(&state).await?.launchpad(&expected_project).await
+}
+
+/// File one issue of `repo`, the repository the list was of, as a Task, and answer with its key.
+/// It reads that issue from GitHub and changes nothing there.
+#[tauri::command]
+pub async fn launchpad_take(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    repo: String,
+    number: u32,
+) -> Result<String> {
+    issues(&state)
+        .await?
+        .take(&expected_project, &repo, number)
         .await
 }
 
@@ -2051,10 +2342,18 @@ pub async fn task_list(
     state: State<'_, Arc<AppState>>,
     filter: Option<TaskQuery>,
 ) -> Result<Vec<TaskCard>> {
-    let board = state.work.clone();
+    let (board, store) = (state.work.clone(), state.store.clone());
     let project = project_key(&state.project_root());
     let filter = filter.unwrap_or_default();
-    blocking(move || list_tasks(&board, &project, &filter)).await
+    blocking(move || {
+        let mut cards = list_tasks(&board, &project, &filter)?;
+        // The proposal is extra: Roles this build cannot read cost the line and never the board.
+        if let Err(e) = propose_handoffs(&mut cards, &board, &store, &project) {
+            tracing::warn!("no handoff could be proposed: {}", e.message);
+        }
+        Ok(cards)
+    })
+    .await
 }
 
 /// File a new card and its criteria on this project's board.
@@ -2203,6 +2502,12 @@ pub struct GateReview {
     /// which is never the same as zero tests.
     pub tests: Option<block_engine::model::TestSummary>,
     pub tests_command: Option<String>,
+    /// The Ledger holds an action of the Task or its Thread that Tervin saw and could not stop.
+    pub gate_observed: bool,
+    /// Where its approval is in the merge queue, once it has one.
+    pub queued: Option<tervin_work::MergeState>,
+    /// The Task's arena while no verdict has closed it, for the pick (spec 031).
+    pub arena: Option<arena::ArenaReview>,
 }
 
 /// Where a Gate review's runtime name came from.
@@ -2220,6 +2525,22 @@ pub enum RuntimeSource {
 /// an agent's last fifty commands is not found, and the field is absent, never zero.
 const TEST_LOOKBACK: usize = 50;
 
+/// The newest of a Thread's last [`TEST_LOOKBACK`] Blocks that reported a test summary.
+fn newest_test_block(
+    store: &block_engine::Store,
+    thread: &ThreadId,
+) -> Option<block_engine::BlockSummary> {
+    store
+        .query_blocks(&block_engine::BlockFilter {
+            thread_id: Some(thread.clone()),
+            limit: TEST_LOOKBACK,
+            ..Default::default()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .find(|block| block.tests.is_some())
+}
+
 /// Fill each row's Role, runtime and tests from the board, this window's Threads and the
 /// stores, so nothing in `ui/src` guesses them (spec 013 FR-003).
 pub fn describe_review_gates(
@@ -2233,6 +2554,9 @@ pub fn describe_review_gates(
     let roles = board.roles(&project_key(root)).unwrap_or_default();
     let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     for row in rows {
+        row.gate_observed = store
+            .ran_ungateable(&row.task.id, row.task.thread_id.as_ref())
+            .unwrap_or_default();
         if let Some(role) = row
             .task
             .role_id
@@ -2247,27 +2571,33 @@ pub fn describe_review_gates(
             row.runtime_name = Some(name.clone());
             row.runtime_source = Some(RuntimeSource::Thread);
         } else if let Some(runtime) = store
-            .list_runs(Some(&row.task.id), None, 1, None)
+            // A page, because its checks and its merges are Runs too, newer than the launch.
+            .list_runs(Some(&row.task.id), None, 200, None)
             .ok()
-            .and_then(|runs| runs.into_iter().next())
-            .and_then(|run| match run.run.actor {
-                block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
-                _ => None,
+            .and_then(|runs| {
+                let mut launches = runs
+                    .into_iter()
+                    .filter_map(|sealed| match sealed.run.actor {
+                        block_engine::run::Actor::Agent { runtime_id } => {
+                            Some((sealed.run.thread_id, runtime_id))
+                        }
+                        _ => None,
+                    });
+                let newest = launches.next()?;
+                // An arena's Task has a Run per lane, and the newest is only its last to start.
+                let own =
+                    |thread: &Option<ThreadId>| thread.is_some() && *thread == row.task.thread_id;
+                Some(match own(&newest.0) {
+                    true => newest.1,
+                    false => launches.find(|(thread, _)| own(thread)).unwrap_or(newest).1,
+                })
             })
         {
             row.runtime_name = Some(named(&runtime));
             row.runtime_source = Some(RuntimeSource::Run);
         }
         if let Some(thread) = &row.task.thread_id {
-            let found = store
-                .query_blocks(&block_engine::BlockFilter {
-                    thread_id: Some(thread.clone()),
-                    limit: TEST_LOOKBACK,
-                    ..Default::default()
-                })
-                .unwrap_or_default()
-                .into_iter()
-                .find(|block| block.tests.is_some());
+            let found = newest_test_block(store, thread);
             if let Some(block) = found {
                 row.tests = block.tests;
                 row.tests_command = Some(block.command);
@@ -2328,6 +2658,10 @@ async fn stop_confirmed(
             });
         }
     }
+    // Losing this row's end costs a checkout kept longer, never one removed early.
+    if let Err(e) = host.board.end_arena_lane(thread) {
+        tracing::warn!("an arena lane's end was not recorded: {e}");
+    }
     crate::containers::forget(&host.containers.dir, task, thread).map_err(|e| {
         // Cleaned up and still on disk: the reaper removes it, as for a launch it was handed.
         host.containers.hand(thread);
@@ -2347,6 +2681,8 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     blocking(move || {
         let mut rows = list_review_gates(&board, &git, &root, &live)?;
         describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        merge_queue::describe(&mut rows, &board, &git, &root)?;
+        arena::describe(&mut rows, &board, &git, &store)?;
         Ok(rows)
     })
     .await
@@ -2382,48 +2718,66 @@ fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> b
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn task_verdict(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     task_id: String,
     verdict: Verdict,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
-    decide_verdict(
+    let decided = decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
         None,
         verdict,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
-    .await
+    .await?;
+    merge_queue::start_if_first(state.inner(), &app, &decided);
+    Ok(decided)
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 pub async fn gate_answer(
     state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     id: String,
     outcome: GateAnswer,
     note: Option<String>,
     head: Option<String>,
-    orbit_override: Option<String>,
+    orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
+    orbit_cut: Option<orbit::Cut>,
 ) -> Result<Task> {
-    decide_gate(
+    let decided = decide_gate(
         verdict_host(&state),
         &id,
         outcome,
         note.as_deref(),
         head.as_deref(),
-        orbit_override.as_deref(),
+        orbit_override.as_ref(),
         unknot_override.as_deref(),
+        orbit_cut.as_ref(),
     )
-    .await
+    .await?;
+    merge_queue::start_if_first(state.inner(), &app, &decided);
+    Ok(decided)
 }
 
 /// A comment's text is cut off nowhere: past this it is refused, and the person shortens it.
@@ -2443,7 +2797,7 @@ pub struct CommentDraft {
 
 /// The one unfinished Task of this project holding `worktree`. A finished Task's checkout path
 /// can be reused, and where two live Tasks name one checkout neither is guessed at.
-fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
+pub(crate) fn task_holding(board: &Board, project: &str, worktree: &str) -> Result<Option<Task>> {
     let tasks = board
         .tasks(&TaskFilter {
             project_root: Some(project.to_string()),
@@ -2766,6 +3120,7 @@ pub const REFUSED_WINDOW: &str = "The start of the window must be an RFC 3339 in
 pub const VERDICTS_UNREAD: &str = "The board's verdicts could not be read.";
 pub const GATES_UNREAD: &str = "The board's gates could not be read.";
 pub const CYCLES_UNREAD: &str = "The board's Task moves could not be read.";
+pub const ROUTINES_UNREAD: &str = "The routines' fires could not be read.";
 pub const VERDICT_LIST_UNREAD: &str = "The board's verdicts could not be read.";
 
 /// One figure of [`InsightsSeries`], or the fixed sentence for why it is missing.
@@ -2783,15 +3138,18 @@ pub enum Member<T> {
 /// Verdict outcomes, how long board gates waited and how long Tasks took, for the open project
 /// over one window.
 ///
-/// Three members read by three statements, each answered or failed in place: a board write landing
-/// between them can be in one and not the other, which is acceptable because neither figure is
-/// derived from the other. Built from counts alone; no text read from a row is in it.
+/// Four members, each read by itself and answered or failed in place: a board write landing
+/// between them can be in one and not the other, which is acceptable because no figure is
+/// derived from another. Built from counts alone; the only text read from a row is the name a
+/// person gave a routine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InsightsSeries {
     pub verdicts: Member<VerdictCounts>,
     pub gate_waits: Member<GateWaits>,
     /// First start to first finish of the Tasks first done in the window (T006).
     pub cycle_times: Member<CycleTimes>,
+    /// What each routine that fired or missed in the window came to (spec 030 US4).
+    pub routine_outcomes: Member<Vec<crate::routines::RoutineOutcomes>>,
 }
 
 /// Verdict outcomes and how long board gates waited, for this project from `since` to now.
@@ -2806,14 +3164,19 @@ pub async fn insights_series(
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     let now = tervin_core::now();
-    blocking(move || read_insights(&board, &project, &since, now))
-        .await
-        // A join error formats the panic's own message, and nothing from here may carry text
-        // this module did not write (review round 2).
-        .map_err(|error| match error.code.as_str() {
-            "panic" => CommandError::new("panic", "The board's figures could not be read."),
-            _ => error,
+    let state = state.inner().clone();
+    blocking(move || {
+        read_insights(&board, &project, &since, now, |thread| {
+            crate::routines::thread_now(&state, thread)
         })
+    })
+    .await
+    // A join error formats the panic's own message, and nothing from here may carry text
+    // this module did not write (review round 2).
+    .map_err(|error| match error.code.as_str() {
+        "panic" => CommandError::new("panic", "The board's figures could not be read."),
+        _ => error,
+    })
 }
 
 /// The body of `insights_series`, with `now` handed in so a test can stand on a boundary.
@@ -2826,6 +3189,7 @@ pub fn read_insights(
     project: &str,
     since: &str,
     now: Timestamp,
+    thread_now: impl Fn(&str) -> crate::routines::ThreadNow,
 ) -> Result<InsightsSeries> {
     let since = Timestamp::parse_rfc3339(since)
         .ok()
@@ -2843,6 +3207,11 @@ pub fn read_insights(
         cycle_times: board
             .cycle_times(project, since, now)
             .map_or(Member::Failed(CYCLES_UNREAD), Member::Ok),
+        routine_outcomes: board
+            .fires_between(project, since, now)
+            .map_or(Member::Failed(ROUTINES_UNREAD), |fires| {
+                Member::Ok(crate::routines::outcomes(&fires, thread_now))
+            }),
     })
 }
 
@@ -2910,6 +3279,9 @@ pub fn list_review_gates(
             runtime_source: None,
             tests: None,
             tests_command: None,
+            gate_observed: false,
+            queued: None,
+            arena: None,
         })
         .collect())
 }
@@ -2932,17 +3304,22 @@ pub async fn answer_review_gate_on(
     head: Option<&str>,
     over_unknot: Option<&str>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None, over_unknot).await
+    decide_gate(host, id, outcome, note, head, None, over_unknot, None).await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a separate field of what the person pressed"
+)]
 async fn decide_gate(
     host: VerdictHost<'_>,
     id: &str,
     outcome: GateAnswer,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -2965,6 +3342,7 @@ async fn decide_gate(
         head,
         orbit_override,
         over_unknot,
+        orbit_cut,
     )
     .await
 }
@@ -2998,7 +3376,7 @@ pub async fn give_verdict_on(
     note: Option<&str>,
     head: Option<&str>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None, None).await
+    decide_verdict(host, id, gate_id, verdict, note, head, None, None, None).await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -3059,25 +3437,25 @@ fn held_by_unknot(held: &str, slice: &str) -> CommandError {
 /// edited after the Approve was given.
 async fn unknot_allows_merge(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
-    let (task, newest) = blocking(move || {
+    let (task, approved) = blocking(move || {
         let task = task_row(&board, &project, &of)?;
-        let newest = board
-            .verdicts(&task.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?
-            .pop();
-        Ok((task, newest))
+        let approved = orbit::approve_note(&board, &task.id)?;
+        Ok((task, approved))
     })
     .await?;
+    unknot_stands(&host.root, &task, approved.as_deref()).await
+}
+
+/// What a slice Task's merge asks of Unknot, given the note its Approve carried.
+async fn unknot_stands(root: &Path, task: &Task, approved: Option<&str>) -> Result<()> {
     let Some((slice, campaign)) = crate::unknot::slice_of(&task.body) else {
         return Ok(());
     };
     let marker = crate::unknot::override_marker(&slice, &campaign);
-    if newest.is_some_and(|v| {
-        v.verdict == Verdict::Approve && v.note.as_deref().is_some_and(|n| n.contains(&marker))
-    }) {
+    if approved.is_some_and(|note| note.contains(&marker)) {
         return Ok(());
     }
-    match unknot_hold(&host.root, &slice, &campaign).await? {
+    match unknot_hold(root, &slice, &campaign).await? {
         None => Ok(()),
         Some(held) => Err(held_by_unknot(&held, &slice)),
     }
@@ -3097,18 +3475,21 @@ pub async fn decide_verdict(
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
-    orbit_override: Option<&str>,
+    orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
+    orbit_cut: Option<&orbit::Cut>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
     let project = project_key(&host.root);
     let task_id = id.clone();
     let requested_gate = gate_id.map(str::to_owned);
-    let reason = orbit_override.map(str::to_owned);
+    let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
-    let (task, override_line) = blocking(move || {
+    let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
+    let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
+        merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
             let gate = board
@@ -3123,17 +3504,36 @@ pub async fn decide_verdict(
                 ));
             }
         }
+        // Asked before a lane is stopped; the store asks again inside the decision.
+        if verdict != Verdict::Reject {
+            arena::refuse_unpicked(&board, &task_id)?;
+        }
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
-        let line = if verdict == Verdict::Approve {
-            let root = Path::new(&task.project_root);
-            let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_deref())?;
-            orbit::candidate(&orbit_dir, root, &task_id, task.worktree.is_some())?;
-            line
-        } else {
-            None
-        };
-        Ok((task, line))
+        if verdict != Verdict::Approve {
+            return Ok((task, None, None, None));
+        }
+        let root = Path::new(&task.project_root);
+        let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
+        // The whole of it, so a branch checked out or created since Review drew this is a
+        // refusal, and so is an Approve meant for a pull request of the Task's own branch.
+        if cut != shown {
+            return Err(CommandError::new(
+                "orbit_candidate_moved",
+                "What this Approve would merge is not what Review showed. Refresh Review and read it again.",
+            ));
+        }
+        if let Some(cut) = &cut {
+            orbit::verified_this(&checkout, &orbit_dir, root, &task_id, cut)?;
+        }
+        let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
+        // Held before the reason is noted, so a verdict refused below leaves no note of one.
+        let mut held = None;
+        if let Some(line) = &line {
+            held = Some(hold_task(&board, &task_id)?);
+            orbit::note_override(&orbit_dir, root, &task_id, line)?;
+        }
+        Ok((task, line, cut, held))
     })
     .await?;
     let mut note = note
@@ -3163,7 +3563,8 @@ pub async fn decide_verdict(
     } else {
         note
     };
-    let merged_on_github = if verdict == Verdict::Approve {
+    // A pull request of the Task's own branch is about other work than Orbit's candidate.
+    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
         match approve_commit(&host, &task, head, note.as_deref()).await? {
             OnGithub::Open => return Ok(task),
             OnGithub::Merged => true,
@@ -3172,6 +3573,10 @@ pub async fn decide_verdict(
     } else {
         false
     };
+    // Before anything is stopped or removed, and until the answer is given. An Approve recorded on
+    // an open pull request has returned above: it touches neither.
+    let (board, held) = (host.board.clone(), task.id.clone());
+    let _held = blocking(move || hold_task(&board, &held)).await?;
     let live = live_thread(&host, &task);
     let thread_live = live
         .as_ref()
@@ -3180,6 +3585,7 @@ pub async fn decide_verdict(
     // process exits. Ready for agent must not release that process's launch claim.
     // Reject stops here too, so its cleanup is confirmed before the check below and
     // before anything is recorded; one that cannot be confirmed records nothing.
+    arena::stop_losers(&host, &task).await?;
     if matches!(verdict, Verdict::Approve | Verdict::Reject)
         || (verdict == Verdict::SendBack && !thread_live)
     {
@@ -3197,19 +3603,38 @@ pub async fn decide_verdict(
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
+    let reviewed = head.map(str::to_owned);
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
-    let runtime_id = live
-        .as_ref()
-        .map(|(_, runtime)| runtime.clone())
-        .unwrap_or_else(|| "unknown-agent".into());
+    let runtime_id = match &cut {
+        Some(_) => "orbit".into(),
+        None => live
+            .as_ref()
+            .map(|(_, runtime)| runtime.clone())
+            .unwrap_or_else(|| tervin_work::UNKNOWN_RUNTIME.into()),
+    };
+    // Held until this returns: the squash below is inside it.
+    let mut onto = None;
+    let mut _merging = None;
+    if cut.is_some() {
+        let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
+        _merging = blocking(move || merge_queue::alone(&board, &git, &root)).await?;
+    } else if verdict == Verdict::Approve && !merged_on_github {
+        match merge_queue::admit(&host, &task, note.as_deref(), &runtime_id, head).await? {
+            merge_queue::Admitted::Queued => return Ok(task),
+            merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),
+        }
+    }
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
         let mut merged = None;
         let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, tervin_core::now(), |current| {
             if verdict == Verdict::Approve && !merged_on_github {
-                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                if onto.is_some() && git.head_commit(&root) != onto {
+                    return Err(tervin_work::WorkError::Invalid("The project's checkout has moved since this was asked. Nothing was merged. Refresh Review and read it again.".into()));
+                }
+                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3220,6 +3645,8 @@ pub async fn decide_verdict(
         Ok(result)
     }).await;
     forget_removed_checkout(&host, &task);
+    // Whatever the answer: an approval whose own cleanup failed is still recorded.
+    arena::retire_losers(&host, &task.id).await;
     let decided = decided?;
     if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
@@ -3234,7 +3661,7 @@ pub async fn decide_verdict(
                 )
                 .await;
                 if let Some(said) = said {
-                    tracing::warn!("{said}");
+                    crate::checkpoints::refused(&said);
                 }
                 let delivered = session
                     .send_input(note.clone().unwrap_or_default(), Vec::new())
@@ -3309,7 +3736,15 @@ async fn stop_task_thread(
             })?;
         remove_verdict_thread(host, task, session);
     }
-    Ok(())
+    // A check reads the same checkout under a Thread the Task does not name.
+    crate::lane_findings::stop_checks(host.threads, &task.id)
+        .await
+        .map_err(|e| {
+            CommandError::new(
+                "verdict_stop",
+                format!("The Task's check could not be confirmed stopped, so no verdict was recorded: {e}"),
+            )
+        })
 }
 
 /// What an Approve finds on GitHub, as of the last read of it.
@@ -3360,6 +3795,18 @@ async fn approve_commit(
                     .map_err(|e| CommandError::new("verdict_failed", e))?;
                 Ok(OnGithub::Open)
             }
+            // An arena's Approve names the commit too: the lane was compared with others at it.
+            // `squash_for_verdict` asks whether it still is that, once the agent has stopped.
+            (Some(PullRequestState::Closed) | None, head)
+                if arena::open_arena(&board, &task.id)?.is_some() =>
+            {
+                match head {
+                    Some(_) => Ok(OnGithub::No),
+                    None => moved(
+                        "An arena's Approve names the commit it is of. Refresh Review and approve from there.",
+                    ),
+                }
+            }
             (_, Some(_)) => moved(
                 "The pull request is no longer open. Refresh Review and read it again.",
             ),
@@ -3399,6 +3846,9 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         let thread = id.clone();
         let path = host.worktrees.read().get(id).map(|w| w.path.clone());
         let owner = blocking(move || {
+            let lane = board
+                .arena_lane_of(Some(&thread), path.as_deref())
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
             let tasks = board
                 .tasks(&TaskFilter {
                     include_archived: true,
@@ -3413,7 +3863,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
                             task.worktree.as_deref().map(Path::new) == Some(path.as_path())
                         })
                 })
-                .map(|task| task.id))
+                .map(|task| task.id)
+                .or(lane.map(|(task, _)| task)))
         })
         .await?;
         // A stopped Task Thread becomes eligible for a later approval. Removing its
@@ -3439,7 +3890,8 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
 
 struct VerdictMerge {
     repo: PathBuf,
-    path: PathBuf,
+    /// Absent where the branch was cut for this merge and has no checkout.
+    path: Option<PathBuf>,
     branch: String,
     source_tip: String,
 }
@@ -3448,52 +3900,122 @@ fn squash_for_verdict(
     git: &git_service::GitService,
     root: &Path,
     task: &Task,
+    cut: Option<&orbit::Cut>,
     spec_slug: Option<&str>,
     runtime_id: &str,
+    reviewed: Option<&str>,
 ) -> Result<Option<VerdictMerge>> {
-    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+    let own = (task.worktree.as_ref(), task.branch.as_ref());
+    if cut.is_none() && (own.0.is_none() || own.1.is_none()) {
         if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
             return Ok(None);
         }
         return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
-    };
+    }
     let repo = git.repo_root(root).ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's project is no longer a Git repository.",
         )
     })?;
+    let source = match (cut, own) {
+        (None, (Some(path), Some(branch))) => Some(task_checkout(git, &repo, path, branch)?),
+        _ => None,
+    };
+    if let (Some((_, _, tip)), Some(commit)) = (&source, reviewed) {
+        if commit != tip {
+            return Err(CommandError::new(
+                "verdict_checkout",
+                "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
+            ));
+        }
+    }
+    let target = destination(git, &repo)?;
+    // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
+    if cut.is_some_and(|c| {
+        target != c.into || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
+    }) {
+        return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
+    }
+    let merged = match (source, cut) {
+        (Some((path, branch, source_tip)), _) => VerdictMerge {
+            repo,
+            path: Some(path),
+            branch,
+            source_tip,
+        },
+        (None, Some(cut)) => {
+            // Git refuses a name that is taken, so what is deleted later is this branch.
+            git.create_branch(&repo, &cut.branch, &cut.candidate)
+                .map_err(|e| CommandError::new("verdict_merge", format!("Branch {} could not be cut at Orbit's candidate: {e}. Nothing was merged.", cut.branch)))?;
+            VerdictMerge {
+                repo,
+                path: None,
+                branch: cut.branch.clone(),
+                source_tip: cut.candidate.clone(),
+            }
+        }
+        (None, None) => return Ok(None),
+    };
+    if let Err(e) = git.merge_squash(
+        &merged.repo,
+        &merged.source_tip,
+        &git_service::SquashMessage {
+            task_key: &task.key,
+            task_title: &task.title,
+            spec_slug,
+            runtime_id,
+        },
+    ) {
+        // The candidate is Orbit's to keep, so a branch cut for a merge that did not land goes.
+        if merged.path.is_none() {
+            let gone = branch_unmoved(git, &merged).and_then(|()| {
+                git.delete_branch_force(&merged.repo, &merged.branch)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(e) = gone {
+                tracing::warn!("Branch {} was left behind: {e}", merged.branch);
+            }
+        }
+        return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
+    }
+    Ok(Some(merged))
+}
+
+/// The branch a squash lands on, where the project's checkout is ready to take one.
+fn destination(git: &git_service::GitService, repo: &Path) -> Result<String> {
+    let status = git.status(repo).map_err(|e| CommandError::new("git", e))?;
+    status
+        .branch
+        .filter(|_| {
+            !status.detached && status.files.is_empty() && status.operation_in_progress.is_none()
+        })
+        .ok_or_else(|| CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."))
+}
+
+/// The Task's own worktree as Git lists it: its path, its branch and the commit it is at.
+fn task_checkout(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &str,
+    branch: &str,
+) -> Result<(PathBuf, String, String)> {
     let path = Path::new(path)
         .canonicalize()
         .map_err(|e| CommandError::new("verdict_checkout", e))?;
-    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
-        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+    let checkout = git.worktrees(repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_deref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
         .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
     if path == repo {
         return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
     }
-    let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
-    if status.detached
-        || status.branch.is_none()
-        || !status.files.is_empty()
-        || status.operation_in_progress.is_some()
-    {
-        return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
-    }
-    let source_tip = checkout.head_sha.ok_or_else(|| {
+    let tip = checkout.head_sha.ok_or_else(|| {
         CommandError::new(
             "verdict_checkout",
             "The Task's branch has no commit to merge.",
         )
     })?;
-    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
-        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
-    Ok(Some(VerdictMerge {
-        repo,
-        path,
-        branch: branch.clone(),
-        source_tip,
-    }))
+    Ok((path, branch.into(), tip))
 }
 
 /// The one way a Thread's worktree is removed: the quarantine check, then
@@ -3516,34 +4038,40 @@ pub(crate) fn remove_thread_worktree(
     Ok(())
 }
 
+fn branch_unmoved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+) -> std::result::Result<(), String> {
+    let tip = git
+        .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+        .map_err(|e| e.to_string())?;
+    if tip != merged.source_tip {
+        return Err(format!(
+            "Branch {} advanced after the squash and has been kept.",
+            merged.branch
+        ));
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
     records: &Path,
 ) -> std::result::Result<(), String> {
-    let unchanged = || -> std::result::Result<(), String> {
-        let tip = git
-            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
-            .map_err(|e| e.to_string())?;
-        if tip != merged.source_tip {
-            return Err(format!(
-                "Branch {} advanced after the squash and has been kept.",
-                merged.branch
-            ));
-        }
-        Ok(())
-    };
-    unchanged()?;
+    branch_unmoved(git, merged)?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
-        format!(
-            "Worktree {} and branch {} were kept: {e}",
-            merged.path.display(),
-            merged.branch
-        )
-    })?;
-    unchanged()?;
+    if let Some(path) = &merged.path {
+        remove_thread_worktree(git, &merged.repo, path, records).map_err(|e| {
+            format!(
+                "Worktree {} and branch {} were kept: {e}",
+                path.display(),
+                merged.branch
+            )
+        })?;
+        branch_unmoved(git, merged)?;
+    }
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
 }
@@ -3570,22 +4098,56 @@ pub fn retire_unowned_worktree(
 ) -> Result<crate::commands::WorktreeOutcome> {
     let tasks = board
         .tasks(&TaskFilter {
-            include_archived: false,
+            include_archived: true,
             ..Default::default()
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    if let Some(task) = tasks.iter().find(|task| {
+    let (archived, tasks): (Vec<_>, Vec<_>) = tasks
+        .into_iter()
+        .partition(|task| task.archived_at.is_some());
+    let owns = |task: &&Task| {
         // A launched process can outlive a refused launch-completion write.
         // Its Thread claim then owns the checkout before its path is stored.
         thread.is_some_and(|id| task.thread_id.as_ref() == Some(id))
             || task.worktree.as_deref().map(Path::new) == Some(worktree.path.as_path())
-    }) {
+    };
+    if let Some(task) = tasks.iter().find(owns) {
         return Ok(crate::commands::WorktreeOutcome::Kept {
             path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
             uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
             reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
         });
     }
+    // Only while its Task is on the board: archiving retires a lane's checkout itself.
+    let lane = board
+        .arena_lane_of(thread, Some(&worktree.path))
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some((_, letter)) = lane
+        .as_ref()
+        .filter(|(id, _)| tasks.iter().any(|task| &task.id == id))
+    {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("It is arena lane {}. Its Task's verdict or archive decides when it can be removed.", letter.to_uppercase()),
+        });
+    }
+    // Another Tervin can have resumed an archived Task's Thread here before it was archived.
+    let owner = archived.iter().find(owns).map(|task| &task.id);
+    let _held = match owner.or(lane.as_ref().map(|(id, _)| id)) {
+        None => None,
+        Some(id) => match hold_task(board, id) {
+            Ok(held) => Some(held),
+            Err(e) => {
+                return Ok(crate::commands::WorktreeOutcome::Kept {
+                    path: worktree.path.display().to_string(),
+                    branch: worktree.branch.clone(),
+                    uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+                    reason: e.message,
+                })
+            }
+        },
+    };
     Ok(crate::commands::retire_worktree(git, worktree))
 }
 
@@ -3598,6 +4160,12 @@ pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<
             "A verdict is pending. Answer it in the Review verdict bar before archiving this Task.",
         ));
     }
+    // Only where a checkout may go: any other archive leaves an agent all it had.
+    let _held = if task.status == TaskStatus::Cancelled || host.board.arena(&task.id)?.is_some() {
+        Some(hold_task(&host.board, &task.id)?)
+    } else {
+        None
+    };
     let live = task
         .thread_id
         .as_ref()
@@ -3623,7 +4191,9 @@ pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<
         Ok(card)
     }).await;
     forget_removed_checkout(&host, &task);
-    result
+    let card = result?;
+    arena::retire_on_archive(&host, &task).await?;
+    Ok(card)
 }
 
 // ======================================================================= bodies
@@ -4264,8 +4834,8 @@ fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
     if id.as_str().starts_with(crate::speckit::ID_PREFIX) {
         return Err(CommandError::new(
             "speckit_spec",
-            "This is spec-kit's file under specs/. Tervin reads it, and does not save, approve \
-             or answer anything in it.",
+            "This is spec-kit's file under specs/. Tervin adds the answers given here to it, and \
+             does not edit or approve it.",
         ));
     }
     board
@@ -4791,6 +5361,10 @@ pub struct QuestionAnswer {
     pub source: DecisionSource,
     /// The question's key within its source, as the row was drawn with it.
     pub question_ref: String,
+    /// The project the row was drawn for, as [`task_create`] takes it. Required for a spec-kit
+    /// question, whose key names a directory and no project.
+    #[serde(default)]
+    pub expected_project: Option<String>,
     /// The digest of what was shown: the Spec file's for a question read from one, so an
     /// answer cannot land on another bullet that has the words now (#476).
     pub shown_sha256: String,
@@ -4850,7 +5424,8 @@ pub fn resolve_question(
     let answer = answered(request)?;
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
-        other => Err(CommandError::new(
+        DecisionSource::SpeckitMarker => crate::speckit::resolve(board, root, request, answer),
+        other @ DecisionSource::Orbit => Err(CommandError::new(
             "source_not_built",
             format!(
                 "Answering a {} question here is not built in this build.",
@@ -5010,7 +5585,7 @@ fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Resul
 
 /// The row plus what it is judged by.
 fn card(board: &Board, task: Task) -> Result<TaskCard> {
-    card_counting(board, task, &mut HashMap::new())
+    card_counting(board, task, &mut SpecCounts::default())
 }
 
 /// How many of a Spec's questions are open, and its file name, read without writing.
@@ -5042,32 +5617,92 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     ))
 }
 
-/// A card's Spec: how many of its questions are open, and its file name, each Spec read
-/// once per listing rather than once per card.
+/// What a listing has read of its cards' Specs, each once rather than once per card.
+#[derive(Default)]
+struct SpecCounts {
+    read: HashMap<SpecId, (usize, Option<String>)>,
+    /// The spec-kit feature each imported Task came from.
+    features: Option<HashMap<TaskId, String>>,
+}
+
+/// A card's Spec: how many of its questions are open, and its name. An imported Task's Spec is
+/// the spec-kit feature it came from, where nobody has filed it under another.
 fn spec_count(
     board: &Board,
     task: &Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
+    counts: &mut SpecCounts,
 ) -> Result<(usize, Option<String>)> {
-    Ok(match &task.spec_id {
-        Some(spec) => match counts.get(spec) {
-            Some(known) => known.clone(),
-            None => {
-                let read = spec_questions_open(board, spec)?;
-                counts.insert(spec.clone(), read.clone());
-                read
-            }
-        },
-        None => (0, None),
-    })
+    if let Some(spec) = &task.spec_id {
+        if let Some(known) = counts.read.get(spec) {
+            return Ok(known.clone());
+        }
+        let read = spec_questions_open(board, spec)?;
+        counts.read.insert(spec.clone(), read.clone());
+        return Ok(read);
+    }
+    if counts.features.is_none() {
+        let held = board
+            .speckit_tasks(&task.project_root)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        counts.features = Some(held.into_iter().map(|t| (t.task_id, t.feature)).collect());
+    }
+    let feature = counts.features.as_ref().and_then(|held| held.get(&task.id));
+    let Some(feature) = feature else {
+        return Ok((0, None));
+    };
+    let id = SpecId::from_external(format!("{}{feature}", crate::speckit::ID_PREFIX));
+    let read = counts.read.entry(id).or_insert_with(|| {
+        (
+            // An unreadable file counts none here, and the feature's own row says why.
+            crate::speckit::open_questions(&task.project_root, feature).unwrap_or(0),
+            Some(feature.clone()),
+        )
+    });
+    Ok(read.clone())
+}
+
+/// The spec-kit feature a Task was imported from, where it was.
+fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
+    let held = board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(held
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .map(|held| held.feature))
+}
+
+/// Why an imported Task may not start, where its spec-kit feature has a question open.
+///
+/// A `.tervin/specs` Spec needs no such check: one with a question open cannot be approved, and
+/// a launch under it needs the approval. A feature is approved by nobody here.
+pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+    if task.spec_id.is_some() {
+        return Ok(None);
+    }
+    let Some(feature) = feature_of_task(board, task)? else {
+        return Ok(None);
+    };
+    let open = match crate::speckit::open_questions(&task.project_root, &feature) {
+        Ok(open) => open,
+        Err(why) => {
+            return Ok(Some(format!(
+                "Tervin could not read the spec.md of {feature}, so it cannot say whether a \
+                 question in it is open: {why}"
+            )))
+        }
+    };
+    let questions = if open == 1 { "question" } else { "questions" };
+    Ok((open > 0).then(|| {
+        format!(
+            "{open} open {questions} on {feature}. Answer in Specs and save into spec.md before \
+             launching this Task."
+        )
+    }))
 }
 
 /// [`card`], with each Spec's count read once per listing rather than once per card.
-fn card_counting(
-    board: &Board,
-    task: Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
-) -> Result<TaskCard> {
+fn card_counting(board: &Board, task: Task, counts: &mut SpecCounts) -> Result<TaskCard> {
     let count = spec_count(board, &task, counts)?;
     read_card(board, task, count).map_err(|e| CommandError::new("board_unreadable", e))
 }
@@ -5084,7 +5719,10 @@ fn read_card(
     let waits_on = board.waits_on(&task.id)?;
     let gates = board.task_gates(&task.id)?;
     let issue = board.issue(&task.id)?;
+    let arena = board.arena(&task.id)?;
     Ok(TaskCard {
+        handoff: None,
+        arena,
         issue,
         open_questions,
         spec_slug,
@@ -5304,7 +5942,7 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // and a board that asked the *host* per card would make one call per card on every
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
-    let mut counts = HashMap::new();
+    let mut counts = SpecCounts::default();
     let mut skipped = unreadable.into_iter().next();
     for task in tasks {
         let count = spec_count(board, &task, &mut counts)?;
@@ -5480,9 +6118,8 @@ pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCar
 ///
 /// **Refused while an agent is working on it**, which is the accepted default's own
 /// sentence. `live` is the set of Threads this window is running, so what the refusal
-/// rests on is an observation rather than a guess; a Thread under a daemon that this
-/// window never started is not in it, and the honest reading of a permitted delete is
-/// "no Thread this window is running has this Task", not "no agent anywhere is".
+/// rests on is an observation rather than a guess. A Thread another Tervin runs is not in
+/// it, and [`hold_task`] refuses that one.
 ///
 /// Nothing outside the database is removed either way. A worktree the Task launched is on
 /// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed.
@@ -5493,6 +6130,8 @@ pub fn delete_task(
     live: &HashSet<ThreadId>,
     records: &Path,
 ) -> Result<()> {
+    let _held = hold_task(board, &task_row(board, project, id)?.id)?;
+    // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
     crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
@@ -5505,6 +6144,7 @@ pub fn delete_task(
             ),
         ));
     }
+    arena::refuse_a_live_lane(board, &task, live)?;
     board
         .delete_task(&task.id)
         .map_err(|e| CommandError::new("board_unwritable", e))
@@ -6434,6 +7074,9 @@ fn plan_refusal(
     }
 }
 
+/// Why a slice Task launches only on Claude Code (spec 021 US4).
+pub(crate) const SLICE_HOST: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
+
 fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
     match &options.observed_termination {
         tervin_core::CapabilityLevel::Supported => None,
@@ -6463,14 +7106,16 @@ pub struct LaunchDraft {
     pub purpose: LaunchPurpose,
 }
 
-/// A work launch, or a Grill: a read-only Thread asked Orbit's inquisition over the Task and
-/// its Spec (spec 018 US1). 032's `clarify` is the next arm.
+/// A work launch; a Grill: a read-only Thread asked Orbit's inquisition over the Task and its
+/// Spec (spec 018 US1); or a handoff: the Task moves from the Thread that holds it to a new one
+/// (spec 012 US4). 032's `clarify` is the next arm.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LaunchPurpose {
     #[default]
     Work,
     Grill,
+    Handoff,
 }
 
 /// Whether a launched Thread keeps a record to resume from after a restart.
@@ -6611,6 +7256,14 @@ pub struct LaunchIsolation {
     pub skills_home: Option<PathBuf>,
     /// What picks the agent when the draft names no profile (spec 002).
     pub routing: LaunchRouting,
+    /// Where Orbit's run records are, whose report a launch after a Send back carries (spec
+    /// 028 T043). `None` reads none.
+    pub orbit: Option<PathBuf>,
+    /// The Threads whose session can still take a prompt, and where each works: a handoff waits
+    /// for its maker's to end, and for any other in the maker's checkout.
+    pub live: Vec<(ThreadId, PathBuf)>,
+    /// The packet of the Thread that holds the Task, for a handoff.
+    pub packet: Option<crate::commands::TaskPacket>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -6682,6 +7335,9 @@ impl Default for LaunchIsolation {
             defaults: Default::default(),
             skills_home: None,
             routing: Default::default(),
+            orbit: None,
+            live: Vec::new(),
+            packet: None,
         }
     }
 }
@@ -6695,6 +7351,14 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
+    docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
+    docker.live = state
+        .threads
+        .read()
+        .iter()
+        .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
+        .map(|(id, runtime)| (id.clone(), runtime.placement.cwd().to_path_buf()))
+        .collect();
     docker
 }
 
@@ -7128,6 +7792,8 @@ pub struct PreparedLaunch {
     /// The approved notes the preview counted, which the launch renders or refuses.
     notes: Vec<tervin_work::MemoryNote>,
     review_note: Option<String>,
+    /// Orbit's report on the work that came back, as the preview rendered it.
+    orbit_packet: Option<String>,
     /// The person's answers on the Task and its Spec, read once at preview so the prompt
     /// sent is the prompt shown (spec 032).
     decisions: Vec<(String, String)>,
@@ -7152,13 +7818,21 @@ pub struct PreparedLaunch {
     /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
     /// so the submit can resolve it again and refuse one that moved.
     mount_sources: Vec<PathBuf>,
-    /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020).
+    /// Who the launch Run names: the person, unless the control socket asked (spec 040 T020)
+    /// or a routine fired (spec 030).
     launched_by: block_engine::run::Actor,
+    /// The routine this launch is a fire of, as it was read when it fired. The launch is
+    /// refused where it no longer stands.
+    routine: Option<tervin_work::Routine>,
     /// The project and the `.tervin/` digest a repository's routing rules were consented
     /// under, when the route rests on them (spec 002, B2).
     routing_consented: Option<(PathBuf, String)>,
     /// A Grill's Spec file as the preview read it, so the prompt sent is the one shown.
     grill_spec: Option<String>,
+    /// Which lane of an arena this is; `None` for an ordinary launch (spec 031).
+    lane: Option<arena::Seat>,
+    /// What a handoff hands on, and from which Thread; `None` for every other launch.
+    handoff: Option<crate::commands::TaskPacket>,
 }
 
 impl PreparedLaunch {
@@ -7173,8 +7847,106 @@ impl PreparedLaunch {
         self.launched_by = block_engine::run::Actor::External {
             tool: tool.to_string(),
         };
+        // Nobody was shown this prompt, and Orbit's report goes only where a person read it.
+        self.orbit_packet = None;
         self
     }
+
+    /// The same launch, made by a routine with nobody pressing (spec 030).
+    #[must_use]
+    pub fn launched_by_routine(mut self, routine: &tervin_work::Routine) -> Self {
+        self.launched_by = block_engine::run::Actor::Trigger {
+            name: routine.name.clone(),
+        };
+        self.routine = Some(routine.clone());
+        // As for a tool's: nobody was shown it.
+        self.orbit_packet = None;
+        self
+    }
+
+    /// The Task as the preparation read it, which is the row the launch claims.
+    pub fn task(&self) -> &Task {
+        &self.task
+    }
+
+    /// Who a handoff takes the Task from, as the preview read it.
+    fn handed_from(&self) -> Option<tervin_core::work::Holder> {
+        self.handoff
+            .as_ref()
+            .map(|packet| tervin_core::work::Holder {
+                thread: packet.from.clone(),
+                branch: self.task.branch.clone(),
+                worktree: self.task.worktree.clone(),
+            })
+    }
+
+    /// The Role the Task was held under as the preview read it.
+    fn maker_name(&self, board: &Board) -> Result<Option<String>> {
+        let Some(id) = &self.task.role_id else {
+            return Ok(None);
+        };
+        Ok(board
+            .roles(&self.task.project_root)?
+            .into_iter()
+            .find(|role| &role.id == id)
+            .map(|role| role.name))
+    }
+
+    /// Who the card's move into In progress is recorded as.
+    fn mover(&self) -> MoveActor {
+        match (&self.routine, &self.launched_by) {
+            (Some(routine), _) => MoveActor::Automation {
+                rule_id: routine.id.clone(),
+            },
+            (None, block_engine::run::Actor::External { tool }) => {
+                MoveActor::External { tool: tool.clone() }
+            }
+            _ => MoveActor::Person,
+        }
+    }
+
+    /// The adapter [`launch_prepared`] will launch, once [`prepare_launch`] attached one.
+    pub fn runtime(&self) -> Option<&dyn agent_runtime::runtime::AgentRuntime> {
+        self.runtime.as_deref()
+    }
+}
+
+/// Whether a routine's launch may still go ahead: the routine is on and is the one that was
+/// read, and its Task is still in Ready for agent. Asked with [`routing_still_consented`] just
+/// before the agent starts, because the fetch and the checkout before it take long enough for a
+/// person to turn the switch off or take the card out. A person's own launch asks neither.
+pub fn routine_still_stands(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
+    let Some(routine) = &prepared.routine else {
+        return Ok(());
+    };
+    if !board.routine_stands(routine)? {
+        return Err(CommandError::new(
+            "routine_off",
+            "The routine was turned off or changed while it was firing. Nothing was started.",
+        ));
+    }
+    let status = board.task(&prepared.task.id)?.map(|task| task.status);
+    if status != Some(TaskStatus::ReadyForAgent) {
+        return Err(CommandError::new(
+            "routine_task",
+            "It was taken out of Ready for agent while it was being launched. Nothing was started.",
+        ));
+    }
+    Ok(())
+}
+
+/// [`routine_still_stands`], and the project it is of is still the open one: nobody pressed
+/// here, so nobody chose to have it start behind the project they moved to.
+pub fn routine_may_start(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
+    if prepared.routine.is_some()
+        && prepared.task.project_root != project_key(&state.project_root())
+    {
+        return Err(CommandError::new(
+            "stale_preview",
+            "Another project was opened while this was being launched. Nothing was started.",
+        ));
+    }
+    routine_still_stands(&state.work, prepared)
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -7190,6 +7962,20 @@ impl Launches {
             held.remove(0);
         }
         held.push(prepared);
+    }
+    /// Drop the previews holding a packet of a Thread whose record is gone, however it went.
+    pub fn forget_packets(&self, store: &block_engine::Store) {
+        self.0.lock().retain(|held| {
+            held.handoff
+                .as_ref()
+                .is_none_or(|packet| store.thread_exists(&packet.from).unwrap_or(false))
+        });
+    }
+    /// The packet the newest preview of a handoff from `from` was drawn with.
+    fn packet(&self, from: &ThreadId) -> Option<crate::commands::TaskPacket> {
+        let held = self.0.lock();
+        let mut packets = held.iter().rev().filter_map(|held| held.handoff.as_ref());
+        packets.find(|packet| &packet.from == from).cloned()
     }
     pub fn take(&self, draft: &LaunchDraft, root: &Path) -> Result<PreparedLaunch> {
         let mut held = self.0.lock();
@@ -7285,11 +8071,24 @@ pub fn preview_launch(
             )
         })?
         .to_path_buf();
-    let branches = git.branches(root)?;
+    let handing = draft.purpose == LaunchPurpose::Handoff;
+    let mut branches = git.branches(root)?;
+    let branch_names: HashSet<String> = branches.iter().map(|b| b.name.clone()).collect();
+    if handing {
+        // The maker's branch is the one base a handoff has, so it is the one choice drawn.
+        branches.retain(|b| Some(&b.name) == task.branch.as_ref());
+        if branches.is_empty() {
+            return Err(CommandError::new(
+                "no_handoff",
+                "This Task has no branch of its own yet, so there is no work to hand off.",
+            ));
+        }
+    }
     let chosen_base = draft
         .base_branch
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
+        .filter(|s| !handing && !s.trim().is_empty())
+        .or_else(|| task.branch.as_deref().filter(|_| handing))
         .or_else(|| {
             ["main", "master"]
                 .into_iter()
@@ -7307,11 +8106,19 @@ pub fn preview_launch(
         .ok_or_else(|| {
             CommandError::new("base_required", "Choose an existing local base branch.")
         })?;
-    let reference = git
-        .upstream_ref(root, &base.name)?
-        .unwrap_or_else(|| format!("refs/heads/{}", base.name));
+    let reference = if handing {
+        // What the maker committed here, not what a remote of the same name was last seen at.
+        None
+    } else {
+        git.upstream_ref(root, &base.name)?
+    }
+    .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
-    let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
+    let fetch_note = if handing {
+        format!("Cut from the last commit on {}, this Task's own branch. Nothing is fetched. The launch stops if that branch has moved.", base.name)
+    } else {
+        format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.")
+    };
     // Each id once, as its first profile in file order: every lookup by id, this one's
     // included, takes the first, so a second row sharing the id is a control that never
     // takes effect (#258). Settings still lists it, marked shadowed.
@@ -7320,6 +8127,12 @@ pub fn preview_launch(
         .iter()
         .filter(|p| seen.insert(p.id.as_str()))
         .collect();
+    // Unknot holds an agent to its slice through Claude Code's hooks and no other agent's.
+    let slice = crate::unknot::slice_of(&task.body).is_some();
+    let claude = |runtime: &str| runtime == agent_runtime::claude::RUNTIME_ID;
+    if slice && !profiles.iter().any(|p| claude(&p.runtime_id)) {
+        return Err(CommandError::new("no_profile", SLICE_HOST));
+    }
     let profile_views: Vec<_> = profiles
         .iter()
         .map(|p| {
@@ -7329,7 +8142,9 @@ pub fn preview_launch(
             let env = p.resolved_env();
             let located =
                 (!conversational).then(|| tervin_core::binaries::locate_for(&p.binary, &env));
-            let lifecycle_unmet = options.get(&p.runtime_id).and_then(lifecycle_refusal);
+            let lifecycle_unmet = (slice && !claude(&p.runtime_id))
+                .then(|| SLICE_HOST.to_string())
+                .or_else(|| options.get(&p.runtime_id).and_then(lifecycle_refusal));
             let note = lifecycle_unmet.clone().or_else(|| {
                 located
                     .as_ref()
@@ -7372,8 +8187,10 @@ pub fn preview_launch(
         .collect();
     // The same decision `tervin route` makes, from the candidates the picker offers: the
     // person's pick when there is one, else the rules, else `default_profile` (spec 002).
+    // A slice Task is routed among Claude Code's alone; a pick of another is shown why not.
     let candidates: Vec<_> = profile_views
         .iter()
+        .filter(|p| !slice || claude(&p.runtime_id) || draft.profile_id.as_ref() == Some(&p.id))
         .map(|p| agent_runtime::routing::Candidate {
             profile_id: p.id.clone(),
             runtime_id: p.runtime_id.clone(),
@@ -7412,6 +8229,12 @@ pub fn preview_launch(
         .iter()
         .find(|p| p.id == profile.id)
         .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    if slice && !route.warnings.is_empty() {
+        // Its own words say no profile runs the rule's agent, and one may: it was not offered.
+        route.warnings = vec![format!(
+            "A routing rule for another agent matched and was skipped. {SLICE_HOST}"
+        )];
+    }
     // Said on the PATH the profile's own environment sets, as the picker says it.
     route.unavailable = selected
         .located
@@ -7438,6 +8261,7 @@ pub fn preview_launch(
         // own (spec 005 T016).
         Some("") => None,
         Some(id) => Some(RoleId::from_external(id)),
+        None if handing => None,
         None => task.role_id.clone(),
     };
     // The Task's own project and not `project_key(root)`, though `task_row` above looked
@@ -7445,6 +8269,24 @@ pub fn preview_launch(
     // was fetched with two statements up, and reading the scope off the row the picker is
     // being built for is what keeps the two from drifting if the lookup ever changes.
     let project_roles = board.roles(&task.project_root)?;
+    let maker = task
+        .role_id
+        .as_ref()
+        .and_then(|id| project_roles.iter().find(|r| &r.id == id));
+    let role_id = if handing && draft.role_id.is_none() {
+        // The rule's receiver, unless the person chose another tile or none.
+        maker
+            .and_then(|maker| {
+                let tools = coordinator_roles(&project_roles);
+                tervin_work::coordinator::handoff_target(&maker.handoff_rules, &tools)
+                    .map(|(target, _)| target.name.clone())
+            })
+            .and_then(|name| project_roles.iter().find(|r| r.name == name))
+            .map(|r| r.id.clone())
+    } else {
+        role_id
+    };
+    let maker_name = maker.map(|r| r.name.clone());
     // The row this preview is composed from, kept so the launch sends what was shown.
     let role = role_id
         .as_ref()
@@ -7465,13 +8307,7 @@ pub fn preview_launch(
             Some(s) if supervised => board.plan_filed(&s.id)?,
             _ => false,
         },
-        roles: project_roles
-            .iter()
-            .map(|r| tervin_work::coordinator::RoleTools {
-                name: r.name.clone(),
-                tools: r.tools.clone(),
-            })
-            .collect(),
+        roles: coordinator_roles(&project_roles),
     });
     let roles: Vec<_> = project_roles
         .into_iter()
@@ -7548,16 +8384,29 @@ pub fn preview_launch(
             })
         }
     });
+    let handoff_unmet = handing
+        .then(|| handoff_refusal(git, &repo, &task, maker_name.as_deref(), docker))
+        .flatten();
     let mut unmet = None;
     if let Some(Err(why)) = &grill {
         unmet = Some(why.clone());
     } else if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
-    } else if task.thread_id.is_some() {
+    } else if let Some(why) = handoff_unmet {
+        unmet = Some(why);
+    } else if !handing && task.thread_id.is_some() {
         unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
-    } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
+    } else if board
+        .arena(&task.id)?
+        .is_some_and(|arena| arena.closed_at.is_none())
+    {
+        unmet = Some(tervin_work::store::ARENA_OPEN.into());
+    } else if !handing && !tervin_work::status::can_transition(task.status, TaskStatus::InProgress)
+    {
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
+        unmet = Some(said);
+    } else if let Some(said) = feature_questions_open(board, &task)? {
         unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
@@ -7623,10 +8472,17 @@ pub fn preview_launch(
         .clone()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
-            let first = format!("task/{}", task.key.to_lowercase());
+            let mut first = format!("task/{}", task.key.to_lowercase());
+            if handing {
+                let slug = role
+                    .as_ref()
+                    .map_or_else(String::new, |r| role_slug(&r.name));
+                first.push_str(if slug.is_empty() { "-handoff" } else { "-" });
+                first.push_str(&slug);
+            }
             // Send back keeps the previous checkout. Each later attempt needs its
             // own branch, named in the preview before anything is created.
-            if task.branch.is_some() || branches.iter().any(|branch| branch.name == first) {
+            if (task.branch.is_some() && !handing) || branch_names.contains(&first) {
                 format!("{first}-{}", thread_id.as_str())
             } else {
                 first
@@ -7656,6 +8512,13 @@ pub fn preview_launch(
         .last()
         .filter(|record| record.verdict == Verdict::SendBack)
         .and_then(|record| record.note.clone());
+    let handoff = docker.packet.clone().filter(|_| handing);
+    let orbit_packet = match (&review_note, &docker.orbit) {
+        // Orbit's report is for the agent the work came back to; the next one reads what that
+        // agent did with it.
+        (Some(_), Some(dir)) if !handing => orbit::packet(board, dir, root, &task)?,
+        _ => None,
+    };
     let decisions = launch_decisions(board, &task)?;
     let prompt = match (&grill, &spec_path) {
         (Some(Ok(text)), Some(path)) => grill_prompt(&task, &criteria, path, text),
@@ -7667,14 +8530,24 @@ pub fn preview_launch(
             spec_path.as_deref(),
             &crate::knowledge::prompt_line(&notes_path, notes.len()),
             &branch,
-            task.port,
+            &task
+                .port
+                .map_or_else(|| PORT_LATER.into(), |port| port.to_string()),
             review_note.as_deref(),
+            handoff
+                .as_ref()
+                .map(|packet| packet.text.as_str())
+                .or(orbit_packet.as_deref()),
             &decisions,
             role.as_ref(),
             &skills.0,
         ),
     };
-    let purpose_note = grill.is_some().then(|| grill_note(&profile.runtime_id));
+    let purpose_note = if handing {
+        Some(handoff_note(maker_name.as_deref()))
+    } else {
+        grill.is_some().then(|| grill_note(&profile.runtime_id))
+    };
     let grill_spec = grill.and_then(|read| read.ok());
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -7732,10 +8605,137 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if purpose_note.is_some() { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
+        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
 }
+
+/// Why the Task cannot be handed on from the Thread that holds it, asked at the preview and again
+/// at the press.
+fn handoff_refusal(
+    git: &git_service::GitService,
+    repo: &Path,
+    task: &Task,
+    maker: Option<&str>,
+    now: &LaunchIsolation,
+) -> Option<String> {
+    let whose = maker.map_or_else(|| "The earlier".to_string(), |name| format!("{name}'s"));
+    let Some(from) = &task.thread_id else {
+        return Some("No Thread holds this Task, so there is no work to hand off.".into());
+    };
+    if task.status != TaskStatus::InProgress {
+        return Some("Only a Task In progress is handed from one agent to the next.".into());
+    }
+    // A press never stops a live maker (spec 012 T039).
+    if now.live.iter().any(|(id, _)| id == from) {
+        return Some(format!(
+            "{whose} Thread is still running on this Task. Stop it or wait for it to end."
+        ));
+    }
+    // The maker's session can have been continued as another Thread, in the same checkout.
+    if now.live.iter().any(|(_, cwd)| works_in(cwd, task)) {
+        return Some(format!(
+            "Another Thread is running in {whose} worktree. Stop it or wait for it to end."
+        ));
+    }
+    let branch = task.branch.as_deref().unwrap_or_default();
+    let recorded = task.worktree.as_deref().unwrap_or_default();
+    // Where the branch is checked out now: a worktree a person moved keeps its work.
+    let listed = match git.worktrees(repo) {
+        Ok(all) => all
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some(branch) && Path::new(&w.path).exists()),
+        Err(e) => return Some(format!("{whose} worktree could not be found: {e}.")),
+    };
+    let Some(path) = listed.map(|w| w.path) else {
+        // Gone from disk, there is nothing in it to leave behind.
+        return Path::new(recorded).exists().then(|| {
+            format!(
+                "{whose} worktree at {recorded} is not on {branch} as Git lists it, so Tervin \
+                 cannot say that branch holds its work."
+            )
+        });
+    };
+    match uncommitted(git, Path::new(&path)) {
+        Err(e) => Some(format!(
+            "{whose} worktree at {path} could not be read: {e}."
+        )),
+        Ok(0) => None,
+        Ok(n) => {
+            let files = if n == 1 { "file" } else { "files" };
+            Some(format!(
+                "{whose} worktree has uncommitted changes in {n} {files}, and the next agent \
+                 starts from the last commit on {branch}, without them. Commit them in {path} \
+                 first, or discard them."
+            ))
+        }
+    }
+}
+
+/// How many files a checkout holds uncommitted, its submodules' own included.
+fn uncommitted(
+    git: &git_service::GitService,
+    path: &Path,
+) -> std::result::Result<usize, git_service::GitError> {
+    let mut files = git.status(path)?.files.len();
+    for submodule in git.submodules(path)? {
+        files += uncommitted(git, &submodule)?;
+    }
+    Ok(files)
+}
+
+/// Whether `cwd` is in the checkout `task` records.
+fn works_in(cwd: &Path, task: &Task) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    task.worktree
+        .as_deref()
+        .is_some_and(|worktree| real(cwd).starts_with(real(Path::new(worktree))))
+}
+
+/// Confirm that every ended session in a handoff's old checkout has let its process go, before the
+/// Task moves. A closed protocol stream can make an adapter unable to continue before its process
+/// exits, and that process could still write. A live one is left alone: the launch refuses.
+pub async fn confirm_maker_ended(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
+    let Some(packet) = &prepared.handoff else {
+        return Ok(());
+    };
+    let ended: Vec<ThreadId> = state
+        .threads
+        .read()
+        .iter()
+        .filter(|(id, runtime)| {
+            (*id == &packet.from || works_in(runtime.placement.cwd(), &prepared.task))
+                && !session_can_continue(runtime.session.as_ref())
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    for thread in ended {
+        stop_before_retirement(verdict_host(state), &thread).await?;
+    }
+    Ok(())
+}
+
+/// What the preview says a handoff is.
+fn handoff_note(maker: Option<&str>) -> String {
+    let whose = maker.map_or_else(|| "the earlier".to_string(), |name| format!("{name}'s"));
+    format!(
+        "Handoff: this Task moves from {whose} Thread to the new one. The prompt below carries what \
+         Tervin recorded of that Thread. Its worktree and branch are kept."
+    )
+}
+
+/// A Role's name as the end of a branch name: lower-case letters and digits, words joined by `-`.
+fn role_slug(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// The prompt's Port line before the launch has allocated one.
+const PORT_LATER: &str =
+    "allocated at launch in 49152..65535; this is not a listening-socket observation";
 
 #[allow(
     clippy::too_many_arguments,
@@ -7747,8 +8747,9 @@ fn launch_prompt(
     spec_path: Option<&str>,
     notes: &str,
     branch: &str,
-    port: Option<u16>,
+    port: &str,
     review_note: Option<&str>,
+    orbit_packet: Option<&str>,
     decisions: &[(String, String)],
     role: Option<&Role>,
     skills: &[LaunchSkill],
@@ -7760,8 +8761,7 @@ fn launch_prompt(
         |role| serde_json::Value::from(role.name.as_str()).to_string(),
     );
     let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole: {role_line}\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
-        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
-        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()));
+        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch, port);
     // This is the person's explicit Send back note, displayed again in launch
     // consent. Neither the Task body nor implicit file contents are attached.
     if let Some(note) = review_note {
@@ -7790,6 +8790,10 @@ fn launch_prompt(
         prompt.push_str("\nSkills: ");
         prompt.push_str(&serde_json::Value::from(named).to_string());
     }
+    if let Some(packet) = orbit_packet {
+        prompt.push_str("\n\n");
+        prompt.push_str(packet);
+    }
     // Last, so nothing after the person's text can be imitated by it.
     if let Some(role) = role.filter(|role| !role.instructions.is_empty()) {
         prompt.push_str("\nRole instructions (verbatim, to the end of this prompt):\n");
@@ -7798,12 +8802,16 @@ fn launch_prompt(
     prompt
 }
 
-/// The person's answers on a Task and on its Spec, oldest first, each once.
+/// The person's answers on a Task and on its Spec, oldest first, each once. An imported Task's
+/// are its spec-kit feature's, those the file holds: a launch's checkout is cut from a commit,
+/// which a `spec.md` saved a moment ago is not in yet.
 fn launch_decisions(board: &Board, task: &Task) -> Result<Vec<(String, String)>> {
     let read = |e| CommandError::new("board_unreadable", e);
     let mut decisions = board.decisions_for_task(&task.id).map_err(read)?;
     if let Some(spec) = &task.spec_id {
         decisions.extend(board.decisions_for_spec(spec).map_err(read)?);
+    } else if let Some(feature) = feature_of_task(board, task)? {
+        decisions.extend(crate::speckit::saved(board, &task.project_root, &feature)?);
     }
     decisions.sort_by_key(|d| d.created_at);
     let mut seen = HashSet::new();
@@ -7849,11 +8857,35 @@ pub struct LaunchAttempt<T> {
     /// The Role this launch ran under, as the preview showed it: the Thread's record.
     pub role: Option<tervin_core::ThreadRole>,
     pub worktree: crate::state::ThreadWorktree,
+    /// The number the agent was given. A lane's is not on the Task until it is picked.
+    pub port: u16,
     /// The retained Plan's tier, or `Worktree` when there is none: what the placement says.
     pub tier: Isolation,
     pub launched: T,
     /// A process did start. Keep it registered even if persistence then failed.
     pub problem: Option<String>,
+    /// Kept with the registered Thread, for as long as it is registered.
+    pub task_hold: TaskHold,
+    /// A handoff's packet and its whole prompt, which the agent was started without and which is
+    /// still to be sent.
+    pub handoff: Option<(crate::commands::TaskPacket, String)>,
+}
+
+/// Fetch, and refuse a base that is no longer the commit the preview showed.
+fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch) -> Result<()> {
+    if prepared.handoff.is_none() {
+        git.fetch_if_remote(&prepared.repo)?;
+    }
+    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != prepared.view.base_sha {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!(
+                "{} is no longer the commit this preview showed. Preview again.",
+                prepared.base_ref
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Blocking composition, independent of Tauri, with only the external runtime as
@@ -7915,14 +8947,34 @@ pub fn attempt_launch<T>(
     // redo, not a launch that was attempted. The person was shown `base_sha`, so a
     // newer tip is never checked out in its place and an older one is never started on
     // knowingly.
-    git.fetch_if_remote(&prepared.repo)?;
-    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != view.base_sha {
+    // An arena did both once, before it reserved its lanes: a base that moves between two of
+    // them is not checked out by either.
+    if prepared.lane.is_none() {
+        fetch_and_check_base(git, prepared)?;
+    }
+    if let Some(packet) = &prepared.handoff {
+        let maker = prepared.maker_name(board)?;
+        let task = &prepared.task;
+        if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
+            return Err(CommandError::new("launch_unmet", why));
+        }
+        if !ledger.thread_exists(&packet.from)? {
+            return Err(CommandError::new(
+                "stale_preview",
+                "The Thread this handoff was built from was forgotten. Preview again.",
+            ));
+        }
+        crate::containers::quarantine(&docker.records, &prepared.task.id, true)
+            .map_err(|e| CommandError::new("launch_unmet", e.message))?;
+    }
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
         return Err(CommandError::new(
             "stale_preview",
-            format!(
-                "{} is no longer the commit this preview showed. Preview again.",
-                prepared.base_ref
-            ),
+            "The answers this launch would send changed since the preview. Preview again.",
         ));
     }
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
@@ -7956,7 +9008,16 @@ pub fn attempt_launch<T>(
     // One nested value beside `mounts`, the same the preview carried, and no key at all
     // for a worktree launch, so its row is the string it always was (review-gate item 7).
     let intent = |prompt: &str, error: Option<&str>| {
-        let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
+        // A Run is sealed and outlives its Threads, so it keeps no copy of what was handed over:
+        // the maker's words go when the maker is forgotten. The digest is of the whole prompt.
+        let kept = match &prepared.handoff {
+            Some(packet) => prompt.replace(
+                &packet.text,
+                &format!("(The packet of Thread {}, not copied here.)", packet.from),
+            ),
+            None => prompt.to_string(),
+        };
+        let mut row = serde_json::json!({"kind":"task_launch", "prompt":kept, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
         if let Some(detail) = &view.isolation_detail {
             row["isolation_detail"] = serde_json::json!(detail);
         }
@@ -7973,6 +9034,20 @@ pub fn attempt_launch<T>(
         // No key for a work launch, so its row is the string it always was.
         if prepared.grill_spec.is_some() {
             row["purpose"] = serde_json::json!(LaunchPurpose::Grill);
+        }
+        // The Run `record_handoff_run` writes once the prompt is sent has both Threads; this one
+        // says what the agent was started for.
+        if let Some(packet) = &prepared.handoff {
+            row["purpose"] = serde_json::json!(LaunchPurpose::Handoff);
+            row["from_thread"] = serde_json::json!(packet.from);
+            row["bundle_sha256"] = serde_json::json!(crate::handoff_snapshots::sha256_hex(prompt));
+        }
+        if let Some(seat) = &prepared.lane {
+            row["arena"] = serde_json::json!({"lane": seat.letter, "of": seat.of});
+        }
+        // Nobody pressed, so the row says whose routine it was.
+        if let Some(routine) = &prepared.routine {
+            row["routine"] = serde_json::json!({"id": routine.id, "owner": routine.owner_name, "owner_email": routine.owner_email});
         }
         row.to_string()
     };
@@ -8023,14 +9098,26 @@ pub fn attempt_launch<T>(
         )
     })
     .map_err(|refused| CommandError::new("refused_cause", refused))?;
-    board
-        .claim_task_launch(
-            &prepared.task,
-            &prepared.criteria,
-            prepared.approved_hash.as_deref(),
-            &prepared.thread_id,
-            prepared.role.as_ref(),
-        )
+    // Before the claim: a Task another Tervin sees claimed is one it already cannot hold.
+    let task_hold = hold_task(board, &prepared.task.id)?;
+    if prepared.lane.is_some() {
+        // The arena reserved every lane together, against the row the preview read.
+        board.arena_lane_may_start(&prepared.thread_id)?;
+    } else {
+        let (task, criteria) = (&prepared.task, &prepared.criteria);
+        let (hash, role) = (prepared.approved_hash.as_deref(), prepared.role.as_ref());
+        let thread = &prepared.thread_id;
+        match &prepared.handoff {
+            Some(packet) => {
+                let to = tervin_core::work::Holder {
+                    thread: thread.clone(),
+                    branch: Some(view.branch.clone()),
+                    worktree: Some(view.worktree.clone()),
+                };
+                board.claim_task_handoff(task, criteria, hash, &packet.from, &to, role)
+            }
+            None => board.claim_task_launch(task, criteria, hash, thread, role),
+        }
         .map_err(|e| match (e, &prepared.role) {
             (tervin_work::WorkError::RoleChanged, Some(shown)) => CommandError::new(
                 "stale_preview",
@@ -8041,6 +9128,7 @@ pub fn attempt_launch<T>(
             ),
             (other, _) => other.into(),
         })?;
+    }
     let mut created = None;
     let mut recorded = None;
     let mut allocated_port = None;
@@ -8147,8 +9235,16 @@ pub fn attempt_launch<T>(
         run.cwd = worktree.cwd.display().to_string();
         run.worktree = Some(worktree.path.display().to_string());
         crate::knowledge::write_notes(&worktree.cwd, &prepared.notes_path, &prepared.notes)?;
-        let (port, newly_allocated) =
-            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?;
+        let (port, newly_allocated) = if prepared.lane.is_some() {
+            let range = crate::ports::TASK_PORT_RANGE;
+            // A lane keeps its number whatever becomes of it, so there is none to release.
+            (
+                board.allocate_arena_lane_port(&prepared.thread_id, range)?,
+                false,
+            )
+        } else {
+            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?
+        };
         allocated_port = newly_allocated.then_some(port);
         let mut config = agent_runtime::runtime::LaunchConfig::new(
             prepared.thread_id.clone(),
@@ -8156,14 +9252,12 @@ pub fn attempt_launch<T>(
         );
         config.project = crate::commands::thread_project(Path::new(&prepared.task.project_root));
         config.prompt = Some(match (&prepared.grill_spec, &prepared.spec_path) {
+            // Every lane is sent the bytes the person read, so nothing is composed again.
+            _ if prepared.lane.is_some() => view.prompt.clone(),
             (Some(text), Some(path)) => {
                 // The runtime's own refusal, not a hook: the Grill only reads (spec 018 US1).
                 if prepared.profile.runtime_id == agent_runtime::claude::RUNTIME_ID {
-                    config.disallowed_tools = [ToolKind::Edit, ToolKind::Shell, ToolKind::Subagent]
-                        .into_iter()
-                        .flat_map(agent_runtime::claude::tool_names)
-                        .map(|name| (*name).to_string())
-                        .collect();
+                    config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
                 }
                 grill_prompt(&prepared.task, &prepared.criteria, path, text)
             }
@@ -8173,14 +9267,23 @@ pub fn attempt_launch<T>(
                 prepared.spec_path.as_deref(),
                 &crate::knowledge::prompt_line(&prepared.notes_path, prepared.notes.len()),
                 &view.branch,
-                Some(port),
+                &port.to_string(),
                 prepared.review_note.as_deref(),
+                prepared
+                    .handoff
+                    .as_ref()
+                    .map(|packet| packet.text.as_str())
+                    .or(prepared.orbit_packet.as_deref()),
                 &prepared.decisions,
                 prepared.role.as_ref(),
                 &prepared.skills.0,
             ),
         });
         submitted_prompt = config.prompt.clone().unwrap_or_default();
+        if prepared.handoff.is_some() {
+            // Sent once the Thread is registered, by the one path that records a handoff.
+            config.prompt = None;
+        }
         config.task_title = Some(prepared.task.title.clone());
         config.model = view.model.clone();
         config.effort = view.effort.clone();
@@ -8255,6 +9358,7 @@ pub fn attempt_launch<T>(
                     error_code: None,
                     cleaned_at: None,
                     client: None,
+                    handed_from: prepared.handed_from(),
                 },
             )
             .map_err(|e| CommandError::new("container_record", e))?;
@@ -8305,26 +9409,35 @@ pub fn attempt_launch<T>(
         // The answer first and the bytes second, so a file replaced between the two reads
         // differs from the digest rather than passing under an answer read before it.
         routing_still_consented(ledger, prepared)?;
+        routine_still_stands(board, prepared)?;
         let launched = start(config)?;
-        Ok((worktree, launched))
+        Ok((worktree, port, launched))
     })();
     run.ended_at = tervin_core::now();
     run.intent = intent(&submitted_prompt, None);
     match attempt {
-        Ok((worktree, launched)) => {
+        Ok((worktree, port, launched)) => {
             run.outcome = Outcome::Ok;
             let mut problems = Vec::new();
             if let Err(e) = ledger.append_run(&run) {
                 problems.push(format!("launch ledger row could not be written: {e}"));
             }
-            let task = match board.finish_task_launch(
-                &prepared.task.id,
-                &prepared.thread_id,
-                &worktree.branch,
-                &worktree.path.display().to_string(),
-                view.role_id.as_ref(),
-                tier,
-            ) {
+            let path = worktree.path.display().to_string();
+            let role_id = view.role_id.as_ref();
+            let finished = if prepared.lane.is_some() {
+                board.finish_arena_lane(&prepared.thread_id, &path, role_id)
+            } else {
+                board.finish_task_launch(
+                    &prepared.task.id,
+                    &prepared.thread_id,
+                    &worktree.branch,
+                    &path,
+                    role_id,
+                    tier,
+                    &prepared.mover(),
+                )
+            };
+            let task = match finished {
                 Ok(task) => task,
                 Err(e) => {
                     problems.push(format!("Task launch metadata could not be completed: {e}"));
@@ -8377,7 +9490,11 @@ pub fn attempt_launch<T>(
                 permission: role.permission,
                 tools: Some(role.tools.clone()),
             });
-            Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            let handoff = prepared
+                .handoff
+                .clone()
+                .map(|packet| (packet, submitted_prompt));
+            Ok(LaunchAttempt {task, role, worktree, port, tier, launched, task_hold, handoff, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
@@ -8430,10 +9547,16 @@ pub fn attempt_launch<T>(
                     message.push_str(&format!(" Branch kept: {e}"));
                 }
             }
-            if let Err(e) =
-                board.release_task_launch(&prepared.task.id, &prepared.thread_id, allocated_port)
-            {
-                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            // A lane's claim is ended by the arena, with this whole sentence on its row.
+            if prepared.lane.is_none() {
+                if let Err(e) = board.release_task_launch(
+                    &prepared.task.id,
+                    &prepared.thread_id,
+                    allocated_port,
+                    prepared.handed_from().as_ref(),
+                ) {
+                    message.push_str(&format!(" Launch claim could not be released: {e}"));
+                }
             }
             Err(CommandError::new(&code, message))
         }
@@ -8493,7 +9616,19 @@ pub async fn launch_preview(
     blocking(move || {
         let prepared = prepare_launch(&state, &state.project_root(), &draft)?;
         let view = prepared.view.clone();
+        let from = prepared.handoff.as_ref().map(|packet| packet.from.clone());
         state.launches.remember(prepared);
+        // Asked once it is kept: a Thread forgotten while this was composed is found gone here,
+        // and one forgotten later takes the kept preview with it.
+        if let Some(from) = from {
+            if !state.store.thread_exists(&from)? {
+                state.launches.forget_packets(&state.store);
+                return Err(CommandError::new(
+                    "stale_preview",
+                    "The Thread this handoff was built from was forgotten.",
+                ));
+            }
+        }
         Ok(view)
     })
     .await
@@ -8559,6 +9694,19 @@ pub fn prepare_launch(
             &config.routing.rules,
             config.default_profile.as_deref(),
         );
+        if draft.purpose == LaunchPurpose::Handoff {
+            let id = TaskId::from_external(&draft.task_id);
+            let holder = task_row(&state.work, &project_key(root), &id)?.thread_id;
+            if let Some(from) = holder {
+                docker.packet = Some(crate::commands::task_packet(
+                    &state.store,
+                    &state.handoff_snapshots,
+                    &from,
+                    &crate::commands::runtime_display_names(&state.agents.read()),
+                    state.launches.packet(&from),
+                )?);
+            }
+        }
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
@@ -8956,7 +10104,7 @@ pub async fn task_launch(
 }
 
 /// Launch what [`prepare_launch`] composed: the one launch path, for the person's submit and for
-/// `tervin ctl launch-task` alike, the Run naming [`PreparedLaunch::launched_by`].
+/// `tervin ctl launch-task` and a routine's fire alike, the Run naming [`PreparedLaunch::launched_by`].
 pub async fn launch_prepared(
     state: Arc<AppState>,
     app: tauri::AppHandle,
@@ -8978,13 +10126,21 @@ pub async fn launch_prepared(
         )
     })?;
     let current = runtime.launch_options();
+    // A handoff is refused while its maker can still take a prompt, so no resume of the maker may
+    // run between that reading and the claim, and a maker forgotten before the send is never sent.
+    // A person's resume, stop and forget take the same lock.
+    let ordered = match prepared.handoff {
+        Some(_) => Some(state.verdicts.lock().await),
+        None => None,
+    };
+    confirm_maker_ended(&state, &prepared).await?;
     let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();
     let profile = prepared.profile.clone();
     let thread_id = prepared.thread_id.clone();
-    let title = prepared.task.title.clone();
+    let title = prepared.thread_title();
     let handed = thread_id.clone();
     let task_id = prepared.task.id.clone();
     let grill = prepared.grill_spec.is_some();
@@ -9020,18 +10176,21 @@ pub async fn launch_prepared(
                         branch: prepared.view.branch.clone(),
                     },
                 );
-                // Held until the agent has started, so no restore runs between the two. The
-                // launch answers with the Task, which has no place for a notice.
+                // Held until the agent has started, so no restore runs between the two.
                 let _gate = bridge
                     .block_on(crate::checkpoints::held(config.thread_id.as_str()).lock_owned());
-                if let Some(refused) = crate::checkpoints::before_prompt(
-                    &host.git,
-                    &tervin_core::paths::data_dir(),
-                    Path::new(&prepared.view.worktree),
-                    config.thread_id.as_str(),
-                    config.prompt.as_deref().unwrap_or_default(),
-                ) {
-                    tracing::warn!("{refused}");
+                // A handoff's prompt is sent after the start, and its checkpoint is taken there.
+                let refused = config.prompt.as_deref().and_then(|prompt| {
+                    crate::checkpoints::before_prompt(
+                        &host.git,
+                        &tervin_core::paths::data_dir(),
+                        Path::new(&prepared.view.worktree),
+                        config.thread_id.as_str(),
+                        prompt,
+                    )
+                });
+                if let Some(refused) = refused {
+                    crate::checkpoints::refused(&refused);
                 }
                 let chosen = (
                     config.model.clone(),
@@ -9042,6 +10201,7 @@ pub async fn launch_prepared(
                 // Again at the last moment: the hold and the checkpoint above take time, and
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
+                routine_may_start(&host, &prepared)?;
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))
@@ -9062,15 +10222,16 @@ pub async fn launch_prepared(
         state.placing.write().remove(&thread_id);
     }
     let attempt = attempt?;
-    let problem = attempt.problem.clone();
+    let mut problem = attempt.problem.clone();
     let role = attempt.role.clone();
+    let port = attempt.port;
     let (launched, (model, effort, permission_mode, project)) = attempt.launched;
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
         tier: attempt.tier,
     };
     let mut thread =
-        crate::commands::launched_thread(identity, thread_id, String::new(), title, role);
+        crate::commands::launched_thread(identity, thread_id.clone(), String::new(), title, role);
     if resumable(attempt.tier, grill) {
         thread.launch = Some(tervin_core::thread::LaunchRecord {
             profile_id: profile.id.clone(),
@@ -9078,18 +10239,44 @@ pub async fn launch_prepared(
             model,
             effort,
             permission_mode,
+            reported_mode: launched.session.session_metadata().reported_mode,
             project,
             repo: placement.worktree().map(|w| w.repo.display().to_string()),
             commit: None,
             tier: attempt.tier,
             task_id: Some(attempt.task.id.clone()),
-            port: attempt.task.port,
+            port: Some(port),
         });
     }
     let registration = crate::commands::register_launched_thread(
-        &state, &app, profile, thread, placement, launched, true, false,
+        &state,
+        &app,
+        profile,
+        thread,
+        placement,
+        launched,
+        Some(attempt.task_hold),
+        true,
+        false,
     )
     .await;
+    if let (Some((packet, text)), true) = (attempt.handoff, registration.is_ok()) {
+        let emit = |receipt: &tervin_core::TervinEvent| {
+            use tauri::Emitter;
+            let _ = app.emit("thread://event", receipt);
+        };
+        let sent =
+            crate::commands::send_task_handoff(&state, &packet, text, &thread_id, emit).await;
+        let unsaid = match sent {
+            Ok(sent) => sent.receipt_problem,
+            Err(e) => Some(e.message),
+        };
+        problem = match (problem, unsaid) {
+            (Some(first), Some(then)) => Some(format!("{first} {then}")),
+            (first, then) => first.or(then),
+        };
+    }
+    drop(ordered);
     if let Some(problem) = problem {
         let problem = match registration {
             Ok(_) => problem,
@@ -9103,6 +10290,75 @@ pub async fn launch_prepared(
 
 #[cfg(test)]
 mod tests {
+    /// Review of feat-orbit-018c, P1: the checkout is switched after Review was read, while the
+    /// Approve waits on a Thread or on Unknot.
+    #[test]
+    fn a_checkout_moved_while_an_approve_waited_gets_nothing_of_orbits_candidate() {
+        let git = git_service::GitService::new();
+        if !git.is_available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "Fixture"]);
+        run(&["config", "user.email", "fixture@localhost"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        let first = run(&["rev-parse", "HEAD"]);
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            run(&["add", name]);
+            run(&["commit", "-q", "-m", name]);
+            run(&["rev-parse", "HEAD"])
+        };
+        let base = commit("unseen");
+        run(&["switch", "-q", "--detach"]);
+        let candidate = commit("shown");
+        let board = Board::open(&dir.path().join(".git/board.sqlite3")).unwrap();
+        let draft = TaskDraft {
+            spec_id: None,
+            title: "Cache".into(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: None,
+        };
+        let task = create_task(&board, &root.display().to_string(), &draft)
+            .unwrap()
+            .task;
+        let cut = orbit::Cut {
+            candidate,
+            base,
+            branch: "task/x".into(),
+            into: "main".into(),
+        };
+        let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit", None);
+        // Another branch with the same merge base, then `main` itself moved back.
+        run(&["switch", "-q", "-c", "other", &cut.base]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        run(&["switch", "-q", "main"]);
+        run(&["reset", "-q", "--hard", &first]);
+        let refused = squash().err().unwrap();
+        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        assert_eq!(run(&["rev-parse", "HEAD"]), first);
+        assert!(!run(&["branch"]).contains("task/x"));
+        run(&["reset", "-q", "--hard", &cut.base]);
+        assert!(squash().is_ok());
+    }
+
     /// Review of feat-orbit-018b, P1: a resumed Thread is built from its record, which carries
     /// none of a Grill's refusals, so a Grill keeps no record to resume from.
     #[test]
@@ -9473,6 +10729,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),
             shown_sha256: hash.clone(),
@@ -9746,9 +11003,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            65,
+            68,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             four spec-kit commands, the three check commands, the three comment commands, the eight board Task \
+             five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \

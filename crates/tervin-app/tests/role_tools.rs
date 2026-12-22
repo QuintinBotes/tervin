@@ -63,7 +63,7 @@ impl Workspace {
             .unwrap();
     }
 
-    /// Ask as `can_use_tool` does: no deadline, and the answer is what the host acts on.
+    /// Ask with no deadline and no report of delivery, as an ACP agent's request is put.
     fn ask(&self, tool: &str, input: serde_json::Value) -> ArbiterDecision {
         let arbiter = self.state.arbiter().expect("no arbiter");
         self.runtime.block_on(async {
@@ -190,7 +190,7 @@ fn a_call_outside_the_roles_tools_is_refused_before_rules_and_recorded_against_t
         decided.detail.as_deref().unwrap_or("").contains("role_rev"),
         "{decided:?}"
     );
-    // `can_use_tool` acts on the arbiter's answer itself, so the refusal is sealed at once.
+    // The caller acts on the arbiter's answer itself, so the refusal is sealed at once.
     let runs = ws.runs(1);
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);

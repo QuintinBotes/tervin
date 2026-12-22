@@ -521,6 +521,11 @@ pub struct SessionMetadata {
     pub resume_id: Option<String>,
     pub model: Option<String>,
     pub permission_mode: Option<String>,
+    /// The mode the runtime's answer opening the session said it was in, whatever has been set
+    /// since. `None` from an adapter that names the mode at every start, so has none to be told.
+    /// For the launch record alone, so it does not cross to the window.
+    #[serde(skip)]
+    pub reported_mode: Option<tervin_core::thread::ReportedMode>,
     pub runtime_version: Option<String>,
     /// Tool names the runtime reported having.
     pub tools: Vec<String>,
@@ -1102,9 +1107,9 @@ pub struct LaunchOptions {
     ///
     /// Distinct from the modes a live session reports, and needed because some
     /// modes only mean anything at launch. Plan mode is the case that matters: an
-    /// agent proposes a plan by calling `ExitPlanMode`, which it only does when it
-    /// started in plan mode, so a Thread launched in `auto` can never produce a
-    /// plan and the Plan surface stays empty however long you wait.
+    /// agent proposes a plan by calling `ExitPlanMode`, which it does to leave plan
+    /// mode, so a Thread launched in `auto` produces one only if the agent enters plan
+    /// mode itself.
     pub modes: Vec<LaunchChoice>,
     /// Board cleanup requires the adapter to observe termination before retiring
     /// its checkout. This declaration describes implemented lifecycle behavior;

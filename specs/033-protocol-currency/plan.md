@@ -24,7 +24,7 @@ the coordinating session, which holds this spec's architecture decisions, took *
 switch with its protocol record (US3)** out of 033. This overrides the parts of this plan, `research.md`, `data-model.md`
 and `contracts/` that describe them; they stay as the record of what was planned.
 
-- **Reason.** ACP 2 is a draft: the spec's own Context reads it so from the migration and updates pages on 2026-11-04. No
+- **Reason.** ACP 2 was a draft then (in Preview, not frozen, since 2026-11-20; re-read 2026-12-22, `tasks.md`): the spec's own Context reads it so from the migration and updates pages on 2026-11-04. No
   agent Tervin can run speaks it: Muse Code 1.4.20, the one real ACP handshake on record on this machine, speaks ACP 1
   (spec 003 research R4). The spec's own input says nothing is claimed until observed against a real peer, and
   `CLAUDE.md`'s testing standard says to test against the real thing, so US2 and US3 could only be built against a
@@ -33,7 +33,7 @@ and `contracts/` that describe them; they stay as the record of what was planned
 - **Unblocks when** ACP 2 is published as stable and an installable agent speaks it. The coordinating session then
   re-plans from round 2's findings, which stay on record as the starting point: `reviews/acp-v2-gate-review-round2.md`
   against `reviews/us2-gate.md`, and `reviews/protocol-record-review-round2.md` against `reviews/us3-switch.md`.
-- **Tasks.** Every US2 and US3 task in `tasks.md` is marked "[DEFERRED: ACP 2 is a draft and no agent speaks it; unblocks
+- **Tasks.** Every US2 and US3 task in `tasks.md` is marked "[DEFERRED: ACP 2 is in Preview, not frozen, and no agent has been seen speaking it; unblocks
   when one does; the coordinating session re-plans from reviews/*-round2.md]", and so is T003, whose field exists only to
   request 2 and whose first reader is US2's T034.
 - **Documents.** `docs/AGENTS.md` keeps T011's paragraph, which says Tervin reads ACP version 1 only. The ACP 2 rewrite
@@ -132,11 +132,11 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
      not the spec's `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session`. Default: keep the landed name
      and amend SC-001 when the spec is next touched.
 
-## Dependencies on other specs (verified absent from the tree)
+## Dependencies on other specs (absent when planned; re-read 2026-12-22)
 
-- **Spec 030 FR-001** `Capabilities.steer`: `grep -n steer crates/tervin-core/src/capability.rs` is empty. US2.6's steer
-  declaration waits for it; the composer sentence and the v2 send path do not.
-- **Spec 014 FR-005** `tervin_memory_append`: no match under `crates/`. US4.4-5 (FR-009) wait for it.
+- **Spec 030 FR-001** `Capabilities.steer`: landed (`b2047514`), so US2.6's steer declaration waits only for ACP 2, as the
+  rest of US2 does (re-read 2026-12-22).
+- **Spec 014 FR-005** `tervin_memory_append`: landed on 2026-12-10 (`7599689a`), and US4.4-5 (FR-009) on 2026-12-22.
 - **Spec 003 US1.5** (Muse fingerprint) and **spec 027 FR-010** (Codex app-server contract): neither was in the tree on
   2026-11-04. Both landed by 2026-11-16 and neither leaves a value a Settings row can read (see the re-read below), so
   US3.4's Muse and Codex rows still wait; the Claude Code and `tervin mcp` rows do not.
@@ -244,4 +244,5 @@ The three design reviews, each with a written plan and briefs the coordinating s
 | The protocol record and the switch | `reviews/us3-switch.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt`, `reviews/protocol-record-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt`, `reviews/protocol-record-review-round2.md` (NO-GO) | Deferred out of 033 (above): T008, T013, T039 to T046, T067 |
 | The registry read | `reviews/us5-registry.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt`, `reviews/registry-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-registry-round2.txt`, `reviews/registry-review-round2.md` | GO for T066; T058 and T060 NO-GO as written, corrected in F7 and F9, and land with T061 in spec 048 |
 
-MRTR (T049 to T052) has no brief: its subject is spec 014's `tervin_memory_append`, which is not in `crates/`.
+MRTR (T049 to T052) was built on 2026-12-22 under the owner's one-review rule: `reviews/us4-mrtr.md` is the plan and
+`reviews/us4-mrtr-review-round1.md` the review of the built diff.

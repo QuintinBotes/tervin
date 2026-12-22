@@ -83,8 +83,8 @@ git repository holding `.agents/skills/tervin-probe/SKILL.md` and
   does not list it; the bundled `skill-installer`'s own description says it installs "into
   `$CODEX_HOME/skills`". Tervin's row for Codex cites this observation for that directory, and does
   not follow a `CODEX_HOME` a profile sets: it reads `~/.codex/skills`.
-- Tervin does not call `skills/list` today. Doing so would let the Codex row move from "found in a
-  directory the host reads" to "reported by the host"; that is T035, deferred.
+- Tervin calls `skills/list` for a Thread it starts since 2026-12-22 (T035), so a Codex row can move
+  from "found in a directory the host reads" to "reported by the host".
 
 ### Observed: Claude Code 2.1.328, the init event
 

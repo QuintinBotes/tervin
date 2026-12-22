@@ -10,6 +10,7 @@
  * `crates/tervin-app/tests/thread_resume.rs`.
  */
 
+import { storedPage } from "../../storedpage.harness";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
@@ -63,8 +64,11 @@ async function resumeItem(): Promise<HTMLElement> {
 
 describe("a Thread Tervin launched, after a restart", () => {
   it("resumes_only_when_resume_is_pressed_and_says_nothing_was_sent", async () => {
-    const resume = vi.spyOn(api, "threadResume").mockResolvedValue({} as api.ThreadStartResponse);
-    const history = vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    const unchecked = "Tervin has no record of the mode this session ran in.";
+    const resume = vi
+      .spyOn(api, "threadResume")
+      .mockResolvedValue({ attachment_notices: [unchecked] } as unknown as api.ThreadStartResponse);
+    const history = vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     useWorkspace.setState({ threads: { thr_back: stored({ resumable: { can: true } }) } });
     const { getByTestId } = render(<ThreadsColumn />);
 
@@ -78,12 +82,14 @@ describe("a Thread Tervin launched, after a restart", () => {
     fireEvent.click(item);
     await waitFor(() => expect(resume).toHaveBeenCalledWith("thr_back"));
     // Its history before the restart is read, so the resumed timeline is not only what follows.
-    await waitFor(() => expect(history).toHaveBeenCalledWith("thr_back", expect.any(Number)));
+    await waitFor(() => expect(history).toHaveBeenCalledWith("thr_back", expect.any(Number), expect.any(Array)));
     await waitFor(() =>
       expect(JSON.stringify(useWorkspace.getState().notices)).toContain(
-        "Tervin started “tidy the README” again with its saved session id and sent it nothing.",
+        "Tervin started “tidy the README” again with its saved session id and sent it no prompt.",
       ),
     );
+    // What the host could not check about it is said too (#782).
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain(unchecked);
   });
 
   it("says_why_a_thread_cannot_be_resumed_and_offers_no_press_that_would", async () => {
@@ -118,5 +124,14 @@ describe("a Thread Tervin launched, after a restart", () => {
     useWorkspace.setState({ threads: { thr_back: stored({ resumable: { can: true } }) } });
     useWorkspace.getState().noteStopOutcome("thr_back", { kind: "none" });
     expect(useWorkspace.getState().threads.thr_back!.resumable).toMatchObject({ can: false });
+  });
+
+  it("a_failed_read_says_so_and_leaves_the_thread_unopened", async () => {
+    vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("the database is locked"));
+    useWorkspace.setState({ threads: { thr_back: stored() } });
+    render(<ThreadsColumn />);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-threads-card="thr_back"] [data-slot="card"]')!);
+    await waitFor(() => expect(useWorkspace.getState().notices.join(" ")).toContain("the database is locked"));
+    expect(useWorkspace.getState().activeThreadId).toBeNull();
   });
 });

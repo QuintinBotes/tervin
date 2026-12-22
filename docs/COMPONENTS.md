@@ -25,7 +25,7 @@ run.
 | File | Base UI part it wraps | Drawn by |
 |---|---|---|
 | `badge.tsx` | `use-render` | counts and labels across the surfaces |
-| `button.tsx` | `button` | every redrawn button |
+| `button.tsx` | `button` | every button |
 | `card.tsx` | none | the Threads column's cards |
 | `command.tsx` | `dialog` (see below) | the command palette and the eight pickers drawn like it: saved commands, paste history, command history, directory jump, the key reference, workflows, notebooks and universal search |
 | `dialog.tsx` | `dialog` | the launch dialog, the workspace directory, Board's confirmations, and every `command.tsx` dialog |
@@ -125,11 +125,21 @@ its room is there from the first paint so that nothing arriving moves one.
 
 **`CommandCard.tsx`: a finished command, drawn as a card (spec 049).** A header band with the
 command and how it ended, a padded body of its output, and a fold. The body is runs of styled text
-read off the grid by `terminal/wellc.ts`, one element per logical line. The output's colours are
+read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes, one element per
+logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
+lines" control, and folds again once it is two column heights out of view. The output's colours are
 the program's own, written inline because they are data. Nothing on a card writes to a pane:
-there is no Rerun and no Insert, and Copy output reads the Block's stored text.
+there is no Rerun and no Insert, and Copy output reads the Block's stored text. A command that
+finished in an agent's copy of the repo carries a `cp_` chip naming its checkpoint, which opens
+Review's Checkpoints on that copy; the chip is absent until the checkpoint exists, and stays absent
+where one could not be taken (spec 017).
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
 durations.
+
+**`Lanes.tsx`: an arena's lanes, one row each (spec 031).** The Board's card and Review draw the
+same rows: the letter, who runs it, its state as a glyph and a word, its cost and port, and what
+became of it. A lane this window holds no Thread for draws no state. Review adds what git reports
+of each lane, its committed diff and the pick.
 
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added
@@ -145,7 +155,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `PageHeader.tsx` | the 56px header a surface opens with, its name at 16px in 600 and its actions | the surface tests |
 | `Agents.tsx` | the Agents surface's three groups, Waiting on you, Running and Finished, and the pinned panel beside the Terminal | `surfaces/agents/`, `pinned.dom.test.tsx` |
 | `Board.tsx` | the four columns and their cards; the drag is pointer events, never HTML5 drag and drop | `surfaces/board/board.dom.test.tsx` |
-| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set | `surfaces/review/` |
+| `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set; Orbit's candidate, read only | `surfaces/review/` |
 | `History.tsx`, `Runs.tsx`, `Decisions.tsx` | History's frame, its Runs view and its Decisions view | `surfaces/history/`, `surfaces/runs/`, `surfaces/ledger/` |
 | `Diagnostics.tsx` | who holds the panes, the file index, the tool versions and the background work | `surfaces/diagnostics/` |
 | `Settings.tsx` | the one scrolling page: a 720px column of sections and rows. Agent tools files Model providers (spec 009, `surfaces/settings/providers.tsx`: one row per provider the host returns, its word in an outlined Badge, a test only on a press, and Look again and Add a model endpoint under its Local row) and Isolation defaults (spec 008, `surfaces/settings/isolation.tsx`: what docker answered, the saved tier and image, and a check that starts containers only when pressed) as groups beside Agents and Bridge | `surfaces/settings/` |
@@ -161,10 +171,10 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |
 
-Three stylesheets sit beside them. `terminal.css` restyles the tab strip, which stays Tervin's own
-markup because reorder, rename, close and the strip's four positions are not in shadcn Tabs.
-`cards.css` restyles the command cards xterm draws as decorations. `app.css` is the page's element
-rules and the terminal's class names, below.
+Three stylesheets sit beside them. `terminal.css` draws the tab strip, which stays Tervin's own
+markup because reorder, rename, close and the strip's four positions are not in shadcn Tabs, and
+the pane, its strips and the overlays, below. `cards.css` draws the command cards xterm places as
+decorations. `app.css` is the page's element rules.
 
 ## The shell
 
@@ -195,31 +205,27 @@ rules and the terminal's class names, below.
 `shell/shell.dom.test.tsx` holds the frame: one place marked with More open or closed, a lost
 supervisor as a problem and never an exit, and both live regions.
 
-## The class names the terminal's files still write
+## What is styled by name
 
-`App.tsx`, `components/TerminalPane.tsx`, `components/PaneTree.tsx` and the files in
-`ui/src/terminal/` write class names that Tailwind does not read. `ui/src/design/tervin/app.css`
-styles them by name, in the `app` layer, every colour a theme token. They are kept because
-changing them would move what is on screen; each has the size and geometry the old sheet gave it.
+Tailwind reads all of `ui/src` (`design/redrawn.ts`), so layout, type and colour are utilities on
+the element. A few things are still styled by a name, in the `components` layer, because the rule
+hangs off a state attribute, a pseudo element or markup xterm.js owns:
 
-- The page's element rules: `body`, `a`, `button`, `input`, `textarea`, `select`, `kbd`,
-  `:focus-visible`, `:disabled`, the scrollbars, and the reduced-motion block.
-- Layout words: `.row`, `.col`, `.grow`, `.truncate`, `.selectable`, `.tabular`, `.mono`.
-- Type: `.title` at 16px, `.label` at 10.5px in capitals, `.meta` at 11.5px, `.dim`.
-- State: `.dot` and the `.tone-*` inks. A dot is never the only statement of a state;
-  `ui/src/design/dots.test.ts` requires every dot to say whether it is the state or only the
-  colour beside a word.
-- Controls: `.btn`, `.btn-xs`, `.btn-primary`, `.btn-danger`, `.panel-header`, `.handle-col`.
-- Overlays: `.overlay-scrim`, which fades in over 120ms, and `.overlay-surface`.
-- Inside a pane: `.well-strip`, `.well-mark`, `.terminal-surface` and its bell, file-drop and
-  secure-input rings, the focused pane's outline in a split, and the dashed attention ring on a
-  pane that wants you.
-- The command cards' boxes: `.block-card-*`, which `cards.css` restyles to the design.
+- In `terminal.css`: `.overlay-scrim`, which fades in over 120ms, and `.overlay-surface`;
+  `.handle-col`; `.well-strip` and `.well-mark`, the bars inside a pane; `.terminal-surface` and its
+  bell, file-drop and secure-input rings; the focused pane's outline in a split, and the dashed
+  attention ring on a pane that wants you; the tab band, `.tv-tabs` and `.tv-tab`.
+- In `cards.css`: `.block-card-*`, which `terminal/blockcards.ts` and `BlockHeader.tsx` write on
+  xterm's decorations, and the finished commands' column.
 
-The class names also bind Tailwind. A utility of the same name would restyle every element that
-still wears one, so `nothing_redrawn_reads_the_old_system` in `tailwind-usage.test.ts` fails on a
-redrawn file that asks for one of these names as a class, and `tailwind.css` refuses to emit
-`grow`, `truncate`, `visible`, `invisible` and `shadow` as utilities at all.
+`tervin/app.css` styles elements only: `body`, `a`, `button`, `input`, `textarea`, `select`, `kbd`,
+`:focus-visible`, `:disabled`, the scrollbars, and the reduced-motion block.
+
+A dot is never the only statement of a state; `ui/src/design/dots.test.ts` requires every dot to say
+whether it is the state or only the colour beside a word. xterm.js has class names of its own, and a
+utility outranks its sheet, so `tailwind.css` never emits `visible`, `invisible` or `shadow` and
+`no_component_asks_for_a_class_the_pages_own_sheets_define` in `tailwind-usage.test.ts` fails on a
+component that asks for one.
 
 ## What this document cannot say
 

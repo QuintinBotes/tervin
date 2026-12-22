@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { CycleTimes, GateWaits, LedgerGate, SealedRun, TervinEvent, VerdictCounts } from "../../lib/api";
-import { STORED_THREAD_EVENTS, type ThreadView } from "../../lib/store";
+import { type ThreadView } from "../../lib/store";
 import { agentRows, boardFigures, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE, windowStart } from "./useUsage";
 
 function costEvent(snapshot: Record<string, unknown>, ts = "2026-11-16T10:00:00Z"): TervinEvent {
@@ -141,7 +141,8 @@ describe("this window's agents", () => {
     ]) {
       expect(seen(snapshot)).toMatchObject({ cost: "no cost reported", costAt: null, usd: null });
     }
-    expect(seen(total, { eventsCut: true }).cost).toBe("no cost reported");
+    // Every report is loaded, so leaving out old tool calls changes no estimate.
+    expect(seen(total, { eventsCut: true }).cost).toBe("$17.75 estimated at prices as of 2026-12-10");
   });
 
   it("an_agent_that_reported_nothing_is_not_a_row_and_not_a_zero", () => {
@@ -159,22 +160,6 @@ describe("this window's agents", () => {
   it("a_thread_read_back_from_disk_is_counted_from_the_events_its_timeline_loaded", () => {
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })]);
     expect(rows[0]).toMatchObject({ tokens: "7", reports: "1 report" });
-  });
-
-  it("a_thread_read_to_the_loaders_cap_says_later_events_were_not_read_and_calls_no_report_the_newest", () => {
-    // Review round 4 of 011: the loader reads the oldest 5,000 events, so with 5,001 stored
-    // the 5,001st report is the newest and was never read.
-    const events = [costEvent({ input_tokens: 100 }, "2026-11-16T10:00:00Z")];
-    const [capped] = agentRows([thread("t1", events, { eventsCut: true })]);
-    expect(capped!.partial).toBe(
-      `These figures come from the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read, so a newer report may exist.`,
-    );
-    expect(capped!.newest).toBe(`the last loaded ${at("2026-11-16T10:00:00Z")}`);
-    expect(Object.values(capped!).join("\n")).not.toMatch(/newest/);
-
-    const [whole] = agentRows([thread("t1", events)]);
-    expect(whole!.partial).toBeNull();
-    expect(whole!.newest).toBe(`the newest ${at("2026-11-16T10:00:00Z")}`);
   });
 
   it("a_report_time_that_does_not_parse_says_so_and_nothing_is_a_rate", () => {
@@ -304,7 +289,7 @@ function waits(over: Partial<GateWaits> = {}): GateWaits {
 
 describe("the board's figures", () => {
   it("verdict_outcomes_are_counts_of_decisions_with_their_sum_named_and_no_share_of_zero", () => {
-    const drawn = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts({ approve: 16, send_back: 7, reject: 2 }) }, gate_waits: { ok: waits() } });
+    const drawn = boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() }, verdicts: { ok: counts({ approve: 16, send_back: 7, reject: 2 }) }, gate_waits: { ok: waits() } });
     expect(drawn.verdicts).toMatchObject({
       rows: [
         { label: "Approve", count: "16 of 25" },
@@ -316,7 +301,7 @@ describe("the board's figures", () => {
     expect("sentence" in drawn.verdicts && drawn.verdicts.sentence).toMatch(/^25 verdicts recorded in the window\. These are decisions still stored/);
 
     // No verdict: no rows, so no "0 of 0"; and the exclusions are said even then.
-    const none = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts({ unreadable: 1, unscoped: 3 }) }, gate_waits: { ok: waits() } });
+    const none = boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() }, verdicts: { ok: counts({ unreadable: 1, unscoped: 3 }) }, gate_waits: { ok: waits() } });
     expect(none.verdicts).toMatchObject({
       sentence: "No verdict recorded in the window.",
       rows: [],
@@ -329,7 +314,7 @@ describe("the board's figures", () => {
   });
 
   it("gate_waits_name_the_median_over_answered_of_requests_and_each_exclusion", () => {
-    const drawn = boardFigures({ cycle_times: { ok: cycles() },
+    const drawn = boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() },
       verdicts: { ok: counts() },
       gate_waits: { ok: waits({ requests: 7, answered: 4, open: 1, negative: 2, median_ms: 161_000, unreadable: 1, unscoped: 2 }) },
     });
@@ -344,17 +329,17 @@ describe("the board's figures", () => {
       ],
     });
 
-    const unanswered = boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits({ requests: 1, open: 1 }) } });
+    const unanswered = boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits({ requests: 1, open: 1 }) } });
     expect(unanswered.waits).toMatchObject({
       sentence: "1 gate request made in the window, none with an answered wait, so there is no median.",
     });
-    expect(boardFigures({ cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits() } }).waits).toMatchObject({
+    expect(boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() }, verdicts: { ok: counts() }, gate_waits: { ok: waits() } }).waits).toMatchObject({
       sentence: "No gate was requested in the window.",
     });
   });
 
   it("a_failed_member_draws_its_sentence_and_leaves_the_other_drawn", () => {
-    const drawn = boardFigures({ cycle_times: { ok: cycles() },
+    const drawn = boardFigures({ routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() },
       verdicts: { failed: "The board's verdicts could not be read." },
       gate_waits: { ok: waits({ requests: 1, answered: 1, median_ms: 999 }) },
     });
@@ -368,7 +353,7 @@ describe("how long Tasks took (spec 011 T006)", () => {
     const drawn = boardFigures({
       verdicts: { ok: counts() },
       gate_waits: { ok: waits() },
-      cycle_times: { ok: cycles({ done: 3, median_ms: 3 * 3_600_000 + 61_000, unstarted: 1, unreadable: 2, unscoped: 1 }) },
+      routine_outcomes: { ok: [] }, cycle_times: { ok: cycles({ done: 3, median_ms: 3 * 3_600_000 + 61_000, unstarted: 1, unreadable: 2, unscoped: 1 }) },
     });
     expect(drawn.cycles).toEqual({
       sentence: "Median 3h 1m 1s from first start to first finish, over 3 Tasks first done in the window. A Send back does not restart the clock.",
@@ -380,15 +365,15 @@ describe("how long Tasks took (spec 011 T006)", () => {
       ],
     });
     // Review round 1, finding 2: Tasks finished with none started first is not "none finished".
-    const unstarted = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles({ unstarted: 2 }) } });
+    const unstarted = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, routine_outcomes: { ok: [] }, cycle_times: { ok: cycles({ unstarted: 2 }) } });
     expect(unstarted.cycles).toMatchObject({
       sentence: "2 Tasks were first done in the window, none after being started, so there is no median.",
     });
-    const none = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles() } });
+    const none = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() }, routine_outcomes: { ok: [] }, cycle_times: { ok: cycles() } });
     expect(none.cycles).toMatchObject({ sentence: "No Task was first done in the window.", notes: [] });
     const failed = boardFigures({
       verdicts: { ok: counts() }, gate_waits: { ok: waits() },
-      cycle_times: { failed: "The board's Task moves could not be read." },
+      routine_outcomes: { ok: [] }, cycle_times: { failed: "The board's Task moves could not be read." },
     });
     expect(failed.cycles).toEqual({ failed: "The board's Task moves could not be read." });
   });
@@ -418,5 +403,25 @@ describe("what Usage cannot show", () => {
     ]);
     // Neither reason is a missing command: no command could compute either from what is stored.
     for (const row of NOT_DRAWN) expect(row.why, row.what).not.toMatch(/no command/);
+  });
+});
+
+it("a_routines_outcomes_are_counts_beside_its_name_and_none_is_a_sentence", () => {
+  const rest = { verdicts: { ok: counts() }, gate_waits: { ok: waits() }, cycle_times: { ok: cycles() } };
+  const one = { routine_id: "r1", name: "Nightly", fired: 2, missed: 4, unfinished: 1, launched: 5, held: 1, failed: 1, unread: 2, refused: 3, not_started: 1 };
+  expect(boardFigures({ ...rest, routine_outcomes: { ok: [one] } }).routines).toEqual({
+    sentence: "1 routine fired or missed a date in this window.",
+    rows: [{ label: "Nightly", count: "2 fired, 4 missed; 5 launched, of them 1 held for you and 1 failed; 3 refused, 1 failed to start" }],
+    notes: [
+      "1 fire has no recorded end and is not counted as fired.",
+      "2 launched Threads could not be read, so whether they are held or failed is not known.",
+    ],
+  });
+  expect(boardFigures({ ...rest, routine_outcomes: { ok: [] } }).routines).toMatchObject({
+    sentence: "No routine has fired in this window.",
+    rows: [],
+  });
+  expect(boardFigures({ ...rest, routine_outcomes: { failed: "The routines' fires could not be read." } }).routines).toEqual({
+    failed: "The routines' fires could not be read.",
   });
 });

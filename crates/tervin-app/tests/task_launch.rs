@@ -1045,8 +1045,8 @@ fn the_preview_carries_the_pattern_sentence_for_its_launch() {
     assert_eq!(
         wire["pattern"]["sentence"],
         "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
-         pass, by the Coder role's rule. Change the rule in Settings. This build does not yet \
-         propose or launch a handoff."
+         pass, by the Coder role's rule. Change the rule in Settings. The Task's card says \
+         when it is due, and you launch it."
     );
     assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
 
@@ -4596,12 +4596,12 @@ fn routing_options() -> HashMap<String, LaunchOptions> {
     ])
 }
 
-/// A preview of a Task titled `title`, under `rules` and `default`, with `profile_id` as the
+/// A preview of a Task titled `title` with `body`, under `rules` and `default`, with `profile_id` as the
 /// modal's pick.
-fn routed_preview(
+fn routed_preview_of(
     f: &Fixture,
     profiles: &[AgentProfile],
-    title: &str,
+    (title, body): (&str, &str),
     rules: Vec<agent_runtime::routing::RoutingRule>,
     default: Option<&str>,
     profile_id: Option<&str>,
@@ -4612,7 +4612,7 @@ fn routed_preview(
         &TaskDraft {
             spec_id: None,
             title: title.into(),
-            body: String::new(),
+            body: body.into(),
             role_id: None,
             execution_mode: None,
             isolation: None,
@@ -4642,6 +4642,55 @@ fn routed_preview(
         },
         &docker,
     )
+}
+
+fn routed_preview(
+    f: &Fixture,
+    profiles: &[AgentProfile],
+    title: &str,
+    rules: Vec<agent_runtime::routing::RoutingRule>,
+    default: Option<&str>,
+    profile_id: Option<&str>,
+) -> Result<tervin_app::work::PreparedLaunch, tervin_app::commands::CommandError> {
+    routed_preview_of(f, profiles, (title, ""), rules, default, profile_id)
+}
+
+#[test]
+fn a_slice_task_is_routed_to_claude_code_alone_and_says_why() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    const WHY: &str = "Unknot's slice confinement runs in Claude Code hooks only.";
+    let f = Fixture::new();
+    let slice = (
+        "Fix the failing auth tests",
+        "From Unknot slice UK-0001 of CMP-1\n",
+    );
+    assert!(tervin_app::unknot::slice_of(slice.1).is_some());
+    let profiles = routing_profiles("/bin/sh");
+    let to_codex = || vec![routing_rule("debugging", &["failing"], "codex")];
+
+    // Neither a rule nor the default profile takes it elsewhere.
+    let routed =
+        routed_preview_of(&f, &profiles, slice, to_codex(), Some("codex-home"), None).unwrap();
+    assert_eq!(routed.view.profile_id.as_deref(), Some("claude"));
+    assert_eq!(routed.view.launch_unmet, None);
+    let warned = &routed.view.route.as_ref().unwrap().warnings;
+    assert!(warned.len() == 1 && warned[0].ends_with(WHY), "{warned:?}");
+    for profile in &routed.view.profiles {
+        let why = (profile.id != "claude").then_some(WHY);
+        assert_eq!(profile.lifecycle_unmet.as_deref(), why, "{}", profile.id);
+    }
+    // A person's pick is refused in the same words, and not replaced.
+    let picked = routed_preview_of(&f, &profiles, slice, vec![], None, Some("codex-home")).unwrap();
+    assert_eq!(picked.view.profile_id.as_deref(), Some("codex-home"));
+    assert_eq!(picked.view.launch_unmet.as_deref(), Some(WHY));
+    // With no Claude Code profile there is nothing to offer.
+    let none = routed_preview_of(&f, &profiles[1..], slice, vec![], None, None);
+    assert_eq!(none.err().unwrap().message, WHY);
+    // Any other Task is routed as before.
+    let other = routed_preview(&f, &profiles, slice.0, to_codex(), None, None).unwrap();
+    assert_eq!(other.view.profile_id.as_deref(), Some("codex-home"));
 }
 
 #[test]

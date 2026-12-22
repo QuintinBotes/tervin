@@ -1740,7 +1740,9 @@ impl Group {
                 return Ok(reply);
             }
             ContributionKind::Finding => {
-                return Err("A finding waits for spec 043, so Tervin cannot draw it yet.".into())
+                return Err(
+                    "Tervin does not draw a sidecar's finding yet, so nothing was kept.".into(),
+                )
             }
         }
         Ok(json!({ "ok": true }))

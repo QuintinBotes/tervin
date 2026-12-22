@@ -58,7 +58,6 @@
 
 import { describe, expect, it } from "vitest";
 import { t } from "../lib/strings";
-import { isRedrawn } from "./redrawn";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -423,6 +422,9 @@ const SPACING: Record<number, number> = {
   3: 8,
 };
 
+/** Tailwind's `text-xs`, which rows and their metadata are set in. */
+const TEXT_XS = 12;
+
 /**
  * A size the old sheet named as a token, read from where the screens declare it now.
  *
@@ -432,13 +434,9 @@ const SPACING: Record<number, number> = {
 function rung(name: string): number {
   switch (name) {
     case "--text-meta":
-      return declaredPx(".meta", "font-size");
-    case "--text-chip":
-      return declaredPx(".label", "font-size");
+      return TEXT_XS;
     case "--text-body":
       return declaredPx("body", "font-size");
-    case "--sp-6":
-      return declaredPx(".panel-header", "padding");
     case "--inspector-w": {
       const found = /--inspector-w:\s*(\d+)px/.exec(THEME_CSS);
       if (!found) throw new Error("theme.css declares no --inspector-w");
@@ -451,8 +449,6 @@ function rung(name: string): number {
 }
 
 const META = rung("--text-meta");
-/** Tailwind's `text-xs`, which the redrawn rows are set in. */
-const TEXT_XS = 12;
 
 /**
  * Every event kind a Thread can carry, from the vocabulary itself.
@@ -860,105 +856,12 @@ describe("the change marker, which three surfaces draw", () => {
 });
 
 /**
- * The section label, at the size and in the face spec 20.6 gave it.
+ * The section label is a `font-medium` element in the interface face, in mixed case.
  *
- * `.label` was 11px in the interface face and became 10.5px uppercase `--font-meta`
- * with 0.08em of tracking, which is Plex Mono — one of the two files this parser can
- * open. Forty-one call sites inherited that without one of them being measured, and
- * spec 20.10.5 is where it is judged: eleven of the forty-one are on the three surfaces
- * it restyles.
- *
- * The measurement is what the rule change makes newly necessary. Caps in a monospaced
- * face are wider per character than the mixed-case sans they replaced — every character
- * takes the same advance as an `M` — and the tracking adds 0.08em per character on top,
- * so a label is roughly forty per cent wider than the string it was before. Two shipped
- * labels turned out to be sentences: 271px and 228px of tracked capitals, which is not
- * a heading anybody reads, it is a heading anybody spells out.
+ * It was 10.5px tracked capitals in a mono face, and the ceiling that measured those widths
+ * went with the last one (spec 048, T102).
  */
-describe("the section label, in the mono face that draws it", () => {
-  /**
-   * Every literal `.label` string in the product, with the file it is in.
-   *
-   * Literal only: `.label` is also worn by `{key}` and `{section.heading}`, which are a
-   * custom palette's own colour names and a search section's: strings this file cannot
-   * see and, in the first case, cannot bound. What is measured is the vocabulary Tervin
-   * writes, which is the vocabulary a design decision can be made about.
-   */
-  function sectionLabels(): { where: string; text: string }[] {
-    const found: { where: string; text: string }[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        // A redrawn file draws its labels in the interface face, unuppercased and
-        // untracked, so this measurement is not about it: `tailwind-usage.test.ts` holds it.
-        else if (isRedrawn(path.slice(SRC.length + 1))) continue;
-        else if (/\.tsx$/.test(entry.name) && !entry.name.includes(".test.")) {
-          for (const m of readFileSync(path, "utf8").matchAll(
-            /className="(?:[^"]*\s)?label(?:\s[^"]*)?"[^>]*>\s*([^<>{}]+?)\s*</g,
-          )) {
-            found.push({ where: entry.name, text: m[1]! });
-          }
-        }
-      }
-    };
-    walk(SRC);
-    // A regex that had quietly stopped matching would leave every claim below passing
-    // against an empty list, so this is a floor on the scan rather than a count of the
-    // labels: it moved down with the tree when the Tasks surface was retired and took
-    // six literals with it, and it is well under what the tree holds so that a surface
-    // leaving is not a failure here while a broken regex still is.
-    // Spec 048 phase 7 redrew all but a handful of the files that drew one, so the floor is
-    // now "at least one", which a broken regex still fails.
-    expect(found.length, "no section label was found to measure").toBeGreaterThan(0);
-    return found;
-  }
-
-  /** A label's drawn width: uppercase, at `--text-chip`, with `.label`'s tracking. */
-  function labelWidth(text: string): number {
-    const size = rung("--text-chip");
-    const rule = /(^|\n)\.label\s*\{([^}]*)\}/.exec(APP_CSS)![2]!;
-    const tracking = Number(/letter-spacing:\s*([\d.]+)em/.exec(rule)![1]) * size;
-    // `text-transform: uppercase` is what the glyphs are, so it is what is measured.
-    // CSS applies letter-spacing after every character, the last one included.
-    const upper = text.toUpperCase();
-    return width(MONO, upper, size) + [...upper].length * tracking;
-  }
-
-  it("draws every section label inside the narrowest header the product can produce", () => {
-    // The narrowest region a label is ever drawn in: a `TwoColumn` left column dragged
-    // to its floor, less the panel padding on both sides. Both numbers are read rather
-    // than written here, so a column that gets narrower or a panel that gets a wider
-    // inset fails this instead of quietly clipping a heading.
-    const source = readFileSync(join(SRC, "App.tsx"), "utf8");
-    const found = /width: leftWidth,\s*minWidth: (\d+),/.exec(source);
-    expect(found, "TwoColumn's list column no longer declares a floor").not.toBeNull();
-    const column = Number(found![1]);
-    const inset = rung("--sp-6");
-    const interior = column - inset * 2;
-
-    // `.label` declares no `overflow` and no `flex`, so a label wider than this does not
-    // truncate and does not shrink: it takes the whole header and pushes the explanation
-    // beside it out of the row, and past the full width it overflows the panel. This is
-    // therefore a ceiling rather than a target — a label at the ceiling has already left
-    // nothing for the sentence that usually sits next to it.
-    const over = sectionLabels()
-      .map(({ where, text }) => ({ where, text, px: labelWidth(text) }))
-      .filter((l) => l.px > interior)
-      .sort((a, b) => b.px - a.px);
-
-    expect(
-      over.map((l) => `${l.where}: "${l.text}" at ${l.px.toFixed(2)}px`),
-      `A section label is wider than the ${interior}px a panel header has at the ` +
-        `narrowest the list column goes (${column}px less ${inset}px of padding each ` +
-        `side). At 10.5px in Geist Mono, uppercased and tracked, a label is about ` +
-        `7.1px per character — so this is a length limit of roughly twenty-seven ` +
-        `characters, and a string past it is a sentence rather than a heading. Name ` +
-        `the region in the label and put the qualification in the explanation beside ` +
-        `it, which is what a panel header's second half is for.`,
-    ).toEqual([]);
-  });
-
+describe("the section label", () => {
   it("keeps the two labels that were sentences short enough to be recognised", () => {
     // The two spec 20.10.5 found and what they are now, pinned by name. A ceiling alone
     // would let either come back at twenty-six characters, which is inside the limit and
@@ -967,8 +870,6 @@ describe("the section label, in the mono face that draws it", () => {
     // Against the drawn labels rather than the file text, because both call sites carry
     // the old string in the comment explaining why it moved — a file scan would fail on
     // its own documentation.
-    // Both headings are in files phase 7 redrew, where a label is a `font-medium` element
-    // in the interface face rather than `.label`, so they are read in that shape.
     const drawn = ["surfaces/history/PromptsAbout.tsx", "components/ProjectInstructions.tsx"]
       .flatMap((file) => [
         ...readFileSync(join(SRC, file), "utf8").matchAll(
@@ -1888,8 +1789,7 @@ describe("the keyboard hint bar's per-hint estimate, in the face that now draws 
 
     // And the bar still names something at the narrowest window, which is the floor the
     // component's own `Math.max(1, …)` puts under it. The bar is drawn in the column beside
-    // the sidebar, so what it has is the window less the rail. `KeyHintBar` itself divides
-    // the whole window's width, which this file reports and does not correct.
+    // the sidebar, so what it has is the window less the rail.
     const reserved = constant("App.tsx", "KEY_HINT_RESERVED");
     const bar = MIN_WINDOW - SIDEBAR_W.rail;
     expect(

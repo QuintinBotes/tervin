@@ -40,6 +40,7 @@ import {
 } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ReadoutSwitches, type Theme } from "../../lib/store";
+import { runnerOf } from "../../lib/profiles";
 import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
@@ -48,6 +49,8 @@ import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
+import { ReviewVoiceSection } from "./reviewvoice";
+import { RoutinesSection } from "./routines";
 import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
@@ -67,6 +70,7 @@ import {
   SETTINGS_SECTIONS,
   groupsOf,
   ruleEffect,
+  ruleAlso,
   rulePattern,
   rulePatternOf,
   ruleSwitches,
@@ -94,10 +98,14 @@ function GroupBody({ id }: { id: string }) {
       return <RolesSection key={projectRoot} />;
     case "boardRules":
       return <BoardRulesSection key={projectRoot} />;
+    case "routines":
+      return <RoutinesSection key={projectRoot} />;
     case "checks":
       return <ChecksSection key={projectRoot} />;
     case "reviewers":
       return <ReviewersSection />;
+    case "reviewVoice":
+      return <ReviewVoiceSection />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":
@@ -435,6 +443,7 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
           rules={rules.map((r) => ({
             id: r.id,
             pattern: rulePattern(r.pattern),
+            also: ruleAlso(r),
             // The name only where it says more than the pattern does.
             name: r.name === rulePattern(r.pattern) ? "" : r.name,
             // A standing approval answers before the classifier's own checks ask.
@@ -508,6 +517,7 @@ function ReadoutRows() {
  * is an observation, and a probe that did not answer observed nothing.
  */
 function AgentTools() {
+  const profiles = useWorkspace((s) => s.agents?.profiles) ?? [];
   const [found, setFound] = useState<api.Discovery[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   useEffect(() => {
@@ -523,15 +533,19 @@ function AgentTools() {
   if (found.length === 0) return <SettingsNote>{t("settings.tools.none")}</SettingsNote>;
   return (
     <>
-      {found.map((d, i) => (
+      {found.map((d, i) => {
+        const runner = runnerOf(d, profiles);
+        return (
         <ToolRow
           key={`${d.runtime_id}#${i}`}
           runtimeId={d.runtime_id}
-          name={d.display_name}
+          // What was looked for is npx, so the row's answer is about npx.
+          name={runner ? t("settings.tools.runner", { runner, name: d.display_name }) : d.display_name}
           path={d.available ? d.path : null}
           state={d.available ? "found" : "notFound"}
         />
-      ))}
+        );
+      })}
     </>
   );
 }

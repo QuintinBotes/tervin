@@ -14,6 +14,35 @@ and again after round 2 said NO-GO on both (`dcfe89c0`), and once more before ro
 coordinating session revised its decision 1 on an unobserved picked lane. Documents only. The next
 two sections say what changed after each round and why; "Deferred" says what was taken out.
 
+## The design as built (2026-12-22, #127)
+
+**This section, data-model.md and contracts/ipc.md are the design.** Everything after it is the plan
+of 2026-11-17 and its three review rounds, kept for the findings; where the two disagree, this wins.
+
+Round 3 left three P2s, all in the verdict path, and each came from machinery the plan had added
+rather than from the arena. The build removes the machinery.
+
+| Round 3 finding | What the build does |
+| --- | --- |
+| Board P2: a verdict could be attributed to the wrong attempt | No attempts and no arming. The arena's row stores the verdict that closed it, written in that verdict's transaction, and the losers' cleanup reads it back |
+| IPC P2: a live lane becomes unobserved, and Send back is refused for good | No rule that a picked lane be observed. A picked lane is an ordinary Task under review, and a Thread this window does not hold is treated as every launch's is |
+| IPC P2: a refused approval strands the pick | As above: a refused verdict leaves the arena open, the pick standing, and Approve, Send back and Reject available |
+| P3s: path identity, the refusal's wording, the failed start | A checkout is missing only when `try_exists` answers no; `arena_not_started` carries each lane's sentence; a lane that never started loses its empty branch, and no branch that ran is deleted |
+
+**What else is absent, and why.** No `phase` or `checkout` column: each could be wrong, and git and
+the row's outcome already answer. No arena lock: `state.verdicts` covers it, held for one lane's
+start at a time. No reviewed pick on the verdict commands: a pick is made once and nothing but a
+Reject is taken without one. No pick actor: only a person's press reaches it.
+
+**Rules.** One arena per Task, on a Task never launched. Worktree lanes only, one Role, one prompt.
+Any verdict stops the lanes this window holds, and refuses if a stop is not confirmed. Only Approve
+removes worktrees, never forced; Send back and Reject leave them to archive. Ports are held until
+the Task is deleted.
+
+**Protected surfaces touched**: the board's schema (step 18, two new tables, one function) and three
+commands, `arena_preview`, `arena_launch` and `arena_pick`. The built diff had one review
+(reviews/built-diff-review.md).
+
 ## Round 2 of the two design reviews, and what round 3 asks (2026-11-17)
 
 Round 2 ran on 2026-11-17 against `c6b05c58` and is on record in

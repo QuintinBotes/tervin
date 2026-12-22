@@ -85,11 +85,10 @@ export function RaiseTokenLimit({ request }: { request: api.ApprovalRequest }) {
           disabled={busy}
           onClick={() =>
             void act(async () => {
-              await resolveApproval(request.id, { outcome: "deny", reason: t("tokenLimit.stop.reason") });
+              // This press's own answer: the store's last one can be another request's by now.
+              const said = await resolveApproval(request.id, { outcome: "deny", reason: t("tokenLimit.stop.reason") });
               // A request already answered elsewhere says nothing about what runs now.
-              const { lastApprovalAnswer: said } = useWorkspace.getState();
-              const denied = said?.requestId === request.id && said.result === "denied";
-              if (denied && request.thread_id) await api.threadInterrupt(request.thread_id);
+              if (said && said.result === "denied" && request.thread_id) await api.threadInterrupt(request.thread_id);
             })
           }
         >

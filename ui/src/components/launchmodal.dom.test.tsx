@@ -836,3 +836,70 @@ it("a_purpose_changed_on_an_open_modal_drops_the_preview_and_reads_one_for_the_n
   await flush();
   expect(read).toHaveBeenLastCalledWith({taskId:"task-a",purpose:"grill"});
 });
+
+it("a_handoff_launch_shows_the_whole_bundle_before_consent", async () => {
+  const packet = `Continue the parser.\n${"A line of the packet.\n".repeat(400)}## Left out\nNothing.`;
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ prompt: packet, purpose_note: "Handoff: from Coder's Thread." }));
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {}));
+  render(<LaunchModal taskId="task-a" purpose="handoff" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
+  await flush();
+  expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", purpose: "handoff" });
+  const dialog = screen.getByRole("dialog");
+  expect([...dialog.querySelectorAll("pre")].map((el) => el.textContent)).toEqual([packet]);
+  expect(dialog.textContent).toContain("Handoff: from Coder's Thread.");
+  // It starts from a branch of this machine's own, so nothing says a remote is fetched.
+  expect(dialog.textContent).not.toContain("fetches the configured remote");
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", purpose: "handoff", previewId: "preview-1" });
+});
+
+const arenaPreview = (count: number, over: Partial<api.ArenaPreview> = {}): api.ArenaPreview => ({
+  preview_id: "arena-1", max_lanes: 4, prompt: "One prompt for every lane.", launch_unmet: null,
+  lanes: Array.from({ length: count }, (_, i) => {
+    const letter = "abcd"[i]!;
+    return { letter, preview: preview({ preview_id: `lane-${letter}`, branch: `task/parser-${letter}`, mounts: [`/repo/.worktrees/parser-${letter}`],
+      model: i === 1 ? "model-b" : "model-a", tools: { kinds: [], lacks: [], line: `Tools of lane ${letter}` } }) };
+  }), ...over,
+});
+const mountArena = (onLaunched: (task: api.Task, lanes?: api.LaneLaunched[]) => void = () => {}) =>
+  render(<LaunchModal taskId="task-a" purpose="arena" returnFocusTo={null} onClose={() => {}} onLaunched={onLaunched} />);
+
+it("an_arena_shows_each_lanes_agent_and_one_prompt_and_its_press_launches_exactly_the_lanes_shown", async () => {
+  const single = vi.spyOn(api, "launchPreview");
+  const read = vi.spyOn(api, "arenaPreview").mockImplementation(async (draft) => arenaPreview(draft.lanes.length));
+  const task = { id: "task-a" } as api.Task;
+  const lanes = [{ letter: "a", started: true, said: null }];
+  const launch = vi.spyOn(api, "arenaLaunch").mockResolvedValue({ task, lanes });
+  const launched = vi.fn();
+  mountArena(launched); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ taskId: "task-a", lanes: [{}, {}] });
+  expect(screen.getAllByRole("region", { name: /^Lane / })).toHaveLength(2);
+  // Two to four, the host's bound, and no way to ask for one or five.
+  const group = screen.getByRole("group", { name: "Lanes" });
+  expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["2", "3", "4"]);
+  fireEvent.click(screen.getByRole("button", { name: "3" }));
+  expect((screen.getByRole("button", { name: "Launch 3 agents" }) as HTMLButtonElement).disabled).toBe(true);
+  await flush();
+  choose("Model, lane C", "Model B"); await flush();
+  const dialog = screen.getByRole("dialog").textContent!;
+  for (const said of ["Tools of lane a", "Tools of lane b", "Tools of lane c", "task/parser-c", "/repo/.worktrees/parser-b", "own quota"]) expect(dialog).toContain(said);
+  expect(dialog.split("One prompt for every lane.")).toHaveLength(2);
+  // Nothing the arena cannot do is offered: a branch of one's own, or a container.
+  expect(screen.queryByLabelText("Branch")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Container/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Launch 3 agents" })); await act(async () => {});
+  const sent = launch.mock.calls[0]![0];
+  expect(sent).toMatchObject({ taskId: "task-a", previewId: "arena-1" });
+  expect(sent.lanes.map((lane) => lane.model)).toEqual([undefined, undefined, "model-b"]);
+  expect(launched).toHaveBeenCalledExactlyOnceWith(task, lanes);
+  expect(single).not.toHaveBeenCalled();
+});
+
+it("an_arena_the_host_refuses_says_why_beside_the_disabled_press", async () => {
+  vi.spyOn(api, "arenaPreview").mockResolvedValue(arenaPreview(2, { launch_unmet: "Lane B: Choose a model before launching." }));
+  mountArena(); await flush();
+  const button = screen.getByRole("button", { name: "Launch 2 agents" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Lane B: Choose a model before launching.");
+});

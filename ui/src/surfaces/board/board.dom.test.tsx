@@ -30,6 +30,7 @@ import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
 import { ToastHost } from "../../shell/ToastHost";
 import { BoardSurface } from "./BoardSurface";
+import { arena, lane } from "./lanes.testkit";
 
 /** One card, with everything the board reads and nothing it does not. */
 function card(id: string, status: api.TaskStatus, over: Partial<api.Task> = {}): api.TaskCard {
@@ -237,6 +238,9 @@ describe("a card's checks", () => {
     const reads = vi.mocked(api.taskList).mock.calls.length;
     await act(async () => heard.get("thread://launched")!());
     expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 1);
+    // What a handoff is proposed from is read from the record, so this comes once it is written.
+    await act(async () => heard.get("board://handoff")!());
+    expect(vi.mocked(api.taskList).mock.calls.length).toBe(reads + 2);
   });
 
   it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
@@ -293,6 +297,28 @@ describe("the card", () => {
     done.waits_on = said;
     await open([waiting, done]);
     expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
+  it("a_proposed_handoff_is_a_line_with_its_reason_and_a_launch_action", async () => {
+    const ready = (id: string, because: api.HandoffReady["because"]) => ({
+      ...card(id, "in_progress", { thread_id: `thr_${id}` }),
+      handoff: { to_role: "Reviewer", because },
+    });
+    const at = new Date(2026, 8, 1, 10, 42).toISOString();
+    const preview = vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+    await open([
+      ready("a", { kind: "tests_passed", block_id: "b12", passed: 3, at }),
+      ready("b", { kind: "thread_completed", at }),
+      card("c", "in_progress", { thread_id: "thr_c" }),
+    ]);
+    expect(screen.getAllByTestId("board-card-handoff").map((el) => el.firstChild?.textContent)).toEqual([
+      "Handoff ready: to Reviewer, because tests passed in Block b12 at 10:42",
+      "Handoff ready: to Reviewer, because its Thread's last turn ended at 10:42",
+    ]);
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Launch handoff" })[0]!));
+    // The modal reads its first preview 150ms after it opens.
+    await waitFor(() => expect(preview).toHaveBeenCalledWith({ taskId: "a", purpose: "handoff" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Hand off this Task");
   });
 
   it("says_how_many_of_its_specs_questions_are_open_and_nothing_when_none_are", async () => {
@@ -1574,7 +1600,7 @@ describe("a Task run with Orbit (spec 018)", () => {
   const run = (over: Partial<api.OrbitRunView> = {}): api.OrbitRunView => ({
     task_id: "a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "RUNNING",
     pill: "running", open_questions: [], cost_usd: null, problem: null, live: true,
-    resume_offered: false, verify: null, ...over,
+    resume_offered: false, verify: null, overridden_tree: null, ...over,
   });
 
   it("run_with_orbit_is_in_the_card_menu_and_opening_the_menu_asks_orbit_nothing", async () => {
@@ -1723,5 +1749,66 @@ describe("the Grill (spec 018 US1)", () => {
     expect(launch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Launch agent" }));
     await waitFor(() => expect(launch).toHaveBeenCalledWith({ taskId: "a", purpose: "grill", previewId: "preview-g" }));
+  });
+});
+
+describe("an arena on the card (spec 031)", () => {
+  const thread = (id: string, state: api.ThreadState) => ({
+    id, profileId: "p", runtimeId: "claude-code", title: id, state, events: [], capabilities: null,
+    permissions: null, info: null, paneId: null,
+  });
+
+  it("draws_a_row_for_every_lane_and_says_when_no_lane_is_still_working", async () => {
+    useWorkspace.setState({ threads: { thr_a: thread("thr_a", "executing"), thr_b: thread("thr_b", "completed") } });
+    const failed = lane("c", { outcome: "failed", note: "The agent program was not found" });
+    await open([{ ...card("a", "in_progress"), arena: arena({ lanes: [lane("a"), lane("b"), failed] }) }]);
+    const row = screen.getByTestId("board-card-arena");
+    expect(within(row).getAllByRole("listitem")).toHaveLength(3);
+    expect(row.textContent).toContain("1 of 3 lanes still working");
+    expect(within(row).getByTestId("lane-c").textContent).toContain("The agent program was not found");
+    act(() => useWorkspace.setState({ threads: { thr_a: thread("thr_a", "completed"), thr_b: thread("thr_b", "completed") } }));
+    expect(row.textContent).toContain("No lane is still working. Pick one in Review");
+  });
+
+  it("a_lane_this_window_holds_no_thread_for_is_never_called_finished", async () => {
+    await open([{ ...card("a", "in_progress"), arena: arena() }]);
+    const said = screen.getByTestId("board-card-arena").textContent!;
+    expect(said).toContain("3 lanes, not all observed in this window");
+    expect(said).not.toContain("Pick one");
+  });
+
+  it("a_lane_read_back_from_disk_was_not_seen_to_stop", async () => {
+    // What a restart leaves: the row that was executing, filed as idle and marked cut off.
+    const cut = (id: string) => ({ ...thread(id, "idle"), storedOnly: true, interruptedByRestart: { wasDoing: "executing", cwd: "/w" } });
+    useWorkspace.setState({ threads: { thr_a: cut("thr_a"), thr_b: cut("thr_b") } });
+    await open([{ ...card("a", "in_progress"), arena: arena({ lanes: [lane("a"), lane("b")] }) }]);
+    const said = screen.getByTestId("board-card-arena").textContent!;
+    expect(said).toContain("2 lanes, not all observed in this window");
+    expect(said).not.toContain("No lane is still working");
+  });
+
+  it("an_interrupted_arena_goes_back_to_in_progress_without_a_second_launch", async () => {
+    const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress"));
+    const preview = vi.spyOn(api, "launchPreview");
+    await open([{ ...card("a", "ready_for_agent"), arena: arena() }]);
+    fireEvent.click(within(screen.getByTestId("board-card-a")).getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to In progress" }));
+    await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith("a", "in_progress"));
+    expect(preview).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("start_arena_run_is_offered_only_on_a_task_never_launched", async () => {
+    await open([card("a", "backlog"), card("b", "backlog", { branch: "tervin/b" }),
+      { ...card("c", "backlog"), arena: arena({ closed_at: "2026-12-22T10:00:00Z" }) }]);
+    const offered = (id: string) => {
+      fireEvent.click(within(screen.getByTestId(`board-card-${id}`)).getByRole("button", { name: /actions/i }));
+      const found = screen.queryByRole("menuitem", { name: "Start arena run" }) !== null;
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      return found;
+    };
+    expect(offered("a")).toBe(true);
+    expect(offered("b")).toBe(false);
+    expect(offered("c")).toBe(false);
   });
 });

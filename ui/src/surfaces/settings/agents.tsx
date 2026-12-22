@@ -12,24 +12,28 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AcpRegistry, ChosenEntry, lineFor, nameOf, wordsOf, type Chosen } from "./acpregistry";
 import { CLIP, ITEM, LIST, LabelledInput, Mark, NOTE } from "./bodyparts";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
-import { profileRows, shadowedProfileNote } from "../../lib/profiles";
+import { addedProfileId, profileRows, runnerName, runnerOf, shadowedProfileNote } from "../../lib/profiles";
 import { ChoiceRow, Group, NAME_COLUMN, SHELL_COLUMN, SettingRow, SwitchRow } from "./controls";
 import { capabilityNote, discoveryKey } from "./useSettings";
 
 /** The dot's word for a discovered row, from the pair and never from one field alone. */
-function dotLabel(d: api.Discovery): string {
+function dotLabel(d: api.Discovery, runner: string | null): string {
   if (d.presence.kind === "unproven") return t("settings.discovered.unproven");
   if (d.presence.kind === "absent") return t("settings.discovered.notFound");
+  if (runner && d.available) return t("settings.discovered.runnerFound", { runner });
   return d.available ? t("settings.discovered.found") : t("settings.discovered.foundNotReady");
 }
 
-function dotTitle(d: api.Discovery): string {
+function dotTitle(d: api.Discovery, runner: string | null): string {
   if (d.presence.kind === "unproven") return `${t("settings.discovered.unproven")}: ${d.presence.reason}`;
+  if (runner && d.presence.kind === "absent") return t("settings.discovered.runnerAbsent.why", { runner, name: d.display_name });
   if (d.presence.kind === "absent") return `Tervin did not find ${d.display_name}. The note below says how to install it.`;
+  if (runner && d.available) return t("settings.discovered.runnerFound.why", { runner, name: d.display_name });
   return d.available
     ? `Tervin found ${d.display_name} ready to start. Discovery runs no turn, so that is not proof it works.`
     : `Tervin found ${d.display_name}, and it is not ready. The note below says why.`;
@@ -41,6 +45,114 @@ function clockTime(stamp: string): string {
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 }
 
+/** The `cb` Tervin asks for a phase (spec 022 FR-008), read again with every look at the machine. */
+function BreakerRow() {
+  const [found, setFound] = useState<api.BreakerFound | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.circuitBreakerFound().then(
+      (answer) => { if (live) setFound(answer); },
+      (error: unknown) => { if (live) setFound({ path: null, version: null, problem: describeError(error) }); },
+    );
+    return () => { live = false; };
+  }, []);
+  if (!found) return null;
+  const word = found.path ? t("settings.discovered.found") : t("settings.breaker.none");
+  return (
+    <div className={LIST} data-testid="settings-breaker">
+      <div className="px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Mark on={found.path !== null} yes={word} no={word} title={found.path ?? found.problem ?? word} />
+          <span className={`${CLIP} flex-none`} style={{ width: NAME_COLUMN }}>circuit-breaker (cb)</span>
+          <span className={`${NOTE} tabular-nums`}>{found.version ?? ""}</span>
+        </div>
+        {[found.path, found.problem, t("settings.breaker.link"), t("settings.breaker.evals")].map((note) => note && (
+          <div key={note} className={`${NOTE} mt-0.5 pl-6`}>{note}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How often the routing row asks again, in milliseconds. Asked and not told: a deleted file, a
+ * save in another window and a file put back as it was all change the answer, and the watcher
+ * sends no event for any of them. Two seconds is soon enough for a person looking back from
+ * their editor, and each answer is one small file read, made only while the row is drawn.
+ */
+const ROUTING_REREAD_MS = 2000;
+
+/**
+ * The person's routing rules (spec 002 T025): what is loaded and what is wrong with the file,
+ * drawn from one answer. Read here and not from the store, because a refused save changes
+ * nothing the store holds and is exactly when the count alone would mislead.
+ */
+function RoutingRules() {
+  const agents = useWorkspace((s) => s.agents);
+  const pushNotice = useWorkspace((s) => s.pushNotice);
+  const [read, setRead] = useState<api.AgentsOverview | null>(null);
+  /** The path the host last asked about, so a second press answers that question only. */
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // Each read starts after the last one answered, so none can land out of order. A failed one
+    // draws no row rather than the last, which may no longer be true.
+    const again = () =>
+      void api
+        .agentsOverview()
+        .catch(() => null)
+        .then((got) => {
+          if (!live) return;
+          setRead(got);
+          timer = setTimeout(again, ROUTING_REREAD_MS);
+        });
+    again();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [agents]);
+  const routing = read?.routing;
+  if (!read || !routing) return null;
+  const facts = [
+    t("settings.routing.rules", { n: routing.rules }),
+    ...(routing.off > 0 ? [t("settings.routing.off", { n: routing.off })] : []),
+    ...(routing.default_runtime
+      ? [t("settings.routing.default", { runtime: routing.default_runtime })]
+      : []),
+  ].join(", ");
+  // The file can be a link to somewhere else, which only the host can see, so it is asked first.
+  const open = async () => {
+    try {
+      const outcome = await api.openPath(asked.current ?? read.profiles_path, asked.current !== null);
+      asked.current = outcome.kind === "needs_confirmation" ? outcome.path : null;
+      if (outcome.kind === "needs_confirmation")
+        pushNotice(t("settings.routing.outside", { reason: outcome.reason, path: outcome.path }));
+    } catch (e) {
+      asked.current = null;
+      pushNotice(describeError(e));
+    }
+  };
+  return (
+    <div data-testid="settings-routing-rules">
+      <SettingRow
+        label={t("settings.label.routingRules")}
+        why={`${read.profiles_path}: ${facts}`}
+      >
+        <Button variant="outline" size="sm" onClick={() => void open()}>
+          {t("settings.routing.open")}
+        </Button>
+      </SettingRow>
+      {routing.problem && (
+        <p className="m-0 pb-3 text-xs text-pretty text-destructive select-text">
+          {t("settings.routing.refused", { problem: routing.problem })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -49,6 +161,7 @@ export function AgentsSection() {
   const discovery = s.agentsDiscovery;
   // A model endpoint is drawn under Model providers' Local row (spec 009); this list keeps
   // the agents, so one probe is not reported in two places.
+  const profiles = agents?.profiles ?? [];
   const agentRows = (discovery?.discovered ?? []).filter((d) => !d.endpoint);
 
   return (
@@ -175,6 +288,8 @@ export function AgentsSection() {
         </div>
       </Group>
 
+      <RoutingRules />
+
       {(discovery?.import_candidates.length ?? 0) > 0 && (
         <Group
           label={t("settings.label.foundOnThisMachine")}
@@ -235,9 +350,9 @@ export function AgentsSection() {
                       row Tervin could not check is never drawn as one with no binary. */}
                   <Mark
                     on={d.available}
-                    yes={dotLabel(d)}
-                    no={dotLabel(d)}
-                    title={dotTitle(d)}
+                    yes={dotLabel(d, runnerOf(d, profiles))}
+                    no={dotLabel(d, runnerOf(d, profiles))}
+                    title={dotTitle(d, runnerOf(d, profiles))}
                   />
                   {/* Truncated as well, though the shipped vocabulary fits: the list
                       also holds an ACP agent registered from the form below, whose
@@ -249,11 +364,16 @@ export function AgentsSection() {
                   >
                     {d.display_name}
                   </span>
-                  <span className={`${NOTE} tabular-nums`}>{d.version ?? ""}</span>
+                  {/* `npx --version` answers for npx, so its number never stands beside the
+                      agent's name alone (spec 033 F9). */}
+                  <span className={`${NOTE} tabular-nums`}>
+                    {d.version && [runnerOf(d, profiles), d.version].filter(Boolean).join(" ")}
+                  </span>
                   <div className="min-h-0 min-w-0 flex-1" />
                   {/* The one capability worth calling out in a list: whether a "Deny"
-                      here actually stops anything. */}
-                  {d.capabilities.native_permission_bridge.level === "supported" && (
+                      here actually stops anything. Not on a runner's row: what was found
+                      there is npx, or its absence, and nothing has seen the agent it would fetch. */}
+                  {!runnerOf(d, profiles) && d.capabilities.native_permission_bridge.level === "supported" && (
                     <Badge variant="outline" title={t("settings.title.tervinGates")}>
                       Tervin gates
                     </Badge>
@@ -276,6 +396,7 @@ export function AgentsSection() {
             ))}
           </div>
         )}
+        {discovery !== null && <BreakerRow key={discovery.discovered[0]?.checked_at} />}
       </Group>
       {/* What a runtime sent that no adapter could read is counted in Bridge, not here.
           It is a fact about the wire rather than about which agent to run, and 21.8 asked
@@ -329,6 +450,7 @@ export function BridgeSection() {
   // Arrives after startup and may never arrive at all, so everything read off it has to
   // render sensibly while it is still null, the same contract the Agents section has.
   const discovery = s.agentsDiscovery;
+  const profiles = s.agents?.profiles ?? [];
   const env = s.environment;
   const mcpPath = s.agents?.mcp_path ?? null;
 
@@ -417,8 +539,8 @@ export function BridgeSection() {
                       and not be found. */}
                   <Mark
                     on={d.available}
-                    yes={dotLabel(d)}
-                    no={dotLabel(d)}
+                    yes={dotLabel(d, runnerOf(d, profiles))}
+                    no={dotLabel(d, runnerOf(d, profiles))}
                   />
                   {/* Truncated for the reason every name column in this panel is: the list
                       holds an ACP agent registered from the Agents section, whose display
@@ -1144,17 +1266,52 @@ function AddAcpAgent() {
   const [result, setResult] = useState<string | null>(null);
 
   // The command is typed as one line, the way it would be run in a shell.
-  const parts = command.trim().split(/\s+/).filter(Boolean);
+  const parts = wordsOf(command);
   const canAdd = name.trim().length > 0 && parts.length > 0 && !busy;
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  const chosenLine = chosen && lineFor(chosen.distribution);
+  const replaced =
+    !busy && name.trim() && s.agents?.profiles.find((profile) => profile.id === addedProfileId(name));
+
+  function choose(next: Chosen) {
+    const line = lineFor(next.distribution);
+    if (line !== null) {
+      setName(nameOf(next.entry));
+      setCommand(line);
+    } else if (chosenLine !== null && command === chosenLine) {
+      // An entry that fills nothing must not sit over the last one's command.
+      setName("");
+      setCommand("");
+    }
+    setChosen(next);
+    setResult(null);
+  }
+
+  /** The confirmation for a runner: its own version, and that Add ran no package. */
+  function runnerResult(discovery: api.Discovery, runner: string): string {
+    const published = chosen?.distribution;
+    const named =
+      command === chosenLine && (published?.kind === "npx" || published?.kind === "uvx")
+        ? published.value.package
+        : t("settings.acp.thePackage");
+    return t("settings.acp.addedRunner", {
+      name: discovery.display_name,
+      runner: discovery.version ? `${runner} ${discovery.version}` : runner,
+      package: named,
+    });
+  }
 
   async function add() {
     setBusy(true);
     setResult(null);
     try {
       const discovery = await api.agentsAddAcp(name.trim(), parts[0]!, parts.slice(1));
+      const runner = runnerName(discovery.path);
       setResult(
         discovery.available
-          ? `Added ${discovery.display_name}${discovery.version ? ` (${discovery.version})` : ""}.`
+          ? runner
+            ? runnerResult(discovery, runner)
+            : `Added ${discovery.display_name}${discovery.version ? ` (${discovery.version})` : ""}.`
           : // Registered, and Tervin could not run it. Discovery already knows which of
             // the two reasons applies (the binary is absent, or the login shell would
             // not say) and only one of those is the user's to fix. Repeating a flat
@@ -1164,6 +1321,7 @@ function AddAcpAgent() {
       );
       setName("");
       setCommand("");
+      setChosen(null);
       await s.refreshAgents();
     } catch (e) {
       s.pushNotice(describeError(e));
@@ -1210,6 +1368,11 @@ function AddAcpAgent() {
           {busy ? "Adding…" : "Add"}
         </Button>
       </div>
+      {replaced && (
+        <div role="status" className={`${NOTE} mt-2`} data-testid="add-acp-replaces">
+          {t("settings.acp.replaces", { name: replaced.name })}
+        </div>
+      )}
       {!canAdd && (
         <div id="add-acp-reason" className={`${NOTE} mt-2`}>
           {busy ? "The agent is being added." : "A name and a command are needed."}
@@ -1220,6 +1383,9 @@ function AddAcpAgent() {
           {result}
         </div>
       )}
+      {/* Its sentence is about the published command, so it goes when the line is edited. */}
+      {chosen && (chosenLine === null || command === chosenLine) && <ChosenEntry chosen={chosen} />}
+      <AcpRegistry busy={busy} onChoose={choose} />
     </Group>
   );
 }

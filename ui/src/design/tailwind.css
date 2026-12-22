@@ -1,8 +1,8 @@
 /*
  * Tailwind v4, and the layer order the page's sheets share.
  *
- * `app` holds the page's element rules (`body`, `button`, `input`, `kbd`) and the class names
- * the terminal's own files write (`tervin/app.css`), plus xterm.js's sheet; `app.css` puts
+ * `app` holds the page's element rules (`body`, `button`, `input`, `kbd`; `tervin/app.css`),
+ * plus xterm.js's sheet; `app.css` puts
  * them there. Inside a layer they lose to a utility and to `components`, and win over `base`,
  * whose `.tv` reset would otherwise beat the element rules on specificity.
  *
@@ -11,97 +11,31 @@
  * agent's defaults for those. `base` holds the reset the redrawn components need and no
  * more, scoped to `.tv`; it is at the foot of this file and says what it sets.
  *
- * `source(none)` and a `@source` per redrawn folder or file, and this is load-bearing.
- * Tailwind otherwise reads every file in the repository and emits a utility for any word
- * that is one: `fixed`, `shadow`, `invisible`. The terminal's markup and xterm.js use some
- * of those words as class names of their own (`.grow`, `.truncate`, xterm's `.shadow` and
- * `.invisible` on its scrollbar), and a utility outranks `app`, so those elements would be
- * restyled by classes nobody wrote for them. `tailwind-usage.test.ts` holds this list equal
- * to `redrawn.ts` and fails on a class in those files that `tervin/app.css` already means
- * something by.
+ * `source(none)` and a `@source` for each folder of `ui/src`. Tailwind emits a utility for any
+ * word it reads that is one, prose included, and the repository's documents are full of them;
+ * test files are left out for the same reason. `tailwind-usage.test.ts` holds this list equal
+ * to `redrawn.ts` and fails on a component neither names.
  */
 @layer theme, base, app, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../components/ui/**/*.{ts,tsx}";
-@source "./tervin/**/*.{ts,tsx}";
+@source "../components/**/*.{ts,tsx}";
+@source "./**/*.{ts,tsx}";
+@source "../lib/**/*.{ts,tsx}";
 @source "../shell/**/*.{ts,tsx}";
-@source "../surfaces/graph/**/*.{ts,tsx}";
-@source "../surfaces/terminal/**/*.{ts,tsx}";
-@source "../surfaces/runs/RunsSurface.tsx";
-@source "../surfaces/ledger/LedgerSurface.tsx";
-@source "../surfaces/history/PromptsAbout.tsx";
-@source "../surfaces/history/HistorySurface.tsx";
-@source "../surfaces/diagnostics/DebugSurface.tsx";
-@source "../surfaces/usage/UsageSurface.tsx";
-@source "../surfaces/board/BoardSurface.tsx";
-@source "../surfaces/board/NewTask.tsx";
-@source "../surfaces/board/SendBack.tsx";
-@source "../surfaces/agents/AgentsSurface.tsx";
-@source "../surfaces/agents/Previews.tsx";
+@source "../surfaces/**/*.{ts,tsx}";
+@source "../terminal/**/*.{ts,tsx}";
+@source "../App.tsx";
 @source "../main.tsx";
-@source "../components/TokenSparkline.tsx";
 @source "../quick.tsx";
-@source "../components/Mark.tsx";
-@source "../components/PaneTree.tsx";
-@source "../components/ContextInspector.tsx";
-@source "../components/ThreadPanel.tsx";
-@source "../components/BlocksPanel.tsx";
-@source "../components/ApprovalSheet.tsx";
-@source "../components/LaunchModal.tsx";
-@source "../surfaces/review/VerdictBar.tsx";
-@source "../surfaces/review/ReviewSurface.tsx";
-@source "../surfaces/review/useChanges.ts";
-@source "../surfaces/review/useVerdict.ts";
-@source "../components/UniversalSearch.tsx";
-@source "../components/WorkspaceDirectory.tsx";
-@source "../components/ProjectInstructions.tsx";
-@source "../components/MarkdownView.tsx";
-@source "../components/ConnectionsPanel.tsx";
-@source "../surfaces/settings/controls.tsx";
-@source "../surfaces/settings/about.tsx";
-@source "../surfaces/settings/ledger.tsx";
-@source "../surfaces/settings/rules.tsx";
-@source "../surfaces/settings/macos.tsx";
-@source "../surfaces/settings/roles.tsx";
-@source "../surfaces/settings/appearance.tsx";
-@source "../surfaces/settings/bodyparts.tsx";
-@source "../surfaces/settings/agents.tsx";
-@source "../surfaces/settings/keyboard.tsx";
-@source "../surfaces/settings/terminal.tsx";
-@source "../surfaces/settings/providers.tsx";
-@source "../surfaces/settings/isolation.tsx";
-@source "../components/Workflows.tsx";
-@source "../components/Notebook.tsx";
-@source "../components/Triggers.tsx";
-@source "../surfaces/specs/SpecsSurface.tsx";
-@source "../surfaces/specs/SpecFiles.tsx";
-@source "../components/FileExplorer.tsx";
-@source "../components/FileView.tsx";
-@source "../components/FileCompare.tsx";
-@source "../components/CodeEditor.tsx";
-@source "../components/GitPanel.tsx";
-@source "../components/ThemeEditor.tsx";
-@source "../lib/pathlabel.tsx";
-@source "../components/CommandHistory.tsx";
-@source "../components/DirectoryJump.tsx";
-@source "../components/PasteHistory.tsx";
-@source "../components/PromptHistory.tsx";
-@source "../components/PathComplete.tsx";
-@source "../components/CompletionMenu.tsx";
-@source "../components/SearchOverlay.tsx";
-@source "../components/KeyReference.tsx";
-@source "../components/SavedCommands.tsx";
+@source "../screens.tsx";
 @source not "../**/*.test.{ts,tsx}";
 /*
- * Words a redrawn file says in prose ("grow", "visible") that are also class names
- * `tervin/app.css` or xterm.js define. Tailwind takes any bare word for a utility, and a
- * utility outranks `app`, so these are never emitted: xterm's scrollbar toggles `visible`
- * and `invisible` and draws a `shadow`, and the terminal's markup writes `grow` and
- * `truncate` meaning what `tervin/app.css` says.
+ * Words a comment says that xterm.js uses as class names: its scrollbar toggles `visible` and
+ * `invisible` and draws a `shadow`. A utility outranks `app`, so these are never emitted.
  */
-@source not inline("{grow,invisible,visible,shadow,truncate}");
+@source not inline("{invisible,visible,shadow}");
 @import "tw-animate-css";
 @import "./theme.css";
 @import "./tervin/terminal.css";
@@ -154,5 +88,9 @@
   }
   .tv :where(p) {
     margin: 0;
+  }
+  /* Settings' "Ligatures in the interface"; `App.tsx` writes the variable on the root. */
+  .font-mono {
+    font-variant-ligatures: var(--mono-ligatures, none);
   }
 }

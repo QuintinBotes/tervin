@@ -11,17 +11,23 @@ import { Button } from "../../components/ui/button";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
-import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
-import { ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { CandidateDetail, ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
+import { BreakerSection, ConflictsSection, OverlapSection, ReachSection } from "../../design/tervin/ReviewGit";
+import { ChecksSection } from "../../design/tervin/Checks";
+import { MergeQueueSection } from "../../design/tervin/MergeQueue";
+import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, CheckpointsView, GraphView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, GraphView, LaunchpadView, RebaseView, StashesView } from "./GitViews";
+import { useBreaker, useBreakerSession } from "./useBreaker";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
+import { useMergeQueue } from "./useMergeQueue";
 import { useOverlap } from "./useOverlap";
 import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
 import { useReviewMap } from "./useReviewMap";
 import { useReach } from "./useReach";
+import { useReviewVoice } from "./useReviewVoice";
 import { VerdictBar } from "./VerdictBar";
 
 /** The changes, or the git view the store names: the palette and a change set open one. */
@@ -31,19 +37,27 @@ export function ReviewSurface() {
   if (view === "graph") return <GraphView />;
   if (view === "blame") return <BlameView />;
   if (view === "stashes") return <StashesView />;
+  if (view === "launchpad") return <LaunchpadView />;
   if (view === "rebase") return <RebaseView />;
   // Keyed, so a restore's answer about one copy is never drawn under another.
   if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
   return <Changes />;
 }
 
+function Breaker({ session }: { session: ReturnType<typeof useBreakerSession> }) {
+  return <BreakerSection breaker={useBreaker(session)} />;
+}
+
 function Changes() {
   const review = useChanges();
   const overlap = useOverlap();
   const reach = useReach(review.root);
+  const breaker = useBreakerSession(review.root, review.loadedAt);
+  const voice = useReviewVoice(review.root);
   const map = useReviewMap(review.paths, overlap.paths);
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
+  const queue = useMergeQueue(review.verdict.rows, overlap.shared);
 
   function importers(path: string) {
     if (map.problem) return null;
@@ -61,17 +75,24 @@ function Changes() {
       header={
         <PageHeader title="Review" note={review.count}>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
-          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); reach.clear(); map.again(); }}>
+          <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); queue.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}
           </Button>
         </PageHeader>
       }
       top={
         <>
-          <VerdictBar verdict={review.verdict} status={map.status} />
+          <VerdictBar verdict={review.verdict} status={map.status}
+            // Only of the chosen Task's own checkout, which choosing it puts on screen, and not of
+            // Orbit's candidate, which is a commit that session never saw.
+            breaker={!review.verdict.candidate && (review.verdict.chosen?.task.worktree ?? "") === review.root ? breaker.note : null} />
+          <Breaker key={breaker.here} session={breaker} />
           <OverlapSection overlap={overlap} importers={importers} />
           <ReachSection reach={reach} />
+          <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
+          <ChecksSection check={review.check} onPartner={review.onPartner} />
+          <MergeQueueSection queue={queue} />
           {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
@@ -109,7 +130,9 @@ function Changes() {
       {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
         <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
       )}
-      {review.empty ? (
+      {review.verdict.candidate ? (
+        <CandidateDetail key={review.verdict.candidate.key} candidate={review.verdict.candidate} />
+      ) : review.empty ? (
         <div data-testid="review-empty"><Empty {...review.empty} /></div>
       ) : (
         review.detail && (

@@ -543,6 +543,7 @@ impl MuseRuntime {
             shared: shared.clone(),
             reaped: reaped_rx,
             raws: Mutex::new(Some(raws_rx)),
+            first_effort: Mutex::new(config.effort.clone()),
         };
         match session.start(&config, mode, &profile, resume).await {
             Ok(()) => Ok(LaunchedSession {
@@ -1287,6 +1288,8 @@ pub struct MuseSession {
     shared: Arc<Shared>,
     reaped: crate::runtime::Reaped,
     raws: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
+    /// The launch's effort, until the first turn carries it: the prompt may follow the launch.
+    first_effort: Mutex<Option<String>>,
 }
 
 impl MuseSession {
@@ -1426,7 +1429,7 @@ impl MuseSession {
         }
 
         if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
-            self.turn(prompt, config.effort.clone()).await?;
+            self.turn(prompt).await?;
         }
         Ok(())
     }
@@ -1450,7 +1453,7 @@ impl MuseSession {
     }
 
     /// One prompt. While a turn runs Muse queues it for the next (`ifBusy: queue`).
-    async fn turn(&self, text: String, effort: Option<String>) -> Result<Sent> {
+    async fn turn(&self, text: String) -> Result<Sent> {
         let shared = &self.shared;
         let session = shared.session().map_err(RuntimeError::not_sent)?;
         let prompt_event = self.prompted(&text);
@@ -1460,6 +1463,7 @@ impl MuseSession {
             "input": [{"type": "text", "text": text}],
             "ifBusy": "queue",
         });
+        let effort = self.first_effort.lock().take();
         if let Some(effort) = effort.filter(|e| !e.trim().is_empty()) {
             params["reasoningEffort"] = json!(effort);
         }
@@ -1503,8 +1507,7 @@ impl MuseSession {
 #[async_trait]
 impl AgentSession for MuseSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
-        self.turn(with_attachments(content, &attachments)?, None)
-            .await
+        self.turn(with_attachments(content, &attachments)?).await
     }
 
     /// Into the turn Muse said is running, named, so input meant for it cannot reach the

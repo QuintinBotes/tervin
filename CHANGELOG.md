@@ -12,6 +12,31 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Make a Task from a command that failed
+
+- The command palette's **Make a Task from this pane's last Block**, and **Make a Task** on a
+  trigger's notice, open the New task sheet filled in: the command, its exit code, what its tests
+  counted and the errors it printed. Nothing is saved until you add it, and nothing is launched.
+
+### Hand a Task to the next Role from its card
+
+- When a Role has a handoff rule, such as "to Reviewer when tests pass", its Task's card says when
+  the handoff is due and why. **Launch handoff** shows the whole prompt first, then starts the next
+  agent on its own branch, cut from the last commit. Nothing hands a Task on by itself.
+- It is refused while the earlier agent can still take a prompt, or has uncommitted changes.
+
+### Routines launch ready Tasks at a time you chose
+
+- **Settings, Advanced, Routines**: a name, a time, some days and an agent. While one is on and
+  Tervin is open, the project's Tasks that are ready for an agent are launched at that time, each
+  as its own Launch dialog would, at most ten a fire. A new one is saved switched off.
+- Only an agent that waits for the answer to its permission requests can be chosen, which is the
+  ACP agents today and not Claude Code. Your rules answer them as on any Thread, and what they
+  leave to you waits. A routine answers none, merges nothing and gives no verdict.
+- A date Tervin was not there for is said to be missed and is not made up later. Usage counts what
+  each routine fired, launched, refused and missed.
+- The board's file moves to schema 19, with a copy of the older one kept beside it as before.
+
 ### Downloads are gone; Tervin is built from source
 
 - **The Homebrew cask and formula, the `curl` installer, the release and pages workflows

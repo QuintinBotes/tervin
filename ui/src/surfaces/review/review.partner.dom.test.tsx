@@ -18,6 +18,7 @@ const sheet = (over: Partial<api.PartnerSheet> = {}): api.PartnerSheet => ({
   sends_to: "OpenAI, through codex",
   sends: ["the diff main...HEAD"],
   allowed_by: { prefix: "ok", line: "ok: codex (codex-cli 0.178.0)" },
+  partners_from: "STACK_PARTNERS is read from your login shell.",
   confirm: true,
   refusal: null,
   ledger: "stack-partner records this run in /home/.claude/stack/partner-ledger.jsonl",
@@ -52,6 +53,7 @@ it("the_sheet_draws_the_whole_command_line_and_where_the_code_goes", async () =>
   expect(dialog).toContain("OpenAI, through codex");
   expect(dialog).toContain("the diff main...HEAD");
   expect(dialog).toContain("ok: codex (codex-cli 0.178.0)");
+  expect(dialog).toContain("STACK_PARTNERS is read from your login shell.");
   expect(dialog).toContain("partner-ledger.jsonl");
   expect(dialog).toContain("--sandbox read-only (requested by stack-partner)");
   fireEvent.click(screen.getByRole("button", { name: "Send to the partner" }));

@@ -647,7 +647,7 @@ its reason. A deferred item is not built here and is not claimed anywhere in the
   is why a guard across windows needs durable rows counted in one transaction. A routine fires at
   most once per local date and launches at most ten per fire (part B item 2), so no single routine
   can trip a per-minute guard; a count across routines is mechanism, and is taken out.
-- **D8. Routines, the whole of US2's schedule half, and US4 with it** (T017 to T024, T027, T028,
+- **D8. (Built since, 2026-12-22, `specs/feat-routines-030/plan.md`, which closes both findings.) Routines, the whole of US2's schedule half, and US4 with it** (T017 to T024, T027, T028,
   T031, T046 to T049). Routines round 3, the last under the cap, was NO-GO on two P2s
   (`reviews/routines-review-round3.md`), and its reasons are recorded here as it worded them:
   - **R3.1:** "Routines leave spec 030 because admission accepts relative executable locations

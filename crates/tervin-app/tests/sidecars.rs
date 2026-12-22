@@ -1094,7 +1094,7 @@ fn an_unknown_kind_is_refused_with_a_sentence_and_kept_in_the_sidecars_log() {
     let finding = client.call(json!({
         "verb": "contribute", "nonce": nonce, "kind": "finding", "text": "x",
     }));
-    assert_eq!(finding["ok"], json!(false), "{finding}");
+    refused(&finding, "does not draw a sidecar's finding yet");
     project.reap();
 }
 
