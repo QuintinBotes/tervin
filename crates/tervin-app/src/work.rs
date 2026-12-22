@@ -388,12 +388,12 @@ const MAX_SLUG: usize = 100;
 /// replacement inode would let two hosts each believe they held the same lock.
 /// SQLite writes still commit separately so a crash cannot undo invalidation after
 /// a file replacement. External editors do not participate in this host protocol.
-struct SpecOperation {
+pub(crate) struct SpecOperation {
     _file: Option<std::fs::File>,
     _memory: Option<parking_lot::MutexGuard<'static, ()>>,
 }
 
-fn spec_operation(board: &Board) -> Result<SpecOperation> {
+pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     let Some(path) = board.path() else {
         // In-memory boards cannot be shared across processes. This conservative
         // gate also avoids retaining one registry entry for every temporary board.
@@ -4813,6 +4813,10 @@ pub struct QuestionAnswer {
     pub source: DecisionSource,
     /// The question's key within its source, as the row was drawn with it.
     pub question_ref: String,
+    /// The project the row was drawn for, as [`task_create`] takes it. Required for a spec-kit
+    /// question, whose key names a directory and no project.
+    #[serde(default)]
+    pub expected_project: Option<String>,
     /// The digest of what was shown: the Spec file's for a question read from one, so an
     /// answer cannot land on another bullet that has the words now (#476).
     pub shown_sha256: String,
@@ -5101,7 +5105,8 @@ fn spec_count(
     let id = SpecId::from_external(format!("{}{feature}", crate::speckit::ID_PREFIX));
     let read = counts.read.entry(id).or_insert_with(|| {
         (
-            crate::speckit::open_questions(&task.project_root, feature),
+            // An unreadable file counts none here, and the feature's own row says why.
+            crate::speckit::open_questions(&task.project_root, feature).unwrap_or(0),
             Some(feature.clone()),
         )
     });
@@ -5123,14 +5128,22 @@ fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
 ///
 /// A `.tervin/specs` Spec needs no such check: one with a question open cannot be approved, and
 /// a launch under it needs the approval. A feature is approved by nobody here.
-fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
     if task.spec_id.is_some() {
         return Ok(None);
     }
     let Some(feature) = feature_of_task(board, task)? else {
         return Ok(None);
     };
-    let open = crate::speckit::open_questions(&task.project_root, &feature);
+    let open = match crate::speckit::open_questions(&task.project_root, &feature) {
+        Ok(open) => open,
+        Err(why) => {
+            return Ok(Some(format!(
+                "Tervin could not read the spec.md of {feature}, so it cannot say whether a \
+                 question in it is open: {why}"
+            )))
+        }
+    };
     let questions = if open == 1 { "question" } else { "questions" };
     Ok((open > 0).then(|| {
         format!(
@@ -7968,10 +7981,6 @@ pub fn attempt_launch<T>(
     if let Some(reason) = &prepared.view.launch_unmet {
         return Err(CommandError::new("launch_unmet", reason));
     }
-    // Asked of the file again: a preview can stand open while its spec.md is edited.
-    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
-        return Err(CommandError::new("launch_unmet", reason));
-    }
     let view = &prepared.view;
     // A catalogue refreshed since the preview can withdraw what it showed. The retained
     // choices are sent exactly or not at all: never substituted, never checked against the
@@ -8007,6 +8016,16 @@ pub fn attempt_launch<T>(
                 "{} is no longer the commit this preview showed. Preview again.",
                 prepared.base_ref
             ),
+        ));
+    }
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The answers this launch would send changed since the preview. Preview again.",
         ));
     }
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
@@ -9557,6 +9576,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),
             shown_sha256: hash.clone(),

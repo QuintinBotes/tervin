@@ -769,7 +769,10 @@ function Question({
             disabledReason={
               answer.trim() === ""
                 ? "A resolution cannot be blank. Leave the question open rather than answering it with nothing."
-                : null
+                : // Two writes at once can answer out of order, and the older reading would be drawn.
+                  busy
+                  ? "Something else on this Spec is still running."
+                  : null
             }
             onClick={() => onResolve(answer)}
             title={

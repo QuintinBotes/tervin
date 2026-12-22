@@ -236,7 +236,8 @@ feature and its launch, which is refused while one is open, go on saying it is. 
 changes no other byte. It refuses a file that is not the one shown, and parses what it is about to
 write first: an answer that would not read back as this question's answer is not written. Which answers
 are unsaved is asked of the file too, so a bullet taken out by `git checkout` is open and can be saved
-again, and `written_to_file_at` is a record of when and decides nothing.
+again, and the row's own mark of when it was written decides nothing. An Orbit run and a partner's
+implementation run on such a Task are refused as its launch is.
 
 `Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
 offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
@@ -2164,7 +2165,7 @@ path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/
 makes the same claim and the same test scans it: it parses a `spec.md` (the H1, the bold header
 lines, stories with their Independent Test, `FR-###` and `SC-###` lines, every `[NEEDS
 CLARIFICATION: ...]` marker as one question, resolved only by a `## Clarifications` bullet whose
-question quotes it and is not another marker's own text) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
+question quotes it and quotes no longer marker it is part of) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
 the `(depends on ...)` and Convergence tails), and returns values. It opens nothing, so discovery,
 the link checks and the size bound stay with the caller that composes the path, as they do for
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest

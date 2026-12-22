@@ -6457,6 +6457,8 @@ export const specApprove = (specId: string, reviewed: string) =>
 export const questionResolve = (answer: {
   source: DecisionSource;
   questionRef: string;
+  /** The project the row was drawn for, which a spec-kit question is refused without. */
+  expectedProject?: string;
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;

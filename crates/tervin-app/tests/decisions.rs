@@ -80,6 +80,7 @@ impl Fixture {
             &self.board,
             self.root(),
             &QuestionAnswer {
+                expected_project: None,
                 source: DecisionSource::TervinSpec,
                 question_ref: detail.questions[index].id.clone(),
                 shown_sha256: detail.summary.hash.clone().expect("a digest"),
@@ -263,6 +264,7 @@ fn a_question_from_another_project_is_refused_and_records_nothing() {
         &other.board,
         f.root(),
         &QuestionAnswer {
+            expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: detail.questions[0].id.clone(),
             shown_sha256: detail.summary.hash.clone().expect("a digest"),
@@ -343,6 +345,7 @@ impl Fixture {
             &self.board,
             self.root(),
             &QuestionAnswer {
+                expected_project: Some(self.key()),
                 source: DecisionSource::SpeckitMarker,
                 question_ref: shown.questions[index].id.clone(),
                 shown_sha256: shown.summary.hash.clone().expect("a digest"),
@@ -450,7 +453,7 @@ fn save_adds_only_the_clarifications_lines_before_user_scenarios() {
     let f = Fixture::new();
     f.feature(SPEC_MD);
     let shown = f
-        .settle(&f.read_feature(), 0, "SSO,\nthen email")
+        .settle(&f.read_feature(), 0, "SSO,\nthen  email")
         .unwrap()
         .spec
         .unwrap();
@@ -462,7 +465,7 @@ fn save_adds_only_the_clarifications_lines_before_user_scenarios() {
             "",
             &today(),
             "",
-            "- Q: which method? \u{2192} A: SSO, then email",
+            "- Q: which method? \u{2192} A: SSO, then  email",
             "",
         ]
     );
@@ -477,7 +480,7 @@ fn save_adds_only_the_clarifications_lines_before_user_scenarios() {
     assert_eq!(read.summary.open_questions, 1);
     assert_eq!(
         read.questions[0].resolution.as_deref(),
-        Some("SSO, then email")
+        Some("SSO, then  email")
     );
     assert!(read.questions[0].decision.as_ref().unwrap().written_to_file);
     assert!(f.rows()[0].written_to_file_at.is_some());
@@ -603,6 +606,14 @@ fn a_marker_that_moves_lines_is_the_same_question() {
     assert!(read.questions[0].decision.is_none());
 }
 
+/// A runtime the Board may launch: one Tervin has seen stop.
+fn options() -> agent_runtime::runtime::LaunchOptions {
+    agent_runtime::runtime::LaunchOptions {
+        observed_termination: tervin_core::CapabilityLevel::Supported,
+        ..Default::default()
+    }
+}
+
 #[test]
 fn an_imported_card_is_open_and_not_launched_until_the_answers_are_on_disk() {
     if !git_service::GitService::new().is_available() {
@@ -617,9 +628,9 @@ fn an_imported_card_is_open_and_not_launched_until_the_answers_are_on_disk() {
             .remove(0)
     };
     let id = card().task.id.to_string();
-    let view = || {
+    let preview = || {
         let profile: agent_runtime::profile::AgentProfile = serde_json::from_value(
-            serde_json::json!({ "id": "fixture", "name": "Fixture", "runtime_id": "fixture", "binary": "sh" }),
+            serde_json::json!({ "id": "fixture", "name": "Fixture", "runtime_id": "fixture", "binary": "sh", "model": "fixture" }),
         )
         .unwrap();
         work::preview_launch(
@@ -628,7 +639,7 @@ fn an_imported_card_is_open_and_not_launched_until_the_answers_are_on_disk() {
             f.root(),
             &f.root().join("trees"),
             &[profile],
-            &std::collections::HashMap::from([("fixture".to_string(), Default::default())]),
+            &std::collections::HashMap::from([("fixture".to_string(), options())]),
             &work::LaunchDraft {
                 task_id: id.clone(),
                 profile_id: Some("fixture".into()),
@@ -637,9 +648,8 @@ fn an_imported_card_is_open_and_not_launched_until_the_answers_are_on_disk() {
             &Default::default(),
         )
         .expect("a preview")
-        .view
     };
-    let unmet = || view().launch_unmet;
+    let unmet = || preview().view.launch_unmet;
     // Answered both, and saved neither: the three counts and the launch still say two.
     f.settle(&f.read_feature(), 0, "SSO").expect("answered");
     let shown = f
@@ -663,10 +673,100 @@ fn an_imported_card_is_open_and_not_launched_until_the_answers_are_on_disk() {
 
     assert_eq!(f.save(&shown).expect("saved"), 2);
     assert_eq!(card().open_questions, 0);
-    assert!(!unmet().unwrap_or_default().contains("open question"));
+    assert_eq!(unmet(), None);
     // Saved and not committed, so the launch's checkout does not have them: the prompt does.
-    let prompt = view().prompt;
+    let prepared = preview();
+    let prompt = &prepared.view.prompt;
     for said in ["which method?", "SSO", "how long?", "A day"] {
         assert!(prompt.contains(said), "{said}: {prompt}");
     }
+
+    // The file is asked again at the launch, whatever the preview standing open says.
+    let launch = || {
+        work::attempt_launch(
+            &f.board,
+            &block_engine::Store::open_in_memory().unwrap(),
+            &git_service::GitService::new(),
+            &prepared,
+            &options(),
+            &Default::default(),
+            |_| -> Result<(), _> { panic!("launched") },
+        )
+        .err()
+        .expect("refused")
+        .code
+    };
+    let saved = std::fs::read_to_string(f.spec_md()).unwrap();
+    std::fs::write(f.spec_md(), saved.replace("A: SSO", "A: Passkeys")).unwrap();
+    assert_eq!(launch(), "stale_preview");
+    std::fs::write(f.spec_md(), SPEC_MD).unwrap();
+    assert_eq!(launch(), "launch_unmet");
+    // One Tervin cannot read may hold an open question, so it is no reason to start.
+    std::fs::write(f.spec_md(), [0xff, 0xfe]).unwrap();
+    assert!(unmet()
+        .expect("refused")
+        .starts_with("Tervin could not read the spec.md of 001-x"));
+}
+
+#[test]
+fn a_save_that_would_take_the_file_past_what_tervin_reads_is_refused() {
+    let f = Fixture::new();
+    // The second question would go out of sight with the file, and be launched past.
+    let room = block_engine::workspace_dir::MAX_MEMBER_BYTES as usize - SPEC_MD.len() - 1;
+    f.feature(&format!("{SPEC_MD}{}\n", "x".repeat(room)));
+    let shown = f.settle(&f.read_feature(), 0, "SSO").unwrap().spec.unwrap();
+    assert_eq!(f.save(&shown).unwrap_err().code, "spec_too_large");
+    assert_eq!(f.read_feature().summary.open_questions, 2);
+}
+
+#[test]
+fn an_answer_for_the_project_that_was_open_is_not_recorded_on_another() {
+    let f = Fixture::new();
+    f.feature(SPEC_MD);
+    let shown = f.read_feature();
+    let mut request = QuestionAnswer {
+        expected_project: Some("/another/checkout".into()),
+        source: DecisionSource::SpeckitMarker,
+        question_ref: shown.questions[0].id.clone(),
+        shown_sha256: shown.summary.hash.clone().unwrap(),
+        chosen_option: None,
+        answer: "SSO".into(),
+    };
+    for expected in [request.expected_project.clone(), None] {
+        request.expected_project = expected;
+        let refused = work::resolve_question(&f.board, f.root(), &request).unwrap_err();
+        assert_eq!(refused.code, "project_moved");
+    }
+    assert!(f.rows().is_empty());
+}
+
+#[test]
+fn saves_from_many_windows_at_once_lose_no_answer() {
+    let f = Fixture::new();
+    f.feature(SPEC_MD);
+    // One file each: every window holds its own connection to the board, as two processes do.
+    let boards: Vec<Board> = (0..4)
+        .map(|_| Board::open(&f.root().join(".board.sqlite3")).expect("a board"))
+        .collect();
+    f.settle(&f.read_feature(), 0, "SSO").expect("answered");
+    let shown = f
+        .settle(&f.read_feature(), 1, "A day")
+        .unwrap()
+        .spec
+        .unwrap();
+    let hash = shown.summary.hash.clone().unwrap();
+    let key = f.key();
+    let saved: usize = std::thread::scope(|scope| {
+        let runs: Vec<_> = boards
+            .iter()
+            .map(|board| {
+                scope.spawn(|| speckit::save_answers(board, f.root(), &key, FEATURE, &hash))
+            })
+            .collect();
+        runs.into_iter()
+            .map(|run| run.join().unwrap().unwrap_or(0))
+            .sum()
+    });
+    assert_eq!(saved, 2, "one Save wrote both, and the rest were refused");
+    assert_eq!(f.read_feature().summary.open_questions, 0);
 }

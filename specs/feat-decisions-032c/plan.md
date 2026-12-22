@@ -42,12 +42,27 @@ no other time. The row says only that a person gave an answer. So:
   and offers no agent run, as a card under a `.tervin/specs` Spec does.
 - `spec_approve` on a feature refuses, as before: Tervin approves no spec-kit file.
 
+## After the review
+
+`review-round1.md` has each finding and what was done. What it changed here:
+
+- `question_resolve` takes `expectedProject` for a spec-kit question, and both it and Save hold the
+  board's Spec operation lock, so two windows' Saves cannot each write over the other.
+- Save refuses a file it would push past the size the reader accepts (`spec_too_large`): a file
+  that cannot be read back has no open questions to count.
+- A launch refuses a feature whose `spec.md` exists and cannot be read. A feature with no `spec.md`
+  asks nothing and is launched.
+- Every way to start work on the Task refuses, not only the Board's: Orbit, and a partner asked to
+  implement. The Board's launch looks again after its fetch, and refuses `stale_preview` where the
+  answers the prompt was built from are no longer the file's.
+
 ## block-engine
 
 `parse_spec` reads and writes nothing, as `no_route_here_writes_or_runs_anything` holds. One
 change: a bullet whose question is exactly one marker's text answers that marker only. Matching is
 by "contains", so the bullet for "which colour is the border?" also answered a marker "which
-colour", which nobody had answered.
+colour", which nobody had answered. After the review: only a bullet under `## Clarifications` and
+with an answer on it counts, and a tilde fence is a code block as a backtick one is.
 
 ## Not done here
 

@@ -17,9 +17,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use block_engine::speckit::{
-    feature_key, parse_spec, parse_tasks, Question, SpeckitSpec, Story, TaskLine, TasksFile,
+    feature_key, parse_spec, parse_tasks, Fences, Question, SpeckitSpec, Story, TaskLine, TasksFile,
 };
-use block_engine::workspace_dir::MAX_MEMBERS;
+use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::Serialize;
 use tervin_core::paths::CheckedDir;
 use tervin_core::work::Requirement;
@@ -30,8 +30,9 @@ use tervin_work::{
 
 use crate::commands::{CommandError, Result};
 use crate::work::{
-    decided_at, expected_project, key_prefix, project_key, read_snapshot, DecisionView, Finding,
-    QuestionAnswer, QuestionResolved, SpecCriterion, SpecDetail, SpecQuestionView, SpecSummary,
+    decided_at, expected_project, key_prefix, project_key, read_snapshot, spec_operation,
+    DecisionView, Finding, QuestionAnswer, QuestionResolved, SpecCriterion, SpecDetail,
+    SpecQuestionView, SpecSummary,
 };
 
 /// What a feature's id in a listing begins with. No board id does: those are minted.
@@ -223,10 +224,16 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
     })
 }
 
-/// How many of a feature's questions are open, for a card of one of its Tasks. A feature that is
-/// gone or cannot be read counts none, as an unreadable `.tervin/specs` file does.
-pub(crate) fn open_questions(project: &str, feature: &str) -> usize {
-    Feature::open(project, feature).map_or(0, |feature| feature.open_questions())
+/// How many of a feature's questions are open, or why its `spec.md` could not be read. A feature
+/// whose file is gone asks nothing.
+pub(crate) fn open_questions(project: &str, feature: &str) -> std::result::Result<usize, String> {
+    let Some(feature) = Feature::open(project, feature) else {
+        return Ok(0);
+    };
+    match feature.problem {
+        Some(problem) => Err(problem),
+        None => Ok(feature.open_questions()),
+    }
 }
 
 /// The answers given here that a feature's `spec.md` holds, for a launch's prompt.
@@ -268,8 +275,11 @@ pub fn resolve(
             "That question is not in this spec.md. Check the file again.",
         )
     };
+    // Two checkouts of one repository hold the same file, so its digest does not say which.
+    let project = expected_project(root, request.expected_project.as_deref().unwrap_or(""))?;
+    let _operation = spec_operation(board)?;
     let (name, _) = request.question_ref.split_once('#').ok_or_else(not_here)?;
-    let feature = Feature::named(&project_key(root), name)?;
+    let feature = Feature::named(&project, name)?;
     let shown = feature.hash().ok_or_else(|| unreadable(&feature))?;
     if shown != request.shown_sha256 {
         return Err(CommandError::new(
@@ -337,6 +347,9 @@ pub fn save_answers(
     shown: &str,
 ) -> Result<usize> {
     let project = expected_project(root, expected)?;
+    // One Save at a time, from the read to the rename: two that both compared the file before
+    // either replaced it would each report success and leave one's answers.
+    let _operation = spec_operation(board)?;
     let feature = Feature::named(&project, feature)?;
     if feature.hash().ok_or_else(|| unreadable(&feature))? != shown {
         return Err(CommandError::new(
@@ -382,6 +395,17 @@ pub fn save_answers(
              they are still unsaved. Write them under Clarifications in the file yourself.",
         ));
     }
+    // Past what Tervin reads, the file and every question in it would be out of sight.
+    if text.len() as u64 > MAX_MEMBER_BYTES {
+        return Err(CommandError::new(
+            "spec_too_large",
+            format!(
+                "With these answers spec.md would be {} bytes, more than the {MAX_MEMBER_BYTES} \
+                 Tervin reads, so nothing was written and they are still unsaved.",
+                text.len()
+            ),
+        ));
+    }
     feature.replace("spec.md", &feature.text, &text)?;
 
     let written: Vec<String> = decided
@@ -407,9 +431,13 @@ fn is_written(question: &Question, decision: &Decision) -> bool {
     question.resolution.as_deref() == Some(one_line(&decision.answer).as_str())
 }
 
-/// A bullet is one line, so an answer's line ends are spaces in it.
+/// A bullet is one line, so an answer's line ends are spaces in it. Nothing else of it changes.
 fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `text` with `bullets` under today's session of its Clarifications, in the form
@@ -418,15 +446,12 @@ fn one_line(text: &str) -> String {
 fn with_clarifications(text: &str, today: &str, bullets: &[String]) -> String {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     // A heading inside a code fence is an example of one, as the parser reads it.
-    let mut in_fence = false;
+    let mut fences = Fences::default();
     let headings: Vec<(usize, &str)> = lines
         .iter()
         .enumerate()
-        .filter_map(|(at, line)| {
-            let fence = line.trim_start().starts_with("```");
-            in_fence ^= fence;
-            (!fence && !in_fence && line.starts_with('#')).then(|| (at, line.trim_end()))
-        })
+        .filter(|(_, line)| !fences.is_code(line) && line.starts_with('#'))
+        .map(|(at, line)| (at, line.trim_end()))
         .collect();
     // Where what starts at `from` ends: the next heading `ends` accepts, or the file's end.
     let end_of = |from: usize, ends: &dyn Fn(&str) -> bool| {
@@ -435,6 +460,8 @@ fn with_clarifications(text: &str, today: &str, bullets: &[String]) -> String {
             .find(|(at, heading)| *at > from && ends(heading))
             .map_or(lines.len(), |(at, _)| *at)
     };
+    // A heading below a session's own level is part of that session.
+    let block = |heading: &str| !heading.starts_with("####");
     let section = |heading: &str| heading.starts_with("# ") || heading.starts_with("## ");
     let find = |wanted: &dyn Fn(&str) -> bool| {
         headings
@@ -457,14 +484,14 @@ fn with_clarifications(text: &str, today: &str, bullets: &[String]) -> String {
             let within = |(at, _): &&(usize, &str)| *at > clarifications && *at < end;
             let mut inside = headings.iter().filter(within);
             if let Some((at, _)) = inside.clone().find(|(_, heading)| *heading == session) {
-                let at = after_text(*at, end_of(*at, &|_| true));
+                let at = after_text(*at, end_of(*at, &block));
                 let first = headings.iter().any(|(heading, _)| heading + 1 == at);
                 (at, first.then(String::new).into_iter().collect())
             } else {
                 let last = inside
                     .rfind(|(_, heading)| heading.starts_with("### Session"))
                     .map_or(clarifications, |(at, _)| *at);
-                let at = after_text(last, end_of(last, &|_| true));
+                let at = after_text(last, end_of(last, &block));
                 (at, vec![String::new(), session, String::new()])
             }
         }
@@ -958,7 +985,7 @@ mod tests {
             ),
             // After Context, whatever comes next, and not at a heading in a code fence.
             (
-                "# X\n\n## Context\n\nC\n\n```md\n## Not one\n```\n\n",
+                "# X\n\n## Context\n\nC\n\n~~~md\n## Not one\n```\n## Nor this\n~~~\n\n",
                 "## Design\n\n## User Scenarios & Testing\n",
             ),
         ] {
@@ -987,6 +1014,12 @@ mod tests {
         assert_eq!(
             added(&first),
             format!("{old}\n### Session 2026-12-22\n\n{BULLET}\n{BULLET}\n{next}")
+        );
+        // A session's own sub-heading stays in it.
+        let old = "## Clarifications\n\n### Session 2026-11-03\n\n- x\n\n#### Why\n\ny\n";
+        assert_eq!(
+            added(old),
+            format!("{old}\n### Session 2026-12-22\n\n{BULLET}\n")
         );
         // A section with nothing in it yet, and a session with nothing in it yet.
         assert_eq!(

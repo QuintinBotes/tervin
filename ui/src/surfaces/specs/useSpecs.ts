@@ -589,11 +589,14 @@ export function useSpecs(): SpecsView {
     (question: api.SpecQuestion, resolution: string) => {
       if (!currentProject() || !detail) return;
       const mine = reading.current;
+      // As the import sends it: a detail read after the host moved on names another project.
+      const listed = specs.find((row) => row.id === detail.summary.id);
       setBusy(true);
       void api
         .questionResolve({
           source: question.source,
           questionRef: question.id,
+          ...(question.source === "speckit-marker" && { expectedProject: listed?.project_root }),
           shownSha256: detail.summary.hash ?? "",
           answer: resolution,
         })
@@ -610,7 +613,7 @@ export function useSpecs(): SpecsView {
         .catch(failed)
         .finally(finished);
     },
-    [adopt, currentProject, detail, failed, finished, pushNotice],
+    [adopt, currentProject, detail, failed, finished, pushNotice, specs],
   );
 
   /** Do something to the selected feature's files, say what it did, and read it again. */
@@ -669,13 +672,15 @@ export function useSpecs(): SpecsView {
   const saveAnswers = useCallback(
     () =>
       withFeature(async (project, id) => {
-        const mine = reading.current;
+        const [mine, before] = [reading.current, landed.current];
         try {
           const saved = await api.clarificationsWrite(project, id, shownHash ?? "");
           return `Saved ${saved === 1 ? "1 answer" : `${saved} answers`} into spec.md.`;
         } catch (e) {
           // Beside the answers it left unsaved as well as in the notice, which goes away.
-          if (currentProject() && reading.current === mine) setRefusal(describeError(e));
+          // Not beside a file read since: the refusal was about the one before it.
+          if (currentProject() && reading.current === mine && landed.current === before)
+            setRefusal(describeError(e));
           throw e;
         }
       }),

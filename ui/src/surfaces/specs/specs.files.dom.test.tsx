@@ -241,7 +241,7 @@ describe("a spec-kit feature in the list", () => {
       fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
     });
     expect(resolve).toHaveBeenCalledWith({
-      source: "speckit-marker", questionRef: "002-payments#0123456789ab", shownSha256: "h-shown", answer: "Twice",
+      source: "speckit-marker", questionRef: "002-payments#0123456789ab", expectedProject: "/proj", shownSha256: "h-shown", answer: "Twice",
     });
     expect(notices).toEqual(["Answered here, and open until Save writes it into spec.md. 1 still open."]);
     expect(panel.textContent).toContain("Twice. Still open; Save writes it into spec.md's Clarifications.");
@@ -251,10 +251,10 @@ describe("a spec-kit feature in the list", () => {
   });
 
   it("saves_naming_the_file_it_showed_and_a_refused_save_stays_open_with_the_reason_beside_it", async () => {
-    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ summary: shown, questions: [answered] }));
-    const save = vi.spyOn(api, "clarificationsWrite")
-      .mockRejectedValueOnce(new Error("spec.md changed since it was shown"))
-      .mockResolvedValue(1);
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(
+      detail({ summary: shown, questions: [answered, marker({ id: "002-payments#b", text: "Which card?" })] }),
+    );
+    const save = vi.spyOn(api, "clarificationsWrite");
     const notices: string[] = [];
     useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
     const { container } = await mount([shown]);
@@ -263,7 +263,13 @@ describe("a spec-kit feature in the list", () => {
       fireEvent.click(panel.querySelector('[data-testid="feature-save-answers"]')!);
     });
 
+    let refuse!: (e: Error) => void;
+    save.mockReset().mockReturnValueOnce(new Promise((_, no) => { refuse = no; })).mockResolvedValue(1);
     await press();
+    // Nothing else is written while a Save is out.
+    fireEvent.change(panel.querySelector("input")!, { target: { value: "Visa" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving" }).disabled).toBe(true);
+    await act(async () => refuse(new Error("spec.md changed since it was shown")));
     expect(save).toHaveBeenCalledWith("/proj", "speckit:002-payments", "h-shown");
     expect(panel.querySelector('[data-testid="feature-save-refusal"]')!.textContent).toContain(
       "spec.md changed since it was shown",
