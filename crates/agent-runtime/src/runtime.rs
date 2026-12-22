@@ -167,6 +167,18 @@ pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
     }
 }
 
+/// How long an agent has to take a prompt: past the 60s Codex and Muse are given to acknowledge
+/// one, so it only ends a wait on an agent that stopped reading (#516).
+pub const FIRST_PROMPT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// A prompt whose write was given up on after `limit`. Some of it may have been read.
+pub(crate) fn prompt_not_taken(limit: std::time::Duration) -> RuntimeError {
+    RuntimeError::Protocol(format!(
+        "the agent did not take what it was sent within {}s, so it was stopped",
+        limit.as_secs()
+    ))
+}
+
 /// How long a failed launch waits to see its process end: past the 3s each adapter gives one before
 /// it kills it, and long enough for a loaded machine to report a killed one. After it the launch says
 /// that it could not confirm the end, rather than hold its caller for ever.

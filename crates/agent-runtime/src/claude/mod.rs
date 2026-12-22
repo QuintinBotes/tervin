@@ -303,6 +303,8 @@ pub struct ClaudeCodeRuntime {
     relay: Mutex<RelayReading>,
     /// What answers `TaskCompleted` for the Board Task a Thread works on.
     tasks: Option<Arc<dyn HostHooks>>,
+    /// [`crate::runtime::FIRST_PROMPT`], except in a test.
+    prompt_limit: std::time::Duration,
 }
 
 /// The relay reading and how many discoveries have started, under one lock.
@@ -450,7 +452,14 @@ impl ClaudeCodeRuntime {
             executable: std::env::current_exe().ok(),
             relay: RelayReading::unread(),
             tasks: None,
+            prompt_limit: crate::runtime::FIRST_PROMPT,
         }
+    }
+
+    /// How long the agent has to read what it is sent, for a test that will not wait 90 s.
+    pub fn with_prompt_limit(mut self, limit: std::time::Duration) -> Self {
+        self.prompt_limit = limit;
+        self
     }
 
     /// Wire in what refuses a task's completion while its Board Task's checks have not
@@ -1026,6 +1035,7 @@ impl ClaudeCodeRuntime {
             raw_rx: Mutex::new(Some(raw_rx)),
             stop: Mutex::new(None),
             reaped: reaped_rx,
+            prompt_limit: self.prompt_limit,
         };
 
         // Declare the permission-arbitration capability. Success only means the
@@ -1198,6 +1208,8 @@ pub struct ClaudeSession {
     raw_rx: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
     reaped: crate::runtime::Reaped,
+    /// [`crate::runtime::FIRST_PROMPT`], except in a test.
+    prompt_limit: std::time::Duration,
 }
 
 impl ClaudeSession {
@@ -1208,11 +1220,28 @@ impl ClaudeSession {
         let mut line =
             serde_json::to_string(value).map_err(|e| RuntimeError::Protocol(e.to_string()))?;
         line.push('\n');
-        let mut guard = self.stdin.lock().await;
-        let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
-        stdin.write_all(line.as_bytes()).await?;
-        stdin.flush().await?;
-        Ok(())
+        // The wait for the pipe too: an answer to a permission request can be stuck in it.
+        let written = tokio::time::timeout(self.prompt_limit, async {
+            let mut guard = self.stdin.lock().await;
+            let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
+            stdin.write_all(line.as_bytes()).await?;
+            Ok(stdin.flush().await?)
+        });
+        if let Ok(written) = written.await {
+            return written;
+        }
+        // Part of a line may be in the pipe, which the next one would be read as the rest of, so
+        // nothing more is written. As `shutdown`, without its wait for the pipe: before hand-over
+        // the launch holds the stop, and only that frees a write that is stuck.
+        self.shared.running.store(false, Ordering::SeqCst);
+        self.shared.end_asks();
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
+        if let Ok(mut stdin) = self.stdin.try_lock() {
+            stdin.take();
+        }
+        Err(crate::runtime::prompt_not_taken(self.prompt_limit))
     }
 
     /// Send a control request and await its response.

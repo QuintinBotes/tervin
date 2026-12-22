@@ -1576,7 +1576,9 @@ without one.
 **A launch that failed answers once its process is gone.** Every adapter waits for its child to be
 reaped before it returns the failure, because the caller then gives the Task, the lane or the worktree
 to someone else (#844). An end it could not see is `RuntimeError::ProcessUnconfirmed`, and what the
-launch was given stays held, with a sentence saying so and how a person lets it go. A session that was
+launch was given stays held, with a sentence saying so and how a person lets it go. A prompt an agent
+never reads ends that way too: every adapter bounds its write, since the verdict lock can be held over it,
+and one cut short ends the session, because part of a line may be in the pipe. A session that was
 started again and not seen to end has no claim to keep, so `AppState::unseen` holds its Task until this
 Tervin quits.
 
