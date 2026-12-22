@@ -1215,6 +1215,10 @@ pub struct AppState {
     /// Where a Thread still being launched starts, one with no worktree included, so what it asks
     /// first is held to the circuit-breaker session it starts in (spec 022).
     pub starting: RwLock<HashMap<ThreadId, PathBuf>>,
+    /// The hold on each Task whose session was started again and could not be confirmed ended when
+    /// that failed. No Thread is registered for it, so this is what keeps the Task from another
+    /// agent, here and in every other Tervin, until this one quits (#844).
+    pub unseen: Mutex<Vec<crate::work::TaskHold>>,
     /// The files the file panel currently has open, and what is known about each.
     ///
     /// Deliberately narrow, and the narrowness is the decision: see
@@ -1617,6 +1621,7 @@ impl AppState {
             worktrees: RwLock::new(HashMap::new()),
             placing: RwLock::new(HashMap::new()),
             starting: RwLock::default(),
+            unseen: Mutex::default(),
             open_files: crate::open_files::OpenFiles::new(),
             spill_dir,
             project_root: Mutex::new(project_root),
@@ -1844,12 +1849,6 @@ impl AppState {
     /// Stop holding a Thread whose agent did not start, as [`Self::hold_to`] held it.
     pub fn release_hold(&self, thread_id: &ThreadId) {
         self.launch_terms.write().threads.remove(thread_id);
-    }
-
-    /// The Task a Thread's agent was started for, as [`Self::hold_to`] was told it.
-    pub fn started_for(&self, thread_id: &ThreadId) -> Option<tervin_core::TaskId> {
-        let terms = self.launch_terms.read();
-        terms.threads.get(thread_id)?.task.clone()
     }
 
     /// How an action of a Thread driving a preview is judged (spec 044), while the Thread runs:

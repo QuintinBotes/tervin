@@ -1851,7 +1851,9 @@ impl Armed {
             Self::Guard(guard) => guard.abort(cause).await,
             Self::Plain(stop, reaped) => {
                 let _ = stop.send(());
-                cause.once_ended(crate::runtime::wait_for_reaped(&reaped).await)
+                let end = crate::runtime::wait_for_reaped(&reaped);
+                cause
+                    .once_ended(crate::runtime::ended_within(crate::runtime::END_WITHIN, end).await)
             }
         }
     }
@@ -3011,6 +3013,10 @@ mod tests {
             failed(Some(Ok(()))).await,
             RuntimeError::Protocol(_)
         ));
+        // Nor is one waited for without end that nothing can kill.
+        let still_there = std::future::pending();
+        let waited = crate::runtime::ended_within(Duration::from_millis(20), still_there).await;
+        assert!(waited.is_err());
         // Its status could not be read, and the task that would have read it is gone.
         for unseen in [Some(Err("wait failed".to_string())), None] {
             let error = failed(unseen).await;

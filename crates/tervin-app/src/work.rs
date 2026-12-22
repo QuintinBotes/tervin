@@ -479,12 +479,15 @@ static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::
 /// This process's hold on a Task: while one exists no other Tervin on the same board can launch,
 /// delete, or give a verdict on it (#786). The kernel ends it with the process, however that dies.
 ///
-/// `None` for a board in memory, which no other process can open.
-pub struct TaskHold(Option<PathBuf>);
+/// No file for a board in memory, which no other process can open.
+pub struct TaskHold {
+    file: Option<PathBuf>,
+    task: TaskId,
+}
 
 impl Drop for TaskHold {
     fn drop(&mut self) {
-        let Some(path) = &self.0 else { return };
+        let Some(path) = &self.file else { return };
         let mut holds = TASK_HOLDS.lock();
         let Some((file, count)) = holds.get_mut(path) else {
             return;
@@ -505,8 +508,12 @@ impl Drop for TaskHold {
 /// The lock file is never unlinked, for [`SpecOperation`]'s reason.
 pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     use std::os::unix::fs::OpenOptionsExt;
+    let held = |file| TaskHold {
+        file,
+        task: task.clone(),
+    };
     let Some(board) = board.path() else {
-        return Ok(TaskHold(None));
+        return Ok(held(None));
     };
     let failed = |e: std::io::Error| {
         CommandError::new(
@@ -520,7 +527,7 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     let mut holds = TASK_HOLDS.lock();
     if let Some((_, count)) = holds.get_mut(&path) {
         *count += 1;
-        return Ok(TaskHold(Some(path)));
+        return Ok(held(Some(path)));
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(failed)?;
@@ -549,13 +556,13 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
         Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
     }
     holds.insert(path.clone(), (file, 1));
-    Ok(TaskHold(Some(path)))
+    Ok(held(Some(path)))
 }
 
 /// [`hold_task`] where nothing holds the Task, this process included, which that never says no to.
 pub(super) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
     let hold = hold_task(board, task).ok()?;
-    let path = hold.0.as_ref()?;
+    let path = hold.file.as_ref()?;
     // Asked of the file again: a file system with no flock lets `hold_task` through, and there
     // nothing says that another Tervin is not at work on it.
     let alone = TASK_HOLDS
@@ -3791,6 +3798,57 @@ pub async fn decide_verdict(
     released.map(|()| decided)
 }
 
+/// The registered Threads whose agent was started for `task`, whichever Thread the Task names.
+fn started_for(
+    threads: &parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+    task: &TaskId,
+) -> Vec<(ThreadId, Arc<dyn agent_runtime::runtime::AgentSession>)> {
+    let threads = threads.read();
+    let on =
+        |t: &crate::state::ThreadRuntime| t.task_hold.as_ref().is_some_and(|h| h.task == *task);
+    let mine = threads.iter().filter(|(_, runtime)| on(runtime));
+    mine.map(|(id, runtime)| (id.clone(), runtime.session.clone()))
+        .collect()
+}
+
+/// Refuse to start a session of `task` beside an agent already started for it, once each whose
+/// stream closed was seen to end. `own` are the session's Threads, so that another lane of an
+/// open arena, which is beside it by design, is told from the session's own. The caller holds
+/// `AppState::verdicts`.
+pub(crate) async fn refuse_beside(state: &AppState, task: &TaskId, own: &[ThreadId]) -> Result<()> {
+    if state.unseen.lock().iter().any(|hold| hold.task == *task) {
+        return Err(CommandError::new(PROCESS_UNCONFIRMED, UNSEEN));
+    }
+    let arena = state
+        .work
+        .arena(task)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .filter(|arena| arena.closed_at.is_none());
+    for (id, session) in started_for(&state.threads, task) {
+        let went_on = state
+            .store
+            .get_thread(&id)?
+            .and_then(|t| t.launch?.continues);
+        let first = went_on.as_ref().unwrap_or(&id);
+        let lane = |a: &tervin_work::Arena| a.lanes.iter().any(|l| l.thread_id == *first);
+        if !own.contains(first) && arena.as_ref().is_some_and(lane) {
+            continue;
+        }
+        if session_can_continue(session.as_ref()) {
+            return Err(CommandError::new("resume_task_busy", ANOTHER_RUNS));
+        }
+        stop_before_retirement(verdict_host(state), &id).await?;
+    }
+    Ok(())
+}
+
+const ANOTHER_RUNS: &str =
+    "Another Thread is still running on this Task. Stop it or wait for it to end.";
+
+/// A continued session whose process was not seen to end, for as long as this Tervin runs.
+const UNSEEN: &str = "An agent started on this Task could not be confirmed ended, so no other is \
+     started on it. Once you have seen that it ended, quit Tervin and open it again.";
+
 /// A Task's Thread and the id of its runtime, where one is registered.
 fn live_thread(host: &VerdictHost<'_>, task: &Task) -> Option<LiveThread> {
     host.threads
@@ -3819,6 +3877,18 @@ async fn stop_task_thread(
                 )
             })?;
         remove_verdict_thread(host, task, session);
+    }
+    // Its session can go on as a Thread the Task does not name (#844).
+    for (thread, session) in started_for(host.threads, &task.id) {
+        stop_confirmed(host, &session, &task.id, &thread)
+            .await
+            .map_err(|e| {
+                CommandError::new(
+                    "verdict_stop",
+                    format!("Another Thread of this Task could not be confirmed stopped, so no verdict was recorded: {e}"),
+                )
+            })?;
+        host.threads.write().remove(&thread);
     }
     // A check reads the same checkout under a Thread the Task does not name.
     crate::lane_findings::stop_checks(host.threads, &task.id)
@@ -3951,6 +4021,11 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
                 .or(lane.map(|(task, _)| task)))
         })
         .await?;
+        // One the Task does not name, as a session continued as a new Thread is not (#844).
+        let owner = owner.or_else(|| {
+            let threads = host.threads.read();
+            Some(threads.get(id)?.task_hold.as_ref()?.task.clone())
+        });
         // A stopped Task Thread becomes eligible for a later approval. Removing its
         // registration before it exits would let that approval race its final writes.
         if let Some(task) = owner {
@@ -7390,6 +7465,8 @@ pub struct LaunchIsolation {
     /// for its maker's to end, for any other in the maker's checkout, and for any other started for
     /// the Task, which each is beside.
     pub live: Vec<(ThreadId, PathBuf, Option<TaskId>)>,
+    /// The Tasks of [`AppState::unseen`].
+    pub unseen: Vec<TaskId>,
     /// The packet of the Thread that holds the Task, for a handoff.
     pub packet: Option<crate::commands::TaskPacket>,
 }
@@ -7465,6 +7542,7 @@ impl Default for LaunchIsolation {
             routing: Default::default(),
             orbit: None,
             live: Vec::new(),
+            unseen: Vec::new(),
             packet: None,
         }
     }
@@ -7487,9 +7565,15 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
         .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
         .map(|(id, runtime)| {
             let cwd = runtime.placement.cwd().to_path_buf();
-            (id.clone(), cwd, state.started_for(id))
+            (
+                id.clone(),
+                cwd,
+                runtime.task_hold.as_ref().map(|h| h.task.clone()),
+            )
         })
         .collect();
+    let unseen = state.unseen.lock();
+    docker.unseen = unseen.iter().map(|hold| hold.task.clone()).collect();
     docker
 }
 
@@ -8519,7 +8603,8 @@ pub fn preview_launch(
     });
     let handoff_unmet = handing
         .then(|| handoff_refusal(git, &repo, &task, maker_name.as_deref(), docker))
-        .flatten();
+        .flatten()
+        .or_else(|| beside_refusal(&task, docker).filter(|_| task.thread_id.is_none()));
     let mut unmet = None;
     if let Some(Err(why)) = &grill {
         unmet = Some(why.clone());
@@ -8743,6 +8828,17 @@ pub fn preview_launch(
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
 }
 
+/// Why no agent is started on a Task beside one that may still work on it, though the Task does not
+/// name its Thread.
+fn beside_refusal(task: &Task, now: &LaunchIsolation) -> Option<String> {
+    let on = |id: Option<&TaskId>| id == Some(&task.id);
+    if now.unseen.iter().any(|id| on(Some(id))) {
+        return Some(UNSEEN.into());
+    }
+    let live = now.live.iter().any(|(.., id)| on(id.as_ref()));
+    live.then(|| ANOTHER_RUNS.into())
+}
+
 /// Why the Task cannot be handed on from the Thread that holds it, asked at the preview and again
 /// at the press.
 fn handoff_refusal(
@@ -8772,14 +8868,8 @@ fn handoff_refusal(
         ));
     }
     // Or as one with a worktree of its own (#844).
-    if now
-        .live
-        .iter()
-        .any(|(.., on)| on.as_ref() == Some(&task.id))
-    {
-        return Some(
-            "Another Thread is still running on this Task. Stop it or wait for it to end.".into(),
-        );
+    if let Some(why) = beside_refusal(task, now) {
+        return Some(why);
     }
     let branch = task.branch.as_deref().unwrap_or_default();
     let recorded = task.worktree.as_deref().unwrap_or_default();
@@ -8835,19 +8925,25 @@ fn works_in(cwd: &Path, task: &Task) -> bool {
         .is_some_and(|worktree| real(cwd).starts_with(real(Path::new(worktree))))
 }
 
-/// Confirm that every ended session in a handoff's old checkout has let its process go, before the
-/// Task moves. A closed protocol stream can make an adapter unable to continue before its process
-/// exits, and that process could still write. A live one is left alone: the launch refuses.
+/// Confirm that every ended session of the Task, or in a handoff's old checkout, has let its process
+/// go, before the Task moves. A closed protocol stream can make an adapter unable to continue before its process
+/// exits, and that process could still write. A live one is left alone: the launch refuses, by a
+/// [`launch_isolation`] read before this, so that one which ends in between is not missed by both.
 pub async fn confirm_maker_ended(state: &AppState, prepared: &PreparedLaunch) -> Result<()> {
-    let Some(packet) = &prepared.handoff else {
+    let from = prepared.handoff.as_ref().map(|packet| &packet.from);
+    if from.is_none() && prepared.task.thread_id.is_some() {
+        // Refused as launched already, so nothing of its Thread is let go of.
         return Ok(());
-    };
+    }
     let ended: Vec<ThreadId> = state
         .threads
         .read()
         .iter()
         .filter(|(id, runtime)| {
-            (*id == &packet.from || works_in(runtime.placement.cwd(), &prepared.task))
+            let on = runtime.task_hold.as_ref().map(|hold| &hold.task);
+            (Some(*id) == from
+                || works_in(runtime.placement.cwd(), &prepared.task)
+                || on == Some(&prepared.task.id))
                 && !session_can_continue(runtime.session.as_ref())
         })
         .map(|(id, _)| id.clone())
@@ -9036,18 +9132,20 @@ fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch
     Ok(())
 }
 
-/// Refuse a handoff its maker still works on, or whose last commit is not all of its work.
+/// Refuse a handoff its maker still works on, or whose last commit is not all of its work, and any
+/// launch beside an agent that went on with an earlier session of the Task.
 fn refuse_handoff(
     board: &Board,
     git: &git_service::GitService,
     prepared: &PreparedLaunch,
     docker: &LaunchIsolation,
 ) -> Result<()> {
+    let task = &prepared.task;
     if prepared.handoff.is_none() {
-        return Ok(());
+        let beside = beside_refusal(task, docker).filter(|_| task.thread_id.is_none());
+        return beside.map_or(Ok(()), |why| Err(CommandError::new("launch_unmet", why)));
     }
     let maker = prepared.maker_name(board)?;
-    let task = &prepared.task;
     if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
         return Err(CommandError::new("launch_unmet", why));
     }
@@ -9687,9 +9785,14 @@ pub fn attempt_launch<T>(
             if unseen {
                 message.push_str(&format!(
                     ". It may still be working in {}, so that worktree, its branch and the Task's \
-                     launch claim are kept. Once you have seen that it ended, move the Task to In \
-                     progress and then to Review, and send it back or reject it.",
-                    view.worktree
+                     launch claim are kept. Once you have seen that it ended, move the Task to \
+                     Review, through In progress if it is not there yet, and {}.",
+                    view.worktree,
+                    if prepared.lane.is_some() {
+                        "pick another lane or reject it"
+                    } else {
+                        "send it back"
+                    }
                 ));
             }
             run.intent = intent(&submitted_prompt, Some(&message));
@@ -10319,12 +10422,17 @@ pub async fn launch_prepared(
     // run between that reading and the claim, and a maker forgotten before the send is never sent.
     // A person's resume, stop and forget take the same lock. For a lane, whoever starts it holds
     // that lock, and its maker was confirmed ended when the arena took the Task.
+    // An earlier session of the Task can go on as a new Thread, which takes that lock too (#844).
     let mut ordered = None;
-    if prepared.handoff.is_some() && prepared.lane.is_none() {
+    if prepared.lane.is_none()
+        && (prepared.handoff.is_some() || state.store.ran_for(&prepared.task.id)?)
+    {
         ordered = Some(state.verdicts.lock().await);
-        confirm_maker_ended(&state, &prepared).await?;
     }
     let docker = launch_isolation(&state, &state.project_root());
+    if prepared.lane.is_none() {
+        confirm_maker_ended(&state, &prepared).await?;
+    }
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();

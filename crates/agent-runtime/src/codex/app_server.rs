@@ -888,7 +888,12 @@ async fn stopped_before_hand_over(
                 cause => Ok(cause),
             }
         }
-        None => match session.shutdown_and_wait().await {
+        None => match crate::runtime::ended_within(
+            crate::runtime::END_WITHIN,
+            session.shutdown_and_wait(),
+        )
+        .await
+        {
             Ok(()) => Ok(cause),
             unseen => Err(cause.once_ended(unseen)),
         },

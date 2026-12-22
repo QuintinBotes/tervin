@@ -167,6 +167,23 @@ pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
     }
 }
 
+/// How long a failed launch waits to see its process end: past the 3s each adapter gives one before
+/// it kills it, and long enough for a loaded machine to report a killed one. After it the launch says
+/// that it could not confirm the end, rather than hold its caller for ever.
+pub(crate) const END_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) async fn ended_within(
+    wait: std::time::Duration,
+    end: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    tokio::time::timeout(wait, end).await.unwrap_or_else(|_| {
+        let waited = wait.as_secs();
+        Err(RuntimeError::Protocol(format!(
+            "it was still there after {waited} s"
+        )))
+    })
+}
+
 /// What `discover()` found about a runtime on this machine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Discovery {

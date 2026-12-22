@@ -7541,6 +7541,9 @@ pub async fn start_thread_agent(
                 .await?
         }
     };
+    if let Some((stored, hold)) = continued.as_ref().and_then(|c| Some((c, c.hold.as_ref()?))) {
+        crate::work::refuse_beside(state, &hold.task, &stored.ran_as).await?;
+    }
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -7653,6 +7656,8 @@ pub async fn start_thread_agent(
             // Still held to its Role and Task, and its worktree kept: it may yet act in both.
             state.starting.write().remove(&thread_id);
             state.placing.write().remove(&thread_id);
+            let hold = continued.and_then(|c| c.task_hold);
+            state.unseen.lock().extend(hold);
             if let Some(worktree) = placement.worktree() {
                 let kept = worktree.path.display();
                 e.message
@@ -7699,6 +7704,8 @@ struct StoredSession {
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
     task_hold: Option<crate::work::TaskHold>,
+    /// Every Thread the session ran as, and each it went on from.
+    ran_as: Vec<ThreadId>,
     /// [`tervin_core::thread::LaunchRecord::continues`], for the Thread it goes on as.
     continues: Option<ThreadId>,
 }
@@ -7821,6 +7828,7 @@ fn stored_session(
     };
     Ok(Some(StoredSession {
         task_hold,
+        ran_as,
         continues,
         permission_mode: launch.permission_mode,
         thread,
@@ -8530,6 +8538,9 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         task_hold,
     } = prepared;
     let held = hold.is_some();
+    if let Some(hold) = &hold {
+        crate::work::refuse_beside(state, &hold.task, std::slice::from_ref(id)).await?;
+    }
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
     if let Some(hold) = hold {
         state
@@ -8549,23 +8560,45 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         }
         e
     };
+    // Still held to its Role, and its Task to nobody else: it may yet act.
+    let unseen = |said: String| {
+        state.starting.write().remove(id);
+        state.placing.write().remove(id);
+        CommandError::new(crate::work::PROCESS_UNCONFIRMED, said)
+    };
     let launched = resolved
         .runtime
         .resume(&resume_id, config)
         .await
         .map_err(|e| {
-            refused(CommandError::new(
-                "resume_failed",
-                format!(
-                    "{} did not resume this Thread: {e}. Its record is unchanged.",
-                    thread.agent.display_name
-                ),
-            ))
-        })?;
+            let failed = crate::work::launch_error(e);
+            let said = format!(
+                "{} did not resume this Thread: {}. Its record is unchanged.",
+                thread.agent.display_name, failed.message
+            );
+            if failed.code == crate::work::PROCESS_UNCONFIRMED {
+                return unseen(said);
+            }
+            refused(CommandError::new("resume_failed", said))
+        });
+    let launched = match launched {
+        Ok(launched) => launched,
+        Err(e) => {
+            if e.code == crate::work::PROCESS_UNCONFIRMED {
+                state.unseen.lock().extend(task_hold);
+            }
+            return Err(e);
+        }
+    };
     let notice = match resumed_as_launched(&thread, launched.session.as_ref()).await {
         Ok(unchecked) => unchecked,
         Err(why) => {
-            let _ = launched.session.shutdown_and_wait().await;
+            if let Err(e) = launched.session.shutdown_and_wait().await {
+                state.unseen.lock().extend(task_hold);
+                return Err(unseen(format!(
+                    "{why} Its process could not be confirmed ended: {e}"
+                )));
+            }
             return Err(refused(CommandError::new("resume_mode", why)));
         }
     };
@@ -8834,7 +8867,10 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .filter(|task| {
                 task.archived_at.is_none()
-                    && (task.thread_id.as_ref() == Some(id) || lane)
+                    && (task.thread_id.as_ref().is_some_and(|holder| {
+                        // Or the Thread it went on from, which is what the Task names then.
+                        holder == id || launch.continues.as_ref() == Some(holder)
+                    }) || lane)
                     && !matches!(
                         task.status,
                         tervin_work::TaskStatus::Done | tervin_work::TaskStatus::Cancelled
@@ -9871,6 +9907,10 @@ where
         Ready::Running(id, session, identity) => (id, session, identity, false),
     };
 
+    // Before the checkpoint's own lock, as a verdict takes the two. The launch above can take a
+    // while, and the person can forget the source Thread meanwhile: a forget takes this lock too,
+    // so it lands before the reading below or after the send.
+    let _ordered = state.verdicts.lock().await;
     // A packet is a prompt like any other: checkpointed first, and held until it is sent.
     let (_gate, said) = crate::checkpoints::before_prompt_in_data(
         state.git.clone(),
@@ -9882,9 +9922,6 @@ where
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
     }
-    // The checkpoint can take a while, and the person can forget the source Thread meanwhile. A
-    // forget takes the same lock, so it lands before this reading or after the send.
-    let _ordered = state.verdicts.lock().await;
     if taken.forgotten() {
         let mut e = not_sent("its Thread was forgotten first", taken.put_back());
         if launched {
@@ -10083,20 +10120,12 @@ fn handoff_receipt(
 /// start, after retention. A Run from before it held `snapshot_built_at` is left as it is, since
 /// nothing else says when its packet was built. Answers how many it wrote.
 pub fn restore_handoff_receipts(store: &block_engine::Store) -> Result<usize> {
-    let mut written = 0;
-    for run in store.handoffs_without_receipt()? {
-        let (Some(to), Ok(handed)) = (run.thread_id, serde_json::from_str(&run.intent)) else {
-            continue;
-        };
-        let Some(thread) = store.get_thread(&to)? else {
-            continue;
-        };
-        let mut receipt = handoff_receipt(thread.agent, to, handed);
+    Ok(store.restore_receipts(|run, to| {
+        let handed = serde_json::from_str(&run.intent).ok()?;
+        let mut receipt = handoff_receipt(to.agent, to.id, handed);
         receipt.ts = run.ended_at;
-        store.append_event(&receipt, None)?;
-        written += 1;
-    }
-    Ok(written)
+        Some(receipt)
+    })?)
 }
 
 /// The ninth moment in `ledger.rs`'s header: a packet a person sent reached an agent. Written

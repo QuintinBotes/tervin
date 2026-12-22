@@ -912,6 +912,15 @@ pub fn verify_with_end(rows: &[SealedRun], end: Option<&LedgerEnd>) -> Verificat
     }
 }
 
+impl SealedRun {
+    /// Whether this row still says what it was sealed with, which says nothing of the rows around it.
+    pub(crate) fn keeps_its_seal(&self) -> bool {
+        self.run.field_carrying_the_separator().is_none()
+            && self.run.seal(&self.prev_hash) == self.hash
+            && self.run.is_as_marked()
+    }
+}
+
 /// Check a ledger's chain, in order.
 ///
 /// Takes the rows rather than reading them, so the claim can be tested against a sequence
@@ -975,8 +984,7 @@ pub fn verify(rows: &[SealedRun]) -> Verification {
                 ),
             };
         }
-        let recomputed = sealed.run.seal(&sealed.prev_hash);
-        if recomputed != sealed.hash || !sealed.run.is_as_marked() {
+        if !sealed.keeps_its_seal() {
             return Verification::Broken {
                 checked: index,
                 at_seq: sealed.seq,

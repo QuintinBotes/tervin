@@ -994,7 +994,7 @@ async fn a_session_whose_task_was_handed_on_is_not_continued_as_a_new_thread() {
     let forked = ThreadId::new();
     let mut second = stored(&first);
     second.id = forked.clone();
-    second.launch = Some(started.launch);
+    second.launch.as_mut().unwrap().continues = started.launch.continues;
     world.state.store.upsert_thread(&second).unwrap();
     world.edit(&first, |t| t.resume_id = Some("sess-before".into()));
     let again = world.continued("sess-fixture", None).await.expect("a fork");
@@ -1017,10 +1017,68 @@ async fn a_session_whose_task_was_handed_on_is_not_continued_as_a_new_thread() {
     }
     assert!(!world.agent_loaded(), "the agent was started");
 
-    // Taken back, it is the session's again.
+    // Taken back, it is the session's again, and the Thread it last went on as is resumed.
     held_by(Some(&first));
     let back = world.continued("sess-fixture", None).await.expect("back");
     back.launched.session.shutdown_and_wait().await.unwrap();
+    let resumed = world.resume(&forked).await.expect("the fork");
+    resumed.launched.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tasks_session_runs_as_one_thread_at_a_time() {
+    let Some(world) = World::start() else { return };
+    let first = world
+        .launched_under(reviewer(Some(&[tervin_core::ToolKind::Read])))
+        .await;
+    let row = world.state.store.get_thread(&first).unwrap().unwrap();
+    let mut task = world
+        .state
+        .work
+        .task(&row.launch.as_ref().unwrap().task_id.clone().unwrap())
+        .unwrap()
+        .unwrap();
+    task.thread_id = Some(first.clone());
+    world.state.work.update_task(&task).unwrap();
+    let registered = |id: &ThreadId, session, hold| {
+        let running = tervin_app::state::ThreadRuntime {
+            session: Arc::from(session),
+            profile_id: "fixture-acp".into(),
+            runtime_id: "fixture-acp".into(),
+            identity: row.agent.clone(),
+            placement: ThreadPlacement::Shared {
+                path: world.project.clone(),
+                reason: "fixture".into(),
+            },
+            task_hold: hold,
+        };
+        world.state.threads.write().insert(id.clone(), running);
+    };
+    let ended = |id: &ThreadId| world.state.threads.write().remove(id).unwrap().session;
+
+    let running = world.resume(&first).await.expect("its own resume");
+    registered(&first, running.launched.session, running.task_hold);
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, "resume_task_busy", "{}", refusal.message);
+    ended(&first).shutdown_and_wait().await.unwrap();
+
+    let went_on = world
+        .continued("sess-fixture", None)
+        .await
+        .expect("it goes on");
+    let second = went_on.thread_id.clone();
+    registered(&second, went_on.launched.session, went_on.task_hold);
+    let refusal = refused(world.resume(&first).await);
+    assert_eq!(refusal.code, "resume_task_busy", "{}", refusal.message);
+    ended(&second).shutdown_and_wait().await.unwrap();
+
+    // A start of it that failed and was not seen to end leaves only the hold.
+    let hold = tervin_app::work::hold_task(&world.state.work, &task.id).unwrap();
+    world.state.unseen.lock().push(hold);
+    let refusal = world.refuses_to_continue("sess-fixture", None).await;
+    assert_eq!(refusal.code, tervin_app::work::PROCESS_UNCONFIRMED);
+    let refusal = refused(world.resume(&first).await);
+    assert_eq!(refusal.code, tervin_app::work::PROCESS_UNCONFIRMED);
 }
 
 #[tokio::test]

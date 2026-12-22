@@ -550,7 +550,13 @@ impl MuseRuntime {
                 session: Box::new(session),
                 events: events_rx,
             }),
-            Err(e) => Err(e.once_ended(session.shutdown_and_wait().await)),
+            Err(e) => Err(e.once_ended(
+                crate::runtime::ended_within(
+                    crate::runtime::END_WITHIN,
+                    session.shutdown_and_wait(),
+                )
+                .await,
+            )),
         }
     }
 }

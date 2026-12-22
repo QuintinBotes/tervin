@@ -946,8 +946,11 @@ again.
   Thread's record puts the session under a Role. A Thread launched for no Task had no hold and gets
   none, and a session seen only in a pane, or in no record, is continued as asked (#718). A session
   whose Task is now held by a Thread it never ran as, or by an arena's lanes, is refused and told who
-  holds it (`task_held_by_session`, #844); the check and the registration are under
-  `AppState::verdicts`, as a resume's are, and a handoff waits for any live Thread of its Task. An ACP
+  holds it (`task_held_by_session`, #844). The new Thread is not the one the Task names, so whatever
+  starts or ends work on a Task asks `ThreadRuntime::task_hold` instead: no session is started beside a
+  Thread running for its Task (`refuse_beside`; another lane of an open arena aside), a launch and a
+  handoff wait for each such Thread, and a verdict stops it first. The check and the registration are
+  under `AppState::verdicts`, as a resume's are. An ACP
   agent launched with no mode named is held to the one it reported when its session opened, kept
   apart from a mode anyone asked for: a session it loads in another is put back in it before
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
@@ -1573,7 +1576,9 @@ without one.
 **A launch that failed answers once its process is gone.** Every adapter waits for its child to be
 reaped before it returns the failure, because the caller then gives the Task, the lane or the worktree
 to someone else (#844). An end it could not see is `RuntimeError::ProcessUnconfirmed`, and what the
-launch was given stays held, with a sentence saying so and how a person lets it go.
+launch was given stays held, with a sentence saying so and how a person lets it go. A session that was
+started again and not seen to end has no claim to keep, so `AppState::unseen` holds its Task until this
+Tervin quits.
 
 A container outlives a killed docker client, so a launch's container has an owner and a record.
 Each adapter's reaper publishes `reaped` only once the client was reaped and the container was

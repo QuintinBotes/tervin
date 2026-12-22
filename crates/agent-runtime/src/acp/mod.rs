@@ -791,7 +791,9 @@ impl AcpRuntime {
                 let terminals = shared.terminal_processes.lock().clone();
                 let mut ended = Ok(());
                 for terminal in terminals {
-                    ended = ended.and(crate::runtime::wait_for_reaped(&terminal).await);
+                    let end = crate::runtime::wait_for_reaped(&terminal);
+                    ended = ended
+                        .and(crate::runtime::ended_within(crate::runtime::END_WITHIN, end).await);
                 }
                 let error = error.once_ended(ended);
                 if config.container.is_none() {
