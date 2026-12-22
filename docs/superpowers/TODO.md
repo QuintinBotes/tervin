@@ -948,5 +948,6 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       back, and Approve waits until the change was read (`specs/fix-window-851/plan.md`, #851).
 - [x] 010: Trace draws a call held at a gate as running, and flags it as open for minutes, while it waits on you.
       The request names its call, and Trace draws that one waiting on you (#851).
-- [ ] 048: a launched Thread's request carries no pane, so the approval card in a pane cannot appear. open.
+- [x] 048: a launched Thread's request carries no pane, so the approval card in a pane cannot appear. A launched
+      Thread has no pane, so the sheet is right; the spec promised otherwise and is corrected (#851).
 - [ ] 048: hint mode cannot label a link inside a finished command's card. open.
