@@ -6568,7 +6568,7 @@ export interface DecidedRow {
   decision: DecisionView;
   /** The Task whose run asked it. */
   task_key: string | null;
-  /** Whether the file still asks it, or null for a question that was never in a file. */
+  /** Whether the file still asks it, or null for one never in a file, or where the file could not be read. */
   asked: boolean | null;
 }
 

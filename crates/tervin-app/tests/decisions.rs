@@ -215,6 +215,40 @@ fn a_spec_lists_every_decision_on_record_and_says_when_its_question_was_reworded
         detail.summary.open_questions, 2,
         "the new words are a new question"
     );
+
+    // Archived, the Task keeps the answer; unreadable, the file has not stopped asking anything.
+    f.board
+        .archive_task(&task.id, tervin_core::now())
+        .expect("archived");
+    std::fs::write(f.root().join(".tervin/specs/glow-chrome.md"), [0xff, 0xfe]).unwrap();
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert!(detail.read_problem.is_some());
+    assert_eq!(
+        decided(&detail),
+        [
+            ("Which colour?", "Amber", None, None),
+            ("Disk or RAM?", "B", Some(task.key.as_str()), None),
+        ]
+    );
+}
+
+#[test]
+fn an_answer_written_into_a_feature_by_hand_stays_decided_when_its_marker_goes() {
+    let f = Fixture::new();
+    f.feature(SPEC_MD);
+    f.settle(&f.read_feature(), 0, "Passkeys")
+        .expect("answered");
+    let text = std::fs::read_to_string(f.spec_md()).unwrap();
+    let marker = "[NEEDS CLARIFICATION: which method?]";
+    // Nothing here says Tervin wrote it, since Tervin did not.
+    let text = format!(
+        "{}\n## Clarifications\n\n- Q: which method? → A: Passkeys\n",
+        text.replace(marker, "passkeys")
+    );
+    std::fs::write(f.spec_md(), text).unwrap();
+    let read = f.read_feature();
+    assert_eq!(decided(&read).len(), 1);
+    assert_eq!(decided(&read)[0].3, Some(false));
 }
 
 #[test]
@@ -237,6 +271,8 @@ fn a_feature_lists_an_answer_as_decided_only_once_its_file_holds_it() {
     assert!(text.contains(marker));
     std::fs::write(f.spec_md(), text.replace(marker, "passkeys")).unwrap();
     assert_eq!(decided(&f.read_feature())[0].3, Some(false));
+    std::fs::write(f.spec_md(), [0xff, 0xfe]).unwrap();
+    assert_eq!(decided(&f.read_feature())[0].3, None, "nobody could look");
 }
 
 #[test]

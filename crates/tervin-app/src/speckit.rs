@@ -249,7 +249,7 @@ pub(crate) fn saved(board: &Board, project: &str, feature: &str) -> Result<Vec<D
     let settled = feature.settled(feature.decided(board)?);
     Ok(settled
         .into_iter()
-        .filter_map(|(decision, asked)| asked.then_some(decision))
+        .filter_map(|(decision, asked)| (asked == Some(true)).then_some(decision))
         .collect())
 }
 
@@ -859,18 +859,29 @@ impl Feature {
     }
 
     /// Those of `decided` its `spec.md` holds, or held until the question was taken out of it, each
-    /// with whether it is still asked. One that is asked and not written there is open.
-    fn settled(&self, decided: Vec<Decision>) -> Vec<(Decision, bool)> {
+    /// with whether it is still asked, or `None` where the file could not be read to say. One that
+    /// is asked and not written there is open.
+    fn settled(&self, decided: Vec<Decision>) -> Vec<(Decision, Option<bool>)> {
         let questions = self.questions();
+        let read = self.problem.is_none();
         decided
             .into_iter()
             .filter_map(|decision| {
                 let of = |q: &&&Question| self.question_ref(q) == decision.question_ref;
                 match questions.iter().find(of) {
-                    Some(question) => is_written(question, &decision).then_some((decision, true)),
-                    None => (decision.written_to_file_at.is_some()
-                        && decision.question_ref.split('#').next() == Some(self.name.as_str()))
-                    .then_some((decision, false)),
+                    Some(question) => {
+                        is_written(question, &decision).then_some((decision, Some(true)))
+                    }
+                    None => {
+                        let own =
+                            decision.question_ref.split('#').next() == Some(self.name.as_str());
+                        // Written by hand, or by a Save whose own note of it failed.
+                        let held = decision.written_to_file_at.is_some()
+                            || self
+                                .spec
+                                .clarifies(&decision.question, &one_line(&decision.answer));
+                        (own && held).then_some((decision, read.then_some(false)))
+                    }
                 }
             })
             .collect()

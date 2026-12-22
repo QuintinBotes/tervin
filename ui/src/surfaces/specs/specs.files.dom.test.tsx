@@ -640,13 +640,13 @@ describe("the spec files a project holds", () => {
     });
     const rows = () => [...container.querySelectorAll('[data-testid^="spec-question-"]')];
     await waitFor(() => expect(rows()).toHaveLength(questions.length));
-    const readAgain = async (found: api.SpecQuestion[]) => {
-      read.mockResolvedValue(detail({ questions: found }));
+    const readAgain = async (found: api.SpecQuestion[], decided: api.DecidedRow[] = []) => {
+      read.mockResolvedValue(detail({ questions: found, decided }));
       await act(async () => {
         fireEvent.click(container.querySelector('[data-testid="spec-revalidate"]')!);
       });
     };
-    return { rows, readAgain };
+    return { container, rows, readAgain };
   }
 
   const asked = (id: string, text: string): api.SpecQuestion => ({
@@ -705,9 +705,15 @@ describe("the spec files a project holds", () => {
       resolved_at: "2026-12-18T10:42:00Z",
       decision: { ...DECIDED, answer: "Redis", decided_at: "2026-12-18T10:42:00Z" },
     };
-    const { rows, readAgain } = await opened([asked("specq_1", "Q?")]);
-    await readAgain([decided]);
+    const { container, rows, readAgain } = await opened([asked("specq_1", "Q?")]);
+    await readAgain([decided], [{
+      question: "Q?", source: "tervin-spec", decision: decided.decision!, task_key: null, asked: true,
+    }]);
     expect(rows(), "it is the Decided section's").toHaveLength(0);
+    const section = container.querySelector('[data-testid="spec-decided"]')!;
+    expect(section.textContent).toContain("Q?");
+    expect(container.textContent!.split("Redis")).toHaveLength(2);
+    expect(section.querySelector("input, button")).toBeNull();
   });
 
   it("draws_one_row_for_each_question_and_keeps_a_draft_with_the_question_it_answers", async () => {

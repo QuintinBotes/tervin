@@ -1596,7 +1596,7 @@ real window (002 T034); jsdom holds them.
 
 ## Spec 032's open questions and decisions (2026-12-18)
 
-Composed, not drawn by the pack (032's owner decision 3, accepted as composed):
+Composed, not drawn by the pack (032's owner decision 3, whose recommendation it follows; the owner has not confirmed the Decided section):
 
 | Screen | Composed from |
 | --- | --- |

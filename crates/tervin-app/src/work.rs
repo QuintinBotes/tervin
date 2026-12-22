@@ -717,25 +717,32 @@ pub struct DecidedRow {
     pub decision: DecisionView,
     /// The Task whose run asked it.
     pub task_key: Option<String>,
-    /// Whether the file still asks it. `None` for a question that was never in a file.
+    /// Whether the file still asks it. `None` for a question that was never in a file, and where
+    /// the file could not be read.
     pub asked: Option<bool>,
 }
 
 /// `of_spec`, each with whether the file still asks it, and what each of `tasks` was answered.
 pub(crate) fn decided_rows(
     board: &Board,
-    of_spec: Vec<(Decision, bool)>,
+    of_spec: Vec<(Decision, Option<bool>)>,
     tasks: &[(TaskId, String)],
 ) -> Result<Vec<DecidedRow>> {
     let mut held: Vec<(Decision, Option<String>, Option<bool>)> = of_spec
         .into_iter()
-        .map(|(decision, asked)| (decision, None, Some(asked)))
+        .map(|(decision, asked)| (decision, None, asked))
         .collect();
     for (id, key) in tasks {
         let given = board
             .decisions_for_task(id)
             .map_err(|e| CommandError::new("board_unreadable", e))?;
-        held.extend(given.into_iter().map(|d| (d, Some(key.clone()), None)));
+        for decision in given {
+            // One answer can be both the Spec's and its Task's.
+            match held.iter_mut().find(|(had, ..)| had.id == decision.id) {
+                Some((_, of, _)) => *of = Some(key.clone()),
+                None => held.push((decision, Some(key.clone()), None)),
+            }
+        }
     }
     held.sort_by_key(|(decision, ..)| decision.created_at);
     Ok(held
@@ -4964,12 +4971,21 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         .into_iter()
         .map(|decision| {
             let asked = questions.iter().any(|q| q.id == decision.question_ref);
-            (decision, asked)
+            // A file nobody could read has not stopped asking anything.
+            (decision, snapshot.problem.is_none().then_some(asked))
         })
         .collect();
-    let of_tasks: Vec<_> = tasks
-        .iter()
-        .map(|t| (t.id.clone(), t.key.clone()))
+    // Archiving a Task files it away and takes back no answer given on its run.
+    let of_tasks: Vec<_> = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(spec.id.clone()),
+            include_archived: true,
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|t| (t.id, t.key))
         .collect();
     Ok(SpecDetail {
         decided: decided_rows(board, of_spec, &of_tasks)?,
