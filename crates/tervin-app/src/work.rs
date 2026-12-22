@@ -1389,6 +1389,7 @@ pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
         |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));
     match state
         .rules
+        publish_guard: Arc::new(crate::publish_guard::Guard::locate),
         .evaluate(command, rules_engine::ActionKind::Command, &context)
     {
         rules_engine::Decision::Allow { .. } => Ok(Gate::Ungated),
