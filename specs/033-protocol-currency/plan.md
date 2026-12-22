@@ -132,10 +132,10 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
      not the spec's `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session`. Default: keep the landed name
      and amend SC-001 when the spec is next touched.
 
-## Dependencies on other specs (verified absent from the tree)
+## Dependencies on other specs (absent when planned; re-read 2026-12-22)
 
-- **Spec 030 FR-001** `Capabilities.steer`: `grep -n steer crates/tervin-core/src/capability.rs` is empty. US2.6's steer
-  declaration waits for it; the composer sentence and the v2 send path do not.
+- **Spec 030 FR-001** `Capabilities.steer`: landed (`b2047514`), so US2.6's steer declaration waits only for ACP 2, as the
+  rest of US2 does (re-read 2026-12-22).
 - **Spec 014 FR-005** `tervin_memory_append`: landed on 2026-12-10 (`7599689a`), and US4.4-5 (FR-009) on 2026-12-22.
 - **Spec 003 US1.5** (Muse fingerprint) and **spec 027 FR-010** (Codex app-server contract): neither was in the tree on
   2026-11-04. Both landed by 2026-11-16 and neither leaves a value a Settings row can read (see the re-read below), so
