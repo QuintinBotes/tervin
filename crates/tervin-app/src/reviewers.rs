@@ -41,10 +41,25 @@ pub struct Reviewer {
     pub command: Vec<String>,
 }
 
+/// A reviewer that is a tool of an MCP server the person's Claude Code has. Tervin is not an MCP
+/// client: an agent calls it, in the check `lane_findings` starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolReviewer {
+    pub name: String,
+    /// The tool as Claude Code names it, `mcp__<server>__<tool>`.
+    pub tool: String,
+}
+
+/// Past every name a server and a tool are given in practice, and short enough to read whole in
+/// the sheet's message.
+const MAX_TOOL_BYTES: usize = 128;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewerList {
     pub file: String,
     pub reviewers: Vec<Reviewer>,
+    pub tools: Vec<ToolReviewer>,
     pub problem: Option<String>,
 }
 
@@ -101,31 +116,35 @@ pub struct KeptRun {
     pub not_kept: Option<String>,
 }
 
-/// The file's shape: `[[reviewer]]` tables, each exactly a name and an argv.
-#[derive(Deserialize)]
+/// The file's shape: `[[reviewer]]` tables, each exactly a name and an argv, and
+/// `[[mcp_reviewer]]` tables, each exactly a name and a tool.
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     #[serde(default)]
     reviewer: Vec<Reviewer>,
+    #[serde(default)]
+    mcp_reviewer: Vec<ToolReviewer>,
 }
 
 /// Every reviewer `reviewers.toml` names, read again on each call; any problem lists none.
 pub fn read_reviewers(file: &Path) -> ReviewerList {
-    let (reviewers, problem) = match parse(file) {
-        Ok(reviewers) => (reviewers, None),
-        Err(problem) => (Vec::new(), Some(problem)),
+    let (named, problem) = match parse(file) {
+        Ok(named) => (named, None),
+        Err(problem) => (File::default(), Some(problem)),
     };
     ReviewerList {
         file: file.display().to_string(),
-        reviewers,
+        reviewers: named.reviewer,
+        tools: named.mcp_reviewer,
         problem,
     }
 }
 
-fn parse(file: &Path) -> std::result::Result<Vec<Reviewer>, String> {
+fn parse(file: &Path) -> std::result::Result<File, String> {
     let shown = file.display();
     match std::fs::metadata(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(File::default()),
         Err(e) => return Err(format!("{shown} could not be read: {e}.")),
         // A pipe or a device could hold the read open, or never end it.
         Ok(meta) if !meta.is_file() => return Err(format!("{shown} is not a regular file.")),
@@ -144,17 +163,48 @@ fn parse(file: &Path) -> std::result::Result<Vec<Reviewer>, String> {
     let parsed: File =
         toml::from_str(text).map_err(|e| format!("{shown} is not a list of reviewers: {e}"))?;
     let mut seen = std::collections::HashSet::new();
-    for (i, r) in parsed.reviewer.iter().enumerate() {
+    let names = parsed.reviewer.iter().map(|r| &r.name);
+    for (i, name) in names
+        .chain(parsed.mcp_reviewer.iter().map(|r| &r.name))
+        .enumerate()
+    {
         let n = i + 1;
-        if r.name.is_empty() || r.name.chars().count() > 64 || r.name.chars().any(char::is_control)
-        {
+        if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
             return Err(format!(
                 "Reviewer {n} needs a name of 1 to 64 characters with no control characters."
             ));
         }
-        if !seen.insert(r.name.as_str()) {
-            return Err(format!("Two reviewers are named {:?}.", r.name));
+        if !seen.insert(name.as_str()) {
+            return Err(format!("Two reviewers are named {name:?}."));
         }
+        // What findings are filed under is what one check's are told from another's by, and
+        // review-voice's can stop a merge.
+        if name == crate::lane_findings::PONYTAIL
+            || name == crate::review_voice_run::REVIEWER
+            || name.starts_with(crate::lane_findings::PARTNER_PREFIX)
+            || name.starts_with(crate::sidecar::ACTOR_PREFIX)
+        {
+            return Err(format!(
+                "Reviewer {name:?} has the name of a check of Tervin's own; give it another."
+            ));
+        }
+    }
+    for r in &parsed.mcp_reviewer {
+        let named = r
+            .tool
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+            .is_some_and(|(server, tool)| !server.is_empty() && !tool.is_empty());
+        // It is written into the message an agent is sent, so it holds nothing but a name.
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+        if !named || r.tool.len() > MAX_TOOL_BYTES || !r.tool.chars().all(plain) {
+            return Err(format!(
+                "Reviewer {:?} needs a tool as Claude Code names it: mcp__, the server, __ and the tool, in letters, digits, _ and -.",
+                r.name
+            ));
+        }
+    }
+    for r in &parsed.reviewer {
         if r.command.is_empty() || r.command.iter().any(|a| a.is_empty() || a.contains('\0')) {
             return Err(format!(
                 "Reviewer {:?} needs a command of non-empty arguments.",
@@ -168,7 +218,7 @@ fn parse(file: &Path) -> std::result::Result<Vec<Reviewer>, String> {
             ));
         }
     }
-    Ok(parsed.reviewer)
+    Ok(parsed)
 }
 
 /// A Stop request carries where to answer whether it was the one that ended the run.
@@ -405,7 +455,7 @@ pub async fn stop(run_id: &str) -> bool {
 }
 
 /// The hunk of `files` a finding's line is on, as git wrote it from its `@@` header.
-fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<String> {
+pub(crate) fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) -> Option<String> {
     let path = finding.path.as_str();
     let file = files
         .iter()
@@ -600,7 +650,7 @@ pub fn judge_finding(
     })
 }
 
-fn reviewers_file() -> PathBuf {
+pub(crate) fn reviewers_file() -> PathBuf {
     tervin_core::paths::config_dir().join("reviewers.toml")
 }
 

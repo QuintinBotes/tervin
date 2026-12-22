@@ -85,7 +85,7 @@ US2 comes before US1 because the rows are built from what this grammar reads.
   - Done 2026-12-17: the four tests in `tests/traceability.rs` and the three in `board_tasks_and_the_plan_gate.rs`, watched failing (the plan-gate three against a build that filed no criteria).
 - [x] T020 [REVIEW] [US3] Implement `CriterionDraft.spec_criterion` and its validation in `task_criteria_set`, and `ProposedTask.criteria: Vec<CriterionDraft>` written by `approve_plan_gate` in the transaction that files the card (`crates/tervin-app/src/work.rs`), with `specCriterion` and `criteria` in `ui/src/lib/api.ts`. The existing `taskCriteriaSet` and `planGateApprove` callers carry the fields, so no new caller is needed. Coordinate with spec 012 T006, which adds `roleId` to the same struct: whichever lands second extends the first's review. T019 passes.
   - Done 2026-12-17: `CriterionDraft.spec_criterion`, `ProposedTask.criteria`, `checked_spec_criteria` (reads the Spec's file; refuses "This Spec writes no C9" and a link on a Task with no Spec) used by `task_criteria_set`, `task_create`'s criteria and `approve_plan_gate`, which files them in the card's transaction; `specCriterion` and `criteria` in `api.ts`.
-- [ ] T021 [US3] [BLOCKED: spec 001 T009] 001's `tasks.md` import writes the `SC-###` a task line names into `spec_criterion`. No 001 task names it today; it is an ask of 001.
+- [x] T021 [US3] Built 2026-12-22: `SpeckitLine.criteria`, on new Tasks only, and only an id the feature's `spec.md` writes; `an_import_links_each_new_task_to_the_criteria_its_line_names_and_they_can_be_ticked` (`crates/tervin-app/tests/speckit.rs`). 001's `tasks.md` import writes the `SC-###` a task line names into `spec_criterion`.
 
 ---
 
@@ -108,7 +108,7 @@ US2 comes before US1 because the rows are built from what this grammar reads.
   - Done 2026-12-17: both scans in `tests/traceability.rs`.
 - [x] T027 [P] `docs/ARCHITECTURE.md` names `traceability.rs`, the two shared types and the schema step, in the commits of T003, T009 and T018.
   - Done 2026-12-17: in the commits of T003, T009 and T018.
-- [ ] T028 [BLOCKED: spec 012] FR-002: SCF's red-team step, a reviewer on a different provider, is a launch option off by default whose consent sheet names the destination. Spec 012 owns it and has no task for it; nothing here builds it.
+- [ ] T028 **Still open; the block on spec 012 is stale (checked 2026-12-22).** 012 is built and has no such option. The nearest thing is 026's partner review, which a person starts from Review and whose sheet names the partner the code goes to (`crates/tervin-app/src/partner.rs`). What is missing is the option on a launch: `LaunchDraft` (`crates/tervin-app/src/work.rs`) has no field for a second reviewer, and nothing starts a partner run when a Thread ends. [BLOCKED: spec 012] FR-002: SCF's red-team step, a reviewer on a different provider, is a launch option off by default whose consent sheet names the destination. Spec 012 owns it and has no task for it; nothing here builds it.
 - [x] T029 [P] FR-011 guard in `crates/tervin-app/tests/traceability.rs`: `nothing_this_spec_adds_names_forge_cli_scf_cli_or_a_token_variable` scans `spec_file.rs`, `traceability.rs` and the statement functions for `forge-cli`, `scf-cli`, `FORGE_`, `SCF_` and `Command::new`. `crates/tervin-app/tests/nothing_leaves_this_machine.rs` gains no row.
   - Done 2026-12-17: `nothing_this_spec_adds_names_forge_cli_scf_cli_or_a_token_variable`; `nothing_leaves_this_machine.rs` is unchanged.
 

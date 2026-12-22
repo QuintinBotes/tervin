@@ -12,12 +12,15 @@ use std::{
 use tervin_app::{
     gates,
     recorder::Recorder,
+    review_voice::Output,
+    review_voice_run::{self, Reviewed, Sheet},
     state::{Holds, ThreadRuntime, ThreadWorktree},
     work::{self, merge_queue, TaskDraft, VerdictHost},
 };
 use tervin_core::{ThreadId, Verdict};
 use tervin_work::{
-    GateResult, MergeState, ProjectGate, PullRequestState, Store, Task, TaskPullRequest, TaskStatus,
+    FindingState, GateResult, MergeState, ProjectGate, PullRequestState, Store, Task,
+    TaskPullRequest, TaskStatus,
 };
 
 #[path = "support/other_tervin.rs"]
@@ -1184,4 +1187,384 @@ async fn a_session_that_could_not_be_read_is_said_and_does_not_stop_the_queue() 
     assert!(ended.merged, "{}", ended.said);
     let last = "not read: `cb` was not found.";
     assert!(ended.said.ends_with(last), "{}", ended.said);
+}
+
+impl Fixture {
+    /// A review-voice review of `head` against `merge_base` that ended as `over` says, kept as the
+    /// command keeps one. The report is in 1.30.0's shape (`tests/review_voice_store.rs` runs the
+    /// real bundle).
+    fn reviewed(
+        &self,
+        task: &Task,
+        head: &str,
+        merge_base: &str,
+        findings: serde_json::Value,
+        over: impl FnOnce(&mut Reviewed),
+    ) -> Option<String> {
+        let sheet = Sheet {
+            id: "sheet".into(),
+            command: "review-voice review".into(),
+            version: "1.30.0".into(),
+            claude: "/nowhere/claude".into(),
+            claude_config_dir: None,
+            repository: "local/project".into(),
+            base: "main".into(),
+            merge_base: merge_base.into(),
+            head: head.into(),
+            diff: String::new(),
+            reviewed: vec!["source".into()],
+            left_out: vec![],
+            conventions: vec![],
+            unread: vec![],
+            store: "/nowhere".into(),
+        };
+        let report = serde_json::json!({
+            "exitCode": 0, "runId": "rv-1", "head": head, "findings": findings, "held": [],
+        });
+        let mut done = Reviewed {
+            output: Output {
+                exit: Some(0),
+                stdout: report.to_string(),
+                ..Output::default()
+            },
+            as_shown: Some(true),
+            ledger: None,
+            kept: None,
+        };
+        over(&mut done);
+        let store = &self.recorder.rows().store;
+        review_voice_run::keep(&self.board, store, &task.id, &sheet, &done)
+    }
+
+    fn tip(&self, task: &Task) -> String {
+        self.git.head_commit(&self.worktree(task)).unwrap()
+    }
+
+    fn base_of(&self, task: &Task) -> String {
+        self.git
+            .merge_base(&self.root(), "main", &self.tip(task))
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn with_no_review_on_record_the_step_says_so_starts_none_and_runs_the_next_check() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let tip = f.tip(&task);
+    f.check_with("sh -c 'exit 1'");
+    let ended = f.next().await;
+    assert!(ended.said.contains("exit 1"), "{}", ended.said);
+    let none = format!(
+        "no whole review of the approved commit {} is on record, and the queue starts none",
+        &tip[..8]
+    );
+    assert_eq!(f.queue().rows[0].voice.as_deref(), Some(none.as_str()));
+    let store = &f.recorder.rows().store;
+    let ran = store.list_runs(None, None, 100, None).unwrap();
+    assert!(
+        ran.iter().all(|run| !run.run.intent.contains("review")),
+        "a review is billed, and nobody pressed for one"
+    );
+
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert!(ended.said.contains(&none), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_blocking_finding_on_the_approved_commit_stops_the_merge_until_it_is_dropped() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base, main) = (f.tip(&task), f.base_of(&task), f.git.head_commit(&f.root()));
+    let found = serde_json::json!([
+        {"findingId": "rv_01", "severity": "minor", "path": "source", "line": 1, "text": "a nit"},
+        {"findingId": "rv_02", "severity": "blocking", "path": "source", "line": 7, "text": "wrong"},
+    ]);
+    let kept = f.reviewed(&task, &tip, &base, found, |_| {}).unwrap();
+    assert!(kept.starts_with("The 2 findings are kept"), "{kept}");
+
+    let ended = f.next().await;
+    assert!(!ended.merged, "{}", ended.said);
+    assert!(ended.said.contains("at source:7."), "{}", ended.said);
+    assert_eq!(f.git.head_commit(&f.root()), main);
+    assert_eq!(f.tip(&task), tip, "it stopped before the rebase");
+    assert_eq!(f.queue().rows[0].voice, None, "said once, as the reason");
+
+    let blocking = &f.board.findings(&task.id).unwrap()[0];
+    f.board
+        .judge_finding(
+            &task.id,
+            &blocking.id,
+            FindingState::Dropped,
+            "person",
+            tervin_core::now(),
+        )
+        .unwrap();
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    let said = format!(
+        "its review of the approved commit {}, before the rebase, raised 2 findings, none a blocking one that stands",
+        &tip[..8]
+    );
+    assert!(ended.said.contains(&said), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_review_of_other_commits_is_never_drawn_as_one_of_the_approved_work() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task_from("HEAD", "One", "seven", "SEVEN");
+    let (first, base) = (f.tip(&task), f.base_of(&task));
+    commit(&f.worktree(&task), "more", "more\n", "a second commit");
+    let tip = f.tip(&task);
+    commit(&f.root(), "other", "other\n", "main moved");
+    assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+    f.check_with("sh -c 'exit 1'");
+    let none = serde_json::json!([]);
+    let voice = || f.queue().rows[0].voice.clone().unwrap();
+
+    f.reviewed(&task, &first, &base, none.clone(), |_| {});
+    f.next().await;
+    let said = voice();
+    assert!(
+        said.starts_with("no whole review") && said.ends_with(&first[..8]),
+        "{said}"
+    );
+
+    // Main had moved, so the step above left the branch rebased: what was approved is still found.
+    let rebased = f.tip(&task);
+    assert_ne!(rebased, tip, "the test needs a rebase");
+    // Against the branch's own first commit, so that commit was not read.
+    f.reviewed(&task, &tip, &first, none.clone(), |_| {});
+    f.next().await;
+    let said = voice();
+    assert!(
+        said.contains(&format!("of only what changed since {}", &first[..8])),
+        "{said}"
+    );
+
+    f.reviewed(&task, &tip, &base, none.clone(), |_| {});
+    f.next().await;
+    let said = voice();
+    assert!(
+        said.ends_with("raised no finding") && !said.contains("only"),
+        "{said}"
+    );
+
+    // The branch as the queue left it is what a person can review now.
+    f.reviewed(&task, &rebased, &f.base_of(&task), none, |_| {});
+    f.next().await;
+    let said = voice();
+    assert!(
+        said.starts_with(&format!(
+            "its review of {}, which the rebase made",
+            &rebased[..8]
+        )),
+        "{said}"
+    );
+
+    // A review of the approved commit that ends after the rebase still stops the merge.
+    let found = serde_json::json!([
+        {"findingId": "rv_01", "severity": "blocking", "path": "source", "line": 7, "text": "wrong"},
+    ]);
+    f.reviewed(&task, &tip, &base, found, |_| {});
+    let ended = f.next().await;
+    assert!(ended.said.contains("at source:7."), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_review_that_did_not_end_whole_keeps_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base) = (f.tip(&task), f.base_of(&task));
+    let found = serde_json::json!([
+        {"findingId": "rv_01", "severity": "blocking", "path": "source", "line": 7, "text": "wrong"},
+    ]);
+    let cases: [fn(&mut Reviewed); 8] = [
+        |done| done.output.stdout = done.output.stdout.replace("held", "other"),
+        |done| {
+            done.output.stdout = done
+                .output
+                .stdout
+                .replace("\"exitCode\":0", "\"exitCode\":2")
+        },
+        |done| {
+            done.output.stdout = done
+                .output
+                .stdout
+                .replace("\"held\"", "\"error\":\"x\",\"held\"")
+        },
+        |done| done.output.exit = Some(7),
+        |done| done.output.stopped_after_secs = Some(9),
+        |done| done.output.problem = Some("a pipe was cut".into()),
+        |done| done.as_shown = Some(false),
+        |done| done.as_shown = None,
+    ];
+    for case in cases {
+        assert_eq!(f.reviewed(&task, &tip, &base, found.clone(), case), None);
+    }
+    assert!(f.board.findings(&task.id).unwrap().is_empty());
+    let ended = f.next().await;
+    assert!(ended.said.contains("no whole review"), "{}", ended.said);
+}
+
+fn found(severity: &str, line: usize) -> serde_json::Value {
+    serde_json::json!({
+        "findingId": "rv", "severity": severity, "path": "source", "line": line, "text": "words",
+    })
+}
+
+#[tokio::test]
+async fn a_blocking_finding_past_the_ones_a_task_keeps_still_stops_the_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base) = (f.tip(&task), f.base_of(&task));
+    let mut many: Vec<_> = (1..=100).map(|line| found("minor", line)).collect();
+    many.push(found("blocking", 7));
+    f.reviewed(&task, &tip, &base, many.into(), |_| {});
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("at source:7."),
+        "{}",
+        ended.said
+    );
+
+    // Every one it keeps dropped, and one more that nobody could drop.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base) = (f.tip(&task), f.base_of(&task));
+    let many: Vec<_> = (1..=101).map(|line| found("blocking", line)).collect();
+    f.reviewed(&task, &tip, &base, many.into(), |_| {});
+    for kept in f.board.findings(&task.id).unwrap() {
+        let (dropped, now) = (FindingState::Dropped, tervin_core::now());
+        f.board
+            .judge_finding(&task.id, &kept.id, dropped, "person", now)
+            .unwrap();
+    }
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("1 more blocking"),
+        "{}",
+        ended.said
+    );
+}
+
+#[tokio::test]
+async fn a_review_that_ends_while_the_checks_run_still_stops_the_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base, main) = (f.tip(&task), f.base_of(&task), f.git.head_commit(&f.root()));
+    let dir = tempfile::tempdir().unwrap();
+    let (at, go) = (dir.path().join("at"), dir.path().join("go"));
+    f.check_with(&format!(
+        "sh -c 'touch {}; while [ ! -e {} ]; do sleep 0.05; done'",
+        at.display(),
+        go.display()
+    ));
+    let review = async {
+        while !at.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        f.reviewed(
+            &task,
+            &tip,
+            &base,
+            serde_json::json!([found("blocking", 7)]),
+            |_| {},
+        );
+        std::fs::write(&go, "").unwrap();
+    };
+    let (ended, ()) = tokio::join!(f.next(), review);
+    assert!(
+        !ended.merged && ended.said.contains("at source:7."),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.git.head_commit(&f.root()), main);
+    assert_eq!(
+        f.queue().rows[0].voice,
+        None,
+        "the earlier words are not left"
+    );
+}
+
+#[tokio::test]
+async fn a_squash_that_fails_after_the_rebase_does_not_lose_the_approved_commit() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base) = (f.tip(&task), f.base_of(&task));
+    commit(&f.root(), "other", "other\n", "main moved");
+    let hook = f.root().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ended = f.next().await;
+    assert!(
+        ended.said.contains("could not be made one"),
+        "{}",
+        ended.said
+    );
+    assert_ne!(f.tip(&task), tip, "the test needs a rebase");
+    std::fs::remove_file(&hook).unwrap();
+
+    f.reviewed(
+        &task,
+        &tip,
+        &base,
+        serde_json::json!([found("blocking", 7)]),
+        |_| {},
+    );
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("at source:7."),
+        "{}",
+        ended.said
+    );
+
+    // Approved again as it is now, it is another approval, of another commit.
+    commit(&f.root(), "third", "third\n", "main moved again");
+    let task = f.board.task(&task.id).unwrap().unwrap();
+    assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert!(ended.said.contains("the last was of"), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_review_against_an_older_commit_names_what_it_read_from() {
+    let Some(f) = Fixture::new() else { return };
+    let older = f.git.head_commit(&f.root()).unwrap();
+    commit(&f.root(), "other", "other\n", "before the branch");
+    let task = f.waiting().await;
+    let tip = f.tip(&task);
+    f.reviewed(&task, &tip, &older, serde_json::json!([]), |_| {});
+    let ended = f.next().await;
+    let said = format!("of only what changed since {}", &older[..8]);
+    assert!(ended.merged && ended.said.contains(&said), "{}", ended.said);
+}
+
+#[tokio::test]
+async fn findings_that_cannot_be_read_are_said_and_are_not_called_a_blocking_one() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base) = (f.tip(&task), f.base_of(&task));
+    f.reviewed(
+        &task,
+        &tip,
+        &base,
+        serde_json::json!([found("minor", 1)]),
+        |_| {},
+    );
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .unwrap()
+        .execute("UPDATE findings SET finding = '{}'", [])
+        .unwrap();
+    let ended = f.next().await;
+    assert!(
+        ended.merged && ended.said.contains("review-voice: not read"),
+        "{}",
+        ended.said
+    );
 }

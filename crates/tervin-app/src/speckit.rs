@@ -176,7 +176,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
             text: format!("{}: {}", line.id, line.text),
             met: false,
             test_name: None,
-            req_refs: requirement_ids(&line.text),
+            req_refs: ids_named(&line.text, "FR-"),
         })
         .collect();
     let mut linked = Vec::new();
@@ -530,10 +530,10 @@ fn with_clarifications(text: &str, today: &str, bullets: &[String]) -> String {
     out
 }
 
-/// Every `FR-<digits>` a line's text names, in order and once each.
-fn requirement_ids(text: &str) -> Vec<String> {
+/// Every `<prefix><digits>` a line's text names, in order and once each.
+fn ids_named(text: &str, prefix: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
-    for (at, _) in text.match_indices("FR-") {
+    for (at, _) in text.match_indices(prefix) {
         // `NFR-001` names another kind of requirement, not FR-001.
         if text[..at]
             .chars()
@@ -542,11 +542,19 @@ fn requirement_ids(text: &str) -> Vec<String> {
         {
             continue;
         }
-        let digits: String = text[at + 3..]
+        let digits: String = text[at + prefix.len()..]
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
-        let id = format!("FR-{digits}");
+        // `SC-001draft` is no criterion's id either.
+        if text[at + prefix.len() + digits.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let id = format!("{prefix}{digits}");
         if !digits.is_empty() && !ids.contains(&id) {
             ids.push(id);
         }
@@ -562,6 +570,10 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
     let project = expected_project(root, expected)?;
     let feature = Feature::named(&project, feature)?;
     let file = parse_tasks(&feature.tasks_text()?);
+    // A line filed without the criteria it names is never given them by a later import.
+    if let Some(problem) = feature.problem {
+        return Err(CommandError::new("spec_unreadable", problem));
+    }
     let lines: Vec<SpeckitLine> = file
         .tasks
         .iter()
@@ -586,6 +598,38 @@ pub fn import(board: &Board, root: &Path, expected: &str, feature: &str) -> Resu
     })
 }
 
+/// The criterion ids the `spec.md` of an imported Task's feature writes, or `None` for a Task no
+/// feature's line made.
+pub(crate) fn criterion_ids(
+    board: &Board,
+    task: &tervin_work::Task,
+) -> Result<Option<HashSet<String>>> {
+    let Some(name) = imported_from(board, task)? else {
+        return Ok(None);
+    };
+    let feature = Feature::named(&task.project_root, &name)?;
+    if let Some(problem) = feature.problem {
+        return Err(CommandError::new("spec_unreadable", problem));
+    }
+    Ok(Some(
+        feature
+            .spec
+            .criteria()
+            .map(|line| line.id.clone())
+            .collect(),
+    ))
+}
+
+/// The feature whose line an imported Task was made of.
+fn imported_from(board: &Board, task: &tervin_work::Task) -> Result<Option<String>> {
+    Ok(board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .map(|held| held.feature))
+}
+
 /// The two variables a Thread launched on a feature's Task carries (FR-009), or none.
 ///
 /// The directory is named absolutely, in the checkout the agent runs in, and only where it is
@@ -598,12 +642,8 @@ pub(crate) fn launch_env(
     task: &tervin_work::Task,
     cwd: &Path,
 ) -> Result<Vec<(String, String)>> {
-    let feature = board
-        .speckit_tasks(&task.project_root)
-        .map_err(|e| CommandError::new("board_unreadable", e))?
-        .into_iter()
-        .find(|held| held.task_id == task.id)
-        .and_then(|held| feature_key(&held.feature).map(|key| key.dir));
+    let feature =
+        imported_from(board, task)?.and_then(|name| feature_key(&name).map(|key| key.dir));
     let Some(feature) = feature else {
         return Ok(Vec::new());
     };
@@ -891,6 +931,15 @@ impl Feature {
             line: task.line.clone(),
             ticked: task.ticked,
             depends_on: file.dependencies(&task.t_id),
+            // One the spec does not write is no criterion: the line stays in the body as it is.
+            criteria: ids_named(&task.line, "SC-")
+                .into_iter()
+                .filter_map(|id| {
+                    let of = self.spec.criteria().find(|line| line.id == id)?;
+                    let text = format!("{id}: {}", of.text);
+                    Some((id, text))
+                })
+                .collect(),
         }
     }
 

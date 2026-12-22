@@ -1,8 +1,9 @@
 //! What an outside reviewer said of a Task's change set, and what a person made of it
 //! (spec 043 US2). The Spec's findings in `work.rs` are another thing.
 
-use super::{parse_ts, rfc3339, unwire, wire, writing, Result, Store, WorkError};
+use super::{parse_ts, rfc3339, task_row, unwire, wire, writing, Result, Store, WorkError};
 use crate::model::{FindingState, KeptFinding};
+use crate::status::TaskStatus;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tervin_core::{TaskId, Timestamp};
 
@@ -62,35 +63,78 @@ fn row_of(row: &Row<'_>) -> Result<KeptFinding> {
     })
 }
 
+fn insert(conn: &Connection, f: &KeptFinding) -> Result<()> {
+    conn.execute(
+        "INSERT INTO findings (id, task_id, run_id, reviewer, head, finding, patch,
+            not_drawn, state, judged_by, judged_at, created_at, diff_mark)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            f.id,
+            f.task_id.as_str(),
+            f.run_id,
+            f.reviewer,
+            f.head,
+            serde_json::to_string(&f.finding)?,
+            f.patch,
+            f.not_drawn as i64,
+            wire(f.state)?,
+            f.judged_by,
+            f.judged_at.as_ref().map(rfc3339),
+            rfc3339(&f.created_at),
+            f.diff_mark,
+        ],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Keep a run's findings, all of them or none.
     pub fn save_findings(&self, findings: &[KeptFinding]) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         for f in findings {
-            tx.execute(
-                "INSERT INTO findings (id, task_id, run_id, reviewer, head, finding, patch,
-                    not_drawn, state, judged_by, judged_at, created_at, diff_mark)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    f.id,
-                    f.task_id.as_str(),
-                    f.run_id,
-                    f.reviewer,
-                    f.head,
-                    serde_json::to_string(&f.finding)?,
-                    f.patch,
-                    f.not_drawn as i64,
-                    wire(f.state)?,
-                    f.judged_by,
-                    f.judged_at.as_ref().map(rfc3339),
-                    rfc3339(&f.created_at),
-                    f.diff_mark,
-                ],
-            )?;
+            insert(&tx, f)?;
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Keep one finding of a source that says its own again: the same words about the same line
+    /// are one row whatever a person made of it, so a dropped one stays dropped. `false` where
+    /// `reviewer` already has `most` on the Task that nobody dropped, and refused where the Task
+    /// has finished, which it can have while the finding was read.
+    pub fn add_finding(&self, f: &KeptFinding, most: usize) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        if matches!(
+            task_row(&tx, &f.task_id)?.status,
+            TaskStatus::Done | TaskStatus::Cancelled
+        ) {
+            return Err(WorkError::Invalid("The Task has finished.".into()));
+        }
+        let said = serde_json::to_string(&f.finding)?;
+        let (same, held): (i64, i64) = tx.query_row(
+            "SELECT COALESCE(SUM(
+                        json_extract(finding, '$.path', '$.line', '$.side', '$.text')
+                      = json_extract(?3, '$.path', '$.line', '$.side', '$.text')), 0), COALESCE(SUM(state <> ?4), 0)
+               FROM findings WHERE task_id = ?1 AND reviewer = ?2",
+            params![
+                f.task_id.as_str(),
+                f.reviewer,
+                said,
+                wire(FindingState::Dropped)?
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if same > 0 {
+            return Ok(true);
+        }
+        if held >= most as i64 {
+            return Ok(false);
+        }
+        insert(&tx, f)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// A Task's findings that nobody dropped, in the order they were kept.
@@ -155,7 +199,6 @@ mod tests {
     use super::*;
     use crate::findings::{ReviewFinding, Side};
     use crate::model::{MoveActor, Task};
-    use crate::status::TaskStatus;
     use tempfile::TempDir;
     use tervin_core::{ExecutionMode, Isolation};
 
@@ -275,5 +318,23 @@ mod tests {
         assert!(store.findings(&first).unwrap().is_empty());
         let dropped = judge(&first, FindingState::Verified, "person", later).unwrap();
         assert_eq!(dropped.state, FindingState::Dropped, "a drop is not undone");
+    }
+
+    #[test]
+    fn a_finding_is_not_added_to_a_task_that_finished_meanwhile() {
+        let (_dir, store, id) = board();
+        assert!(store.add_finding(&finding("a", &id), 9).unwrap());
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE tasks SET status = ?1",
+                [wire(TaskStatus::Done).unwrap()],
+            )
+            .unwrap();
+        let mut late = finding("b", &id);
+        late.finding.line = 9;
+        assert!(store.add_finding(&late, 9).is_err());
+        assert_eq!(store.findings(&id).unwrap().len(), 1);
     }
 }
