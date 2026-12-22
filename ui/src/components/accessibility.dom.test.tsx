@@ -910,7 +910,8 @@ describe("what a screen reader can reach in an overlay", () => {
         const imported = pattern.exec(text);
         // The well's imports are two directories up, so the specifier is normalised to a
         // key of the walk rather than trusted as one.
-        if (imported) {
+        // One the well imports from `App.tsx` is declared there, so it is its body below.
+        if (imported && !imported[1]!.endsWith("/App")) {
           const path = imported[1]!.replace(/^(?:\.\.\/)+/, "").replace(/^\.\//, "");
           return files.get(`${path}.tsx`) ?? "";
         }

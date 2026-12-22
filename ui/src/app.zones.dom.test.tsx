@@ -128,6 +128,8 @@ function chrome(el: Element): string[] {
       if (!/border|background|radius/.test(property)) continue;
       const value = style.getPropertyValue(property).trim();
       if (!value || PAINTS_NOTHING.has(value.toLowerCase())) continue;
+      // No width and no style: the reset names a colour only for a border something else draws.
+      if (value.startsWith("0 none")) continue;
       found.push(`${property}: ${value}`);
     }
   };
