@@ -3179,6 +3179,44 @@ export const checkpointList = (root: string) => invoke<Checkpoint[]>("checkpoint
 /** Answers with the checkpoint of what was there before, which restoring puts back. */
 export const checkpointRestore = (root: string, sha: string) => invoke<string>("checkpoint_restore", { root, sha });
 
+/** What `block://checkpoint` carries. Mirrors `Announced` in `crates/tervin-app/src/checkpoints.rs`. */
+export interface BlockCheckpoint {
+  block_id: string;
+  command: string;
+  /** The Thread whose copy of the repo it is. */
+  thread_id: string;
+  /** The Thread that ran the command, or null for the person's own. */
+  ran_by: string | null;
+  /** That copy, as Review names it. */
+  root: string;
+  /** Null when none could be taken, and then `refusal` says why. */
+  sha: string | null;
+  refusal: string | null;
+}
+
+/** One command of a Thread and the checkpoint taken after it. */
+export interface CheckpointRow {
+  block_id: string;
+  command: string;
+  started_at: string;
+  duration_ms: number | null;
+  tests: TestSummary | null;
+  sha: string;
+  clean: boolean;
+  unchanged: boolean;
+  /** What changed since the checkpoint before, in git's words, where git can say. */
+  changed: string | null;
+}
+
+export interface ThreadCheckpoints {
+  /** The Thread's copy of the repo while Tervin holds it: where Review can restore one. */
+  root: string | null;
+  rows: CheckpointRow[];
+}
+
+export const checkpointBlocks = (threadId: string) =>
+  invoke<ThreadCheckpoints>("checkpoint_blocks", { threadId });
+
 /** What becomes of one commit. `message` is read for `reword` alone. */
 export interface RebaseStep {
   sha: string;

@@ -77,6 +77,9 @@
 //! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
+//! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
+//! directory, and an id that is not plain letters, digits, `-` and `_` names none.
+//!
 //! The second root exists because a Thread's edits are outside the project on
 //! purpose — [`place_thread`] checks each one out under
 //! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
@@ -1359,8 +1362,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             BlockEvent::Finished(block) => {
                 // Before the write, so `ctl wait-block` hears the end without waiting on disk.
                 state.blocks.finished(&block);
+                let restores = crate::checkpoints::restores();
                 // Writing is blocking; keep it off the PTY pump thread's caller.
                 let store = state.store.clone();
+                let host = state.clone();
                 let app = app.clone();
                 let to_emit = block.clone();
                 // Taken here rather than inside the thread, so it happens in the
@@ -1420,6 +1425,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         }
                     }
                     let _ = app.emit("block://finished", BlockSummary::from(&to_emit));
+                    if to_emit.ended_at.is_some() && to_emit.status != BlockStatus::Unknown {
+                        crate::checkpoints::after_block(&host, &app, &to_emit, restores);
+                    }
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
@@ -1493,17 +1501,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // rather than `command.started` — the bridge ignores what it does
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
+                            let restores = crate::checkpoints::restores();
                             let update = state.agent_blocks.observe(thread_id, event);
                             if update.started.is_some()
                                 || update.finished.is_some()
                                 || !update.abandoned.is_empty()
                             {
-                                crate::agent_blocks::apply(
+                                let finished = crate::agent_blocks::apply(
                                     &state.store,
                                     &state.blocks,
                                     &app,
                                     update,
                                 );
+                                if let Some(block) = finished {
+                                    crate::checkpoints::after_block(&state, &app, &block, restores);
+                                }
                             }
                         }
                     }
@@ -3429,6 +3441,24 @@ pub async fn checkpoint_list(
 ) -> Result<Vec<git_service::Checkpoint>> {
     in_checkout(&state, Some(root), |git, checkout| {
         crate::review_git::checkpoints(git, checkout)
+    })
+    .await
+}
+
+/// The newest commands of one Thread that have a checkpoint (spec 017). Read from the store
+/// named by the Thread and nothing else, so it answers for one whose agent has stopped.
+#[tauri::command]
+pub async fn checkpoint_blocks(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<crate::checkpoints::ThreadCheckpoints> {
+    let id = ThreadId::from_external(thread_id);
+    let root = state
+        .thread_worktree(&id)
+        .map(|w| w.path.display().to_string());
+    let (git, store) = (state.git.clone(), state.store.clone());
+    blocking(move || {
+        crate::checkpoints::of_thread(&git, &store, &tervin_core::paths::data_dir(), &id, root)
     })
     .await
 }
@@ -8021,9 +8051,11 @@ pub(crate) async fn register_launched_thread(
                 {
                     let (store, app) = (store.clone(), app.clone());
                     let watch = app_state.blocks.clone();
+                    let host = app_state.clone();
                     let recorder = Arc::clone(&app_state.recorder);
                     let thread = thread_id.clone();
                     let mut update = update;
+                    let restores = crate::checkpoints::restores();
                     off_the_loop("recording an agent's command as a Block", move || {
                         // The call's decision was queued before the host heard it, so it is
                         // written before its Run reads it (#303). One the audit does not hold
@@ -8040,7 +8072,11 @@ pub(crate) async fn register_launched_thread(
                                 update.finished_call = None;
                             }
                         }
-                        crate::agent_blocks::apply(&store, &watch, &app, update);
+                        if let Some(block) =
+                            crate::agent_blocks::apply(&store, &watch, &app, update)
+                        {
+                            crate::checkpoints::after_block(&host, &app, &block, restores);
+                        }
                     })
                     .await;
                 }
@@ -9495,7 +9531,7 @@ where
     )
     .await;
     if let Some(said) = said {
-        tracing::warn!("{said}");
+        crate::checkpoints::refused(&said);
     }
     // Before the send, not after: a Task's old check results are not about the new work
     // (#702), and a send that fails or may have gone must not leave them standing, nor may a

@@ -129,7 +129,10 @@ read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes,
 logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
 lines" control, and folds again once it is two column heights out of view. The output's colours are
 the program's own, written inline because they are data. Nothing on a card writes to a pane:
-there is no Rerun and no Insert, and Copy output reads the Block's stored text.
+there is no Rerun and no Insert, and Copy output reads the Block's stored text. A command that
+finished in an agent's copy of the repo carries a `cp_` chip naming its checkpoint, which opens
+Review's Checkpoints on that copy; the chip is absent until the checkpoint exists, and stays absent
+where one could not be taken (spec 017).
 `design/tervin/commandcard.dom.test.tsx` holds it, and `exit-timing.test.ts` holds the two exit
 durations.
 

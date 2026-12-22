@@ -983,6 +983,11 @@ export default function App() {
         const s = store();
         runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
       }),
+      // Spec 017: a command's checkpoint, one that could not be taken before a prompt with no
+      // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
+      api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
+      api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),

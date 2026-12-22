@@ -188,6 +188,37 @@ describe("spec 049: the column follows the newest card", () => {
   });
 });
 
+describe("spec 017: a command's checkpoint", () => {
+  const taken = (id: string, sha: string | null) => ({
+    block_id: id, command: "make", thread_id: "thr_wt", ran_by: null, root: "/wt/thr_wt", sha,
+    refusal: sha === null ? "No checkpoint was taken after this command: no room." : null,
+  });
+
+  it("the_chip_names_a_checkpoint_only_once_one_exists_and_opens_review_on_that_copy", async () => {
+    const { history } = await column([{ cmd: "make", out: ["made"] }, { cmd: "ls", out: ["a"] }]);
+    act(() => {
+      history.bind(0, block("cp_one", "make"));
+      history.bind(1, block("cp_two", "ls"));
+    });
+    expect(screen.queryByTestId("card-checkpoint")).toBeNull();
+    act(() => {
+      useWorkspace.getState().noteCheckpoint(taken("cp_one", "4f2c1a0b".repeat(5)));
+      useWorkspace.getState().noteCheckpoint(taken("cp_two", null));
+    });
+    const chip = screen.getByTestId("card-checkpoint");
+    expect(chip.closest("article")!.getAttribute("aria-label")).toContain("make");
+    expect(chip.textContent).toBe("cp_4f2c1a0");
+    expect(chip.title).toBe(
+      "Checkpoint cp_4f2c1a0, taken just after this command finished: this copy of the repo as it was then. Opens it in Review, where it can be restored.",
+    );
+    act(() => chip.click());
+    expect(useWorkspace.getState()).toMatchObject({ surface: "review", reviewView: "checkpoints", reviewAt: { root: "/wt/thr_wt", path: null } });
+
+    act(() => useWorkspace.getState().dropCheckpoints("thr_wt"));
+    expect(screen.queryByTestId("card-checkpoint")).toBeNull();
+  });
+});
+
 describe("spec 049: a running agent's commands", () => {
   it("a_running_agents_commands_are_counted_in_the_pane_header_and_take_no_grid_rows", async () => {
     const { PaneHeader } = await import("../design/tervin/PaneHeader");
