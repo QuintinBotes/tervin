@@ -46,6 +46,7 @@ import {
   ask,
   describeAgentState,
   openAgentsSurface,
+  profileIdFor,
   registerAcpAgent,
   selectAgentProfile,
 } from "./agents";
@@ -234,7 +235,24 @@ describe("The permission gate", () => {
     // Tervin could not run would make every assertion below vacuous.
     expect(await registerAcpAgent(AGENT_NAME, `${python} ${AGENT_SCRIPT}`)).toContain("Added");
     await openAgentsSurface();
+    // A prompt goes on to the Thread that is open, whichever profile is chosen, and an earlier
+    // spec's may still be running: `layouts` launches a Task's, in a worktree with none of this
+    // spec's files. Ended with its own button, which is what tells the composer it has gone.
+    if (await $('[data-testid="thread-end"]').isDisplayed()) {
+      await $('[data-testid="thread-end"]').click();
+      await $('[data-testid="thread-end-confirm"]').click();
+      await $('[data-testid="thread-end"]').waitForDisplayed({
+        reverse: true,
+        timeoutMsg: "the Thread an earlier spec left running did not end",
+      });
+    }
     await selectAgentProfile(AGENT_NAME);
+  });
+
+  // A scenario that failed with its sheet up leaves it holding the keyboard, and every spec
+  // after this one then fails for want of a focused pane. One failure is reported as one.
+  after(async () => {
+    if (await sheetIsUp()) await $('[data-testid="approval-deny"]').click();
   });
 
   it("holds a command Tervin Rules stop, and the command does not run", async () => {
@@ -280,6 +298,8 @@ describe("The permission gate", () => {
       timeout: 20_000,
       timeoutMsg: "a held request produced no approval sheet",
     });
+    // This spec's agent, and not one an earlier spec left running with a worktree of its own.
+    expect(await sheet.getText()).toContain(profileIdFor(AGENT_NAME));
 
     // The sheet shows the command itself, not the tool call that wrapped it. This is
     // the surface where a person decides, and a JSON blob here would be a decision
