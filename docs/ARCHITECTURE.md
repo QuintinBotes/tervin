@@ -2654,6 +2654,16 @@ Codex still handshake. A modern request at another version is refused with both 
 the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
 surface makes about itself, as the Ledger row is, and never about the machine.
 
+**The host's yes is not the person's.** A modern client that declares form elicitation is answered
+`input_required` before a note is proposed, and its retry carries the answer beside a
+`requestState`. The state is attacker-controlled by the revision's own rule, so it is sealed with an
+HMAC key only this process holds, binds the note's text and the project, and lapses in five minutes; an
+answered one is remembered for the life of the process and refused if it returns, because the seal
+alone does not make it single-use. A modern request that carries a forged state, or a good one with
+no answer where no form can be shown again, is refused rather than sent down the path that asks
+nothing. No approval rests on the answer: a confirmed note is still `proposed`, and the Ledger names
+the client, never a person.
+
 ### A note is a person's decision
 
 `tervin-app/src/knowledge.rs` is spec 014's host half. An agent proposes a note about a project

@@ -36,7 +36,7 @@ its own `tasks.md`:
   `server/discover`, `resultType`, a one-minute `ttlMs` and `cacheScope: private` on the tool list,
   `-32022` with both lists, no modern `ping`) and keeps 2025-06-18 for `initialize`, in one process;
   the last client's version is kept under `protocol.seen.tervin-mcp`. `tests/mcp_wire.rs` drives the
-  real binary. No modern MCP client was run against it. MRTR waits for spec 014.
+  real binary. No modern MCP client was run against it. MRTR landed later, below.
 - [x] 033 US5, the parse: `agent-runtime/src/acp/registry.rs` reads the ACP registry index from a
   copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
   nothing. The fetch and the picker landed later, below.
@@ -44,6 +44,10 @@ its own `tasks.md`:
   the button that names the host, one bounded `GET` with no proxy, redirect or retry, and choosing an entry fills the Add
   form at most. Tested against a hand-written local server; the real registry was not read by Tervin, and no listed agent
   was run. US3.1's Unverified row waits with US3.
+- [x] 033 US4, MRTR (2026-12-22, #129): before `tervin mcp` records a note's proposal, a 2026-07-28 client that
+  declares form elicitation is sent the note's words to put to its user, and accept, decline or cancel comes back on a
+  state sealed by that process, good for five minutes and one answer. A person still approves the note in Tervin, and
+  the Ledger says the client confirmed, never a person. Driven over the real binary's stdio; no real MCP client was run.
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
@@ -80,7 +84,7 @@ its own `tasks.md`:
   1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
   speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
-  an agent's arguments twice), T070 (an added agent after a restart) and T063. Open since `tervin_memory_append` landed on 2026-12-10: T049 to T052, T049's review first.
+  an agent's arguments twice), T070 (an added agent after a restart) and T063. T049 to T052 landed on 2026-12-22, above.
   Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,
   one unused import dropped from T066's test, rechecked with clippy and the test, and documents):
   `cargo test --workspace --no-fail-fast` 2,871 passed, 0 failed in 97 test binaries; Vitest 5,501

@@ -1165,6 +1165,13 @@ has no way to approve one. Approved notes are written to `.tervin/memory/<projec
 git, and a Task you launch finds that file in its worktree. You can add a note yourself there, or
 take an approved one back.
 
+An MCP client that speaks revision 2026-07-28 and can show a form is asked first to put the note's
+words to whoever is using it. A decline or a cancel there records no note, only a Ledger row saying
+the client declined. A yes there is not your approval: the proposal still waits in Diagnostics, and
+its Ledger row says *the client confirmed*, because Tervin cannot see who answered. The question
+is good for five minutes and one answer. A client that cannot be asked proposes as before, and
+its row says `no host confirmation` and why.
+
 **Project files.** A third switch, *Project files over MCP*, off by default and read only while
 the two above are on, lets that agent search a project's text (`tervin_knowledge_search`) and be
 handed the lines it finds: up to twenty passages of at most forty lines each, as the files were
