@@ -1113,6 +1113,7 @@ impl AgentSession for CodexHandle {
             model: None,
             // Fixed at launch and not changeable, which `set_permission_mode` refuses.
             permission_mode: Some("codex sandbox".to_string()),
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),

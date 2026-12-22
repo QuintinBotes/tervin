@@ -205,6 +205,11 @@ pub struct LaunchRecord {
     /// The mode the adapter was started with, or last accepted; `None` where none was passed,
     /// which is not the same as the literal `default`.
     pub permission_mode: Option<String>,
+    /// The mode the agent itself said it was in when its session opened. An observation beside
+    /// [`Self::permission_mode`], which is what was asked for. `None` where it reported none, and
+    /// on a row written before the field: neither is a mode a resume may say it checked.
+    #[serde(default)]
+    pub reported_mode: Option<String>,
     pub project: Option<String>,
     /// The repository the worktree was cut from, for an isolated Thread.
     pub repo: Option<String>,

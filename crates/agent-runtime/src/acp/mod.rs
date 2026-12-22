@@ -59,7 +59,7 @@ use parking_lot::Mutex;
 use protocol::{
     agent_method, classify, client_method, parse_permission_request, parse_session_update,
     ClientCapabilities, Cut, CutScan, FsCapabilities, Incoming, InitializeResult, Outgoing,
-    StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
+    SessionUpdate, StopReason, PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -723,7 +723,6 @@ impl AcpRuntime {
                 .to_string();
 
             *shared.session_id.lock() = Some(session_id.clone());
-            record_modes(&shared, &result);
 
             let events = shared
                 .normalizer
@@ -1171,7 +1170,11 @@ fn record_modes(shared: &Arc<Shared>, result: &Value) {
     // The mode the agent says it is *already* in is recorded whatever it is. Refusing
     // to offer a mode and refusing to report the agent's own state are different
     // things, and the second one would hide the very fact that matters most.
-    if let Some(current) = modes.get("currentModeId").and_then(Value::as_str) {
+    if let Some(current) = modes
+        .get("currentModeId")
+        .and_then(Value::as_str)
+        .filter(|mode| !mode.is_empty())
+    {
         shared.normalizer.lock().mode = Some(current.to_string());
     }
 }
@@ -1608,6 +1611,7 @@ impl AgentSession for AcpSession {
             });
         }
 
+        let reports = self.conn.shared.normalizer.lock().mode_reports;
         self.conn
             .request_with_timeout(
                 agent_method::SESSION_SET_MODE,
@@ -1615,7 +1619,18 @@ impl AgentSession for AcpSession {
                 HANDSHAKE_TIMEOUT,
             )
             .await?;
-        self.conn.shared.normalizer.lock().mode = Some(mode.to_string());
+        let mut n = self.conn.shared.normalizer.lock();
+        // Its answer carries no mode, so what it said about itself meanwhile is the better evidence.
+        if let Some(now) = n
+            .mode
+            .as_deref()
+            .filter(|now| n.mode_reports != reports && *now != mode)
+        {
+            return Err(RuntimeError::Protocol(format!(
+                "the agent accepted mode `{mode}` and reported that it is in `{now}`"
+            )));
+        }
+        n.mode = Some(mode.to_string());
         Ok(())
     }
 
@@ -1803,6 +1818,14 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     let mut session = conn.shared.session_id.lock();
                     if session.is_none() {
                         *session = result["sessionId"].as_str().map(str::to_string);
+                    }
+                    drop(session);
+                    // The session is not started yet, so this opens it. Read here and not by the
+                    // waiter, so a mode the agent moves to right behind it is still the later one.
+                    if conn.shared.normalizer.lock().session_id.is_none() {
+                        record_modes(&conn.shared, &result);
+                        let mode = conn.shared.normalizer.lock().mode.clone();
+                        conn.shared.metadata.lock().reported_mode = mode;
                     }
                 }
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {
@@ -2022,6 +2045,17 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
         );
         return;
     };
+
+    // Another session's mode, as a sub-agent's, would stand for this one's on a resume.
+    if matches!(update, SessionUpdate::ModeUpdated { .. })
+        && names_another_session(&conn.shared, params)
+    {
+        conn.shared.note(
+            Severity::Info,
+            "The agent reported the mode of another session, which is not this one's.",
+        );
+        return;
+    }
 
     let events = conn.shared.normalizer.lock().ingest(update);
     conn.shared.emit(events);

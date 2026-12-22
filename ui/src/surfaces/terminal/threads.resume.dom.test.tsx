@@ -63,7 +63,10 @@ async function resumeItem(): Promise<HTMLElement> {
 
 describe("a Thread Tervin launched, after a restart", () => {
   it("resumes_only_when_resume_is_pressed_and_says_nothing_was_sent", async () => {
-    const resume = vi.spyOn(api, "threadResume").mockResolvedValue({} as api.ThreadStartResponse);
+    const unchecked = "Tervin has no record of the mode this session ran in.";
+    const resume = vi
+      .spyOn(api, "threadResume")
+      .mockResolvedValue({ attachment_notices: [unchecked] } as unknown as api.ThreadStartResponse);
     const history = vi.spyOn(api, "threadEvents").mockResolvedValue([]);
     useWorkspace.setState({ threads: { thr_back: stored({ resumable: { can: true } }) } });
     const { getByTestId } = render(<ThreadsColumn />);
@@ -84,6 +87,8 @@ describe("a Thread Tervin launched, after a restart", () => {
         "Tervin started “tidy the README” again with its saved session id and sent it nothing.",
       ),
     );
+    // What the host could not check about it is said too (#782).
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain(unchecked);
   });
 
   it("says_why_a_thread_cannot_be_resumed_and_offers_no_press_that_would", async () => {

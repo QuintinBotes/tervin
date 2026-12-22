@@ -7282,14 +7282,16 @@ pub async fn start_thread_agent(
             (Some(id), None) => runtime
                 .resume(id, config)
                 .await
+                .map(|launched| (launched, None))
                 .map_err(|e| CommandError::new("launch", e)),
             (None, _) => runtime
                 .launch(config)
                 .await
+                .map(|launched| (launched, None))
                 .map_err(|e| CommandError::new("launch", e)),
         },
     };
-    let launched = match launched {
+    let (launched, unchecked) = match launched {
         Ok(launched) => launched,
         Err(e) => {
             state.release_hold(&thread_id);
@@ -7305,6 +7307,12 @@ pub async fn start_thread_agent(
             return Err(e);
         }
     };
+    attachment_notices.extend(unchecked);
+    // A continued session's own, which it was just put back in, and not the one it was loaded in.
+    launch.reported_mode = continued
+        .as_ref()
+        .and_then(|c| c.thread.launch.as_ref()?.reported_mode.clone())
+        .or_else(|| launched.session.session_metadata().reported_mode);
     Ok(StartedThread {
         thread_id,
         placement,
@@ -7357,7 +7365,16 @@ fn stored_session(
     let mode_of =
         |t: &tervin_core::thread::Thread| t.launch.as_ref().map(|l| l.permission_mode.clone());
     let modes: std::collections::BTreeSet<_> = ran.iter().filter_map(mode_of).collect();
-    if modes.len() > 1 || ran.windows(2).any(|two| held(&two[0]) != held(&two[1])) {
+    // Only where none was asked for does the reported one decide. A Thread with none on record
+    // disagrees with nothing.
+    let mut reported: std::collections::BTreeSet<_> = ran
+        .iter()
+        .filter_map(|t| t.launch.as_ref()?.reported_mode.clone())
+        .collect();
+    if modes.len() > 1
+        || (reported.len() > 1 && modes.contains(&None))
+        || ran.windows(2).any(|two| held(&two[0]) != held(&two[1]))
+    {
         return Err(CommandError::new(
             "resume_ambiguous",
             "Tervin has more than one Thread on record for this session, and they ran with \
@@ -7366,12 +7383,15 @@ fn stored_session(
         ));
     }
     // The last of equals, which is the newest.
-    let Some(thread) = ran.into_iter().max_by_key(|t| {
+    let Some(mut thread) = ran.into_iter().max_by_key(|t| {
         let task = t.launch.as_ref().is_some_and(|l| l.task_id.is_some());
         (task, t.launch.is_some())
     }) else {
         return Ok(None);
     };
+    if let Some(launch) = &mut thread.launch {
+        launch.reported_mode = launch.reported_mode.take().or_else(|| reported.pop_first());
+    }
     let Some(launch) = thread.launch.clone() else {
         if thread.role.is_none() && thread.pane_id.is_some() {
             return Ok(None);
@@ -7398,13 +7418,14 @@ fn stored_session(
     }
     // Refused rather than replaced: Tervin cannot order two modes, and a session wider than was
     // asked for is as wrong as one wider than it ran.
-    if mode.is_some() && mode != launch.permission_mode.as_deref() {
+    let ran_in = mode_on_record(&launch);
+    if mode.is_some() && mode != ran_in {
         return Err(CommandError::new(
             "resume_mode",
             format!(
                 "This session ran in {}, and is continued in no other. Leave the mode out to \
                  continue it, or start a new Thread.",
-                match &launch.permission_mode {
+                match ran_in {
                     Some(mode) => format!("mode `{mode}`"),
                     None => "its runtime's default mode".into(),
                 }
@@ -7431,7 +7452,7 @@ async fn continue_session(
     resume_id: &str,
     mut config: LaunchConfig,
     continued: &StoredSession,
-) -> Result<agent_runtime::runtime::LaunchedSession> {
+) -> Result<(agent_runtime::runtime::LaunchedSession, Option<String>)> {
     if let Some(hold) = &continued.hold {
         state
             .hold_to(
@@ -7449,17 +7470,19 @@ async fn continue_session(
         .await
         .map_err(|e| CommandError::new("launch", e))?;
     let ready = async {
-        resumed_as_launched(&continued.thread, launched.session.as_ref())
+        let unchecked = resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
             .map_err(|why| CommandError::new("resume_mode", why))?;
         let prompt = prompt.unwrap_or_default();
         if prompt.trim().is_empty() && attachments.is_empty() {
-            return Ok(());
+            return Ok(unchecked);
         }
         let sent =
             agent_runtime::runtime::dispatch_prompt(launched.session.as_ref(), prompt, attachments);
         match tokio::time::timeout(FIRST_PROMPT, sent).await {
-            Ok(sent) => sent.map(|_| ()).map_err(|e| CommandError::new("launch", e)),
+            Ok(sent) => sent
+                .map(|_| unchecked)
+                .map_err(|e| CommandError::new("launch", e)),
             Err(_) => Err(CommandError::new(
                 "launch",
                 format!(
@@ -7471,12 +7494,14 @@ async fn continue_session(
         }
     }
     .await;
-    if let Err(e) = ready {
-        // Waited for, because the caller then lets go of its hold and its worktree.
-        let _ = launched.session.shutdown_and_wait().await;
-        return Err(e);
+    match ready {
+        Ok(unchecked) => Ok((launched, unchecked)),
+        Err(e) => {
+            // Waited for, because the caller then lets go of its hold and its worktree.
+            let _ = launched.session.shutdown_and_wait().await;
+            Err(e)
+        }
     }
-    Ok(launched)
 }
 
 /// What a stored Thread's agent is held to when its session goes on.
@@ -7571,6 +7596,7 @@ pub fn launch_record(
         model: config.model.clone(),
         effort: config.effort.clone(),
         permission_mode: config.permission_mode.clone(),
+        reported_mode: None,
         project: config.project.clone(),
         repo: placement.worktree().map(|w| w.repo.display().to_string()),
         commit: None,
@@ -7940,6 +7966,8 @@ pub struct ResumedThread {
     pub profile: AgentProfile,
     pub placement: ThreadPlacement,
     pub launched: agent_runtime::runtime::LaunchedSession,
+    /// What the resume could not check, for the person: see [`resumed_as_launched`].
+    pub notice: Option<String>,
 }
 
 /// Resume a Thread Tervin launched before it restarted, on the person's press.
@@ -7958,7 +7986,7 @@ pub async fn thread_resume(
     let id = ThreadId::from_external(thread_id);
     let _verdict = state.verdicts.lock().await;
     let resumed = resume_thread_agent(&state, &id).await?;
-    register_launched_thread(
+    let mut response = register_launched_thread(
         &state,
         &app,
         resumed.profile,
@@ -7968,7 +7996,9 @@ pub async fn thread_resume(
         true,
         true,
     )
-    .await
+    .await?;
+    response.attachment_notices.extend(resumed.notice);
+    Ok(response)
 }
 
 /// [`thread_resume`] up to registration, for the reason [`start_thread_agent`] is apart.
@@ -8031,33 +8061,51 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
                 ),
             ))
         })?;
-    if let Err(why) = resumed_as_launched(&thread, launched.session.as_ref()).await {
-        let _ = launched.session.shutdown_and_wait().await;
-        return Err(refused(CommandError::new("resume_mode", why)));
-    }
+    let notice = match resumed_as_launched(&thread, launched.session.as_ref()).await {
+        Ok(unchecked) => unchecked,
+        Err(why) => {
+            let _ = launched.session.shutdown_and_wait().await;
+            return Err(refused(CommandError::new("resume_mode", why)));
+        }
+    };
     Ok(ResumedThread {
         thread,
         profile: resolved.profile,
         placement,
         launched,
+        notice,
     })
+}
+
+/// The mode a session is held to when it goes on: the one asked for, or else the one its agent
+/// chose and reported.
+fn mode_on_record(launch: &tervin_core::thread::LaunchRecord) -> Option<&str> {
+    launch
+        .permission_mode
+        .as_deref()
+        .or(launch.reported_mode.as_deref())
 }
 
 /// Whether a resumed session runs in the mode its Thread was launched in, asking for it again
 /// where the runtime started in another. A runtime may load a session in its own default mode,
 /// or fall back to a transport that has none (Codex's `exec`), and the resume must not stand
 /// in a weaker one.
+///
+/// `Some` is a sentence for the person: the agent reports a mode and none is on record, so there
+/// was nothing to check it against (#782). Not a refusal, which would strand every ACP session
+/// stored before the mode was.
 async fn resumed_as_launched(
     thread: &tervin_core::thread::Thread,
     session: &dyn agent_runtime::AgentSession,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<Option<String>, String> {
     let launch = thread.launch.as_ref();
-    let want = launch.and_then(|l| l.permission_mode.clone());
-    let now = session.session_metadata().permission_mode;
+    let want = launch.and_then(mode_on_record);
+    let metadata = session.session_metadata();
+    let now = metadata.permission_mode;
     if thread.agent.runtime_id == "codex" && now.as_deref() == Some("codex sandbox") {
         // `exec` reports its sandbox as its mode, and has no other to be put in.
-        if want.as_deref() == Some(agent_runtime::codex::runtime::EXEC_MODE) {
-            return Ok(());
+        if want == Some(agent_runtime::codex::runtime::EXEC_MODE) {
+            return Ok(None);
         }
         return Err(
             "Codex resumed this Thread on `codex exec`, which asks Tervin nothing and is not \
@@ -8076,18 +8124,25 @@ async fn resumed_as_launched(
                 })
         });
     let Some(want) = want.filter(|_| !held_read_only) else {
-        return Ok(());
+        return Ok(now.filter(|_| metadata.reported_mode.is_some()).map(|now| {
+            format!(
+                "Tervin has no record of the mode this session ran in, so it could not check it. \
+                 {} reports it is now in `{now}`.",
+                thread.agent.display_name
+            )
+        }));
     };
-    if now.as_deref() == Some(want.as_str()) {
-        return Ok(());
+    if now.as_deref() == Some(want) {
+        return Ok(None);
     }
-    session.set_permission_mode(&want).await.map_err(|e| {
+    session.set_permission_mode(want).await.map_err(|e| {
         format!(
-            "{} resumed this Thread in another mode and refused `{want}`, the one it ran in \
-             ({e}), so it was stopped again.",
+            "{} did not put this session back in `{want}`, the mode on its record ({e}), so it \
+             was stopped again.",
             thread.agent.display_name
         )
-    })
+    })?;
+    Ok(None)
 }
 
 struct PreparedResume {
@@ -8451,21 +8506,39 @@ pub async fn thread_set_permission_mode(
     mode: String,
 ) -> Result<()> {
     let session = session_for(&state, &thread_id)?;
+    set_thread_mode(
+        state.store.clone(),
+        session,
+        ThreadId::from_external(thread_id),
+        mode,
+    )
+    .await
+}
+
+/// [`thread_set_permission_mode`] on a session already found, apart from it for its test.
+pub async fn set_thread_mode(
+    store: Arc<block_engine::Store>,
+    session: Arc<dyn agent_runtime::AgentSession>,
+    id: ThreadId,
+    mode: String,
+) -> Result<()> {
+    // One change of a Thread's mode at a time, from asking to writing, so two in flight cannot
+    // leave the earlier one on disk. Per Thread: an agent slow to answer holds up only its own.
+    type Turns = std::collections::HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>;
+    static TURNS: std::sync::LazyLock<parking_lot::Mutex<Turns>> =
+        std::sync::LazyLock::new(Default::default);
+    let turn = TURNS.lock().entry(id.clone()).or_default().clone();
+    let _turn = turn.lock().await;
     session
         .set_permission_mode(&mode)
         .await
         .map_err(|e| CommandError::new("permission_mode", e))?;
-    // Only once the adapter accepted it: a resume starts the agent in the mode it was in. The
-    // session's mode as it is at the write, one write at a time, so two changes in flight cannot
-    // leave the earlier one on disk; and where it cannot be written, no resume is offered at all
-    // rather than one in a mode the agent has since left.
-    static MODE_WRITES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-    let store = state.store.clone();
-    let id = ThreadId::from_external(thread_id);
+    // Only once the adapter accepted it, and the mode that was asked for: the session's own by now
+    // may be one the agent moved itself to, which nobody chose, or for Codex the sandbox its next
+    // turn replaces. Where it cannot be written, no resume is offered at all rather than one in a
+    // mode the agent has since left.
     blocking(move || {
-        let _one = MODE_WRITES.lock();
-        let now = session.session_metadata().permission_mode.unwrap_or(mode);
-        if let Err(e) = store.set_thread_launch_mode(&id, &now) {
+        if let Err(e) = store.set_thread_launch_mode(&id, &mode) {
             let _ = store.set_thread_launch(&id, None);
             return Err(e.into());
         }
@@ -16858,7 +16931,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             resumed_as_launched(&thread, &HeldCodex("codex sandbox")).await,
-            Ok(())
+            Ok(None)
         );
         // A Thread that ran on the app-server is still not continued on `exec`.
         thread.launch.as_mut().unwrap().permission_mode = Some("workspace-write".into());
@@ -16884,6 +16957,9 @@ mod tests {
             &self,
             mode: &str,
         ) -> std::result::Result<(), agent_runtime::RuntimeError> {
+            if mode == "read-only" {
+                return Ok(());
+            }
             Err(agent_runtime::RuntimeError::Unsupported {
                 runtime: "codex".into(),
                 feature: format!("{mode}: a wider sandbox on this Thread"),
@@ -16918,6 +16994,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_codex_sandbox_a_person_chose_is_recorded_before_the_turn_that_puts_it_in_force() {
+        // Codex reports the sandbox in force until its next turn starts. Recording that one left
+        // a Thread put in `read-only` to be resumed in `workspace-write`.
+        let store = Arc::new(block_engine::Store::open_in_memory().unwrap());
+        let mut thread = launched_thread(
+            tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+            ThreadId::new(),
+            "/w".into(),
+            "t".into(),
+            None,
+        );
+        thread.launch = serde_json::from_value(serde_json::json!({ "profile_id": "codex" })).ok();
+        store.upsert_thread(&thread).unwrap();
+        set_thread_mode(
+            store.clone(),
+            Arc::new(HeldCodex("workspace-write")),
+            thread.id.clone(),
+            "read-only".into(),
+        )
+        .await
+        .unwrap();
+        let launch = store.get_thread(&thread.id).unwrap().unwrap().launch;
+        assert_eq!(
+            launch.unwrap().permission_mode.as_deref(),
+            Some("read-only")
+        );
+    }
+
+    #[tokio::test]
     async fn a_codex_thread_held_read_only_resumes_read_only_though_it_asked_for_workspace_write() {
         // Build review P2: launched under a Role with neither edit nor shell, the record keeps
         // the profile's `workspace-write`; restoring it on resume was refused by the hold and
@@ -16943,6 +17048,7 @@ mod tests {
                 model: None,
                 effort: None,
                 permission_mode: Some("workspace-write".into()),
+                reported_mode: None,
                 project: None,
                 repo: None,
                 commit: None,
@@ -16959,7 +17065,7 @@ mod tests {
         ] {
             assert_eq!(
                 resumed_as_launched(&thread, &HeldCodex("read-only")).await,
-                Ok(())
+                Ok(None)
             );
         }
         // A Thread that could write is still put back in the mode it ran in.
