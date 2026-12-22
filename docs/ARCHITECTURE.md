@@ -534,8 +534,8 @@ both at the host and in the controls.
 
 One process runs a Task's agent at a time, and the others are told so (#786). `work::hold_task`
 takes an `flock` on `<board file>.task-locks/<task id>`. A launch and a resume keep it for as long
-as the Thread is registered; a delete, a verdict and an archive that may remove a checkout take it
-while they run, and answer `agent_elsewhere` when another Tervin has it. The kernel ends the hold
+as the Thread is registered; a delete, a verdict, the end of a merged pull request, an arena's
+reservation and whatever may remove a checkout take it while they run, and answer `agent_elsewhere` when another Tervin has it. The kernel ends the hold
 with its process, so a crash blocks nobody and no pid is compared. Holds are counted within a
 process, which never refuses itself. An agent that outlives a killed Tervin is not seen by this.
 

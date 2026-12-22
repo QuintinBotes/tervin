@@ -1936,7 +1936,12 @@ pub async fn merge_pull_request(
 /// verdict lock.
 async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
-    let task = blocking(move || task_row(&board, &project, &of)).await?;
+    let (task, _held) = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let held = hold_task(&board, &task.id)?;
+        Ok((task, held))
+    })
+    .await?;
     arena::stop_losers(host, &task).await?;
     stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;
     crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
@@ -3270,7 +3275,7 @@ pub async fn decide_verdict(
     let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
     let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
-    let (task, override_line, cut) = blocking(move || {
+    let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -3293,7 +3298,7 @@ pub async fn decide_verdict(
         // Both ways of answering a Pr gate must ask before even a commit-only
         // Approve can be recorded. A general verdict note is never an override.
         if verdict != Verdict::Approve {
-            return Ok((task, None, None));
+            return Ok((task, None, None, None));
         }
         let root = Path::new(&task.project_root);
         let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
@@ -3309,10 +3314,13 @@ pub async fn decide_verdict(
             orbit::verified_this(&checkout, &orbit_dir, root, &task_id, cut)?;
         }
         let line = orbit::approval(&orbit_dir, root, &task_id, reason.as_ref(), None)?;
+        // Held before the reason is noted, so a verdict refused below leaves no note of one.
+        let mut held = None;
         if let Some(line) = &line {
+            held = Some(hold_task(&board, &task_id)?);
             orbit::note_override(&orbit_dir, root, &task_id, line)?;
         }
-        Ok((task, line, cut))
+        Ok((task, line, cut, held))
     })
     .await?;
     let mut note = note
@@ -3851,16 +3859,20 @@ pub fn retire_unowned_worktree(
 ) -> Result<crate::commands::WorktreeOutcome> {
     let tasks = board
         .tasks(&TaskFilter {
-            include_archived: false,
+            include_archived: true,
             ..Default::default()
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    if let Some(task) = tasks.iter().find(|task| {
+    let (archived, tasks): (Vec<_>, Vec<_>) = tasks
+        .into_iter()
+        .partition(|task| task.archived_at.is_some());
+    let owns = |task: &&Task| {
         // A launched process can outlive a refused launch-completion write.
         // Its Thread claim then owns the checkout before its path is stored.
         thread.is_some_and(|id| task.thread_id.as_ref() == Some(id))
             || task.worktree.as_deref().map(Path::new) == Some(worktree.path.as_path())
-    }) {
+    };
+    if let Some(task) = tasks.iter().find(owns) {
         return Ok(crate::commands::WorktreeOutcome::Kept {
             path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
             uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
@@ -3870,15 +3882,33 @@ pub fn retire_unowned_worktree(
     // Only while its Task is on the board: archiving retires a lane's checkout itself.
     let lane = board
         .arena_lane_of(thread, Some(&worktree.path))
-        .map_err(|e| CommandError::new("board_unreadable", e))?
-        .filter(|(id, _)| tasks.iter().any(|task| &task.id == id));
-    if let Some((_, letter)) = lane {
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some((_, letter)) = lane
+        .as_ref()
+        .filter(|(id, _)| tasks.iter().any(|task| &task.id == id))
+    {
         return Ok(crate::commands::WorktreeOutcome::Kept {
             path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
             uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
             reason: format!("It is arena lane {}. Its Task's verdict or archive decides when it can be removed.", letter.to_uppercase()),
         });
     }
+    // Another Tervin can have resumed an archived Task's Thread here before it was archived.
+    let owner = archived.iter().find(owns).map(|task| &task.id);
+    let _held = match owner.or(lane.as_ref().map(|(id, _)| id)) {
+        None => None,
+        Some(id) => match hold_task(board, id) {
+            Ok(held) => Some(held),
+            Err(e) => {
+                return Ok(crate::commands::WorktreeOutcome::Kept {
+                    path: worktree.path.display().to_string(),
+                    branch: worktree.branch.clone(),
+                    uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+                    reason: e.message,
+                })
+            }
+        },
+    };
     Ok(crate::commands::retire_worktree(git, worktree))
 }
 

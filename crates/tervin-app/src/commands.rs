@@ -7149,7 +7149,7 @@ pub(crate) async fn launch_thread(
         thread,
         started.placement,
         started.launched,
-        None,
+        started.task_hold,
         announce,
         false,
     )
@@ -7168,6 +7168,8 @@ pub struct StartedThread {
     pub role: Option<tervin_core::ThreadRole>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
+    /// The Task's of the session it continues, for the registration to keep.
+    pub task_hold: Option<crate::work::TaskHold>,
 }
 
 /// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
@@ -7310,7 +7312,8 @@ pub async fn start_thread_agent(
         thread_id,
         placement,
         launch,
-        role: continued.and_then(|c| c.thread.role),
+        role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,
     })
@@ -7321,6 +7324,7 @@ struct StoredSession {
     thread: tervin_core::thread::Thread,
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
+    task_hold: Option<crate::work::TaskHold>,
 }
 
 /// What a session named by `resume_id` was launched with, or `None` for one Tervin did not
@@ -7413,7 +7417,12 @@ fn stored_session(
         ));
     }
     let hold = stored_hold(work, &thread, &launch)?;
+    let task_hold = hold
+        .as_ref()
+        .map(|hold| crate::work::hold_task(work, &hold.task))
+        .transpose()?;
     Ok(Some(StoredSession {
+        task_hold,
         permission_mode: launch.permission_mode,
         thread,
         hold,

@@ -15,16 +15,20 @@ written until the last registered Thread of that Task is let go.
 - *Arena*: the lock is the Task's, so any one running lane holds it.
 - *No board schema step.*
 
-**Who takes it.** `attempt_launch` (kept in `LaunchAttempt`, then `ThreadRuntime`) and a resume of a
-Task's Thread, for as long as the Thread is registered. `delete_task`, `decide_verdict` and an
-archive that may remove a checkout take it for as long as they run, so an agent cannot start under
-them either. Whoever cannot take it answers `agent_elsewhere` and changes nothing.
+**Who takes it.** `attempt_launch` (kept in `LaunchAttempt`, then `ThreadRuntime`), a resume of a
+Task's Thread, and a new Thread that continues a Task's session, for as long as the Thread is
+registered. `delete_task`, `decide_verdict`, `finish_merged`, `arena::reserve` to the start of its
+last lane, an archive that may remove a checkout, and the removal of an archived Task's checkout by
+Stop Thread take it for as long as they run, so an agent cannot start under them either. Whoever
+cannot take it answers `agent_elsewhere`, and Stop Thread keeps the checkout and says why.
 
 **New refusals (IPC surface).** `task_delete`, `task_verdict`, `gate_answer`, `task_archive` (a
-cancelled Task or one with an arena), `task_launch`, `arena_launch`, `thread_resume`.
+cancelled Task or one with an arena), `task_launch`, `arena_launch`, `thread_resume`, and
+`thread_start` where it continues a Task's session. `pr_merge` and `pr_status` leave the Task in
+Review after GitHub merged it, and say so.
 
-**Not refused.** Recording an Approve on an open pull request, which stops and removes nothing, and
-archiving a Task whose checkout stays. Both behave as before.
+**Not refused.** Recording an Approve on an open pull request, which stops and removes nothing
+(unless it gives a reason over Orbit's verify, which is noted under the hold), and archiving a Task whose checkout stays. Both behave as before.
 
 **Limits.**
 - An owner whose agent finished its turn, or exited, still holds the Task until its Thread is
@@ -35,5 +39,6 @@ archiving a Task whose checkout stays. Both behave as before.
 - A file system without `flock` goes on without the check, as #463 decided for file writes.
 
 **Proof.** `tests/arena.rs` runs its own binary as the second process, which launches real ACP
-agents: owner alive, owner alive after its Thread stopped, owner killed with SIGKILL. The existing
+agents: owner alive, owner alive after its Thread stopped, owner killed with SIGKILL. The other
+paths meet the same lock held by a Python process (`tests/support/other_tervin.rs`). The existing
 tests are the owner-in-the-same-process case, now with real holds.

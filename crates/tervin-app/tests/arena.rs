@@ -241,7 +241,7 @@ impl Fixture {
             .iter()
             .map(|lane| (lane.preview.worktree.clone(), lane.letter.clone()))
             .collect();
-        let reserved = arena::reserve(&self.board, &self.git, prepared)?;
+        let (_held, reserved) = arena::reserve(&self.board, &self.git, prepared)?;
         arena::launch_lanes(
             &self.board,
             &self.serial,
@@ -1005,12 +1005,18 @@ async fn own_two_tasks(dir: PathBuf) {
     let prepared = f.prepare(&draft).unwrap();
     f.start(&prepared, false).unwrap();
     let raced = f.in_review().await;
+    // As a launch holds its Task before it writes the claim.
+    let claiming = f.task();
+    let _held = work::hold_task(&f.board, &claiming.id).unwrap();
     let say = |name: &str, what: &str| {
         let whole = f.dir.path().join("saying");
         std::fs::write(&whole, what).unwrap();
         std::fs::rename(whole, f.dir.path().join(name)).unwrap();
     };
-    say("owned", &format!("{} {}", single.id, raced.id));
+    say(
+        "owned",
+        &format!("{} {} {}", single.id, raced.id, claiming.id),
+    );
     let mut line = String::new();
     if tokio::task::block_in_place(|| std::io::stdin().read_line(&mut line)).unwrap() == 0 {
         return;
@@ -1069,9 +1075,9 @@ async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired
         }
     };
     let ids = said(&mut owner, "owned");
-    let (single, raced) = ids.split_once(' ').unwrap();
+    let ids: Vec<&str> = ids.split(' ').collect();
     let task = |id: &str| f.board.task(&TaskId::from_external(id)).unwrap();
-    let (single, raced) = (task(single).unwrap(), task(raced).unwrap());
+    let [single, raced, claiming] = [0, 1, 2].map(|at| task(ids[at]).unwrap());
     let records = f.dir.path().join("records");
     let delete =
         |t: &Task| work::delete_task(&f.board, &f.project(), &t.id, &HashSet::new(), &records);
@@ -1099,6 +1105,32 @@ async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired
             .unwrap(),
     );
     assert!(f.row(&single).archived_at.is_none());
+    // An archive that keeps the checkout goes through, and a Stop here still removes nothing.
+    f.move_to(&single, TaskStatus::Backlog);
+    work::archive_with_cleanup(f.host(), &single.id)
+        .await
+        .unwrap();
+    let checkout = ThreadWorktree {
+        path: single.worktree.clone().unwrap().into(),
+        cwd: single.worktree.clone().unwrap().into(),
+        repo: f.root(),
+        branch: single.branch.clone().unwrap(),
+    };
+    let retire = || {
+        work::retire_unowned_worktree(&f.board, &f.git, &checkout, single.thread_id.as_ref())
+            .unwrap()
+    };
+    match retire() {
+        WorktreeOutcome::Kept { reason, .. } => {
+            assert!(reason.contains("Another Tervin"), "{reason}")
+        }
+        other => panic!("{other:?}"),
+    }
+    // A Task has one arena, so a refused one must not have been spent.
+    let prepared = f.preview(&f.draft(&claiming, 2)).unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    elsewhere(f.launch(prepared, &[]).await.unwrap_err());
+    assert!(f.board.arena(&claiming.id).unwrap().is_none());
     assert!(Path::new(single.worktree.as_ref().unwrap()).exists());
     assert!(f.board.verdicts(&raced.id).unwrap().is_empty());
     assert!(f.arena(&raced).lanes.iter().all(there));
@@ -1114,9 +1146,11 @@ async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired
         .write_all(b"stop\n")
         .unwrap();
     said(&mut owner, "stopped");
-    work::archive_with_cleanup(f.host(), &single.id)
-        .await
-        .unwrap();
+    let removed = retire();
+    assert!(
+        matches!(removed, WorktreeOutcome::Removed { .. }),
+        "{removed:?}"
+    );
     assert!(!Path::new(single.worktree.as_ref().unwrap()).exists());
     delete(&single).unwrap();
     elsewhere(delete(&raced).unwrap_err());
