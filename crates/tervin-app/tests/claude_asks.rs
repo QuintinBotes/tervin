@@ -374,13 +374,19 @@ fn a_session_whose_agent_stopped_reading_still_shuts_down() {
         // Longer than a pipe holds and short enough for the environment, so the answer that carries it back cannot be written whole.
         let mut ask = recorded();
         ask["request"]["input"]["description"] = json!("x".repeat(200_000));
-        let launched = f.launch(ask, "FAKE_DEAF").await;
+        let mut launched = f.launch(ask, "FAKE_DEAF").await;
         let first = f.held().await;
         f.answer(&first, ONCE);
         f.told().await;
         let second = f.held().await;
         f.answer(&second, ONCE);
-        until("the answer was taken", || f.state.holds.blocked() == 0).await;
+        // Said with stdin in hand and before the write, so from here the write holds it.
+        let mut approved = 0;
+        until("the second answer being written", || {
+            approved += verdicts(&mut launched).len();
+            approved == 2
+        })
+        .await;
         tokio::time::timeout(
             Duration::from_secs(20),
             launched.session.shutdown_and_wait(),
