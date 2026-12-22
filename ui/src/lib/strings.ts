@@ -745,6 +745,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "What the audit log says of this refusal. The seal does not cover it.",
   "ledger.row.does":
     "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
@@ -1996,6 +1998,8 @@ export const STRINGS = {
 
   "triggers.consent.given": "This project's .tervin/ is approved.",
   "triggers.consent.none": "This project's .tervin/ has not been approved.",
+  "triggers.consent.otherFiles":
+    "This project's .tervin/ is approved, and these triggers were read from other files than the approved ones.",
   "triggers.consent.stale":
     "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.",
   "triggers.notOffered.highlight":
@@ -2660,7 +2664,7 @@ export const STRINGS = {
   "settings.ctlMode.spawned.why":
     "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
-    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included.",
+    "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included. Only a sidecar and the programs it starts can act under its name.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":
@@ -3190,6 +3194,7 @@ export const STRINGS = {
   "mergeQueue.behind.more": "Queued behind {key}. Both touch {path} and {n} more.",
   "mergeQueue.stopped.override":
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
   "mergeQueue.approved":
     "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
@@ -3982,6 +3987,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // covering what it was given for.
   "triggers.notOffered.highlight",
   "triggers.consent.stale",
+  "triggers.consent.otherFiles",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.

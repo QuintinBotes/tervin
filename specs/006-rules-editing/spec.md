@@ -170,10 +170,10 @@ file's deny rule refuses it; rewriting the file takes the rule out of force and 
 
 ### Edge Cases
 
-- An allow rule never decides a line the classifier rates `Critical`
+- An allow rule never decides a line the classifier rates `High` or `Critical`
   (`crates/tervin-core/src/risk.rs:16,41-43`; `classify.rs:545,567`): the prompt stands and
-  names the rule it did not honour. `allow_rules_suppress_prompts_for_known_safe_actions`
-  (`policy.rs:981`) still passes, `rm -rf build` not being `Critical`. `High` is Decision 2.
+  names the rule it did not honour (`an_allow_rule_never_decides_a_line_the_classifier_asks_about`).
+  `High` was Decision 2, answered on 2026-12-22.
 - A built-in rule can be disabled (`set_rule_enabled`, `policy.rs:476`), not removed; the
   classifier it duplicates stays (`default_rules_cover_the_always_confirm_list`, `policy.rs:1312`).
 - A stored set that does not parse is reported in `read_triggers`'s words (`state.rs:1937-1952`);
@@ -205,7 +205,7 @@ file's deny rule refuses it; rewriting the file takes the rule out of force and 
   RiskAssessment, sentence: Option<String>, expansion }`. The engine gains
   `RulesEngine::preview(action, kind, ctx, extra: Option<&PolicyRule>)`, `evaluate` without the
   pending insert; `evaluate` is written over it so the two cannot drift.
-- **FR-006**: In `evaluate` and `preview`, an allow rule covering a line rated `Critical` does
+- **FR-006**: In `evaluate` and `preview`, an allow rule covering a line rated `High` or `Critical` does
   not decide it; the request's reason names the rule as overridden. A project's allow is not named
   there: naming it would mean asking its vouch, which reads the database (#654).
 - **FR-007**: `Member::Policy` at `.tervin/policy.yaml`, parsed with `serde_norway` under the
@@ -263,8 +263,8 @@ None.
    "to the T"; the earlier draft chose `.tervin/policy.toml` to match `triggers.toml` and spec
    002's `routing.toml`. Say so if one TOML dialect for every `.tervin/` rule file matters more
    than the design's file name.
-2. Whether a user allow rule may suppress the prompt on a `High` line (today it may,
-   `policy.rs:519-531`; this spec stops it only at `Critical`).
+2. Whether a user allow rule may suppress the prompt on a `High` line. Answered by the owner on
+   2026-12-22: no, it always asks.
 3. Whether a built-in rule may be removed, or only disabled as written here.
 4. The editor rows and the try-a-command field are a design gap: please draw them in Claude
    Design under the Policy panel, below the designed row.

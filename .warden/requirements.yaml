@@ -327,6 +327,83 @@
     - "ui/src/app.attention.dom.test.tsx::a program reporting it is blocked the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence"
 
 # ---------------------------------------------------------------------------------------
+# The nine stories of spec 037, the boundary hardening. One requirement per story, and each
+# links to the tests that would fail first if the promise were withdrawn, not to every test
+# the story has: `specs/037-boundary-hardening/tasks.md` names those task by task.
+# ---------------------------------------------------------------------------------------
+
+- id: REQ-HARDEN-us1-wrapped-command
+  title: >-
+    A command wearing a wrapper is rated at least as high as the command inside it
+  type: story
+  tests:
+    - "rules_engine::classify::tests::every_wrapped_form_in_the_specification_rates_at_least_as_high_as_its_bare_form"
+
+- id: REQ-HARDEN-us2-save-stays-inside
+  title: >-
+    A repository cannot aim a save at a file outside it with a link it committed
+  type: story
+  tests:
+    - "open_file_watch::a_committed_symlink_at_the_temp_name_does_not_redirect_a_save"
+
+- id: REQ-HARDEN-us3-no-return
+  title: >-
+    Filling a pane never presses Return, and a step hiding one is refused before anything
+    is written
+  type: story
+  tests:
+    - "ui/src/components/pane-oneline.dom.test.tsx::a picker fills the pane and sends no Return inserting_a_two_line_block_command_writes_nothing_and_says_why"
+    - "ui/src/lib/steprunner.test.ts::running a sequence of steps in a pane a_step_hiding_a_carriage_return_is_refused_before_anything_is_written"
+
+- id: REQ-HARDEN-us4-unanswered-is-refused
+  title: >-
+    A write or a command nobody answered is refused, and nothing is made or started
+  type: story
+  tests:
+    - "acp_session::an_unanswered_write_is_refused_and_the_file_is_never_made"
+    - "acp_session::an_unanswered_command_is_never_started"
+
+- id: REQ-HARDEN-us5-approval-covers-what-was-seen
+  title: >-
+    An approval covers the text that was looked at: an edited one lends it nothing
+  type: story
+  tests:
+    - "approval_decision_path::approval_decision_path::an_edit_denies_the_original_on_record_and_lends_the_edited_text_nothing"
+
+- id: REQ-HARDEN-us6-off-is-off
+  title: >-
+    A launch preview reaches no network, and a running MCP server answers nothing once its
+    switch is off
+  type: story
+  tests:
+    - "task_launch::a_launch_preview_runs_no_fetch"
+    - "tervin_app::mcp_server::tests::a_call_made_after_the_switch_goes_off_is_refused_and_says_the_server_is_off"
+
+- id: REQ-HARDEN-us7-one-pane-cannot-stop-another
+  title: >-
+    A pane whose program has stopped reading does not hold up input to any other pane
+  type: story
+  tests:
+    - "daemon_server::a_pane_whose_program_is_not_reading_does_not_stop_input_to_another"
+
+- id: REQ-HARDEN-us8-no-forged-signal
+  title: >-
+    A directory's name cannot forge a shell signal, so no name writes a Block's status
+  type: story
+  tests:
+    - "real_shells::a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal"
+
+- id: REQ-HARDEN-us9-stores-keep-their-shape
+  title: >-
+    A private file is replaced whole, a newer store is refused and left as it is, and a
+    long Thread is read back from its newest end
+  type: story
+  tests:
+    - "tervin_core::paths::tests::a_private_file_is_replaced_whole_and_never_emptied_in_place"
+    - "block_engine::store::migration_tests::a_newer_stamp_committed_while_a_workspace_opener_waits_is_refused_and_left_as_it_is"
+    - "block_engine::store::history_tests::a_long_thread_s_newest_page_is_its_newest_rows_in_insertion_order"
+
+# ---------------------------------------------------------------------------------------
 # What the desktop suite holds, which is the only claim here evidenced against the
 # assembled application rather than against a module of it.
 #

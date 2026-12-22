@@ -608,6 +608,41 @@ impl Store {
                 value TEXT NOT NULL
             );
 
+            -- How many times the answer about each project's `.tervin/` has been written or
+            -- taken back (#493). Beside the answer rather than in it, because a withdrawal
+            -- deletes the answer, and never lowered or deleted, so no two answers share one.
+            CREATE TABLE IF NOT EXISTS consent_revisions (
+                key      TEXT PRIMARY KEY,
+                revision INTEGER NOT NULL
+            );
+            -- Moved by the database, as `runs_head` is, so a Tervin that knows nothing of it
+            -- moves it too. Two plain statements rather than an upsert: inside a trigger, the
+            -- `OR REPLACE` of the statement that fired it overrides an inner `OR` clause.
+            CREATE TRIGGER IF NOT EXISTS consent_moves_on_insert
+                AFTER INSERT ON kv WHEN NEW.key GLOB 'workspace_dir.consent*'
+            BEGIN
+                INSERT INTO consent_revisions (key, revision)
+                SELECT NEW.key, 0
+                 WHERE NOT EXISTS (SELECT 1 FROM consent_revisions WHERE key = NEW.key);
+                UPDATE consent_revisions SET revision = revision + 1 WHERE key = NEW.key;
+            END;
+            CREATE TRIGGER IF NOT EXISTS consent_moves_on_update
+                AFTER UPDATE ON kv WHEN NEW.key GLOB 'workspace_dir.consent*'
+            BEGIN
+                INSERT INTO consent_revisions (key, revision)
+                SELECT NEW.key, 0
+                 WHERE NOT EXISTS (SELECT 1 FROM consent_revisions WHERE key = NEW.key);
+                UPDATE consent_revisions SET revision = revision + 1 WHERE key = NEW.key;
+            END;
+            CREATE TRIGGER IF NOT EXISTS consent_moves_on_delete
+                AFTER DELETE ON kv WHEN OLD.key GLOB 'workspace_dir.consent*'
+            BEGIN
+                INSERT INTO consent_revisions (key, revision)
+                SELECT OLD.key, 0
+                 WHERE NOT EXISTS (SELECT 1 FROM consent_revisions WHERE key = OLD.key);
+                UPDATE consent_revisions SET revision = revision + 1 WHERE key = OLD.key;
+            END;
+
             -- The ledger: one row per thing that ran, sealed into a chain.
             --
             -- A table rather than more columns on `blocks`, and the reason is not
@@ -2062,6 +2097,24 @@ impl Store {
         Ok(out)
     }
 
+    /// What a Thread's agent said last: not its reasoning, and not a subagent's words.
+    pub fn newest_report(&self, thread: &ThreadId) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT json_extract(payload, '$.text') FROM events
+                  WHERE thread_id = ?1 AND kind = 'agent.message' AND json_valid(payload)
+                    AND COALESCE(json_extract(payload, '$.is_reasoning'), 0) = 0
+                    AND json_extract(payload, '$.parent_tool_use_id') IS NULL
+                  ORDER BY rowid DESC LIMIT 1",
+                params![thread.as_str()],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .filter(|text| !text.trim().is_empty()))
+    }
+
     /// A Thread's newest event of any of `kinds`; `None` where it has none, or cannot be read.
     pub fn newest_thread_event(
         &self,
@@ -2932,6 +2985,24 @@ impl Store {
         Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
+    /// Who refused, and why, for each of these audit rows that is a denial and says both.
+    pub fn denials(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, authority, detail FROM audit
+              WHERE id IN (SELECT value FROM json_each(?1))
+                AND decision = 'denied' AND typeof(authority) = 'text' AND typeof(detail) = 'text'",
+        )?;
+        let rows = stmt.query_map(params![serde_json::json!(ids).to_string()], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     /// Recent audit records, newest first.
     ///
     /// By the order they were written and not by `ts`, which is a clock somebody can set
@@ -3404,6 +3475,50 @@ impl Store {
         })
         .optional()
         .map_err(StoreError::from)
+    }
+
+    /// The answer about a project's `.tervin/` stored under `key`, and its revision, for
+    /// [`Self::consent_grant`]. `None` for no answer, or one that is not text.
+    ///
+    /// One statement, so the two are of one moment (#493).
+    pub fn consent_read(&self, key: &str) -> Result<(Option<String>, i64)> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT (SELECT value FROM kv WHERE key = ?1 AND typeof(value) = 'text'),
+                    COALESCE((SELECT revision FROM consent_revisions WHERE key = ?1), 0)",
+            params![key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    /// Store an answer under `key` only if none was given or taken back since `revision`, and
+    /// say whether it was.
+    ///
+    /// One statement, so no other connection can answer in between.
+    pub fn consent_grant(&self, key: &str, revision: i64, value: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let set = conn.execute(
+            "INSERT OR REPLACE INTO kv (key, value) SELECT ?1, ?2
+             WHERE COALESCE((SELECT revision FROM consent_revisions WHERE key = ?1), 0) = ?3",
+            params![key, value, revision],
+        )?;
+        Ok(set == 1)
+    }
+
+    /// Take back the answer under `key`, whatever its revision, and move the revision.
+    ///
+    /// Written before it is deleted, so that it moves where nothing was stored as well: a
+    /// grant from a listing read before this is older than it all the same.
+    pub fn consent_withdraw(&self, key: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, '')",
+            params![key],
+        )?;
+        tx.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Write settings and the audit row each one is recorded by, all of them or none (spec 006).
@@ -9573,5 +9688,33 @@ mod annotation_tests {
             .add_annotation(&id, 1, 2, "written after the upgrade")
             .unwrap();
         assert_eq!(store.annotations_for(&id).unwrap().len(), 1);
+    }
+
+    /// A file from before the table opens with its answer standing, and an older Tervin's grant,
+    /// which is a plain update of the row, moves the revision (#493).
+    #[test]
+    fn an_answer_from_before_the_revision_stands_and_a_plain_update_moves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let key = "workspace_dir.consent:/p";
+        let store = Store::open(&path).unwrap();
+        store.kv_set(key, "old answer").unwrap();
+        drop(store);
+        let old = rusqlite::Connection::open(&path).unwrap();
+        old.execute_batch(
+            "DROP TRIGGER consent_moves_on_insert; DROP TRIGGER consent_moves_on_update;
+             DROP TRIGGER consent_moves_on_delete; DROP TABLE consent_revisions;",
+        )
+        .unwrap();
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.consent_read(key).unwrap(),
+            (Some("old answer".to_string()), 0)
+        );
+        old.execute("UPDATE kv SET value = 'older grant' WHERE key = ?1", [key])
+            .unwrap();
+        assert_eq!(store.consent_read(key).unwrap().1, 1);
+        assert!(!store.consent_grant(key, 0, "late grant").unwrap());
     }
 }

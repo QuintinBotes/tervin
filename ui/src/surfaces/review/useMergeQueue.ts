@@ -55,6 +55,7 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
       title: `${row.key}: ${row.title}`,
       state: row.state,
       sub: sub(row, at),
+      breaker: row.breaker && t("mergeQueue.breaker", { words: row.breaker }),
       checks: row.checks.map((check) => ({
         key: check.position,
         failed: check.result !== "pass",

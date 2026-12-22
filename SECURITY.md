@@ -828,6 +828,12 @@ by everything that would act on it, and worded differently to you, who are owed 
 covers file contents rather than parsed documents, because a notebook's fenced commands and a
 layout's panes are not parsed at that stage and would otherwise be free to change under an answer.
 
+**An older grant never stands over a newer withdrawal.** Each answer about a `.tervin/`, given or
+taken back, moves a revision the database keeps beside it, and Enable names the revision of the
+listing you pressed it under. Where that is no longer the current one, nothing is enabled and the
+listing is read again. Withdrawing names none, and is never refused for being late. A Tervin older than
+this, open on the same database, still presses Enable by the rules it was built with.
+
 **The bounds exist because the input is somebody else's**, and each reports rather than skips: 512
 members, 256 KiB per member taken from the directory entry so an enormous file is *named* as
 over-cap without being read, and four levels of nesting. Hitting one sets `truncated` instead of
@@ -874,7 +880,8 @@ bytes, so an edit takes the allows out of force at once. A read that finds other
 the approval, also audited, so an agent that edits an approved file loses the allows rather than
 adding one. An allow also never decides for a pane on another host, inside another repository
 checked out within the project (a directory with its own `.git`), or for a line Tervin rates
-critical, which asks whatever rule allows it. What the file cannot do: remove or switch off a rule of yours or a
+high or critical, which asks whatever rule allows it (a check you switched off in Settings does not
+ask; a control-socket verb is decided by its own `match: control` rule). What the file cannot do: remove or switch off a rule of yours or a
 built-in one, answer a request, or speak outside its project. Every rule it adds is scoped to the
 project's canonical root and decides only an action whose directory is inside it, or inside a
 Thread worktree cut from it wherever that is checked out; an action whose
@@ -920,15 +927,15 @@ the program may use the network and that Tervin does not watch it.
 random bytes in `TERVIN_SIDECAR_TOKEN`, held in memory only and dead when the process exits. A
 request carrying a live one acts as `sidecar “<name>”` with the name from `sidecars.toml`; a dead
 one is refused whole rather than downgraded. The nonce sits in the sidecar's environment, which
-any program running as you can read (`KERN_PROCARGS2`), so under the default access mode it is
-honoured only from the sidecar's own process or one descended from it: the walk the mode makes for
-a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
+any program running as you can read (`KERN_PROCARGS2`), so under either access mode it is
+honoured only from the sidecar's own process or one descended from it: the walk the default mode
+makes for a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
 that launch, matched by id and the start time read at the spawn, refusing at a process being
 debugged, and reading the caller again after the walk. A live nonce from anywhere else is refused,
 and the refusal is recorded as an audit pair under the sidecar's name, since the nonce was taken
 from it or handed on by it. An admitted request's `requested` row records "started by Tervin as
-sidecar <name>" and that its caller descends from it. Under *Any program running as you* the nonce
-attributes on possession, as that mode answers any such program anyway. Conceded: a program the
+sidecar <name>" and that its caller descends from it. *Any program running as you* answers such a
+program as itself, when it sends no nonce, and never as the sidecar. Conceded: a program the
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
@@ -1039,7 +1046,12 @@ and says which trigger and why.
 top of the Rules decision. That consent is read when a match is *dispatched* rather than when the
 file was loaded, which is what makes a `git pull` rewriting `triggers.toml` turn its command off
 without a restart. A withheld match is emptied rather than flagged: it reaches the interface with
-no command line and no prompt, only a count of what was held back and the reason.
+no command line and no prompt, only a count of what was held back and the reason. The consent has to
+cover the files the matching set was read from as well as the ones on disk, so a trigger loaded from a
+version nobody approved runs nothing; approved in another window, the new files are loaded here within
+a few seconds. While a match of a trigger you once approved is withheld for either reason, no other trigger runs a
+command in that pane in its place until the command it matched in finishes; one from changed files
+you never approved holds nothing.
 
 **A match waits, so whether it may run is asked once more as it does.** The host numbers what
 matched, and the write or the launch that carries it out hands the number back. It is refused, and
@@ -1169,6 +1181,14 @@ also whatever the classifier's git reader finds doing the same thing; an allow r
 this way. `the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one` and
 `the_force_push_rule_holds_back_every_spelling_git_reads_as_one` are the claims, and
 `no_git_rule_matches_less_than_its_regex` is the guard on what must not move.
+
+**A wrapped command is rated as what it runs, or it asks.** A subshell, a group, `!`, process
+substitution, an upper-case program name, git's own global options and an interpreter's inline program
+are read for the command inside
+(`every_wrapped_form_in_the_specification_rates_at_least_as_high_as_its_bare_form`), and shell grammar
+Tervin does not expand is rated High rather than guessed at. **Tervin does not parse another
+language.** A program that perl, PHP or awk builds in a variable before running it is High and not
+Critical, since what it will run is not on the line.
 
 ## Why unsigned was a decision, and what changed
 

@@ -8,7 +8,7 @@ import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import {
   gateWasEnforceable, ledgerRecent, ledgerVerify, OUTCOME_LABEL,
-  type LedgerActor, type LedgerVerification, type SealedRun,
+  type LedgerActor, type LedgerRow, type LedgerVerification, type SealedRun,
 } from "../../lib/api";
 
 // The host defaults to 200; naming the limit lets a full page say how far it reaches.
@@ -128,6 +128,19 @@ function happened(run: SealedRun): { word: string; tone: string } {
   }
 }
 
+// The detail of circuit-breaker's own refusal starts with its name already.
+function refusal(run: LedgerRow): { text: string; why: string } | null {
+  if (!run.refusal) return null;
+  const { by, detail } = run.refusal;
+  return {
+    text: t("ledger.row.refusal", {
+      by: by === "tervin" ? "Tervin" : by,
+      detail: detail.startsWith(`${by}: `) ? detail.slice(by.length + 2) : detail,
+    }),
+    why: t("ledger.row.refusal.why"),
+  };
+}
+
 // Older rows need a date; every valid stamp remains available in full.
 function when(at: string, now: Date): { short: string; full: string } {
   const parsed = new Date(at);
@@ -200,7 +213,7 @@ export function useLedger() {
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const setSurface = useWorkspace((s) => s.setSurface);
   const revealThread = useWorkspace((s) => s.revealThread);
-  const [runs, setRuns] = useState<SealedRun[] | null>(null);
+  const [runs, setRuns] = useState<LedgerRow[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [checked, setChecked] = useState<LedgerVerification | null>(null);
   const [checking, setChecking] = useState(false);
@@ -333,7 +346,7 @@ export function useLedger() {
       const typeable = run.intent.trim() !== "" && paneTextRefusal(run.intent) === null;
       return {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
-        intent: run.intent,
+        intent: run.intent, refusal: refusal(run),
         seal: { short: run.hash.slice(0, 7), why: t("ledger.row.seal", { seq: run.seq, hash: run.hash }) },
         intentWhy: `${run.intent}\nin ${run.cwd}${run.worktree ? ", its own copy of the repo" : ""}`,
         onSelect: typeable ? () => fill(run) : undefined,

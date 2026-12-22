@@ -274,8 +274,11 @@ function repoOf(cwd: string | null | undefined): string | null {
 /** The newest thing the agent said, where its events carry one. */
 export function lastMessage(thread: ThreadView): string | null {
   for (let i = thread.events.length - 1; i >= 0; i--) {
-    const payload = thread.events[i]?.payload as { type: string; text?: unknown; is_reasoning?: unknown };
-    if (payload.type !== "agent.message" || payload.is_reasoning === true) continue;
+    const payload = thread.events[i]?.payload as {
+      type: string; text?: unknown; is_reasoning?: unknown; parent_tool_use_id?: unknown;
+    };
+    // A subagent's words are not what this agent said.
+    if (payload.type !== "agent.message" || payload.is_reasoning === true || payload.parent_tool_use_id) continue;
     return typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim() : null;
   }
   return null;

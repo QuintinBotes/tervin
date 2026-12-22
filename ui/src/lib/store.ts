@@ -7958,13 +7958,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const listed = get().workspaceDir;
     if (!listed) return;
     try {
-      // The project the listing was about, which the host answers for (#492), and the answer
-      // it was read beside (#493).
+      // The project the listing was about, which the host answers for (#492), and the
+      // revision of the answer it was read beside (#493).
       await api.workspaceDirConsent(
         granted,
         listed.digest,
         listed.consent_key,
-        listed.answer_seen,
+        listed.revision,
       );
     } catch (e) {
       // The host refuses to enable a directory that changed while it was being read.

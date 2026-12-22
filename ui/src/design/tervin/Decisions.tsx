@@ -190,6 +190,11 @@ function DecisionRow({ row, stop }: { row: Row; stop: Ledger["stopRowAction"] })
           <span className="block max-w-[48ch] overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={row.intentWhy}>
             {row.intent}
           </span>
+          {row.refusal && (
+            <span data-slot="refusal" title={row.refusal.why} className="block max-w-[64ch] text-xs [overflow-wrap:anywhere] text-muted-foreground">
+              {row.refusal.text}
+            </span>
+          )}
           <span data-slot="seal" title={row.seal.why} className="font-mono text-xs text-muted-foreground">{row.seal.short}</span>
         </span>
       </td>
