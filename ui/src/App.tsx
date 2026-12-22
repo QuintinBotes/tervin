@@ -3084,7 +3084,12 @@ function RecordingNote() {
 
   const note = altScreen
     ? running
-      ? `${running} owns the grid: not recording`
+      ? (
+          <>
+            {/* In its own case: a command in capitals is a different command. */}
+            <span className="tracking-normal normal-case">{running}</span> owns the grid: not recording
+          </>
+        )
       : "a program owns the grid: not recording"
     : noBlocks
       ? "not forming runs"
