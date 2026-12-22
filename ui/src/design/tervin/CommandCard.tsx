@@ -137,6 +137,9 @@ function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: nu
 
 const seconds = (ms: number) => formatDuration(ms).replace(/^([\d.]+)([a-z]+)$/, "$1 $2");
 
+/** A checkpoint as the design writes one: `cp_` and seven characters of its id. */
+export const checkpointName = (sha: string) => `cp_${sha.slice(0, 7)}`;
+
 /** The accessible name: the command, how it ended in words, and how long it took. */
 export function cardName(command: string, status: BlockStatus | null, exitCode: number | null, durationMs: number | null): string {
   const ended =
@@ -190,6 +193,8 @@ export interface CommandCardProps {
   nested?: ReactNode;
   /** Copy the whole stored output. Absent where there is no record to read it from. */
   onCopy?: () => void;
+  /** The checkpoint taken after the command (spec 017), and Review opened on it. Absent where there is none. */
+  checkpoint?: { sha: string; onOpen: () => void };
   /** Position in the feed, for `aria-posinset`; a nested card has none. */
   posinset?: number;
   setsize?: number;
@@ -216,6 +221,7 @@ export function CommandCard({
   notes = [],
   nested,
   onCopy,
+  checkpoint,
   posinset,
   setsize,
   inner = false,
@@ -346,6 +352,17 @@ export function CommandCard({
           </>
         )}
         {ranBy !== null && <span className="text-xs text-terminal-muted">{t("card.agent.ran", { agent: ranBy })}</span>}
+        {checkpoint && (
+          <button
+            type="button"
+            data-testid="card-checkpoint"
+            onClick={checkpoint.onOpen}
+            title={t("card.checkpoint.title", { sha: checkpointName(checkpoint.sha) })}
+            className="rounded border border-terminal-border px-1.5 text-xs text-terminal-muted hover:underline focus-visible:underline"
+          >
+            {checkpointName(checkpoint.sha)}
+          </button>
+        )}
         {onCopy && (
           <button
             type="button"

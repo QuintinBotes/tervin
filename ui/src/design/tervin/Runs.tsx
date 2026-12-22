@@ -122,6 +122,7 @@ export function RunsView({
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
                   <RunTrace trace={runs.trace} />
+                  {runs.checkpoints && <Checkpoints checkpoints={runs.checkpoints} />}
                   {runs.trace.run.thread_id !== null && (
                     <Replay thread={runs.trace.run.thread_id} onReplay={runs.replay} />
                   )}
@@ -149,6 +150,36 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
       <summary className="cursor-default text-muted-foreground">{summary}</summary>
       <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
     </details>
+  );
+}
+
+/** The design's Checkpoints panel (D:1338-1342, spec 017 US2): one row per command that has one. */
+function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoints"]> }) {
+  return (
+    <section
+      data-testid="run-checkpoints"
+      aria-label="Checkpoints"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-sm font-semibold">{checkpoints.title}</h2>
+        {checkpoints.open && <Button variant="outline" onClick={checkpoints.open}>Open in Review</Button>}
+      </div>
+      {checkpoints.problem && <p role="alert" className="m-0 text-xs">{checkpoints.problem}</p>}
+      {checkpoints.sentence && <p className={MUTED}>{checkpoints.sentence}</p>}
+      {checkpoints.rows.length > 0 && (
+        <ol className="m-0 flex list-none flex-col gap-2 pl-0">
+          {checkpoints.rows.map((row) => (
+            <li key={row.id} data-testid="run-checkpoint" className="flex flex-wrap items-baseline gap-x-2.5 text-xs">
+              {row.tag && <span className="rounded border px-1.5 font-mono">{row.tag}</span>}
+              <span className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={row.command}>after {row.command}</span>
+              {row.at && <span className="text-muted-foreground tabular-nums">{row.at}</span>}
+              {row.sub && <span className="w-full text-muted-foreground">{row.sub}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 

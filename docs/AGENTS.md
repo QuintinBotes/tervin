@@ -872,6 +872,13 @@ the audit row says the request went unanswered and the request stays in the pend
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
 
+**An agent's request cannot be edited.** No runtime can be handed a different command, so the sheet
+draws the line read-only and the host refuses an edit, whichever route asked: the request stays
+waiting for an answer it does take. A line a workflow, a notebook or a trigger is about to run can
+be. Editing it **denies the original**, which is in the audit log as denied before the edited line is
+put to Tervin Rules as a line of its own: nothing you allowed about the first one answers for it. If
+that denial cannot be written, the edited line goes nowhere and Tervin says why.
+
 ### What "for this workspace" covers
 
 An approval **for this workspace** is a standing grant for one exact command line, from one
@@ -946,9 +953,11 @@ for everything put to Tervin Rules; anything else found on the same line is stil
 `sudo rm -rf build` still asks for the `rm`. Two ship switched off, installing packages and network
 requests, and ask once you switch them on. The force push switch covers every `git push`, because a
 push does not always say what it overwrites. `rm` of `/`, of your home folder or of the whole
-project, written as such, always asks. What one of these asks about beyond the pattern its row shows,
-such as a plain `git push` or any delete, is not asked about again once you have approved that same
-command for a task or a workspace.
+project, written as such, always asks. The rules for a force push, a hard reset and a git clean match
+their pattern and also every spelling Tervin reads as the same git command, such as
+`git -C dir reset --hard`, and each asks every time. What a built-in rule asks about beyond what its
+row says, such as a plain `git push` or any delete, is not asked about again once you have approved
+that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
 and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It

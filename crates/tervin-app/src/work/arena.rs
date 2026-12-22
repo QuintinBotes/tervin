@@ -9,9 +9,9 @@
 //! worktrees directory, and what a later call removes is read back from the lane's own row.
 
 use super::{
-    fetch_and_check_base, launch_prepared, launch_prompt, newest_test_block, prepare_launch,
-    project_key, remove_thread_worktree, stop_confirmed, task_row, verdict_host, GateReview,
-    LaunchDraft, LaunchPreview, PreparedLaunch, VerdictHost,
+    fetch_and_check_base, hold_task, launch_prepared, launch_prompt, newest_test_block,
+    prepare_launch, project_key, remove_thread_worktree, stop_confirmed, task_row, verdict_host,
+    GateReview, LaunchDraft, LaunchPreview, PreparedLaunch, TaskHold, VerdictHost,
 };
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
@@ -252,17 +252,20 @@ impl PreparedLaunch {
     }
 }
 
-/// Fetch once, check the base every lane was shown, and claim all of them in one write.
+/// Fetch once, check the base every lane was shown, and claim all of them in one write. The hold
+/// is the caller's to keep until every lane has started: a Task has one arena, so one whose lanes
+/// another Tervin then refused would have spent it (#786).
 pub fn reserve(
     board: &Board,
     git: &git_service::GitService,
     prepared: PreparedArena,
-) -> Result<Vec<PreparedLaunch>> {
+) -> Result<(TaskHold, Vec<PreparedLaunch>)> {
     if let Some(why) = prepared.view.launch_unmet {
         return Err(CommandError::new("launch_unmet", why));
     }
     let first = &prepared.lanes[0];
     fetch_and_check_base(git, first)?;
+    let held = hold_task(board, &first.task.id)?;
     let now = tervin_core::now();
     let rows: Vec<ArenaLane> = prepared
         .lanes
@@ -301,7 +304,7 @@ pub fn reserve(
             ),
             other => other.into(),
         })?;
-    Ok(prepared.lanes)
+    Ok((held, prepared.lanes))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -730,7 +733,7 @@ pub async fn arena_launch(
     let state = state.inner().clone();
     let prepared = state.arenas.take(&draft, &state.project_root())?;
     let host = state.clone();
-    let lanes = blocking(move || reserve(&host.work, &host.git, prepared)).await?;
+    let (_held, lanes) = blocking(move || reserve(&host.work, &host.git, prepared)).await?;
     launch_lanes(
         &state.work,
         &state.verdicts,

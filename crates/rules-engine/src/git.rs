@@ -137,13 +137,18 @@ const FORCE_PUSH_WITH_LEASE: Rule = Rule {
     reason: "Force-pushes with a lease, rewriting remote history.",
     side_effect: "Refuses if the remote moved, but still replaces published commits.",
 };
-/// Whether git, as the classifier reads `command`, force-pushes: the built-in Force push
-/// rule's question, answered by the reader rather than by a second account of git's argv (#152).
-pub(crate) fn forces_a_push(command: &str) -> bool {
+/// Whether git, as the classifier reads `command`, does what the built-in rule `id` asks about:
+/// the rule's own question, answered by the reader rather than by a second account of git's argv
+/// (#152; spec 037 US1.2). False for a rule that is not about one of these git forms.
+pub(crate) fn does_what_a_rule_asks_about(id: &str, command: &str) -> bool {
+    let forms: &[&Rule] = match id {
+        "built_in.force_push" => &[&FORCE_PUSH, &FORCE_PUSH_WITH_LEASE],
+        "built_in.hard_reset" => &[&RESET_HARD],
+        "built_in.git_clean" => &[&CLEAN],
+        _ => return false,
+    };
     let reasons = crate::classify::every_reason(command);
-    [FORCE_PUSH.reason, FORCE_PUSH_WITH_LEASE.reason]
-        .iter()
-        .any(|forced| reasons.contains(*forced))
+    forms.iter().any(|form| reasons.contains(form.reason))
 }
 const PUSH_DELETE: Rule = Rule {
     id: "git.push_delete",

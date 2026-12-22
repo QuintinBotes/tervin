@@ -70,6 +70,7 @@ import {
   SETTINGS_SECTIONS,
   groupsOf,
   ruleEffect,
+  ruleAlso,
   rulePattern,
   rulePatternOf,
   ruleSwitches,
@@ -442,6 +443,7 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
           rules={rules.map((r) => ({
             id: r.id,
             pattern: rulePattern(r.pattern),
+            also: ruleAlso(r),
             // The name only where it says more than the pattern does.
             name: r.name === rulePattern(r.pattern) ? "" : r.name,
             // A standing approval answers before the classifier's own checks ask.

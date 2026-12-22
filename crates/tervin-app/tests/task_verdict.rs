@@ -815,6 +815,7 @@ while True: time.sleep(1)
                 path: PathBuf::from(task.worktree.as_ref().unwrap()),
                 reason: "fixture".into(),
             },
+            task_hold: None,
         },
     );
     Some((session, received))
@@ -1259,6 +1260,7 @@ fn assert_admitted_lifecycle(kind: &str) {
                     path: attempt.worktree.cwd.clone(),
                     reason: "fixture".into(),
                 },
+                task_hold: None,
             },
         );
         f.worktrees
@@ -1386,6 +1388,7 @@ async fn a_resumable_codex_thread_between_turns_receives_the_return_note() {
                 path: task.worktree.as_ref().unwrap().into(),
                 reason: "fixture".into(),
             },
+            task_hold: None,
         },
     );
     let result = f

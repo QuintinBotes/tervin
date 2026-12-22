@@ -23,6 +23,7 @@
  * counts above go on asserting that this route still reaches all of them.
  */
 
+import { storedPage } from "./storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
@@ -91,7 +92,7 @@ function backend(): void {
   );
 
   vi.spyOn(api, "threadEvents").mockImplementation(
-    counted("threadEvents", RECORDED_EVENTS),
+    counted("threadEvents", storedPage(RECORDED_EVENTS)),
   );
 
   vi.spyOn(api, "agentsOverview").mockResolvedValue({

@@ -101,6 +101,28 @@ describe("your rules", () => {
     expect(view.getByTestId("settings-rule-u1-whose").textContent).toBe("Yours");
   });
 
+  it("a_built_in_git_rule_is_listed_as_what_it_matches_and_a_persons_own_as_its_pattern", async () => {
+    const pattern: api.PolicyRule["pattern"] = { match: "regex", pattern: "git\\s+reset" };
+    vi.mocked(api.rulesList).mockResolvedValue([
+      { ...CLEAN, id: "built_in.force_push", name: "Git push" },
+      { ...CLEAN, id: "built_in.hard_reset", name: "Hard reset", pattern },
+      { ...CLEAN, id: "built_in.git_clean", name: "Git clean" },
+      { ...CLEAN, id: "built_in.publish", name: "Package publishing" },
+      { ...MINE, id: "u2", name: "Mine", pattern },
+    ]);
+    const view = await open();
+    // The host asks git's own reader beside the pattern, so the pattern alone would understate it.
+    for (const id of ["force_push", "hard_reset", "git_clean"]) {
+      expect(view.getByTestId(`settings-rule-built_in.${id}`).textContent).toContain(
+        "and every spelling Tervin reads as the same git command",
+      );
+    }
+    expect(view.getByTestId("settings-rule-built_in.hard_reset").textContent).toContain("/git\\s+reset/");
+    for (const id of ["built_in.publish", "u2"]) {
+      expect(view.getByTestId(`settings-rule-${id}`).textContent).not.toContain("every spelling");
+    }
+  });
+
   it("a_built_in_rule_that_asks_offers_a_switch_and_one_that_blocks_offers_nothing", async () => {
     const view = await open();
     const builtIn = view.getByTestId("settings-rule-b1");

@@ -340,14 +340,13 @@ pub enum RuleCategory {
 }
 
 impl PolicyRule {
-    /// [`Pattern::holds_back`]; the built-in Force push rule also holds back every push git's
-    /// own reader finds forced, which its regex cannot spell: `git -C dir push --force`,
-    /// `-uf`, `+main` (#152).
+    /// [`Pattern::holds_back`]; the built-in Force push, Hard reset and Git clean rules also
+    /// hold back every line git's own reader finds doing it, which a regex cannot spell:
+    /// `git -C dir push --force`, `-uf`, `+main` (#152), `git -C dir reset --hard` (spec 037).
     fn holds_back(&self, action: &str) -> bool {
         self.pattern.holds_back(action)
             || self.source == RuleSource::BuiltIn
-                && self.id == "built_in.force_push"
-                && crate::git::forces_a_push(action)
+                && crate::git::does_what_a_rule_asks_about(&self.id, action)
     }
 
     /// [`Self::holds_back`], for a request that is a control request or a command line. A deny
@@ -1780,7 +1779,7 @@ pub fn default_rules() -> Vec<PolicyRule> {
             "built_in.git_clean",
             DeletingFiles,
             "Git clean",
-            regex(r"git\s+clean\b.*-[a-zA-Z]*[fdx]"),
+            regex(r"git\s+clean\b.*-[a-zA-Z]*[fdxX]"),
             &["git.clean"],
             "Deletes untracked files that Git cannot restore.",
         ),
@@ -3916,6 +3915,107 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one() {
+        // Spec 037 US1.2, as #152 did for a push: over a standing grant the rule overrides.
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        for (id, line) in [
+            ("built_in.hard_reset", "git -C repo reset --hard"),
+            ("built_in.hard_reset", "git -c a=b reset --hard HEAD~1"),
+            ("built_in.hard_reset", "(git --no-pager reset --hard)"),
+            ("built_in.git_clean", "git -C repo clean -fdx"),
+            ("built_in.git_clean", "git --no-pager clean --force"),
+            // Ignored files alone. The classifier asks about it as an option it does not read,
+            // so only the regex spells it.
+            ("built_in.git_clean", "git clean -X"),
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            let request = require(e.evaluate(line, ActionKind::Command, &here));
+            let rule = default_rules().into_iter().find(|r| r.id == id).unwrap();
+            assert_eq!(request.reason, rule.reason, "{line}");
+        }
+        for line in [
+            "git -C repo reset HEAD a.txt",
+            "git -C repo status",
+            "git --no-pager log -- reset --hard",
+        ] {
+            let e = switched(&[]);
+            e.grants.write().push(granted_here(line, &here));
+            assert!(
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &here),
+                    Decision::Allow { .. }
+                ),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_git_rule_matches_less_than_its_regex() {
+        // The reader is added to each regex and never replaces it: forms only the text shows.
+        for (id, lines) in [
+            (
+                "built_in.force_push",
+                &[
+                    "git push --force",
+                    "git push --force-with-lease",
+                    "git push --force-with-lease=refs/heads/main:deadbeef",
+                    "git push --mirror",
+                    "git push -f",
+                    "ssh host 'git push --force'",
+                    "echo 'git push --force'",
+                ][..],
+            ),
+            (
+                "built_in.hard_reset",
+                &[
+                    "git reset --hard",
+                    "git reset --harder",
+                    "watch git reset --hard",
+                ][..],
+            ),
+            (
+                "built_in.git_clean",
+                &[
+                    "git clean -f",
+                    "git clean -fd",
+                    "git clean -dx",
+                    "git clean -x",
+                    "git clean --force",
+                    "git clean --dry-run",
+                    "xargs git clean -fd",
+                ][..],
+            ),
+        ] {
+            let rule = default_rules().into_iter().find(|r| r.id == id).unwrap();
+            for line in lines {
+                assert!(rule.pattern.matches(line), "the regex: {line}");
+                assert!(rule.holds_back(line), "the rule: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_built_in_rule_that_holds_back_is_widened_by_gits_reader() {
+        // An allow is asked `allows`, never `holds_back`; and a person's rule with a borrowed id
+        // means what its pattern says.
+        let mut mine = PolicyRule::new(
+            "Mine",
+            Pattern::Exact {
+                command: "git reset --hard".into(),
+            },
+            Effect::Allow,
+        );
+        mine.id = "built_in.hard_reset".into();
+        assert!(!mine.holds_back("git -C repo reset --hard"));
+        assert!(!mine.allows("git -C repo reset --hard", false));
+        mine.source = RuleSource::BuiltIn;
+        assert!(!mine.allows("git -C repo reset --hard", false));
     }
 
     #[test]

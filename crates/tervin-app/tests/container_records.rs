@@ -774,6 +774,7 @@ async fn container_session(
                 path: PathBuf::from(task.worktree.as_ref().unwrap()),
                 reason: "fixture".into(),
             },
+            task_hold: None,
         },
     );
     Some((session, path, launched.events))
