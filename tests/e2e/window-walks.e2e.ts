@@ -203,6 +203,35 @@ describe("what the window draws, measured", () => {
     expect(drawn.button).toBe(drawn.want);
   });
 
+  it("a_note_in_the_composers_pickers_is_clear_of_the_tick_and_inside_the_menu", async () => {
+    // The menu was held to its trigger's width, so an endpoint's address ran under the tick.
+    await press("1", "Digit1");
+    await $('[data-testid="composer-box"]').click();
+    await $('[aria-label="Agent profile"]').waitForDisplayed();
+    await browser.execute(() => {
+      const button = document.querySelector('[aria-label="Agent profile"]')!;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const Kind = type.startsWith("p") ? PointerEvent : MouseEvent;
+        button.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, button: 0 }));
+      }
+    });
+    await $('[data-slot="select-item"]').waitForDisplayed();
+    await settle();
+    const past = await browser.execute(() =>
+      [...document.querySelectorAll('[data-slot="select-item"]')].flatMap((row) =>
+        // 28 is the tick's place at the end of a row: 16 wide, 8 from the edge, 4 clear.
+        [...row.querySelectorAll("span.text-xs")].map(
+          (note) => note.getBoundingClientRect().right - (row.getBoundingClientRect().right - 28),
+        ),
+      ),
+    );
+    await browser.execute(() =>
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(past.length).toBeGreaterThan(0);
+    expect(Math.max(...past)).toBeLessThanOrEqual(0.5);
+  });
+
   it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
     // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
     await press("1", "Digit1");

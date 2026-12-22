@@ -97,6 +97,17 @@ function costEvent(snapshot: Record<string, unknown>): api.TervinEvent {
 }
 
 describe("the role a card names", () => {
+  it("a_long_state_takes_its_own_line_and_not_the_threads_name", () => {
+    // jsdom measures nothing, so this holds the arrangement: a head that wraps, and a name
+    // that asks for room before the state is placed beside it.
+    useWorkspace.setState({ threads: { thr_deck: thread({ state: "understanding" }) } });
+    const { getByTestId } = render(<ThreadsColumn />);
+    const name = getByTestId("threads-title").parentElement!;
+    expect(name.className).toContain("basis-16");
+    expect(name.parentElement!.className).toContain("flex-wrap");
+    expect(name.parentElement!.contains(getByTestId("threads-state"))).toBe(true);
+  });
+
   it("draws_no_tile_and_no_role_word_for_a_thread_that_has_no_role_behind_it", () => {
     // Ruling R5, as the element rather than as the decision. A Thread started by typing in
     // the composer has no role, and a grey "Custom" beside it would be Tervin answering a
