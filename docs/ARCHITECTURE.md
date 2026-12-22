@@ -3947,13 +3947,16 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
   numbers and never copied out of the output, so it can style a page and do nothing else. The
   pages above load as an opened card is scrolled to them, and go when it is folded or left far
   behind. Output over 8 MiB is read only when somebody opens it, and its fold names the size.
-- **The screen's rows stay where the store would draw less.** Output that moves the cursor up,
-  jumps to a row or erases the screen lands by the pane's height and the row the command began
-  on, which nobody stored; a Block cut at the capture limit has lost the lines the screen still
+- **The screen's rows stay where the store would draw less.** A page is parsed on its own, so the
+  host judges the whole output before it cuts any: `OutputScan` lists the sequences known to stay
+  on their own line (colour, erasing in a line, moving along one, a short OSC) and answers
+  `pane_only` for output holding anything else, or a line longer than a page. A cursor-up lands by
+  the pane's height and the row the command began on, which nobody stored. A Block cut at the capture limit has lost the lines the screen still
   has; and a page that will not read is said on the card. A page is an error, and not a shorter
   answer, when the spill file is gone or holds less than the command wrote.
-- **⌘F reads what is not loaded.** The text of a long command comes from `block_output` while the
-  find bar is open, down to its last 10,000 lines, and stepping to a match loads the pages to it.
+- **⌘F reads what is not loaded.** The text of a long command is read by the page while the
+  find bar is open, drawn as a card draws it and kept as text, for its last 10,000 lines, and
+  stepping to a match loads the pages to it.
   The bar says "1 long command searched in part" wherever it did not look at everything.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there

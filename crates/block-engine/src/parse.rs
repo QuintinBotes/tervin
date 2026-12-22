@@ -279,11 +279,19 @@ impl SgrState {
 /// truecolours, is under 60 bytes; past this it is not a rendition anybody wrote.
 const MAX_SGR_PARAMS: usize = 256;
 
-/// Reads output for its lines and its graphic state, on the one escape machine this crate has.
+/// The longest OSC string output may carry and still be drawn from the store: a hyperlink's
+/// target or a title, and not an inline image. It also keeps every sequence far inside one line.
+const MAX_OSC: usize = 4096;
+
+/// Reads output for its lines and its graphic state, on the one escape machine this crate has,
+/// and for whether it can be drawn anywhere but in the pane it ran in.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct OutputScan {
     strip: AnsiStrip,
     params: Vec<u8>,
+    osc: usize,
+    last: u8,
+    pane_only: bool,
     pub(crate) sgr: SgrState,
     /// Newlines seen outside escape sequences: the lines above the next byte.
     pub(crate) lines: u64,
@@ -294,19 +302,33 @@ impl OutputScan {
     pub(crate) fn step(&mut self, b: u8) -> bool {
         let was = self.strip.state;
         let shown = self.strip.step(b);
+        // A list of what is known to stay on its own line, and not of what is known to leave it:
+        // `AnsiStrip` is a stripper and calls some sequences over before a terminal does, which
+        // costs a page boundary only if one of those is ever paged.
+        let known = match was {
+            AnsiState::Text => !matches!(b, 0x0B | 0x0C | 0x0E | 0x18 | 0x1A),
+            AnsiState::Escape => matches!(b, b'[' | b']' | b'(' | b'=' | b'>'),
+            AnsiState::SkipOne => b == b'B',
+            AnsiState::Csi if (0x40..=0x7E).contains(&b) => self.stays_on_its_line(b),
+            AnsiState::Csi => b >= 0x20 && self.params.len() < MAX_SGR_PARAMS,
+            AnsiState::Str => !matches!(b, 0x18 | 0x1A) && self.osc < MAX_OSC,
+            AnsiState::StrEsc => b == b'\\',
+        };
+        // A C1 control written as UTF-8 (`C2 9B` is a CSI) is one to a terminal and is text here.
+        let c1 = self.last == 0xC2 && (0x80..=0x9F).contains(&b);
+        self.pane_only |= !known || c1;
+        self.last = b;
         match (was, self.strip.state) {
             (AnsiState::Escape, AnsiState::Csi) => self.params.clear(),
-            (AnsiState::Csi, AnsiState::Csi) if self.params.len() <= MAX_SGR_PARAMS => {
+            (AnsiState::Escape, AnsiState::Str) => self.osc = 0,
+            (AnsiState::Str, AnsiState::Str) => self.osc += 1,
+            (AnsiState::Csi, AnsiState::Csi) if self.params.len() < MAX_SGR_PARAMS => {
                 self.params.push(b)
             }
-            (AnsiState::Csi, AnsiState::Text)
-                if b == b'm' && self.params.len() <= MAX_SGR_PARAMS =>
-            {
+            (AnsiState::Csi, AnsiState::Text) if b == b'm' => {
                 let params = std::mem::take(&mut self.params);
                 self.sgr.apply(&params);
             }
-            // `ESC c`, a full reset, puts the state back too.
-            (AnsiState::Escape, AnsiState::Text) if b == b'c' => self.sgr = SgrState::default(),
             _ => {}
         }
         let ended = shown && b == b'\n';
@@ -314,9 +336,23 @@ impl OutputScan {
         ended
     }
 
-    /// Whether output can be cut before `next`: no sequence and no character is open.
-    pub(crate) fn can_cut_before(&self, next: u8) -> bool {
-        !self.strip.mid_sequence() && next & 0xC0 != 0x80
+    /// Colour, erasing in a line, moving along one, and the two modes a progress line and a
+    /// line editor set that draw nothing: a hidden cursor and bracketed paste.
+    fn stays_on_its_line(&self, last: u8) -> bool {
+        match last {
+            b'm' | b'K' | b'C' | b'D' | b'G' => self
+                .params
+                .iter()
+                .all(|b| b.is_ascii_digit() || matches!(b, b';' | b':')),
+            b'h' | b'l' => matches!(self.params.as_slice(), b"?25" | b"?2004"),
+            _ => false,
+        }
+    }
+
+    /// Whether only the pane that ran this could draw it: it moved off its line, changed how
+    /// later text is read, or stopped part-way through a sequence.
+    pub(crate) fn pane_only(&self) -> bool {
+        self.pane_only || self.strip.mid_sequence()
     }
 }
 
@@ -941,7 +977,6 @@ mod tests {
         assert_eq!(state_after("\x1b[4:3mx\x1b[4:0m"), "");
         // An underline's colour takes its arguments with it rather than reading them as codes.
         assert_eq!(state_after("\x1b[58;5;1;3m"), "\x1b[0;3m");
-        assert_eq!(state_after("\x1b[31mx\x1bc"), "");
         // `CSI > 4 ; 2 m` sets a keyboard mode and `CSI ? 4 m` asks for one: neither is SGR.
         assert_eq!(state_after("\x1b[>4;2m\x1b[?4m"), "");
     }
@@ -960,5 +995,46 @@ mod tests {
             inner.bytes().all(|b| b.is_ascii_digit() || b == b';'),
             "{prefix:?}"
         );
+    }
+
+    #[test]
+    fn output_is_drawn_anywhere_only_when_all_of_it_stays_on_its_own_lines() {
+        let pane_only = |text: &str| {
+            let mut scan = OutputScan::default();
+            text.bytes().for_each(|b| {
+                scan.step(b);
+            });
+            scan.pane_only()
+        };
+        for plain in [
+            "caf\u{e9} \u{6f22}\u{a0}\tx\x08y\x07\r\n",
+            "\x1b[1;38:2::1:2:3mred\x1b(B\x1b[m",
+            "10%\r\x1b[K\x1b[?25l20%\x1b[3D\x1b[2C\x1b[1G30%\x1b[?25h",
+            "\x1b]8;;https://a.test\x1b\\link\x1b]8;;\x07",
+        ] {
+            assert!(!pane_only(plain), "{plain:?}");
+        }
+        let image = format!("\x1b]1337;File=:{}\x07", "A".repeat(5_000));
+        for placed in [
+            "\x1b[2J",
+            "\x1b[1A",
+            "\x1b[!p",
+            "\x1b7",
+            "\x1b8",
+            "\x1bc",
+            "\x1b#8",
+            "\x1b(0",
+            "\x1bPq\x07AAA\x1b\\",
+            "\x1b[?1049h",
+            "\x1b[>4;2m",
+            "\x1b[3\n1m",
+            "\u{9b}2J",
+            "\x0b",
+            "\x1b[3",
+            "\x1b]0;never ended",
+            image.as_str(),
+        ] {
+            assert!(pane_only(placed), "{placed:?}");
+        }
     }
 }

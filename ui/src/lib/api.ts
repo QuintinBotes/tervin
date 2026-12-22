@@ -1767,17 +1767,20 @@ export interface OutputPage {
   /** Lines of output above the page. */
   linesAbove: number;
   bytes: Uint8Array;
+  /** Only the pane it ran in can draw this output, and `bytes` is empty (`OutputPage::pane_only`). */
+  paneOnly: boolean;
 }
 
-/** The page ending at byte `before`, or the last one. Raw bytes: two `u64`s, then the page. */
+/** The page ending at byte `before`, or the last one. Raw bytes: three `u64`s, then the page. */
 export async function blockOutputPage(blockId: string, before: number | null): Promise<OutputPage> {
   const answer = await invoke<ArrayBuffer | number[]>("block_output_page", { blockId, before });
   const wire = answer instanceof ArrayBuffer ? new Uint8Array(answer) : Uint8Array.from(answer);
-  const head = new DataView(wire.buffer, 0, 16);
+  const head = new DataView(wire.buffer, 0, 24);
   return {
     start: Number(head.getBigUint64(0, true)),
     linesAbove: Number(head.getBigUint64(8, true)),
-    bytes: wire.subarray(16),
+    paneOnly: head.getBigUint64(16, true) !== 0n,
+    bytes: wire.subarray(24),
   };
 }
 

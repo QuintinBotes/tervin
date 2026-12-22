@@ -5834,7 +5834,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // event crosses a different transport and is emitted from a detached persistence
       // thread, so it can land after the next command's output.
       if (data.startsWith("D")) {
-        if (handles.markedCommandOpen) recordBlockEndRow();
+        if (handles.markedCommandOpen) {
+          recordBlockEndRow();
+          handles.history.commandEnd();
+        }
         handles.markedCommandOpen = false;
         return false;
       }

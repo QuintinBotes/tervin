@@ -1081,8 +1081,8 @@ impl Store {
     ///
     /// Asked for from the end because a card shows its last lines first. The offset a page
     /// starts at is the next call's `before`, and it stays good: output is written once, when
-    /// the command ends. A line longer than `bytes` is cut, never inside an escape sequence or
-    /// a character, and the two halves carry the same line number.
+    /// the command ends. A page is whole lines. Output with a line longer than `bytes`, or that
+    /// moves the cursor off its own line anywhere, has no pages: see [`OutputPage::pane_only`].
     ///
     /// Reads from the first byte whatever page is asked for, since the graphic state a page
     /// starts in is known no other way. That is one pass over at most
@@ -3674,6 +3674,9 @@ pub struct OutputPage {
     pub prefix: Vec<u8>,
     /// The output's own bytes.
     pub bytes: Vec<u8>,
+    /// Only the pane that ran the command can draw this output, and there are no bytes here: it
+    /// moves the cursor off its line, or has a line longer than a page.
+    pub pane_only: bool,
 }
 
 /// Refuse output of which the store holds only a part, unless the Block itself says it was cut.
@@ -3697,18 +3700,22 @@ fn page_of(
 ) -> Result<OutputPage> {
     let end = before.unwrap_or(held).min(held);
     let floor = end.saturating_sub(bytes as u64);
-    // The last `lines` line starts, and the first place a line longer than a page can be cut.
+    // The last `lines` line starts. A page begins on one, where no sequence, no character and no
+    // line being drawn over is open.
     let mut starts: VecDeque<(u64, u64, SgrState)> = VecDeque::with_capacity(lines + 1);
-    let mut cut = None;
     let mut scan = OutputScan::default();
     let mut at_line_start = true;
+    let mut line = 0u64;
+    let mut longest = 0u64;
     let mut at = 0u64;
     let mut buffer = vec![0u8; 64 * 1024];
     while at < end {
         let want = buffer.len().min((end - at) as usize);
         let got = source.read(&mut buffer[..want])?;
         if got == 0 {
-            break;
+            return Err(StoreError::Invalid(format!(
+                "The stored output ended at byte {at} of {end}."
+            )));
         }
         for &b in &buffer[..got] {
             if at_line_start {
@@ -3716,31 +3723,35 @@ fn page_of(
                     starts.pop_front();
                 }
                 starts.push_back((at, scan.lines, scan.sgr));
-            }
-            if cut.is_none() && at >= floor && scan.can_cut_before(b) {
-                cut = Some((at, scan.lines, scan.sgr));
+                line = at;
             }
             at_line_start = scan.step(b);
             at += 1;
+            longest = longest.max(at - line);
         }
     }
-    // A window with nowhere to cut is the inside of one long sequence, an inline image say,
-    // which draws nothing: the page is empty and the next one ends where this one would start.
-    let place = starts
+    if scan.pane_only() || longest > bytes as u64 {
+        return Ok(OutputPage {
+            start: 0,
+            lines_above: 0,
+            prefix: Vec::new(),
+            bytes: Vec::new(),
+            pane_only: true,
+        });
+    }
+    let (start, lines_above, sgr) = starts
         .into_iter()
         .find(|(offset, ..)| *offset >= floor)
-        .or(cut);
-    let (start, lines_above, sgr) = place.unwrap_or((floor, scan.lines, scan.sgr));
+        .unwrap_or_default();
     let mut page = Vec::new();
-    if place.is_some() {
-        source.seek(SeekFrom::Start(start))?;
-        source.take(at - start).read_to_end(&mut page)?;
-    }
+    source.seek(SeekFrom::Start(start))?;
+    source.take(at - start).read_to_end(&mut page)?;
     Ok(OutputPage {
         start,
         lines_above,
         prefix: sgr.sequence(),
         bytes: page,
+        pane_only: false,
     })
 }
 
@@ -6179,53 +6190,37 @@ mod search_tests {
         );
     }
 
+    /// Pages are parsed on their own, so what one line did to another cannot survive the cut:
+    /// the whole output is judged, whichever page was asked for.
     #[test]
-    fn a_line_longer_than_a_page_is_cut_outside_characters_and_sequences() {
+    fn output_only_its_pane_can_draw_has_no_pages() {
         let store = Store::open_in_memory().unwrap();
-        let line = "\x1b[38;2;10;200;90m\u{6f22}\u{5b57}".repeat(40);
-        let b = block("cat", &format!("first\r\n{line}"));
-        store.upsert_block(&b).unwrap();
-        let mut before = None;
-        let mut whole = String::new();
-        loop {
-            let page = store.read_output_page(&b.id, before, 100, 50).unwrap();
-            // Valid UTF-8 on its own, and never the tail of an escape sequence.
-            let text = page_text(&page);
-            assert!(
-                !text.starts_with(|c: char| c.is_ascii_digit() || c == ';' || c == '['),
-                "{text:?}"
-            );
-            assert_eq!(page.lines_above, u64::from(page.start > 0));
-            whole.insert_str(0, &text);
-            if page.start == 0 {
-                break;
-            }
-            before = Some(page.start);
+        let tail = "tail\r\n".repeat(50);
+        for (what, output) in [
+            (
+                "erased above the last page",
+                format!("before\r\n\x1b[2J\x1b[H{tail}"),
+            ),
+            (
+                "a line longer than a page",
+                format!("needle{}\r\nend\r\n", "X".repeat(100)),
+            ),
+            (
+                "an image",
+                format!("one\r\n\x1b]1337;File=:{}\x07", "A".repeat(9_000)),
+            ),
+            ("cut inside a sequence", format!("{tail}\x1b[3")),
+        ] {
+            let b = block(what, &output);
+            store.upsert_block(&b).unwrap();
+            let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+            assert!(page.pane_only && page.bytes.is_empty(), "{what}");
         }
-        assert_eq!(whole, format!("first\r\n{line}"));
-    }
-
-    #[test]
-    fn a_page_inside_one_long_sequence_is_empty_and_the_next_one_goes_on() {
-        let store = Store::open_in_memory().unwrap();
-        let b = block(
-            "imgcat",
-            &format!("before\r\n\x1b]1337;File=:{}\x07", "A".repeat(500)),
-        );
+        let b = block("progress", &format!("1%\r\x1b[K2%\r\n{tail}"));
         store.upsert_block(&b).unwrap();
-        let last = store.read_output_page(&b.id, None, 10, 100).unwrap();
-        assert_eq!(last.bytes, b"");
-        let mut before = last.start;
-        let mut whole = Vec::new();
-        while before > 0 {
-            let page = store
-                .read_output_page(&b.id, Some(before), 10, 100)
-                .unwrap();
-            assert!(page.start < before, "each page gets nearer the beginning");
-            before = page.start;
-            whole.splice(0..0, page.bytes);
-        }
-        assert!(String::from_utf8(whole).unwrap().starts_with("before\r\n"));
+        let page = store.read_output_page(&b.id, None, 10, 100).unwrap();
+        assert!(!page.pane_only);
+        assert_eq!(page_text(&page), "tail\r\n".repeat(10));
     }
 
     #[test]

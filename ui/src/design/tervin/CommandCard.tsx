@@ -126,7 +126,7 @@ function Line({ row, current = false, linkify }: { row: CardRow; current?: boole
 
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
 function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
-  if (status === "succeeded") return <StateGlyph state={{ exit: 0 }} />;
+  if (status === "succeeded") return <StateGlyph state={exitCode === null ? "finished" : { exit: exitCode }} />;
   if (status === "failed") return <StateGlyph state={exitCode === null ? "failed" : { exit: exitCode }} />;
   if (status === "interrupted") return <span>{t("card.interrupted")}</span>;
   if (status === "unknown") return <span>{t("card.unknown")}</span>;
@@ -141,7 +141,9 @@ const seconds = (ms: number) => formatDuration(ms).replace(/^([\d.]+)([a-z]+)$/,
 export function cardName(command: string, status: BlockStatus | null, exitCode: number | null, durationMs: number | null): string {
   const ended =
     status === "succeeded"
-      ? t("glyph.exit", { code: 0 })
+      ? exitCode === null
+        ? t("glyph.finished")
+        : t("glyph.exit", { code: exitCode })
       : status === "failed"
         ? exitCode === null
           ? t("glyph.failed")

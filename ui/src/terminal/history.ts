@@ -22,7 +22,7 @@
 
 import type { IMarker, Terminal } from "@xterm/xterm";
 import { blockOutputPage, type BlockSummary } from "../lib/api";
-import { drawsAnywhere, parseOutput } from "./outputparse";
+import { parseOutput } from "./outputparse";
 import { logicalLines, type CardRow } from "./wellc";
 
 /** Where rows no Block owns came from, which is what their card says about them. */
@@ -100,6 +100,9 @@ export const uncounted = (card: HistoryCard): boolean =>
 const settles = (card: HistoryCard): boolean =>
   card.block !== null && card.block.status !== "running" && card.block.output_total > 0 && !card.block.output_truncated;
 
+/** Whether this card's last page is on its way, or about to be asked for. */
+export const awaitsPage = (card: HistoryCard): boolean => card.stored === null && settles(card) && !uncounted(card);
+
 /** Records that arrived before their command was released, keyed by ordinal. */
 const MAX_PENDING_RECORDS = 500;
 
@@ -109,7 +112,7 @@ interface Open {
   from: IMarker | null;
   /** The row output began on: the cursor's at `133;C`. */
   out: IMarker | null;
-  /** The row the next prompt or command began on, once one has. */
+  /** The row after its last: the cursor's at `133;D`, or where the next command began without one. */
   end: IMarker | null;
 }
 
@@ -126,6 +129,8 @@ export interface PaneHistory {
   promptStart(): false | Promise<false>;
   /** `133;C`, with the ordinal the pane's pairing gives this command. */
   commandStart(ordinal: number): void;
+  /** `133;D`. The Block ends here, so rows after it and before the prompt are not its own. */
+  commandEnd(): void;
   /** A `block://started` met its mark. */
   bind(ordinal: number, block: BlockSummary): void;
   /** A `block://finished` arrived. */
@@ -140,6 +145,8 @@ export interface PaneHistory {
   removeCards(): void;
   /** Read the page above the ones a card has, or its last page if it has none. */
   readPage(key: string): Promise<void>;
+  /** The text of the page that ends at byte `before`, as a card would draw it, and kept nowhere. */
+  readText(id: string, before: number): Promise<{ start: number; above: number; lines: string[] }>;
   /** Let go of every page of a card but its last. */
   releasePages(key: string): void;
   cards(): readonly HistoryCard[];
@@ -314,59 +321,56 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     entry.snapshot = cards;
     notify();
     for (const card of cards) {
-      if (card.stored === null && settles(card) && !uncounted(card)) void readPage(card.key);
+      if (awaitsPage(card)) void readPage(card.key);
     }
   };
 
-  /** Page reads under way, by card: a card has one at a time. */
+  /** Page reads under way, by card, Block and the byte asked from: one of each at a time. */
   const reads = new Map<string, Promise<void>>();
 
   const change = (key: string, next: (card: HistoryCard) => HistoryCard) => {
-    const cards = byPane.get(paneId)?.snapshot ?? EMPTY;
-    const at = cards.findIndex((c) => c.key === key);
-    // ⌘K, the card ceiling or a closed pane took the card while its page was read.
-    if (at < 0) return;
-    const changed = cards.slice();
-    changed[at] = next(cards[at]!);
-    publish(changed);
+    const entry = byPane.get(paneId);
+    const at = entry?.snapshot.findIndex((c) => c.key === key) ?? -1;
+    // ⌘K, the card ceiling or a closed pane took the card while its page was read; and a pane
+    // that took a closed one's id numbers its cards the same way.
+    if (entry !== history || at < 0) return;
+    const changed = entry.snapshot.slice();
+    changed[at] = next(changed[at]!);
+    if (changed[at] !== entry.snapshot[at]) publish(changed);
   };
 
   const readPage = (key: string): Promise<void> => {
-    const running = reads.get(key);
-    if (running) return running;
     const card = byPane.get(paneId)?.snapshot.find((c) => c.key === key);
     const from = card?.stored;
     if (!card || !settles(card) || (from && from.kind !== "pages") || from?.start === 0) return Promise.resolve();
+    const id = card.block!.id;
+    const ask = `${key} ${id} ${from?.start ?? "end"}`;
+    const running = reads.get(ask);
+    if (running) return running;
+    // The answer is for the card as it was asked about: folded since, or given another record,
+    // it has other lines under this page or none.
+    const put = (next: (card: HistoryCard) => HistoryCard) => () =>
+      change(key, (c) => (c.block?.id === id && c.stored === from ? next(c) : c));
     const read = (async () => {
       try {
-        const page = await blockOutputPage(card.block!.id, from?.start ?? null);
-        if (!from && !drawsAnywhere(page.bytes)) return () => change(key, (c) => ({ ...c, stored: { kind: "screen" } }));
+        const page = await blockOutputPage(id, from?.start ?? null);
+        if (page.paneOnly) return put((c) => ({ ...c, stored: { kind: "screen" } }));
         const rows = await parseOutput(page.bytes, term.cols, term.options.theme);
         const { start, linesAbove: above } = page;
         if (!from) {
           const last = { lines: rows, start, above };
-          return () => change(key, (c) => ({ ...c, lines: rows, trimmed: false, stored: { kind: "pages", start, above, last } }));
+          return put((c) => ({ ...c, lines: rows, trimmed: false, stored: { kind: "pages", start, above, last } }));
         }
-        // A line longer than a page is in two of them, and is one line here.
-        const cut = page.bytes.length > 0 && page.bytes[page.bytes.length - 1] !== 10;
-        return () =>
-          change(key, (c) => {
-            if (c.stored?.kind !== "pages") return c;
-            const [first = [], ...rest] = c.lines;
-            const lines = cut
-              ? [...rows.slice(0, -1), [...(rows[rows.length - 1] ?? []), ...first], ...rest]
-              : [...rows, ...c.lines];
-            return { ...c, lines, stored: { ...c.stored, start, above } };
-          });
+        return put((c) => ({ ...c, lines: [...rows, ...c.lines], stored: { ...from, start, above } }));
       } catch (e) {
         const detail = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
-        return () => change(key, (c) => ({ ...c, stored: { kind: "failed", detail, above: linesAbove(c) } }));
+        return put((c) => ({ ...c, stored: { kind: "failed", detail, above: linesAbove(c) } }));
       }
     })().then((apply) => {
-      reads.delete(key);
+      reads.delete(ask);
       apply();
     });
-    reads.set(key, read);
+    reads.set(ask, read);
     return read;
   };
 
@@ -403,16 +407,20 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
   };
 
   const toCards = (segs: Segment[], read: (from: number, to: number) => CardRow[]): HistoryCard[] =>
-    segs.map((s) => {
+    segs.flatMap((s) => {
       if (s.ordinal === null) {
-        const named = source ?? (released === 0 ? "before" : "unpaired");
+        const lines = read(s.from, s.to);
+        // The blank rows a prompt leaves above itself are nobody's output.
+        if (s.from > 0 && lines.every((row) => row.every((r) => r.text.trim() === ""))) return [];
+        // Rows after a command are its shell's, whatever was replayed or restored above it.
+        const named = s.from > 0 ? "unpaired" : (source ?? (released === 0 ? "before" : "unpaired"));
         return {
           key: `u${unattributed++}`,
           ordinal: null,
           block: null,
           source: named,
           prompt: [],
-          lines: read(s.from, s.to),
+          lines,
           trimmed: false,
           stored: null,
         };
@@ -536,6 +544,11 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       open.push({ ordinal, from: pendingPrompt, out, end: null });
       pendingPrompt = null;
     },
+    commandEnd() {
+      // A last line with no newline leaves the cursor on its own row, which is the command's.
+      const past = term.buffer.active.cursorX > 0 ? 1 : 0;
+      for (const b of open) b.end ??= term.registerMarker(past) ?? null;
+    },
     bind(ordinal, block) {
       const entry = byPane.get(paneId);
       const at = entry?.snapshot.findIndex((c) => c.ordinal === ordinal) ?? -1;
@@ -587,6 +600,11 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       publish(EMPTY);
     },
     readPage,
+    async readText(id, before) {
+      const { start, linesAbove: above, bytes } = await blockOutputPage(id, before);
+      const rows = await parseOutput(bytes, term.cols, term.options.theme);
+      return { start, above, lines: rows.map((row) => row.map((r) => r.text).join("")) };
+    },
     releasePages(key) {
       const stored = byPane.get(paneId)?.snapshot.find((c) => c.key === key)?.stored;
       if (stored?.kind !== "pages" || stored.start === stored.last.start) return;
@@ -612,13 +630,14 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
  * Drive a history from a terminal's own marks, counting `C`s for ordinals.
  *
  * For the tests and the spike's harness page, which have no pane around the terminal. The
- * pane calls the same four methods from its own OSC 133 handler, with the ordinal its
+ * pane calls the same methods from its own OSC 133 handler, with the ordinal its
  * pairing already keeps, which is this same count until a supervisor's replay realigns it.
  */
 export function listenForMarks(term: Terminal, history: PaneHistory): { dispose(): void } {
   let ordinal = 0;
   return term.parser.registerOscHandler(133, (data) => {
     if (data.startsWith("C")) history.commandStart(ordinal++);
+    else if (data.startsWith("D")) history.commandEnd();
     else if (data.startsWith("A")) return history.promptStart();
     return false;
   });

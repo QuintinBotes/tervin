@@ -100,8 +100,8 @@ describe("Finished commands in the real window", () => {
 
   it("draws_a_command_as_a_card_that_folds_and_opens_on_what_the_store_holds", async () => {
     await runInNamedPane(pane, "seq 45");
-    const folded = await cardOf(pane, "seq 45", (c) => c.buttons.includes("Show 35 more lines"));
-    expect(folded.name).toMatch(/^seq 45, exit 0, /);
+    // The status comes on an event of its own, and until it does the card says none was reported.
+    const folded = await cardOf(pane, "seq 45, exit 0, ", (c) => c.buttons.includes("Show 35 more lines"));
     expect(folded.lines).toEqual(numbered(36, 45));
     await press(pane, "seq 45", "Show 35 more lines");
     const open = await cardOf(pane, "seq 45", (c) => c.lines.length > 10);
@@ -170,23 +170,39 @@ describe("Finished commands in the real window", () => {
     }, pane);
     expect(Math.abs(after - place)).toBeLessThan(2);
 
-    // Left far behind, it folds and lets the pages go.
-    await browser.execute((id) => {
-      const column = document.querySelector<HTMLElement>(`[data-pane="${id}"] .history-column`)!;
-      column.scrollTop = 0;
-    }, pane);
+    // Left far behind, it folds and lets the pages go. An opened card below it is what puts it
+    // that far: this pane has too few others above for its own top to leave the view.
+    const toTheBottom = () =>
+      browser.execute((id) => {
+        const column = document.querySelector<HTMLElement>(`[data-pane="${id}"] .history-column`)!;
+        column.scrollTop = column.scrollHeight;
+      }, pane);
+    await runInNamedPane(pane, "seq 400");
+    await cardOf(pane, "seq 400", (c) => c.buttons.includes("Show 390 more lines"));
+    await toTheBottom();
+    await press(pane, "seq 400", "Show 390 more lines");
+    await cardOf(pane, "seq 400", (c) => c.lines.length === 400);
+    await toTheBottom();
     await cardOf(pane, "seq 5000", (c) => c.lines.length === 10);
   });
 
   it("names_the_size_of_output_too_long_to_count_and_reads_it_when_opened", async () => {
-    // 9,000,000 bytes past the 8 MiB a card reads unasked, and past the inline head in the row.
+    // 9.2 MB: past the 8 MiB a card reads unasked, and past the inline head in the row.
     const command = "yes 0123456789012345678901234567890123456789 | head -n 230000";
     await runInNamedPane(pane, command);
     const card = await cardOf(pane, "yes 0123", (c) => c.buttons.some((b) => b.startsWith("Show the full output (")));
     expect(card.lines).toHaveLength(10);
     await press(pane, "yes 0123", "Show the full output (");
-    const opened = await cardOf(pane, "yes 0123", (c) => c.lines.length === 2000);
-    expect(opened.buttons).toContain("Show earlier lines, 228000 above");
+    const opened = await cardOf(pane, "yes 0123", (c) => c.lines.length > 10);
+    // A page of the 230,000: how many of its 2,000 lines are drawn turns on zsh's own blanked
+    // end mark, which the store counts as a line.
+    const above = Number(/Show earlier lines, (\d+) above/.exec(opened.text)?.[1]);
+    expect(above + opened.lines.length).toBe(230_000);
+    expect(opened.lines.length).toBeGreaterThan(1_990);
+    // It stays open, with the opened card above it folding because it is now far away.
+    await cardOf(pane, "seq 400", (c) => c.lines.length === 10);
+    await browser.pause(3_000);
+    expect((await cardOf(pane, "yes 0123")).lines).toHaveLength(opened.lines.length);
     await press(pane, "yes 0123", "Show fewer lines");
   });
 

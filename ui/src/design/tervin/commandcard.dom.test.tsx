@@ -26,6 +26,16 @@ function card(lines: CardRow[], over: Partial<Parameters<typeof CommandCard>[0]>
 const drawnLines = (el: HTMLElement) =>
   [...el.querySelectorAll('[data-slot="command-card-body"] > div')].map((d) => d.textContent);
 
+describe("a status nothing gave a number", () => {
+  it("a_command_whose_exit_code_nobody_reported_says_finished_and_no_number", () => {
+    // Claude Code reports success or failure and no code (`agent_blocks.rs`).
+    const { container } = card(numbered(1), { status: "succeeded", exitCode: null });
+    expect(container.textContent).toContain("Finished");
+    expect(container.querySelector("article")!.getAttribute("aria-label")).not.toContain("exit");
+    expect(container.textContent).not.toContain("exit 0");
+  });
+});
+
 describe("CommandCard", () => {
   it("draws_a_header_band_a_padded_body_and_a_border_on_four_sides", () => {
     const { container } = card(numbered(2));

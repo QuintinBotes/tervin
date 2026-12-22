@@ -60,13 +60,3 @@ export function parseOutput(bytes: Uint8Array, cols: number, theme?: ITheme): Pr
   queue = run.catch(() => undefined);
   return run;
 }
-
-/**
- * Cursor up, a jump to a row, a scroll or an erase of the screen, or the alternate screen: what
- * a program that redraws itself writes. Where those land depends on the height of the pane and
- * the row the command began on, and the store has neither.
- */
-const REDRAWS = /\x1b(?:\[[0-9;]*[AFHJLMSTdfr]|\[\?(?:47|1047|1049)h|M)/;
-
-/** Whether these bytes draw the same rows wherever they are parsed. */
-export const drawsAnywhere = (bytes: Uint8Array): boolean => !REDRAWS.test(new TextDecoder("latin1").decode(bytes));

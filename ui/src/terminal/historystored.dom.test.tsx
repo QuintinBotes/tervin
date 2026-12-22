@@ -14,7 +14,7 @@ import type { BlockSummary } from "../lib/api";
 import { attachHistory, bodyOf, historyCards, listenForMarks, setCurrentFind } from "./history";
 import { HistoryColumn } from "./HistoryColumn";
 import { cardMatches, forgetTexts, loadTexts, reveal, searchedInPart } from "./historyfind";
-import { STYLED, numbered, session } from "./fixtures/osc133";
+import { STYLED, command, numbered, prompt, session } from "./fixtures/osc133";
 
 const internals = window as unknown as Record<string, unknown>;
 const encoder = new TextEncoder();
@@ -31,12 +31,15 @@ function page(text: string, before: number | null): ArrayBuffer {
   const end = Math.min(before ?? bytes.length, bytes.length);
   const starts = [0];
   for (let i = 0; i < end - 1; i++) if (bytes[i] === 10) starts.push(i + 1);
-  const start = starts[Math.max(0, starts.length - pageLines)]!;
-  const wire = new Uint8Array(16 + end - start);
+  // The host judges the whole output; `block-engine` holds what makes it say this.
+  const paneOnly = /\x1b\[\d*[AHJ]/.test(text);
+  const start = paneOnly ? end : starts[Math.max(0, starts.length - pageLines)]!;
+  const wire = new Uint8Array(24 + end - start);
   const head = new DataView(wire.buffer);
+  head.setBigUint64(16, BigInt(paneOnly ? 1 : 0), true);
   head.setBigUint64(0, BigInt(start), true);
-  head.setBigUint64(8, BigInt(starts.indexOf(start)), true);
-  wire.set(bytes.subarray(start, end), 16);
+  head.setBigUint64(8, BigInt(Math.max(0, starts.indexOf(start))), true);
+  wire.set(bytes.subarray(start, end), 24);
   return wire.buffer;
 }
 
@@ -61,8 +64,6 @@ beforeEach(() => {
       const text = stored.get(args.blockId as string);
       if (text === undefined) throw { message: `block ${String(args.blockId)} not found`, code: "error" };
       if (cmd === "block_output_page") return page(text, args.before as number | null);
-      // `block_output` strips escape sequences; no fixture searched here has one.
-      if (cmd === "block_output") return text;
       throw new Error(`unstubbed command: ${cmd}`);
     },
   };
@@ -103,6 +104,16 @@ function record(id: string, command: string, extra: Partial<BlockSummary> = {}):
     ports: [],
     preview: "",
     ...extra,
+  };
+}
+
+/** Hold every answer from now until the returned function is called. */
+function hold(): () => void {
+  let open = () => {};
+  gate = new Promise<void>((r) => (open = r));
+  return () => {
+    gate = null;
+    open();
   };
 }
 
@@ -241,6 +252,22 @@ describe("spec 049: a card drawn from the store", () => {
     expect(historyCards(pane)).toEqual([]);
   });
 
+  it("what_is_printed_between_a_commands_end_and_the_next_prompt_stays", async () => {
+    // A job notice or a shell hook: the Block ended at `D`, so the store never has these rows.
+    const pane = `stored-${n++}`;
+    stored.set("b-out", "out\r\n");
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    const history = attachHistory(pane, term);
+    listenForMarks(term, history);
+    await act(() => new Promise<void>((r) => term.write(`${prompt()}${command("make &", ["out"])}job done\r\n${prompt()}`, r)));
+    act(() => history.bind(0, record("b-out", "make &")));
+    await waitFor(() => expect(historyCards(pane)[0]!.stored?.kind).toBe("pages"));
+    expect(historyCards(pane).map((c) => [c.source, c.lines.map(text)])).toEqual([
+      [null, ["out"]],
+      ["unpaired", ["job done"]],
+    ]);
+  });
+
   it("a_full_screen_block_carries_its_skipped_bytes_sentence", async () => {
     const note = "A full-screen program used this terminal. 1.2 KB of screen redraws were not captured as Block output.";
     const { settle } = await ran("vim", [], { holds: "", record: { note, output_total: 0 } });
@@ -304,26 +331,44 @@ describe("spec 049: long output, a page at a time", () => {
     expect(pagesAsked()).toEqual([null]);
   });
 
-  it("a_line_cut_between_two_pages_is_one_line", async () => {
-    // The host cuts a line longer than a page. Here: the last page begins inside `long`.
-    const whole = `first\r\n${"x".repeat(50)}\r\nlast\r\n`;
-    const { pane, history, card, lines, settle } = await ran("cat", ["first", "x".repeat(50), "last"], { holds: whole });
-    const real = (internals.__TAURI_INTERNALS__ as { invoke: unknown }).invoke;
-    const cutAt = 7 + 20;
-    (internals.__TAURI_INTERNALS__ as { invoke: unknown }).invoke = async (cmd: string, args: Record<string, unknown>) => {
-      if (cmd !== "block_output_page") return (real as (c: string, a: unknown) => unknown)(cmd, args);
-      const [start, end, above] = args.before === null ? [cutAt, whole.length, 1] : [0, cutAt, 0];
-      const wire = new Uint8Array(16 + end! - start!);
-      new DataView(wire.buffer).setBigUint64(0, BigInt(start!), true);
-      new DataView(wire.buffer).setBigUint64(8, BigInt(above!), true);
-      wire.set(encoder.encode(whole).subarray(start, end), 16);
-      return wire.buffer;
-    };
+  it("a_page_that_answers_after_the_fold_let_go_of_the_one_below_it_leaves_no_gap", async () => {
+    pageLines = 40;
+    const { pane, history, card, lines, settle } = await ran("seq 120", numbered(120));
     settle();
-    await waitFor(() => expect(lines()).toEqual(["x".repeat(30), "last"]));
-    await act(() => history.readPage(historyCards(pane)[0]!.key));
-    expect(lines()).toEqual(["first", "x".repeat(50), "last"]);
-    expect(card().stored).toMatchObject({ start: 0, above: 0 });
+    await waitFor(() => expect(lines()).toHaveLength(40));
+    const { key } = card();
+    await act(() => history.readPage(key));
+    expect(lines()).toHaveLength(80);
+    const late = hold();
+    const reading = history.readPage(key);
+    act(() => history.releasePages(key));
+    await act(async () => {
+      late();
+      await reading;
+    });
+    expect(historyCards(pane)[0]!.stored).toMatchObject({ above: 80 });
+    expect(lines()).toEqual(numbered(120).slice(80));
+    // And the lines let go of can be asked for again.
+    await act(() => history.readPage(key));
+    expect(lines()).toEqual(numbered(120).slice(40));
+  });
+
+  it("a_page_asked_for_by_a_closed_pane_is_not_drawn_in_the_one_that_took_its_id", async () => {
+    const late = hold();
+    const first = await ran("old", ["OLD"]);
+    first.settle();
+    act(() => first.history.dispose());
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    const history = attachHistory(first.pane, term);
+    listenForMarks(term, history);
+    await act(() => new Promise<void>((r) => term.write(session([{ cmd: "new", out: ["NEW"] }]), r)));
+    act(() => history.bind(0, record("b-new", "new", { status: "running" })));
+    await act(async () => {
+      late();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(historyCards(first.pane)[0]!.lines.map(text)).toEqual(["NEW"]);
+    expect(historyCards(first.pane)[0]!.stored).toBeNull();
   });
 });
 
@@ -359,8 +404,38 @@ describe("spec 049: find in lines that are not loaded", () => {
     expect(historyCards(pane).filter(searchedInPart)).toEqual([]);
     await press(/full output/);
     await waitFor(() => expect(drawn()).toHaveLength(40));
+    const before = asked.length;
     expect(await loadTexts(pane)).toBe(false);
     expect(historyCards(pane).filter(searchedInPart)).toHaveLength(1);
-    expect(asked.map((c) => c.cmd)).not.toContain("block_output");
+    expect(asked).toHaveLength(before);
+  });
+
+  it("a_line_not_loaded_is_searched_as_the_terminal_draws_it", async () => {
+    pageLines = 40;
+    const { pane, lines, settle } = await ran("make", ["abcde\rX", ...numbered(60)]);
+    settle();
+    await waitFor(() => expect(lines()).toHaveLength(40));
+    await loadTexts(pane);
+    // A return moves the cursor and erases nothing.
+    expect(cardMatches(historyCards(pane), "Xbcde", {}).map((m) => m.line)).toEqual([0]);
+    expect(cardMatches(historyCards(pane), "abcde", {})).toEqual([]);
+  });
+
+  it("a_match_found_before_the_first_page_arrived_is_still_drawn_after_it", async () => {
+    pageLines = 40;
+    const { pane, settle } = await ran("npm test", ["needle", ...numbered(60)]);
+    const late = hold();
+    settle();
+    const [match] = cardMatches(historyCards(pane), "needle", {});
+    expect(match).toMatchObject({ line: 0 });
+    act(() => setCurrentFind(pane, match!));
+    const [shown, texts] = [reveal(pane, match!), loadTexts(pane)];
+    await act(async () => {
+      late();
+      await shown;
+    });
+    expect(document.querySelector('[data-match="current"]')?.textContent).toBe("needle");
+    // The bar counts again, over what the store has rather than what the screen had.
+    expect(await texts).toBe(true);
   });
 });

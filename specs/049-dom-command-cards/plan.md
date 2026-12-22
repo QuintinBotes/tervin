@@ -167,7 +167,7 @@ Written before the code, for the one Codex review of the built diff.
   the *last* lines, so a page is asked for from the end, and counting to the page's first line is
   the same read as finding the SGR state there.
 - **Bounds are the host's**, not arguments: `PAGE_LINES` lines or `PAGE_BYTES` bytes, whichever is
-  less. A line longer than a page is cut where no escape sequence or character is open.
+  less. A page is whole lines, so output with a line longer than a page has none (below).
 - **The prefix is written by the host from numbers it parsed**, never copied out of the output, so
   it can hold `ESC [ digits ; : m` and nothing else.
 - **A page is an error, never a guess**, when the spill file is missing or holds less than the
@@ -178,8 +178,12 @@ Written before the code, for the one Codex review of the built diff.
   last page as soon as its record says it finished; a larger one asks only when it is opened, and
   until then its fold names a size. The rows read from the screen stay in the card until the page
   has been drawn, and stay for good when the read fails, when the output was cut at the ceiling
-  (the screen has the end and the store does not), or when the output moves the cursor up or
-  clears the screen, which only the pane it was drawn in can place.
+  (the screen has the end and the store does not), or when the host answers that only the pane it
+  ran in can draw it.
+- **`pane_only`, a third `u64` in the header, after the review.** Pages were cut from output that
+  was judged a page at a time, in the window. The host reads the whole output to find a page's
+  first line anyway, so it judges it all there, by a list of the sequences known to stay on their
+  own line. Anything else, a sequence left open and a line longer than a page have no pages.
 - **The two `block://` events carry a `BlockSummary`.** Found in the real window: the host sent a
   whole `Block`, the window read it as a `BlockSummary`, and `output_total` was undefined, so no
   card ever asked for a page while every unit test passed on fixtures of the declared type.
