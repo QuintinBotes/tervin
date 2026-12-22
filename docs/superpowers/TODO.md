@@ -151,8 +151,10 @@ its own `tasks.md`:
   Specs row, the Board card ("N open questions on <slug>", Clarifying, no agent run) and the
   blocking finding count by one rule, and a launch prompt lists the decisions on its Task and
   Spec. US3: an Orbit run's pending question is answered on its Agents card through `orbit decide`
-  (answer on stdin, recorded once after exit 0). US2 waits on owner decision 2, US4 on 018's
-  launch purpose; Utopia and Stint are not wanted. The rest is carried by
+  (answer on stdin, recorded once after exit 0). US2 (`feat-decisions-032c`, 2026-12-22): a spec-kit marker
+  is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
+  into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 waits on a launch with
+  no Task; Utopia and Stint are not wanted. The rest is carried by
   `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.

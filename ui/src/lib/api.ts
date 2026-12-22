@@ -6265,10 +6265,11 @@ export interface SpecQuestion {
   /** The question's key within its source. {@link questionResolve} names one question by this. */
   id: string;
   text: string;
+  /** What settles it, or null while it is open. A spec-kit question's is its file's alone. */
   resolution: string | null;
   resolved_at: string | null;
   source: DecisionSource;
-  /** The answer a person gave here, where one was. */
+  /** The answer a person gave here, where one was. A spec-kit one is open until Save writes it. */
   decision: DecisionView | null;
 }
 
@@ -6456,6 +6457,8 @@ export const specApprove = (specId: string, reviewed: string) =>
 export const questionResolve = (answer: {
   source: DecisionSource;
   questionRef: string;
+  /** The project the row was drawn for, which a spec-kit question is refused without. */
+  expectedProject?: string;
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;
@@ -7532,6 +7535,15 @@ export const speckitIssuesCreate = (
 /** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
 export const speckitSaveTicks = (expectedProject: string, specId: string) =>
   invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * Write the answers given here to a feature's questions into its `spec.md`, and say how many.
+ *
+ * Until this has written one, its question is open. `shownSha256` is the digest of the file on
+ * screen, and a file that has changed since is refused and left alone.
+ */
+export const clarificationsWrite = (expectedProject: string, specId: string, shownSha256: string) =>
+  invoke<number>("clarifications_write", { expectedProject, specId, shownSha256 });
 
 /**
  * File a new card and its criteria, in one write: both, or neither.

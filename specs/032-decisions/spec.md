@@ -332,7 +332,8 @@ None. Orbit is called through its CLI and Stint is not touched.
    14's "answers land in a decision record". [NEEDS CLARIFICATION: overturn it and US5 writes a
    row with `source: "stint"` and no answer text when Stint's `sharpen.answered` arrives]
 2. A spec-kit answer counts as open until Save writes it into `spec.md`, because the file is what
-   an agent and `spec_approve` read. The alternative is counting it answered at Resolve.
+   an agent and `spec_approve` read. The alternative is counting it answered at Resolve. **Decided
+   2026-12-22: open until Save.**
 3. Design gaps to draw in Claude Design or accept as composed: the answer field under the row, the
    source tag, the Decided section, the card's amber line carrying a count, the Save-to-spec.md
    control; and two design-file defects to fix, D:1322's sub and D:1321's toast.

@@ -114,7 +114,8 @@
 //! bounds the Spec reads use, under the Spec operation lock, to refuse an id it does not write.
 //! [`speckit_import`] reads one `specs/NNN-*/tasks.md` under `crate::speckit`'s rules, files a
 //! Task for each line the board holds none for, and writes no file. [`speckit_save_ticks`] ticks
-//! that file's lines for the Tasks that are done.
+//! that file's lines for the Tasks that are done, and [`clarifications_write`] adds the answers a
+//! person gave to that feature's questions to its `spec.md`; [`question_resolve`] writes neither.
 //! [`speckit_issues`] and [`speckit_issues_create`] read that file the same way and take no
 //! other path; what they reach is GitHub, through the person's own `gh` in the open project,
 //! under `crate::issues`' rules: each create passes Rules as the person's command.
@@ -387,12 +388,12 @@ const MAX_SLUG: usize = 100;
 /// replacement inode would let two hosts each believe they held the same lock.
 /// SQLite writes still commit separately so a crash cannot undo invalidation after
 /// a file replacement. External editors do not participate in this host protocol.
-struct SpecOperation {
+pub(crate) struct SpecOperation {
     _file: Option<std::fs::File>,
     _memory: Option<parking_lot::MutexGuard<'static, ()>>,
 }
 
-fn spec_operation(board: &Board) -> Result<SpecOperation> {
+pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     let Some(path) = board.path() else {
         // In-memory boards cannot be shared across processes. This conservative
         // gate also avoids retaining one registry entry for every temporary board.
@@ -571,7 +572,8 @@ impl From<&Decision> for DecisionView {
 }
 
 /// Whether a question still waits on an answer. The one rule the Specs row, the Board card
-/// and the blocking finding all count by (spec 032 FR-004).
+/// and the blocking finding all count by (spec 032 FR-004). A spec-kit question's `resolution`
+/// is its file's alone, so an answer given here and not saved yet leaves it open.
 pub fn is_open(question: &SpecQuestionView) -> bool {
     question.resolution.is_none()
 }
@@ -680,9 +682,10 @@ pub struct TaskCard {
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
     /// How many of its Spec's questions are open, by [`is_open`]; 0 with no Spec, and where
-    /// the Spec's file could not be read, which its Spec row says.
+    /// the Spec's file could not be read, which its Spec row says. An imported Task's Spec is
+    /// the spec-kit feature it came from.
     pub open_questions: usize,
-    /// Its Spec's file name, for the card's "N open questions on <slug>".
+    /// Its Spec's file name, or its feature's directory, for the card's "N open questions on <slug>".
     pub spec_slug: Option<String>,
 }
 
@@ -1915,6 +1918,25 @@ pub async fn speckit_save_ticks(
         let feature = crate::speckit::feature_of(&spec_id)
             .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))?;
         crate::speckit::save_ticks(&board, &root, &expected_project, &feature)
+    })
+    .await
+}
+
+/// Write the answers a person gave to a spec-kit feature's questions into its `spec.md`, and say
+/// how many (spec 032 US2). `shown_sha256` is the digest of the file they were looking at, and
+/// `expected_project` is checked as [`task_create`] checks it.
+#[tauri::command]
+pub async fn clarifications_write(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    spec_id: String,
+    shown_sha256: String,
+) -> Result<usize> {
+    let feature = speckit_feature(&spec_id)?;
+    let board = state.work.clone();
+    let root = state.project_root();
+    blocking(move || {
+        crate::speckit::save_answers(&board, &root, &expected_project, &feature, &shown_sha256)
     })
     .await
 }
@@ -4279,8 +4301,8 @@ fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
     if id.as_str().starts_with(crate::speckit::ID_PREFIX) {
         return Err(CommandError::new(
             "speckit_spec",
-            "This is spec-kit's file under specs/. Tervin reads it, and does not save, approve \
-             or answer anything in it.",
+            "This is spec-kit's file under specs/. Tervin adds the answers given here to it, and \
+             does not edit or approve it.",
         ));
     }
     board
@@ -4806,6 +4828,10 @@ pub struct QuestionAnswer {
     pub source: DecisionSource,
     /// The question's key within its source, as the row was drawn with it.
     pub question_ref: String,
+    /// The project the row was drawn for, as [`task_create`] takes it. Required for a spec-kit
+    /// question, whose key names a directory and no project.
+    #[serde(default)]
+    pub expected_project: Option<String>,
     /// The digest of what was shown: the Spec file's for a question read from one, so an
     /// answer cannot land on another bullet that has the words now (#476).
     pub shown_sha256: String,
@@ -4865,7 +4891,8 @@ pub fn resolve_question(
     let answer = answered(request)?;
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
-        other => Err(CommandError::new(
+        DecisionSource::SpeckitMarker => crate::speckit::resolve(board, root, request, answer),
+        other @ DecisionSource::Orbit => Err(CommandError::new(
             "source_not_built",
             format!(
                 "Answering a {} question here is not built in this build.",
@@ -5025,7 +5052,7 @@ fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Resul
 
 /// The row plus what it is judged by.
 fn card(board: &Board, task: Task) -> Result<TaskCard> {
-    card_counting(board, task, &mut HashMap::new())
+    card_counting(board, task, &mut SpecCounts::default())
 }
 
 /// How many of a Spec's questions are open, and its file name, read without writing.
@@ -5057,32 +5084,92 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     ))
 }
 
-/// A card's Spec: how many of its questions are open, and its file name, each Spec read
-/// once per listing rather than once per card.
+/// What a listing has read of its cards' Specs, each once rather than once per card.
+#[derive(Default)]
+struct SpecCounts {
+    read: HashMap<SpecId, (usize, Option<String>)>,
+    /// The spec-kit feature each imported Task came from.
+    features: Option<HashMap<TaskId, String>>,
+}
+
+/// A card's Spec: how many of its questions are open, and its name. An imported Task's Spec is
+/// the spec-kit feature it came from, where nobody has filed it under another.
 fn spec_count(
     board: &Board,
     task: &Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
+    counts: &mut SpecCounts,
 ) -> Result<(usize, Option<String>)> {
-    Ok(match &task.spec_id {
-        Some(spec) => match counts.get(spec) {
-            Some(known) => known.clone(),
-            None => {
-                let read = spec_questions_open(board, spec)?;
-                counts.insert(spec.clone(), read.clone());
-                read
-            }
-        },
-        None => (0, None),
-    })
+    if let Some(spec) = &task.spec_id {
+        if let Some(known) = counts.read.get(spec) {
+            return Ok(known.clone());
+        }
+        let read = spec_questions_open(board, spec)?;
+        counts.read.insert(spec.clone(), read.clone());
+        return Ok(read);
+    }
+    if counts.features.is_none() {
+        let held = board
+            .speckit_tasks(&task.project_root)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        counts.features = Some(held.into_iter().map(|t| (t.task_id, t.feature)).collect());
+    }
+    let feature = counts.features.as_ref().and_then(|held| held.get(&task.id));
+    let Some(feature) = feature else {
+        return Ok((0, None));
+    };
+    let id = SpecId::from_external(format!("{}{feature}", crate::speckit::ID_PREFIX));
+    let read = counts.read.entry(id).or_insert_with(|| {
+        (
+            // An unreadable file counts none here, and the feature's own row says why.
+            crate::speckit::open_questions(&task.project_root, feature).unwrap_or(0),
+            Some(feature.clone()),
+        )
+    });
+    Ok(read.clone())
+}
+
+/// The spec-kit feature a Task was imported from, where it was.
+fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
+    let held = board
+        .speckit_tasks(&task.project_root)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(held
+        .into_iter()
+        .find(|held| held.task_id == task.id)
+        .map(|held| held.feature))
+}
+
+/// Why an imported Task may not start, where its spec-kit feature has a question open.
+///
+/// A `.tervin/specs` Spec needs no such check: one with a question open cannot be approved, and
+/// a launch under it needs the approval. A feature is approved by nobody here.
+pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+    if task.spec_id.is_some() {
+        return Ok(None);
+    }
+    let Some(feature) = feature_of_task(board, task)? else {
+        return Ok(None);
+    };
+    let open = match crate::speckit::open_questions(&task.project_root, &feature) {
+        Ok(open) => open,
+        Err(why) => {
+            return Ok(Some(format!(
+                "Tervin could not read the spec.md of {feature}, so it cannot say whether a \
+                 question in it is open: {why}"
+            )))
+        }
+    };
+    let questions = if open == 1 { "question" } else { "questions" };
+    Ok((open > 0).then(|| {
+        format!(
+            "{open} open {questions} on {feature}. Answer in Specs and save into spec.md before \
+             launching this Task."
+        )
+    }))
 }
 
 /// [`card`], with each Spec's count read once per listing rather than once per card.
-fn card_counting(
-    board: &Board,
-    task: Task,
-    counts: &mut HashMap<SpecId, (usize, Option<String>)>,
-) -> Result<TaskCard> {
+fn card_counting(board: &Board, task: Task, counts: &mut SpecCounts) -> Result<TaskCard> {
     let count = spec_count(board, &task, counts)?;
     read_card(board, task, count).map_err(|e| CommandError::new("board_unreadable", e))
 }
@@ -5319,7 +5406,7 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
     // and a board that asked the *host* per card would make one call per card on every
     // open of the surface the window opens on.
     let mut out = Vec::with_capacity(tasks.len());
-    let mut counts = HashMap::new();
+    let mut counts = SpecCounts::default();
     let mut skipped = unreadable.into_iter().next();
     for task in tasks {
         let count = spec_count(board, &task, &mut counts)?;
@@ -7649,6 +7736,8 @@ pub fn preview_launch(
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
         unmet = Some(said);
+    } else if let Some(said) = feature_questions_open(board, &task)? {
+        unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
             || s.spec_hash.is_none()
@@ -7888,12 +7977,16 @@ fn launch_prompt(
     prompt
 }
 
-/// The person's answers on a Task and on its Spec, oldest first, each once.
+/// The person's answers on a Task and on its Spec, oldest first, each once. An imported Task's
+/// are its spec-kit feature's, those the file holds: a launch's checkout is cut from a commit,
+/// which a `spec.md` saved a moment ago is not in yet.
 fn launch_decisions(board: &Board, task: &Task) -> Result<Vec<(String, String)>> {
     let read = |e| CommandError::new("board_unreadable", e);
     let mut decisions = board.decisions_for_task(&task.id).map_err(read)?;
     if let Some(spec) = &task.spec_id {
         decisions.extend(board.decisions_for_spec(spec).map_err(read)?);
+    } else if let Some(feature) = feature_of_task(board, task)? {
+        decisions.extend(crate::speckit::saved(board, &task.project_root, &feature)?);
     }
     decisions.sort_by_key(|d| d.created_at);
     let mut seen = HashSet::new();
@@ -8013,6 +8106,16 @@ pub fn attempt_launch<T>(
                 "{} is no longer the commit this preview showed. Preview again.",
                 prepared.base_ref
             ),
+        ));
+    }
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The answers this launch would send changed since the preview. Preview again.",
         ));
     }
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
@@ -9570,6 +9673,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),
             shown_sha256: hash.clone(),
@@ -9843,9 +9947,9 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            65,
+            66,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             four spec-kit commands, the three check commands, the three comment commands, the eight board Task \
+             five spec-kit commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \
