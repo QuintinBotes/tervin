@@ -96,7 +96,9 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const thread = useWorkspace((s) => task?.thread_id ? s.threads[task.thread_id] : undefined);
   const taskId = task?.id ?? null;
-  const key = taskId === null ? null : `${here}\u0000${taskId}`;
+  // The branch too: a lane picked from an arena gives the Task one, and the answer about the
+  // Task without it is not about the work an Approve would now merge.
+  const key = taskId === null ? null : `${here}\u0000${taskId}\u0000${task?.branch ?? ""}`;
   const [held, setHeld] = useState(() => nothing(key));
   if (held.key !== key) setHeld(nothing(key));
   // Of the window and not of the Task: the host takes one at a time.

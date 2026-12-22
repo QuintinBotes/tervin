@@ -922,3 +922,18 @@ describe("a card whose Spec has open questions (spec 032)", () => {
     expect(review.kebabReason).toContain("A verdict is pending");
   });
 });
+
+describe("an arena launch (spec 031)", () => {
+  it("a_partly_started_arena_says_which_lane_did_not_start_and_why", async () => {
+    // Before the mount: the hook takes the store's own function when it renders.
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice").mockImplementation(() => {});
+    const toast = vi.spyOn(useWorkspace.getState(), "pushToast").mockReturnValue("toast_1");
+    const view = await board([card("a", "backlog")]);
+    await act(async () => view.result.current.launched(card("a", "in_progress").task, [
+      { letter: "a", started: true, said: null },
+      { letter: "b", started: false, said: "codex was not found on PATH" },
+    ]));
+    expect(toast.mock.calls.map(([sent]) => sent.text)).toEqual(["Arena launched: 1 lane on Task a"]);
+    expect(notice.mock.calls.flat()).toContain("Lane B did not start: codex was not found on PATH");
+  });
+});

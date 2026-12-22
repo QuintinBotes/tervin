@@ -49,9 +49,10 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `crates/tervin-app/src/work.rs` is the second, and it holds the work model's own
  * commands for the reason its header gives; `knowledge.rs` is the third, for the same one, and
  * `connect.rs` the fourth (spec 015's connectors), and `scf.rs` the fifth (spec 042's SCF reads
- * and follows, which hold the token's one use beside the code that sends it).
+ * and follows, which hold the token's one use beside the code that sends it). `work::arena` is
+ * `work`'s own child (spec 031), named before it so the longer path wins.
  */
-const REGISTRATION = /(?:commands|work|knowledge|connect|scf|review_voice|review_voice_run|reviewers)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work|knowledge|connect|scf|review_voice|review_voice_run|reviewers)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {
