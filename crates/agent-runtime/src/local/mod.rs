@@ -1170,6 +1170,7 @@ impl AgentSession for LocalSession {
             resume_id: None,
             model: self.shared.cost.lock().model.clone(),
             permission_mode: None,
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),

@@ -7654,6 +7654,7 @@ mod migration_tests {
             model: None,
             effort: None,
             permission_mode: Some("read-only".into()),
+            reported_mode: None,
             project: Some("proj".into()),
             repo: None,
             commit: None,

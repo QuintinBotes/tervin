@@ -9547,6 +9547,7 @@ pub async fn launch_prepared(
             model,
             effort,
             permission_mode,
+            reported_mode: launched.session.session_metadata().reported_mode,
             project,
             repo: placement.worktree().map(|w| w.repo.display().to_string()),
             commit: None,

@@ -188,6 +188,16 @@ pub struct Thread {
     pub launch: Option<LaunchRecord>,
 }
 
+/// A mode an agent said it was in when its session opened.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ReportedMode {
+    pub id: String,
+    /// Its id or its name says it turns every permission check off, so Tervin never sets it. Kept
+    /// here because the name is not: a later answer may give the id alone.
+    #[serde(default)]
+    pub bypass: bool,
+}
+
 /// What a resume needs to start a Thread's agent again as it was launched.
 ///
 /// Facts settled at launch, never a profile's current defaults: a resume under another
@@ -205,6 +215,11 @@ pub struct LaunchRecord {
     /// The mode the adapter was started with, or last accepted; `None` where none was passed,
     /// which is not the same as the literal `default`.
     pub permission_mode: Option<String>,
+    /// The mode the agent itself said it was in when its session opened. An observation beside
+    /// [`Self::permission_mode`], which is what was asked for. `None` where it reported none, and
+    /// on a row written before the field: neither is a mode a resume may say it checked.
+    #[serde(default)]
+    pub reported_mode: Option<ReportedMode>,
     pub project: Option<String>,
     /// The repository the worktree was cut from, for an isolated Thread.
     pub repo: Option<String>,
