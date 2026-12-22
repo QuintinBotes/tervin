@@ -10016,12 +10016,12 @@ pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInf
 pub async fn ledger_recent(
     state: State<'_, Arc<AppState>>,
     limit: Option<usize>,
-) -> Result<Vec<block_engine::run::SealedRun>> {
+) -> Result<Vec<crate::ledger::Drawn>> {
     // Two hundred is the same order as the Blocks list and for the same reason: it is
     // more than anybody scrolls in one sitting and small enough that the read is not felt.
     let limit = limit.unwrap_or(200).min(1000);
     let store = state.store.clone();
-    blocking(move || store.recent_runs(limit).map_err(CommandError::from)).await
+    blocking(move || crate::ledger::recent(&store, limit).map_err(CommandError::from)).await
 }
 
 /// Walk the whole ledger and report whether its seals still agree.

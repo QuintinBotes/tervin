@@ -39,7 +39,7 @@ import * as api from "../../lib/api";
 import { LedgerSurface } from "./LedgerSurface";
 import { useWorkspace } from "../../lib/store";
 
-function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
+function row(over: Partial<api.LedgerRow> = {}): api.LedgerRow {
   return {
     id: "run_1",
     parent_id: null,
@@ -67,7 +67,7 @@ function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
   };
 }
 
-async function show(rows: api.SealedRun[]): Promise<HTMLElement> {
+async function show(rows: api.LedgerRow[]): Promise<HTMLElement> {
   vi.spyOn(api, "ledgerRecent").mockResolvedValue(rows);
   let container!: HTMLElement;
   await act(async () => {
@@ -117,6 +117,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("The Ledger surface", () => {
+  it("a_cb_refusal_row_names_circuit_breaker_and_its_state", async () => {
+    const refused = (by: string, detail: string) => row({
+      id: `refused-${by}`, outcome: "refused", gate: "enforced_deny", exit_code: null, refusal: { by, detail },
+    });
+    const container = await show([
+      refused("circuit-breaker", "circuit-breaker: Edit is a mutation and this session is in OBSERVE."),
+      // `cb` gave no answer, so the refusal was Tervin's and circuit-breaker is not credited.
+      refused("tervin", "circuit-breaker: `cb` was not found."),
+      row({ id: "run_old", outcome: "refused", gate: "enforced_deny", exit_code: null }),
+    ]);
+    const said = rows(container).map((r) => r.querySelector('[data-slot="refusal"]')?.textContent ?? null);
+    expect(said).toEqual([
+      "circuit-breaker: Edit is a mutation and this session is in OBSERVE.",
+      "Tervin: circuit-breaker: `cb` was not found.",
+      null,
+    ]);
+  });
+
   it("says the seal is tamper_evident_and_not_signed_before_anybody_has_checked", async () => {
     // The caveat is a fact about what the seal is, so it does not wait for a result. A
     // reader who saw "intact" first and the caveat afterwards has already formed the

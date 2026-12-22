@@ -2206,8 +2206,13 @@ export type LedgerVerification =
       detail: string;
     };
 
+/** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
+export interface LedgerRow extends SealedRun {
+  refusal?: { by: string; detail: string };
+}
+
 export const ledgerRecent = (limit?: number) =>
-  invoke<SealedRun[]>("ledger_recent", { limit });
+  invoke<LedgerRow[]>("ledger_recent", { limit });
 
 /**
  * Walk the whole ledger and check its seals.

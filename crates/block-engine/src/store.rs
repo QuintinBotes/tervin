@@ -2932,6 +2932,24 @@ impl Store {
         Ok(crate::run::verify_with_end(&rows, end.as_ref()))
     }
 
+    /// Who refused, and why, for each of these audit rows that is a denial and says both.
+    pub fn denials(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, authority, detail FROM audit
+              WHERE id IN (SELECT value FROM json_each(?1))
+                AND decision = 'denied' AND authority IS NOT NULL AND detail IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![serde_json::json!(ids).to_string()], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     /// Recent audit records, newest first.
     ///
     /// By the order they were written and not by `ts`, which is a clock somebody can set

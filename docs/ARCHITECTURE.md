@@ -532,6 +532,13 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
 
+A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
+the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
+reason is the audit log's and is not. `ledger::recent` reads the two together, and History's Decisions
+draws the reason under the action, in circuit-breaker's words where the refusal was its own
+(`a_cb_refusals_run_names_the_audit_row_that_says_who_refused`). A Run whose audit row was not written,
+an unanswered request and a person's denial draw no reason.
+
 `tervin-app/src/partner.rs` (spec 026 US3 to US6) hands a Task to a partner through the stack's own
 `stack-partner` script and nothing else: Tervin never sets `STACK_PARTNERS` or any stack variable for
 the child, never removes a partner's worktree or branch, and runs nothing until a person presses the

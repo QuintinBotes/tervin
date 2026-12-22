@@ -125,7 +125,7 @@
 //! pane*, matched in that pane, consumed once and expiring. Where neither answers, the row
 //! is still [`Actor::Human`], which is what it was for all of them before.
 
-use block_engine::run::{Actor, Gate, Outcome, Run};
+use block_engine::run::{Actor, Gate, Outcome, Run, SealedRun};
 use block_engine::{Block, BlockStatus, Store};
 use tervin_core::{RunId, ThreadId};
 
@@ -387,6 +387,54 @@ pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, 
     }
 }
 
+const REFUSED: &str = "refused-";
+
+/// The id of a refusal's Run, made from the audit row that says who refused and why, so the two are
+/// joined by something the seal covers and not by their times.
+pub(crate) fn refused_id(audit: Option<&str>) -> RunId {
+    // Where the audit row was not written there is nothing to name.
+    audit.map_or_else(RunId::new, |id| {
+        RunId::from_external(format!("{REFUSED}{id}"))
+    })
+}
+
+/// Who refused, and the first line of why, as the audit log has it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Refusal {
+    pub by: String,
+    pub detail: String,
+}
+
+/// One row as the window draws it: the sealed run, and what the audit log says of a refusal.
+#[derive(Debug, serde::Serialize)]
+pub struct Drawn {
+    #[serde(flatten)]
+    pub run: SealedRun,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<Refusal>,
+}
+
+/// The newest rows, each refusal with its reason where its id names the audit row that has one.
+pub fn recent(store: &Store, limit: usize) -> Result<Vec<Drawn>, block_engine::StoreError> {
+    let runs = store.recent_runs(limit)?;
+    let named = |run: &SealedRun| {
+        let id = run.run.id.as_str().strip_prefix(REFUSED)?;
+        // The Ledger marked the id as it was appended.
+        Some(id.split_once('~').map_or(id, |(id, _)| id).to_string())
+    };
+    let ids: Vec<String> = runs.iter().filter_map(named).collect();
+    let mut said = store.denials(&ids)?;
+    Ok(runs
+        .into_iter()
+        .map(|run| Drawn {
+            refusal: named(&run)
+                .and_then(|id| said.remove(&id))
+                .map(|(by, detail)| Refusal { by, detail }),
+            run,
+        })
+        .collect())
+}
+
 /// Record an action a gate stopped, or let go of before anybody answered.
 ///
 /// The half of the ledger that a record of executions cannot contain. "An agent asked to
@@ -404,6 +452,7 @@ pub fn block_run(block: &Block, ended_at: tervin_core::Timestamp, actor: Actor, 
 )]
 pub fn record_refusal(
     store: &Store,
+    id: RunId,
     thread_id: &ThreadId,
     runtime_id: &str,
     action: &str,
@@ -413,7 +462,7 @@ pub fn record_refusal(
 ) -> Result<RunId, block_engine::StoreError> {
     let at = tervin_core::now();
     let run = Run {
-        id: RunId::new(),
+        id,
         parent_id: None,
         actor: Actor::Agent {
             runtime_id: runtime_id.to_string(),
@@ -727,6 +776,7 @@ mod tests {
         };
         record_refusal(
             &store,
+            RunId::new(),
             &thread,
             "claude-code",
             "rm -rf /",
@@ -1226,6 +1276,7 @@ mod tests {
         .unwrap();
         record_refusal(
             &store,
+            RunId::new(),
             &thread,
             "claude-code",
             "rm -rf /",

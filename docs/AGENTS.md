@@ -205,6 +205,8 @@ before its own rules, for every agent that asks Tervin.
 - **The merge queue asks it too.** Before a queued Task is rebased, `cb check-stop` is read in its
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
+- **A refusal says whose it was.** Its row in History, Decisions has circuit-breaker's words under the
+  action, from the audit log.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code
