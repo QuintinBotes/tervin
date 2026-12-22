@@ -8,7 +8,7 @@
  * Local only: vim and a scripted OSC 777 line in panes of the throwaway profile. No agent.
  */
 import { spawnSync } from "node:child_process";
-import { waitForWorkspace } from "./ipc";
+import { ipc, waitForWorkspace } from "./ipc";
 import { blockOutput, openTerminalSurface, paneIds, runInNamedPane, typeInNamedPane, waitForBlock } from "./pane";
 import { setCssWidth, settle } from "./visual";
 
@@ -126,6 +126,22 @@ describe("what the window draws, measured", () => {
     });
     expect(read.cut).toBeLessThanOrEqual(1);
     expect(read.height).toBeGreaterThanOrEqual(400);
+  });
+
+  it("an_empty_column_is_a_place_to_drop_a_card_all_the_way_down", async () => {
+    // It was as tall as its title, so a card could be dropped on the word and nowhere else.
+    await ipc("task_create", {
+      expectedProject: (await ipc<{ project_key: string }>("environment")).project_key,
+      draft: { title: "A card to move", body: "", roleId: null },
+      criteria: [],
+    });
+    await press("2", "Digit2");
+    await $('[data-testid="board-column-review"]').waitForExist();
+    const heights = await browser.execute(() =>
+      [...document.querySelectorAll("[data-board-column]")].map((e) => e.getBoundingClientRect().height),
+    );
+    expect(Math.min(...heights)).toBeGreaterThan(400);
+    await press("1", "Digit1");
   });
 
   it("settings_does_not_scroll_sideways", async () => {

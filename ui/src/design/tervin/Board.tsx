@@ -368,7 +368,9 @@ export function BoardColumns({ board }: { board: BoardView }) {
     <div
       ref={root}
       data-testid="board-columns"
-      className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-start gap-4"
+      // Every column as tall as the tallest and at least as tall as the surface: the column is
+      // what a card is dropped on, and an empty one was the height of its title.
+      className="grid shrink-0 grow grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-4"
       onClickCapture={(event) => {
         if (!dragged.current) return;
         dragged.current = false;
