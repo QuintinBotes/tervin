@@ -1380,15 +1380,25 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 /// Everything a pull request command touches. `permit` runs once, on the press, and puts the
 /// exact command to Rules as the person's own.
 async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
-    let app = state.clone();
+    let (app, root) = (state.clone(), state.project_root());
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(PullRequests {
         gh,
         board: state.work.clone(),
         store: state.store.clone(),
         git: state.git.clone(),
-        root: state.project_root(),
-        permit: Arc::new(move |command| permit(&app, command)),
+        root: root.clone(),
+        permit: Arc::new(move |command| {
+            // `permit` reads the open project's policy, and publish-guard's read before it is
+            // time enough to open another.
+            if project_key(&app.project_root()) != project_key(&root) {
+                return Err(CommandError::new(
+                    "rules",
+                    "The open project changed, so nothing was sent.",
+                ));
+            }
+            permit(&app, command)
+        }),
         publish_guard: Arc::new(crate::publish_guard::Guard::locate),
     })
 }
