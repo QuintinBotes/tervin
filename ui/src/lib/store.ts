@@ -10161,8 +10161,8 @@ export interface WaitingItem {
  * Agents surface answers "how many questions".
  *
  * **Then one row per request no waiting Thread is behind**: a command you typed that a
- * rule held, or a trigger's. It is not an agent and is not counted as one, and it is
- * listed because "Nothing is waiting on you" beside a held command would be false.
+ * rule held, or a trigger's. It is not an agent and is not counted as one, unless a Thread
+ * this window knows asked for it. It is listed because "Nothing is waiting on you" beside a held command would be false.
  */
 export function waitingItems(state: WorkspaceState): WaitingItem[] {
   const waiting = threadsNeedingUser(state);
@@ -10190,12 +10190,16 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
   const behind = new Set(waiting.map((thread) => thread.id));
   for (const request of state.pendingApprovals) {
     if (request.thread_id !== null && behind.has(request.thread_id)) continue;
+    // A Thread whose state has not said it waits still asked for this: "A command you ran"
+    // beside an agent's own `git push` named the wrong author.
+    const asker = request.thread_id === null ? undefined : state.threads[request.thread_id];
+    if (asker) behind.add(asker.id);
     items.push({
       id: `approval:${request.id}`,
-      agent: null,
+      agent: asker?.title ?? null,
       kind: "approval",
       needs: request.action,
-      paneId: null,
+      paneId: asker?.windowPaneId ?? null,
     });
   }
   return items;

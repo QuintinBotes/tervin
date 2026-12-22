@@ -396,6 +396,15 @@ describe("finding the rename at all", () => {
     });
     expect(document.querySelector('[data-testid="tab-menu"]')).not.toBeNull();
 
+    // Escape, pressed where focus is, which a menu opened by the pointer does not take.
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+
     // A click anywhere else, which is how every menu on this platform is dismissed.
     await act(async () => {
       window.dispatchEvent(new MouseEvent("click", { bubbles: true }));

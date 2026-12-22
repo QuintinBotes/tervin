@@ -160,6 +160,21 @@ describe("a program taking the grid, and what the workspace says about it", () =
     }
   });
 
+  it("takes_rows_from_the_grid_and_covers_none_of_the_programs", async () => {
+    // vim's command line and less's prompt are the last row. Seen in the real window on
+    // 2026-12-22: the bars were drawn over it. jsdom lays nothing out, so this holds the
+    // arrangement; `window-walks.e2e.ts` measures the two boxes.
+    const paneId = await openWorkspace();
+    await grid(paneId, CLAIMS_THE_GRID, true);
+    const wrapper = document.querySelector('[data-testid="pane-well"] .xterm')!.parentElement!
+      .parentElement!;
+    for (const id of ["alt-screen-paused", "alt-screen-escape"]) {
+      const bar = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.parentElement!;
+      expect(wrapper.contains(bar)).toBe(false);
+      expect(bar.style.position).toBe("");
+    }
+  });
+
   it("gives_the_run_list_back_when_the_program_gives_the_grid_back", async () => {
     const paneId = await openWorkspace();
     await grid(paneId, CLAIMS_THE_GRID, true);

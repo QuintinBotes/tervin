@@ -1755,7 +1755,8 @@ function ConnectionsOverlay() {
         className="overlay-surface flex min-w-0 flex-col"
         style={{ width: "min(760px, 96vw)", height: "min(600px, 88vh)" }}
       >
-        <div className="min-h-0 min-w-0 flex-1" style={{ minHeight: 0, overflow: "auto" }}>
+        {/* `tv` for the hairline: without it the panel's rules were drawn in full ink. */}
+        <div className="tv min-h-0 min-w-0 flex-1" style={{ minHeight: 0, overflow: "auto" }}>
           <ConnectionsPanel />
         </div>
         <div
@@ -2151,6 +2152,12 @@ export function TabStrip({
   // element's tabs for their boxes — see `lib/reorder.ts` for why that is not
   // `elementFromPoint`.
   const stripRef = useRef<HTMLDivElement | null>(null);
+  // A row of tabs wider than the band scrolls, and a tab opened by a chord is off its end.
+  // Optional, because jsdom has no `scrollIntoView`.
+  useEffect(() => {
+    const selected = stripRef.current?.querySelector('[role="tab"][aria-selected="true"]');
+    selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [s.activeTabId, s.tabs.length]);
   // Whether the press that is ending was a drag. A `click` still fires after one, and
   // acting on it would select whichever tab the pointer was released over rather than
   // the one that was pressed. Cleared on the next press, not in the click handler
@@ -2212,11 +2219,20 @@ export function TabStrip({
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    // In capture, since focus stays in the terminal: Escape closes the menu and goes no further.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    };
     window.addEventListener("click", close);
     window.addEventListener("resize", close);
+    window.addEventListener("keydown", key, true);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key, true);
     };
   }, [menu]);
 
@@ -2876,7 +2892,6 @@ export function TabStrip({
             } else s.setTabGroup(menu.tabId, group);
             setMenu(null);
           }}
-          onDismiss={() => setMenu(null)}
         />
       )}
     </div>
@@ -2914,7 +2929,6 @@ function TabMenu({
   group,
   groups,
   onGroup,
-  onDismiss,
 }: {
   x: number;
   y: number;
@@ -2926,7 +2940,6 @@ function TabMenu({
   groups: string[];
   /** A group to join, "" to leave one, or null to name one in the field. */
   onGroup: (group: string | null) => void;
-  onDismiss: () => void;
 }) {
   // The colours sit between the two, and "No colour" only on a tab that has one (#572).
   const items = [
@@ -2953,14 +2966,6 @@ function TabMenu({
       // The `window` listener that dismisses this is what makes a click anywhere else
       // close it; a click *inside* has already been answered by the row it landed on.
       onClick={(e) => e.stopPropagation()}
-      // Escape, because a menu opened by the pointer still has to be leavable by the
-      // keyboard. It does not bubble: `overlay.close` answers Escape on `window` in
-      // capture and there is no overlay for it to close here.
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        onDismiss();
-      }}
       style={{
         position: "fixed",
         // Nudged inside the viewport so a menu opened on the last tab in a full strip

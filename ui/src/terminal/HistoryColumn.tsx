@@ -20,7 +20,7 @@ import * as api from "../lib/api";
 import { writeClipboard } from "../lib/clipboard";
 import { findLinks, type LinkMatch } from "../lib/links";
 import { t, type StringKey } from "../lib/strings";
-import { useWorkspace } from "../lib/store";
+import { describeError, useWorkspace } from "../lib/store";
 import { CommandCard } from "../design/tervin/CommandCard";
 import {
   agentBlocks,
@@ -100,7 +100,7 @@ function copyOutput(block: api.BlockSummary): void {
       if (await writeClipboard(text)) useWorkspace.getState().pushNotice(t("card.copied", { command: block.command }));
     })
     .catch((e: unknown) =>
-      useWorkspace.getState().pushNotice(t("card.copyFailed", { command: block.command, detail: String(e) })),
+      useWorkspace.getState().pushNotice(t("card.copyFailed", { command: block.command, detail: describeError(e) })),
     );
 }
 

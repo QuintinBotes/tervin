@@ -650,7 +650,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           reading.state === "observed" ? `${name} ${Math.round(reading.percent)}%` : `${name}: ${reading.reason}`;
         void api.systemLoad().then(
           (load) => s.pushNotice(`${says("CPU", load.cpu)}. ${says("Memory", load.memory)}.`),
-          (error: unknown) => s.pushNotice(`Tervin could not ask this machine for its load: ${String(error)}`),
+          (error: unknown) => s.pushNotice(`Tervin could not ask this machine for its load: ${describeError(error)}`),
         );
       },
     });
@@ -663,7 +663,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           v.state === "version" ? `${name} ${v.text}` : `${name}: ${v.reason}`;
         void api.toolchain().then(
           (tools) => s.pushNotice(`${says("Node", tools.node)}. ${says("pnpm", tools.pnpm)}.`),
-          (error: unknown) => s.pushNotice(`Tervin could not ask this machine which versions are installed: ${String(error)}`),
+          (error: unknown) => s.pushNotice(`Tervin could not ask this machine which versions are installed: ${describeError(error)}`),
         );
       },
     });
@@ -1377,7 +1377,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // row: a rejected `invoke` never reached the task producer, so there is
           // nothing in the Deck for a reader to find the failure on. A walk that
           // *starts* and fails reports itself, as a failed row with its reason.
-          s.pushNotice(t("tasks.reindex.failed", { error: String(error) }));
+          s.pushNotice(t("tasks.reindex.failed", { error: describeError(error) }));
         });
       },
     });

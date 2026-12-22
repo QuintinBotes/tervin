@@ -134,6 +134,18 @@ describe("the waiting slot", () => {
     expect(screen.getByRole("button").textContent).toBe("A command you ran · approvalrm -rf build");
   });
 
+  it("a_request_from_an_agent_still_shown_as_working_names_that_agent_once", () => {
+    // Claude Code's held call leaves its Thread on "executing": seen on 2026-12-22, the slot
+    // said "A command you ran" about the agent's own push.
+    useWorkspace.setState({
+      threads: { thr_1: thread({ state: "executing" }) },
+      pendingApprovals: [request(), request({ id: "req_2" })],
+    });
+    render(<WaitingBlock rail={false} />);
+    expect(screen.getByTestId("waiting-sentence").textContent).toBe("1 agent is waiting on you");
+    expect(screen.getByRole("button").textContent).toBe("claude-1 · approvalgit push --force-with-lease");
+  });
+
   it("a_plan_awaiting_approval_is_a_waiting_item", () => {
     useWorkspace.setState({
       threads: {
