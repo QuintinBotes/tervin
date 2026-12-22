@@ -16,7 +16,7 @@ use tervin_app::host_plugins::{
     Host, HostAnswer, HostPluginRow, HostPlugins, HostReport, PluginCell,
 };
 use tervin_app::lane_findings::{
-    check_ended, join_blocks, ponytail_on_claude, start_check, CheckEnded,
+    check_ended, check_unanswered, join_blocks, ponytail_on_claude, start_check, CheckEnded,
 };
 use tervin_app::reviewers::KeepOn;
 use tervin_app::state::{AppState, ThreadRuntime};
@@ -492,6 +492,24 @@ async fn one_check_of_a_task_runs_at_a_time_and_a_reject_stops_it_and_keeps_noth
     };
     assert!(ended.said.contains("nothing was read"), "{}", ended.said);
     assert!(lane.state.work.findings(&lane.task).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_check_whose_agent_went_without_a_word_leaves_its_task_free_for_another() {
+    let Some(lane) = Lane::new().await else {
+        return;
+    };
+    lane.holds_the_tree();
+    let (_, started) = lane.start().await.expect("the launch failed");
+    assert_eq!(code(lane.start().await), "check_running");
+    // What the pump asks once the stream has closed and no event ended the check.
+    let ended = check_unanswered(&started.thread_id).expect("the check was forgotten");
+    assert_eq!(ended.task_id, lane.task);
+    assert!(ended.said.contains("nothing was read"), "{}", ended.said);
+    assert_eq!(check_unanswered(&started.thread_id), None);
+    lane.start()
+        .await
+        .expect("the Task still said a check runs");
 }
 
 #[test]

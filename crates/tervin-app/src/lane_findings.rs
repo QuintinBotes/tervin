@@ -173,6 +173,9 @@ fn claude_profile(state: &AppState) -> Result<AgentProfile> {
         })
 }
 
+const UNANSWERED: &str =
+    "The Ponytail check ended before it answered, so nothing was read from it.";
+
 /// A check whose last message has not been read yet.
 struct Pending {
     on: KeepOn,
@@ -336,15 +339,22 @@ pub fn check_ended(board: &Board, thread: &ThreadId, payload: &EventPayload) -> 
             format!("The Ponytail check did not finish, so nothing was read from it: {reason}"),
             None,
         ),
-        _ => (
-            "The Ponytail check ended before it answered, so nothing was read from it.".into(),
-            None,
-        ),
+        _ => (UNANSWERED.into(), None),
     };
     Some(CheckEnded {
         task_id: check.on.task_id,
         said,
         text,
+    })
+}
+
+/// A check whose agent's stream closed with no event that ended it.
+pub fn check_unanswered(thread: &ThreadId) -> Option<CheckEnded> {
+    let check = PENDING.lock().remove(thread)?;
+    Some(CheckEnded {
+        task_id: check.on.task_id,
+        said: UNANSWERED.into(),
+        text: None,
     })
 }
 

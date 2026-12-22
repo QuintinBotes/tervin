@@ -8288,20 +8288,15 @@ pub(crate) async fn register_launched_thread(
                     }
                     let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
                     if let Some(ended) = ended {
-                        let _ = app.emit("check://ended", &ended);
-                        // One answer is all it was asked for: its process, its hook socket and its
-                        // registration go, as a Stop takes them.
-                        host.rules.clear_task_grants(&planner);
-                        let ran = host.threads.write().remove(&planner);
-                        if let Some(ran) = ran {
-                            tauri::async_runtime::spawn(async move {
-                                ran.session.shutdown_and_wait().await
-                            });
-                        }
+                        retire_check(&host, &app, &planner, &ended);
                     }
                     kept
                 })
                 .await;
+            }
+            // Its agent can go without a last event, and the Task would say a check is running.
+            if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
+                retire_check(&app_state, &app, &thread_id, &ended);
             }
         });
     }
@@ -8318,6 +8313,22 @@ pub(crate) async fn register_launched_thread(
         placement,
         attachment_notices: Vec::new(),
     })
+}
+
+/// Say how a check ended. One answer is all it was asked for: its process, its hook socket and its
+/// registration go, as a Stop takes them.
+fn retire_check(
+    host: &AppState,
+    app: &AppHandle,
+    thread: &ThreadId,
+    ended: &crate::lane_findings::CheckEnded,
+) {
+    let _ = app.emit("check://ended", ended);
+    host.rules.clear_task_grants(thread);
+    let ran = host.threads.write().remove(thread);
+    if let Some(ran) = ran {
+        tauri::async_runtime::spawn(async move { ran.session.shutdown_and_wait().await });
+    }
 }
 
 /// What a profile runs as, as a digest: its runtime, program, arguments and environment, and
