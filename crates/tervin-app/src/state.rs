@@ -2617,17 +2617,58 @@ impl AppState {
     ///
     /// Given only where that project is the one open, its answer covers the files on disk now,
     /// and covers the ones that were read: a set left behind by a project switch acts in
-    /// nobody's pane, and one read from other bytes runs nothing (#471, #491). The count is
-    /// read first, so an answer given after the read is seen by the write (#470).
-    pub fn match_answer(&self, read: &ProjectRead) -> (Consent, u64) {
+    /// nobody's pane, and one read from other bytes runs nothing (#444, #471, #491). The count
+    /// is read first, so an answer given after the read is seen by the write (#470).
+    pub fn match_answer(&self, read: &ProjectRead) -> (TriggerConsent, u64) {
         let answers = self.consent_answers(&read.key);
         let open = consent_key(&self.project_root()) == read.key;
         let consent = match self.project_consent() {
-            Consent::Given { .. } if open => self.match_consent(read),
-            Consent::Given { .. } => Consent::Unasked,
-            other => other,
+            Consent::Given { .. } if open => match self.match_consent(read) {
+                Consent::Given { at } => TriggerConsent::Given { at },
+                Consent::Stale { at } => TriggerConsent::OtherFiles { at },
+                Consent::Unasked => TriggerConsent::Unasked,
+            },
+            Consent::Stale { at } => TriggerConsent::Stale { at },
+            Consent::Given { .. } | Consent::Unasked => TriggerConsent::Unasked,
         };
         (consent, answers)
+    }
+
+    /// The set in force, the project's triggers in it, and what stands for those: of one
+    /// set, so a panel never says of one what is true of another.
+    pub fn triggers_and_consent(&self) -> (Arc<ActiveTriggers>, Arc<Vec<Trigger>>, TriggerConsent) {
+        let (active, project) = {
+            let _turn = self.trigger_change.lock();
+            (self.triggers(), self.project_triggers())
+        };
+        let consent = active
+            .compiled
+            .project
+            .as_ref()
+            .map_or(TriggerConsent::Unasked, |read| self.match_answer(read).0);
+        (active, project, consent)
+    }
+
+    /// Load the project's triggers again where the files on disk are the approved ones and the
+    /// set in force was read from others, so an answer given in another window takes effect
+    /// here without the project being opened again (#444).
+    ///
+    /// Reads `.tervin/` only while the stored answer is about other files than the ones loaded.
+    pub fn follow_approved_triggers(&self) {
+        let Some(read) = self.triggers().compiled.project.clone() else {
+            return;
+        };
+        if matches!(self.match_consent(&read), Consent::Stale { .. })
+            && matches!(
+                self.match_answer(&read).0,
+                TriggerConsent::OtherFiles { .. }
+            )
+        {
+            // As after an answer given in this window: a match still waiting is of a trigger
+            // the answer that stands now was not about.
+            self.answered_about(&read.key);
+            self.reload_project_triggers();
+        }
     }
 
     /// Keep a match that asked to run something, and answer the number it is kept under.
@@ -3019,7 +3060,8 @@ pub fn read_triggers_at(
 /// the write it guards (specs/fix-security-7/plan.md).
 const FOLLOW_TRIGGERS_EVERY: Duration = Duration::from_secs(2);
 
-/// Read the stored trigger set every [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
+/// Read the stored trigger set, and the answer about the project's, every
+/// [`FOLLOW_TRIGGERS_EVERY`] for as long as `state` lives.
 fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("tervin-triggers".into())
@@ -3027,6 +3069,7 @@ fn follow_stored_triggers(state: std::sync::Weak<AppState>) -> std::io::Result<(
             std::thread::sleep(FOLLOW_TRIGGERS_EVERY);
             let Some(state) = state.upgrade() else { return };
             state.follow_stored_triggers();
+            state.follow_approved_triggers();
         })
         .map(drop)
 }
@@ -3198,6 +3241,21 @@ pub enum Consent {
         /// When the earlier answer was given.
         at: String,
     },
+}
+
+/// What stands for a set of the project's triggers: the answer about its `.tervin/`, and
+/// whether it is about the files that set was read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TriggerConsent {
+    /// As [`Consent::Unasked`].
+    Unasked,
+    /// Given, for the files that are there now and that the set was read from.
+    Given { at: String },
+    /// As [`Consent::Stale`].
+    Stale { at: String },
+    /// Given for the files that are there now, and the set was read from others (#444).
+    OtherFiles { at: String },
 }
 
 /// One project's stored answer.

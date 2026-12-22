@@ -1667,7 +1667,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     Some(read) if trigger.source == block_engine::TriggerSource::Project => {
                         state.match_answer(read)
                     }
-                    _ => (crate::state::Consent::Unasked, 0),
+                    _ => (crate::state::TriggerConsent::Unasked, 0),
                 };
 
                 // Emitted synchronously, unlike the store writes above: a match is a few
@@ -1764,16 +1764,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
 /// Mirrored by `api.TriggerFired` in TypeScript, which is checked by nothing but this
 /// doc comment and the tests below — a renamed key here compiles.
 fn withheld_payload(
-    consent: &crate::state::Consent,
+    consent: &crate::state::TriggerConsent,
     trigger: &block_engine::Trigger,
 ) -> Option<serde_json::Value> {
     let reason = match consent {
-        crate::state::Consent::Given { .. } => return None,
-        crate::state::Consent::Unasked => "unasked",
+        crate::state::TriggerConsent::Given { .. } => return None,
+        crate::state::TriggerConsent::Unasked => "unasked",
         // Told apart from never having answered, because they read differently to
         // somebody who has approved this directory once already and is watching a
         // trigger they enabled stop working.
-        crate::state::Consent::Stale { .. } => "stale",
+        crate::state::TriggerConsent::Stale { .. } => "stale",
+        // And this apart from both: nothing is left to approve, and Tervin loads the approved
+        // files by itself (`AppState::follow_approved_triggers`).
+        crate::state::TriggerConsent::OtherFiles { .. } => "other_files",
     };
     let run = trigger.run_commands().len();
     let threads = trigger.thread_starts().len();
@@ -1802,7 +1805,7 @@ fn withheld_payload(
 )]
 fn trigger_fired_payload(
     triggers: &block_engine::trigger::CompiledTriggers,
-    project_consent: crate::state::Consent,
+    project_consent: crate::state::TriggerConsent,
     pane_id: &PaneId,
     block_id: Option<&BlockId>,
     matched: &block_engine::Trigger,
@@ -13074,10 +13077,10 @@ pub struct TriggerSet {
     /// file edited behind its author's back is a reviewable artefact with two authors.
     /// Empty for the vast majority of projects.
     pub project: Vec<block_engine::Trigger>,
-    /// What stands for the open project's `.tervin/`, which is what decides whether the
-    /// `run` and `start_thread` actions above are dispatched. Read fresh when one of
-    /// them fires, so this is what stood a moment ago rather than a promise.
-    pub project_consent: crate::state::Consent,
+    /// What stands for the triggers in `project`, which is what decides whether their `run`
+    /// and `start_thread` actions are dispatched. Read fresh when one of them fires, so this
+    /// is what stood a moment ago rather than a promise.
+    pub project_consent: crate::state::TriggerConsent,
     /// The enabled triggers that are not running, each with the sentence saying why.
     /// Both sets: a project pattern that will not compile is reported here too, and the
     /// `.tervin/` panel shows the same list.
@@ -13133,7 +13136,7 @@ fn trigger_set(
     revision: String,
     active: &crate::state::ActiveTriggers,
     project: Vec<block_engine::Trigger>,
-    project_consent: crate::state::Consent,
+    project_consent: crate::state::TriggerConsent,
 ) -> TriggerSet {
     TriggerSet {
         triggers: stored,
@@ -13157,20 +13160,19 @@ fn trigger_set(
 pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet> {
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
-    let (stored, unreadable, revision, consent) = blocking(move || {
+    blocking(move || {
         let (stored, unreadable, revision) = crate::state::read_triggers_at(&reading.store)?;
-        Ok((stored, unreadable, revision, reading.project_consent()))
+        let (active, project, consent) = reading.triggers_and_consent();
+        Ok(trigger_set(
+            stored,
+            unreadable,
+            revision,
+            &active,
+            project.as_ref().clone(),
+            consent,
+        ))
     })
-    .await?;
-    let project = state.project_triggers();
-    Ok(trigger_set(
-        stored,
-        unreadable,
-        revision,
-        &state.triggers(),
-        project.as_ref().clone(),
-        consent,
-    ))
+    .await
 }
 
 /// Why a whole trigger set is refused, or `None` if it can be stored.
@@ -13289,16 +13291,15 @@ pub async fn triggers_save(
     // alone.
     let saving = Arc::clone(&state);
     let stored = triggers.clone();
-    let (active, consent) = blocking(move || {
-        let active = saving
+    let (active, project, consent) = blocking(move || {
+        saving
             .save_triggers_over(&revision, &stored)
             .map_err(CommandError::from)?
             .ok_or_else(|| CommandError::new(TRIGGERS_CHANGED, TRIGGERS_CHANGED_SENTENCE))?;
-        Ok((active, saving.project_consent()))
+        Ok(saving.triggers_and_consent())
     })
     .await?;
 
-    let project = state.project_triggers();
     let revision = serde_json::to_string(&triggers)
         .map(|json| crate::state::trigger_revision(Some(&json)))
         .unwrap_or_default();
@@ -17988,7 +17989,7 @@ mod tests {
     /// field that decides whether a command is run at all.
     mod fired_payload {
         use super::*;
-        use crate::state::Consent;
+        use crate::state::TriggerConsent;
         use block_engine::trigger::{CompiledTriggers, Trigger, TriggerAction, TriggerSource};
 
         fn compile(triggers: &[Trigger]) -> CompiledTriggers {
@@ -18021,8 +18022,8 @@ mod tests {
         }
 
         /// An answer that stands, for a test that is not about the timestamp.
-        fn given() -> Consent {
-            Consent::Given {
+        fn given() -> TriggerConsent {
+            TriggerConsent::Given {
                 at: "2026-08-15T09:00:00Z".to_string(),
             }
         }
@@ -18040,7 +18041,7 @@ mod tests {
 
             let payload = trigger_fired_payload(
                 &compiled,
-                Consent::Unasked,
+                TriggerConsent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
                 &trigger,
@@ -18074,7 +18075,7 @@ mod tests {
                 Trigger::new("Quiet", "^error:").with_actions(vec![TriggerAction::Capture]);
             let payload = trigger_fired_payload(
                 &compile(std::slice::from_ref(&trigger)),
-                Consent::Unasked,
+                TriggerConsent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
                 &trigger,
@@ -18111,7 +18112,7 @@ mod tests {
 
             let payload = trigger_fired_payload(
                 &compiled,
-                Consent::Unasked,
+                TriggerConsent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 Some(&block),
                 &trigger,
@@ -18152,7 +18153,7 @@ mod tests {
                 }]);
             let payload = trigger_fired_payload(
                 &compile(&[Trigger::new("Something else", "warning:")]),
-                Consent::Unasked,
+                TriggerConsent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
                 &deleted,
@@ -18180,7 +18181,7 @@ mod tests {
                 Trigger::new("Warning", "warning:").with_actions(vec![TriggerAction::Notify]);
             let payload = trigger_fired_payload(
                 &compile(std::slice::from_ref(&trigger)),
-                Consent::Unasked,
+                TriggerConsent::Unasked,
                 &PaneId::from_external("pane-1".to_string()),
                 None,
                 &trigger,
@@ -18204,7 +18205,7 @@ mod tests {
         mod from_a_cloned_repository {
             use super::*;
 
-            fn fire(trigger: &Trigger, consent: Consent) -> serde_json::Value {
+            fn fire(trigger: &Trigger, consent: TriggerConsent) -> serde_json::Value {
                 trigger_fired_payload(
                     &compile(std::slice::from_ref(trigger)),
                     consent,
@@ -18225,7 +18226,7 @@ mod tests {
                     r"^error\[E\d+\]",
                     "notify = true\nrun = \"cargo check\"\n",
                 );
-                let payload = fire(&trigger, Consent::Unasked);
+                let payload = fire(&trigger, TriggerConsent::Unasked);
 
                 // Nothing for the renderer to put to `rules_evaluate`: it reads `run`
                 // and there is nothing in it. That is the gate — a flag it had to
@@ -18264,7 +18265,7 @@ mod tests {
                     from_the_project("Rust error", r"^error\[E\d+\]", "run = \"cargo check\"\n");
                 let payload = fire(
                     &trigger,
-                    Consent::Stale {
+                    TriggerConsent::Stale {
                         at: "2026-08-01T09:00:00Z".to_string(),
                     },
                 );
@@ -18282,7 +18283,7 @@ mod tests {
                     "FAILED",
                     "start_thread = { prompt = \"Find out why.\", attach_output = true }\n",
                 );
-                let payload = fire(&trigger, Consent::Unasked);
+                let payload = fire(&trigger, TriggerConsent::Unasked);
                 assert_eq!(payload["startThread"], serde_json::json!([]));
                 assert_eq!(
                     payload["withheld"],
@@ -18300,7 +18301,7 @@ mod tests {
                     "deprecated",
                     "highlight = true\nnotify = true\ncapture = true\n",
                 );
-                let payload = fire(&trigger, Consent::Unasked);
+                let payload = fire(&trigger, TriggerConsent::Unasked);
                 assert!(payload["withheld"].is_null());
                 assert_eq!(payload["run"], serde_json::json!([]));
                 assert_eq!(payload["triggerName"], "Deprecation");
@@ -18319,7 +18320,7 @@ mod tests {
                 // a committed file will do. The listing has no row for an action the file
                 // did not ask for, so the disclosure and the behaviour now agree.
                 let trigger = from_the_project("Deprecation", "deprecated", "capture = true\n");
-                let payload = fire(&trigger, Consent::Unasked);
+                let payload = fire(&trigger, TriggerConsent::Unasked);
                 assert_eq!(payload["notify"], false);
             }
 
@@ -18360,7 +18361,7 @@ mod tests {
                 };
                 let payload = trigger_fired_payload(
                     &compile(std::slice::from_ref(&now)),
-                    Consent::Unasked,
+                    TriggerConsent::Unasked,
                     &PaneId::from_external("pane-1".to_string()),
                     None,
                     &matched,
@@ -18384,7 +18385,7 @@ mod tests {
                     }]);
                 let payload = trigger_fired_payload(
                     &compile(std::slice::from_ref(&mine)),
-                    Consent::Unasked,
+                    TriggerConsent::Unasked,
                     &PaneId::from_external("pane-1".to_string()),
                     None,
                     &mine,

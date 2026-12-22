@@ -83,6 +83,10 @@ import {
  */
 const PATTERN_CHECK_MS = 120;
 
+/** How often the project's triggers and what stands for them are read again: as often as the
+ * host looks for an answer given elsewhere, so a row is not behind it for longer than that. */
+const PROJECT_REREAD_MS = 2000;
+
 /** What a trigger is called when it is added and before it is named. */
 const NEW_TRIGGER_NAME = "New trigger";
 
@@ -142,6 +146,23 @@ export function Triggers() {
     return () => {
       live = false;
     };
+  }, []);
+
+  useEffect(() => {
+    // The project's half changes with nothing pressed here: its files, the answer about
+    // them given in another window, and the host loading the approved ones (#444). The
+    // user's own half and its revision stay, because the draft is edited over them.
+    const again = setInterval(() => {
+      api
+        .triggersList()
+        .then(({ project, project_consent, problems, in_force }) =>
+          setSet((was) => was && { ...was, project, project_consent, problems, in_force }),
+        )
+        .catch(() => {
+          // What is shown stands until a read answers; the first read is the one that says why.
+        });
+    }, PROJECT_REREAD_MS);
+    return () => clearInterval(again);
   }, []);
 
   if (unavailable) {
@@ -831,7 +852,7 @@ function ProjectTriggers({
   onOpenDirectory,
 }: {
   triggers: api.Trigger[];
-  consent: api.WorkspaceConsent;
+  consent: api.TriggerConsent;
   problemFor: (id: string) => string | null;
   onOpenDirectory: () => void;
 }) {
@@ -876,7 +897,7 @@ function ProjectTriggerRow({
   problem,
 }: {
   trigger: api.Trigger;
-  consent: api.WorkspaceConsent;
+  consent: api.TriggerConsent;
   problem: string | null;
 }) {
   const held = projectHold(trigger, consent);
@@ -1018,11 +1039,12 @@ function missingBlockNote(trigger: api.Trigger): string | null {
 }
 
 /** What stands for this project's `.tervin/`, said beside the control that changes it. */
-function describeConsent(consent: api.WorkspaceConsent): string {
+function describeConsent(consent: api.TriggerConsent): string {
   if (consent.state === "given") return t("triggers.consent.given");
   if (consent.state === "stale") {
     return t("triggers.consent.stale");
   }
+  if (consent.state === "other_files") return t("triggers.consent.otherFiles");
   return t("triggers.consent.none");
 }
 

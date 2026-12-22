@@ -221,6 +221,8 @@ export type TriggerHold =
   | "cooling"
   /** Something else Tervin started is using that pane's prompt. */
   | "pane_busy"
+  /** That pane is kept for a match of another trigger, which was withheld (#444). */
+  | "pane_kept"
   /** No open pane has the session the match came from. */
   | "no_pane"
   /**
@@ -234,12 +236,15 @@ export type TriggerHold =
    */
   | "no_prompt"
   /**
-   * It came from the project's `.tervin/`, which nobody has enabled — or enabled for
-   * files that have changed since. The host withheld the command; this is where the
-   * user is told, because a committed trigger that matches and then does nothing is
-   * indistinguishable from one that does not work.
+   * It came from the project's `.tervin/`, which nobody has enabled. The host withheld the
+   * command; this is where the user is told, because a committed trigger that matches and
+   * then does nothing is indistinguishable from one that does not work.
    */
-  | "project_not_enabled";
+  | "project_not_enabled"
+  /** The same, for a directory enabled for files that have changed since. */
+  | "project_changed"
+  /** The same, for one enabled as it is now, whose trigger was read from other files (#444). */
+  | "project_other_files";
 
 /** What one match asking to run something came to. */
 export type TriggerRunOutcome =
@@ -340,6 +345,36 @@ function triggerKey(fired: api.TriggerFired): string {
 const busyPanes = new Set<string>();
 
 /**
+ * Panes kept for a match that was withheld because its trigger is not the one consented to.
+ *
+ * Its command would have held the pane until the command it matched in finished, and been
+ * the only one submitted there. Letting go would run another trigger's in its place, which
+ * nobody chose (#444). By pane, with the Block it is kept until.
+ */
+const keptPanes = new Map<string, string>();
+
+/** Keep the pane a withheld match happened in until its Block finishes. */
+function keepPane(fired: api.TriggerFired, ports: TriggerRunPorts): boolean {
+  const pane = ports.paneFor(fired.paneId);
+  // With no Block nothing is submitted there by any trigger, and there is no end to wait for.
+  if (!pane || fired.blockId === null) return false;
+  if (busyPanes.has(pane.paneId) || ports.busy(pane.paneId)) return false;
+  const blockId = fired.blockId;
+  if (keptPanes.get(pane.paneId) !== blockId) {
+    keptPanes.set(pane.paneId, blockId);
+    void (async () => {
+      // Past the bound a run gives up at: the notice says until the command finishes, and a
+      // server that stays up would otherwise let another trigger in after ten minutes.
+      let waited: BlockWait;
+      do waited = await awaitBlock(blockId, ports, TRIGGER_BLOCK_WAIT_MS);
+      while (waited.kind === "timeout" && ports.paneFor(fired.paneId) !== null);
+      if (keptPanes.get(pane.paneId) === blockId) keptPanes.delete(pane.paneId);
+    })();
+  }
+  return true;
+}
+
+/**
  * Forget every trigger's recent history — its runs and its waits.
  *
  * For tests, which is the only caller: module state that survives between them would
@@ -348,11 +383,34 @@ const busyPanes = new Set<string>();
 export function forgetTriggerRuns(): void {
   runs.clear();
   busyPanes.clear();
+  keptPanes.clear();
   threadStarts.clear();
   lastRecorded.clear();
   forgetTriggerNotices();
   forgetBlockWatch();
 }
+
+/** What each reason the host withholds a match for is called, and how it is said. */
+const WITHHELD: Record<
+  api.TriggerWithheld["reason"],
+  { hold: TriggerHold; because: string; then: string }
+> = {
+  unasked: {
+    hold: "project_not_enabled",
+    because: "not enabled",
+    then: "Project directory shows what is in there and what enabling covers.",
+  },
+  stale: {
+    hold: "project_changed",
+    because: "enabled for files that have changed since",
+    then: "Project directory shows what is in there and what enabling covers.",
+  },
+  other_files: {
+    hold: "project_other_files",
+    because: "enabled, but for other files than the ones this trigger was read from",
+    then: "Tervin loads the enabled ones by itself within a few seconds.",
+  },
+};
 
 /**
  * Run what a matched trigger asked to run, if anything, and if it is allowed.
@@ -408,17 +466,21 @@ export function runTriggerCommands(
     ]
       .filter((part): part is string => part !== null)
       .join(" and ");
+    const { hold, because, then } = WITHHELD[reason];
+    // Not for a directory nobody enabled: no trigger in it was ever consented to, and a
+    // clone must not be able to stop the user's own.
+    const kept = reason !== "unasked" && run > 0 && keepPane(fired, ports);
     sayOnce(
-      "project_not_enabled",
+      hold,
       `Trigger “${fired.triggerName}” matched, and it comes from this project's ` +
-        `.tervin/ directory, which is ` +
-        (reason === "stale"
-          ? "enabled for files that have changed since"
-          : "not enabled") +
-        `. It asked to ${asked}. Tervin did not. Project directory shows what is in ` +
-        `there and what enabling covers.`,
+        `.tervin/ directory, which is ${because}. It asked to ${asked}. Tervin did not.` +
+        (kept
+          ? ` No other trigger runs a command in that pane in its place until the ` +
+            `command it matched in finishes.`
+          : "") +
+        ` ${then}`,
     );
-    return { kind: "held", reason: "project_not_enabled" };
+    return { kind: "held", reason: hold };
   }
 
   const first = fired.run[0]!;
@@ -463,6 +525,15 @@ export function runTriggerCommands(
     return { kind: "no_pane" };
   }
 
+  if (keptPanes.has(pane.paneId)) {
+    sayOnce(
+      "pane_kept",
+      `Trigger “${fired.triggerName}” matched, and that pane is kept for a trigger of ` +
+        `this project's .tervin/ whose command was withheld, until the command it ` +
+        `matched in finishes, so \`${first}\` was not submitted in its place.`,
+    );
+    return { kind: "held", reason: "pane_kept" };
+  }
   if (busyPanes.has(pane.paneId) || ports.busy(pane.paneId)) {
     sayOnce(
       "pane_busy",
@@ -1452,7 +1523,7 @@ export interface TriggerContext {
   /** The host's sentence about this trigger being stored and not running, or null. */
   problem: string | null;
   /** What stands for the project's `.tervin/`, which gates a committed trigger's actions. */
-  consent: api.WorkspaceConsent;
+  consent: api.TriggerConsent;
   /** Permission requests nobody has answered, as `rules_pending` reports them. */
   pending: api.ApprovalRequest[];
 }
@@ -1528,7 +1599,7 @@ export function triggerStanding(
  */
 export function projectHold(
   trigger: api.Trigger,
-  consent: api.WorkspaceConsent,
+  consent: api.TriggerConsent,
 ): string | null {
   if (trigger.source !== "project") return null;
   if (consent.state === "given") return null;
@@ -1539,6 +1610,13 @@ export function projectHold(
   const held: string[] = [];
   if (runs > 0) held.push(`${runs} command${runs === 1 ? "" : "s"} it runs`);
   if (threads > 0) held.push(`${threads} Thread${threads === 1 ? "" : "s"} it starts`);
+  if (consent.state === "other_files") {
+    return (
+      `Withheld: ${held.join(" and ")}. This project's .tervin/ is approved, and this ` +
+      `trigger was read from other files than the approved ones, which Tervin loads by ` +
+      `itself within a few seconds. The pattern is matching now, which runs nothing.`
+    );
+  }
   const again = consent.state === "stale" ? " again" : "";
   return (
     `Off until this project's .tervin/ is approved${again}: ${held.join(" and ")}. ` +

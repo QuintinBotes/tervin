@@ -1003,6 +1003,15 @@ prompt, and that is the whole of the evidence there is. A match with no Block is
 What was true as it matched may not be by then, so `AppState::match_refusal` asks again at the two
 doors it leaves by, `pty_write` and `start_thread_agent`, and is the one place that does.
 
+**A project's trigger runs only from the files that were approved.** The set in force carries the
+digest it was read at, and `AppState::match_answer` lets a command or a Thread out only where the
+answer covers both that and the files on disk. Files approved in another window leave this one with a
+set nobody approved, which is `TriggerConsent::OtherFiles` and is said as that; the thread that
+follows the stored triggers then loads the approved files, within a few seconds (#444). A match
+withheld because its trigger is not the one approved keeps its pane until its Block finishes, as its
+command would have, so no other trigger's runs in its place. One from a directory nobody approved
+keeps nothing, so a clone cannot stop the reader's own triggers.
+
 ### A capture waits for the Block it will be written on
 
 A Block reaches the database when it *finishes*, and until then `Store::add_annotation` and the
@@ -2186,7 +2195,8 @@ answer is written or taken back, whichever Tervin does it, and which never goes 
 carries the revision read in the same statement as its answer, and a grant is written only where that
 is still the current one, so an answer given or taken back in another window or another Tervin since
 is the later one, and the grant is refused, also where both happened and nothing is stored again
-(#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An answer
+(#493). A withdrawal compares nothing and always moves it, so it is never refused as stale. An
+older Tervin on the same database moves the revision and does not check it. An answer
 names the project it
 was listed for: a withdrawal goes there whichever is open, and a grant is refused once another
 project is open.

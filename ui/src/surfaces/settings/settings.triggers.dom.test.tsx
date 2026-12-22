@@ -575,6 +575,25 @@ describe("the project's own triggers", () => {
     // stop working is asking a different question from somebody who never answered.
     expect(held).toContain("Off until this project's .tervin/ is approved again");
   });
+
+  it("says_a_trigger_read_from_other_files_is_withheld_and_drops_it_once_it_is_not", async () => {
+    // #444: approved, and still not running, until the host has loaded the approved files.
+    const at = "2026-08-12T10:00:00.000Z";
+    vi.mocked(api.triggersList).mockResolvedValue(
+      emptySet({ project: [committed()], project_consent: { state: "other_files", at }, in_force: 1 }),
+    );
+    const view = await triggerSection();
+    const hold = "trigger-project-hold-project:triggers.toml#1";
+    expect(view.getByTestId(hold).textContent).toContain(
+      "this trigger was read from other files than the approved ones",
+    );
+    expect(view.container.textContent).toContain("other files than the approved ones");
+
+    vi.mocked(api.triggersList).mockResolvedValue(
+      emptySet({ project: [committed()], project_consent: { state: "given", at }, in_force: 1 }),
+    );
+    await waitFor(() => expect(view.queryByTestId(hold)).toBeNull(), { timeout: 4000 });
+  });
 });
 
 describe("a save from a list another window has saved over", () => {

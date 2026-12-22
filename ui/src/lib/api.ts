@@ -4958,6 +4958,13 @@ export interface TriggerProblem {
   sentence: string;
 }
 
+/**
+ * What stands for the project's triggers in force: the answer about the directory, and
+ * whether it covers the files these were read from. `other_files` means the files there now
+ * are approved and these came from others; Tervin loads the approved ones by itself (#444).
+ */
+export type TriggerConsent = WorkspaceConsent | { state: "other_files"; at: string };
+
 export interface TriggerSet {
   /** Every trigger as stored, in the user's order, including any that did not compile. */
   triggers: Trigger[];
@@ -4969,11 +4976,11 @@ export interface TriggerSet {
    */
   project: Trigger[];
   /**
-   * What stands for the open project's `.tervin/`, which is what decides whether the
-   * `run` and `start_thread` actions of the triggers above are dispatched. Read fresh
-   * when one of them fires, so this is what stood a moment ago rather than a promise.
+   * What stands for the triggers above, which is what decides whether their `run` and
+   * `start_thread` actions are dispatched. Read fresh when one of them fires, so this is
+   * what stood a moment ago rather than a promise.
    */
-  project_consent: WorkspaceConsent;
+  project_consent: TriggerConsent;
   problems: TriggerProblem[];
   /** How many are compiled and would be matched against output — both sets, and not the
    * same number as `triggers.length`, which is what `problems` explains. */
@@ -5098,9 +5105,10 @@ export interface TriggerWithheld {
   /**
    * `stale` means the directory was enabled and the files have changed since — a `git
    * pull`. Told apart from never having answered, because it reads differently to
-   * somebody watching a trigger they enabled stop working.
+   * somebody watching a trigger they enabled stop working. `other_files` means the files
+   * there now are approved and this trigger was read from others (#444).
    */
-  reason: "unasked" | "stale";
+  reason: "unasked" | "stale" | "other_files";
   /** How many `run` actions were held back. */
   run: number;
   /** How many `start_thread` actions were held back. */

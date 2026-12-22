@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tervin_app::commands::{answer_workspace_dir, open_project};
-use tervin_app::state::{consent_key, AppState, Consent, MatchAct, MatchedTrigger};
+use tervin_app::state::{consent_key, AppState, Consent, MatchAct, MatchedTrigger, TriggerConsent};
 
 /// `HOME` is process-wide, and it names the database.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -67,7 +67,7 @@ fn match_now(state: &AppState) -> usize {
         .clone();
     let read = compiled.project.clone().expect("the set names its project");
     let (consent, answers) = state.match_answer(&read);
-    assert!(matches!(consent, Consent::Given { .. }));
+    assert!(matches!(consent, TriggerConsent::Given { .. }));
     state.note_match(MatchedTrigger {
         trigger,
         project: Some(read),
@@ -145,7 +145,7 @@ fn a_set_left_behind_by_a_project_switch_runs_nothing_in_the_project_opened() {
 
     assert!(!matches!(
         state.match_answer(&read).0,
-        Consent::Given { .. }
+        TriggerConsent::Given { .. }
     ));
 }
 
@@ -379,4 +379,82 @@ fn an_answer_that_cannot_be_read_is_repaired_by_a_grant_and_only_where_it_still_
         tervin_app::state::read_consent(&state.store, &a, &digest),
         Consent::Given { .. }
     ));
+}
+
+/// The commands the project's triggers in force run.
+fn in_force(state: &AppState) -> Vec<String> {
+    let triggers = state.project_triggers();
+    let runs = triggers.iter().flat_map(|t| t.run_commands());
+    runs.map(str::to_string).collect()
+}
+
+#[test]
+fn a_trigger_read_from_other_files_than_the_approved_ones_is_withheld_and_then_replaced() {
+    // #444. The set in force is from files that were approved once; the file changes, and the
+    // new one is approved in another Tervin, on a connection of its own.
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = project(home.path(), "a", "echo old");
+    open_and_enable(&state, &a);
+    let waiting = match_now(&state);
+    let read = state.triggers().compiled.project.clone().expect("a read");
+    let past_the_remembered_answer =
+        || std::thread::sleep(tervin_app::state::PROJECT_CONSENT_TTL * 11 / 10);
+
+    project(home.path(), "a", "echo new");
+    past_the_remembered_answer();
+    let consent = state.match_answer(&read).0;
+    assert!(
+        matches!(consent, TriggerConsent::Stale { .. }),
+        "{consent:?}"
+    );
+    // Nobody has approved it yet, so nothing is loaded.
+    state.follow_approved_triggers();
+    assert_eq!(in_force(&state), ["echo old"]);
+
+    let elsewhere = block_engine::Store::open(&tervin_core::paths::workspace_db()).unwrap();
+    let digest = block_engine::workspace_dir::discover(&a).digest;
+    tervin_app::state::record_consent(&elsewhere, &a, &digest).unwrap();
+    past_the_remembered_answer();
+    let consent = state.match_answer(&read).0;
+    assert!(
+        matches!(consent, TriggerConsent::OtherFiles { .. }),
+        "{consent:?}"
+    );
+
+    // Without the project being opened again.
+    state.follow_approved_triggers();
+    let (_, triggers, consent) = state.triggers_and_consent();
+    assert_eq!(triggers[0].run_commands(), ["echo new"]);
+    assert!(
+        matches!(consent, TriggerConsent::Given { .. }),
+        "{consent:?}"
+    );
+    // The match that waited was of the old one.
+    assert!(state.match_refusal(waiting, MatchAct::Run).is_some());
+    let now = match_now(&state);
+    assert_eq!(state.match_refusal(now, MatchAct::Run), None);
+}
+
+#[test]
+fn a_file_approved_elsewhere_is_loaded_with_nobody_asking() {
+    // #444: the thread that follows the stored triggers does it, for a project opened before
+    // it had any.
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let a = home.path().join("a");
+    std::fs::create_dir_all(a.join(".git")).unwrap();
+    open_project(&state, &a);
+    assert!(in_force(&state).is_empty());
+
+    project(home.path(), "a", "make");
+    let elsewhere = block_engine::Store::open(&tervin_core::paths::workspace_db()).unwrap();
+    let digest = block_engine::workspace_dir::discover(&a).digest;
+    tervin_app::state::record_consent(&elsewhere, &a, &digest).unwrap();
+
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while in_force(&state).is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(in_force(&state), ["make"]);
 }
