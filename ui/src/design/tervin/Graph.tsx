@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 import {
   fitTransform,
   layoutGraph,
+  TOOL_HEIGHT,
+  TOOL_WIDTH,
   type FitTransform,
   type GraphClusterInput,
   type GraphEdgeInput,
@@ -128,13 +130,7 @@ interface Hand {
   dy: number;
 }
 
-/**
- * A tool call's rectangle (spec 010 T030), the design's 78 by 38: wide enough for a command's
- * first word in the 12px mono tag, and shorter than a circle so a column reads agent, then
- * the calls under it. Its corner is the design's 8.
- */
-const TOOL_WIDTH = 78;
-const TOOL_HEIGHT = 38;
+/** The corner of a tool call's rectangle, the design's 8. */
 const TOOL_CORNER = 8;
 
 /**
@@ -153,6 +149,12 @@ function fitted(text: string, chars: number): string {
 function tagOf(node: LaidNode): string {
   return node.kind === "tool" ? fitted(node.tag.split("/").at(-1) || node.tag, TOOL_CHARS) : node.tag;
 }
+
+/**
+ * A line runs down a Trace column under the words of the nodes it passes, so the words carry
+ * an outline of the ground they stand on.
+ */
+const HALO = "stroke-background [stroke-width:4] [paint-order:stroke]";
 
 /** The role glyph's side, inside the circle above the tag: one 12px line, as the tag is. */
 const GLYPH_SIZE = 12;
@@ -476,6 +478,8 @@ export function Graph({
                     )}
                   />
                 )}
+                {/* The body's tint is see-through, and a call's line passes the calls before it. */}
+                <NodeShape node={node} data-slot="graph-node-ground" className="fill-background" />
                 {/* A running node rings in the primary colour and glows, because it is
                     running; a waiting one is ringed in the ink and dashed, and says so in
                     the word under it. The word is the statement in both. A flagged one does
@@ -536,7 +540,7 @@ export function Graph({
                   <text
                     data-slot="graph-node-label"
                     className={cn(
-                      "fill-foreground text-xs",
+                      "fill-foreground text-xs", HALO,
                       (node.state === "running" || node.state === "waiting") && "font-semibold",
                     )}
                     x={node.x}
@@ -548,7 +552,7 @@ export function Graph({
                 )}
                 <text
                   data-slot="graph-caption"
-                  className="fill-muted-foreground text-xs"
+                  className={cn("fill-muted-foreground text-xs", HALO)}
                   x={node.x}
                   y={node.y + extent(node) + 18 + roleLine(node)}
                   textAnchor="middle"
@@ -558,7 +562,7 @@ export function Graph({
                 {(node.state === "running" || node.state === "waiting") && (
                   <text
                     data-slot="graph-node-state"
-                    className="fill-foreground text-xs font-medium"
+                    className={cn("fill-foreground text-xs font-medium", HALO)}
                     x={node.x}
                     y={node.y + extent(node) + 34 + roleLine(node)}
                     textAnchor="middle"
@@ -571,7 +575,7 @@ export function Graph({
                   // being read or one Tervin flagged, and a count per turn rather than a rate.
                   <text
                     data-slot="graph-node-meter"
-                    className="fill-muted-foreground font-mono text-xs"
+                    className={cn("fill-muted-foreground font-mono text-xs", HALO)}
                     x={node.x}
                     y={node.y + extent(node) + 50 + roleLine(node)}
                     textAnchor="middle"

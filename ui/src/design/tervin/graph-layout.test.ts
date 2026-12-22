@@ -22,6 +22,7 @@ import {
   fitTransform,
   layoutGraph,
   layoutTrace,
+  TOOL_HEIGHT,
   type GraphClusterInput,
   type GraphEdgeInput,
   type GraphNodeInput,
@@ -243,6 +244,14 @@ describe("the trace lanes", () => {
       expect(node.x + node.r).toBeLessThanOrEqual(laid.width);
       expect(node.y + node.r).toBeLessThanOrEqual(laid.height);
     }
+  });
+
+  it("a_trace_line_runs_between_two_bodies_and_not_onto_the_word_inside_one", () => {
+    const laid = layoutTrace(TRACE);
+    const at = (id: string) => laid.nodes.find((node) => node.id === id)!;
+    const ys = laid.edges.find((edge) => edge.to === "t1:a")!.d.match(/[\d.]+/g)!.map(Number);
+    expect(ys[1]).toBeCloseTo(at("t1").y + at("t1").r, 1);
+    expect(ys[3]).toBeCloseTo(at("t1:a").y - TOOL_HEIGHT / 2, 1);
   });
 
   it("the_trace_lanes_are_the_same_twice_and_sorted_by_thread_id", () => {

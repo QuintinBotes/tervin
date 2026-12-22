@@ -363,6 +363,26 @@ export function layoutGraph(input: GraphInput): LaidGraph {
 }
 
 /**
+ * A tool call's rectangle (spec 010 T030), the design's 78 by 38: wide enough for a command's
+ * first word in the 12px mono tag, and shorter than a circle so a column reads agent, then
+ * the calls under it.
+ */
+export const TOOL_WIDTH = 78;
+export const TOOL_HEIGHT = 38;
+
+/** Where a line from `node` towards `to` leaves its body, so an arrowhead is on no word. */
+function rim(node: LaidNode, to: LaidNode): string {
+  const dx = to.x - node.x;
+  const dy = to.y - node.y;
+  const reach = node.kind === "tool"
+    ? Math.min(TOOL_WIDTH / 2 / Math.abs(dx), TOOL_HEIGHT / 2 / Math.abs(dy))
+    : node.r / Math.hypot(dx, dy);
+  // Bodies that touch have no line between them, and past the middle it would run backwards.
+  const at = Math.min(0.5, reach);
+  return `${(node.x + dx * at).toFixed(1)} ${(node.y + dy * at).toFixed(1)}`;
+}
+
+/**
  * Lay the Trace view out: a column per Thread, its nodes down it in the order they happened.
  *
  * Pure and sorted, like `layoutGraph`: the columns are the Threads' ids in order, the rows
@@ -410,7 +430,7 @@ export function layoutTrace(input: GraphInput): LaidGraph {
       return [
         {
           ...edge,
-          d: `M${from.x.toFixed(1)} ${from.y.toFixed(1)} L${to.x.toFixed(1)} ${to.y.toFixed(1)}`,
+          d: `M${rim(from, to)} L${rim(to, from)}`,
           labelX: (from.x + to.x) / 2,
           labelY: (from.y + to.y) / 2 - 8,
         },
