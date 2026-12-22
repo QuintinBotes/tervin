@@ -1817,6 +1817,146 @@ impl Store {
         Ok((events, rows_read, stored as usize))
     }
 
+    /// A Thread as a window opens it: its newest `limit` events whole, and of the older ones
+    /// every kind not in `may_omit`, oldest first, with a count of what is not there (spec 037
+    /// US9).
+    ///
+    /// Heartbeats neither count nor are counted: the first and the newest of each are what a
+    /// live Thread keeps, and a reasoning count restated several times a second would otherwise
+    /// be most of the newest `limit`. An event just before a `file.read` stays, because it is
+    /// what tells a read that happened from one that was only asked for.
+    pub fn thread_page(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+        may_omit: &[String],
+    ) -> Result<ThreadPage> {
+        let conn = self.conn.lock();
+        // One snapshot: another process can append between two statements, and the count has to
+        // be of the record the rows came from.
+        let tx = conn.unchecked_transaction()?;
+        let thread = thread_id.as_str();
+        let first: i64 = tx
+            .query_row(
+                &format!(
+                    "SELECT MIN(rowid) FROM (SELECT rowid FROM events
+                     WHERE thread_id = ?1 AND kind NOT IN {HEARTBEATS} ORDER BY rowid DESC LIMIT ?2)"
+                ),
+                params![thread, limit.max(1) as i64],
+                |r| r.get::<_, Option<i64>>(0),
+            )?
+            .unwrap_or(0);
+        let most = limit.max(1) + MOST_OLDER_EVENTS;
+        let mut rows = page_rows(
+            &tx,
+            &format!(
+                "e.thread_id = ?1
+                 AND (e.kind NOT IN {HEARTBEATS} OR e.rowid IN (
+                   SELECT MIN(rowid) FROM events WHERE thread_id = ?1 AND kind IN {HEARTBEATS} GROUP BY {BEAT}
+                   UNION ALL
+                   SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind IN {HEARTBEATS} GROUP BY {BEAT}))
+                 AND (e.rowid >= ?2
+                   OR e.kind NOT IN (SELECT value FROM json_each(?3))
+                   OR (SELECT n.kind FROM events n WHERE n.thread_id = ?1 AND n.rowid > e.rowid
+                       ORDER BY n.rowid LIMIT 1) = 'file.read')
+                 ORDER BY e.rowid DESC LIMIT ?4"
+            ),
+            params![thread, first, serde_json::to_string(may_omit)?, most as i64 + 1],
+        )?;
+        let cut = rows.len() > most;
+        rows.truncate(most);
+        if cut {
+            // What the Thread was for and what it ran as, whatever else had to go.
+            rows.extend(page_rows(
+                &tx,
+                "e.rowid IN (SELECT MIN(rowid) FROM events WHERE thread_id = ?1
+                   AND kind IN ('thread.started', 'user.prompted') GROUP BY kind)
+                 AND e.rowid < ?2 ORDER BY e.rowid DESC",
+                params![thread, rows.last().map_or(0, |row| row.rowid)],
+            )?);
+        }
+        rows.reverse();
+
+        let shown = |row: &PageRow| {
+            row.event
+                .as_ref()
+                .is_some_and(|event| !event.kind().ends_with(".progress"))
+        };
+        // Where what is older begins: the oldest event of the newest ones the window will hold.
+        let edge = rows.iter().find(|row| row.rowid >= first && shown(row));
+        let edge_rowid = edge.map_or(first, |row| row.rowid);
+        let edge_id = edge.map(|row| row.id.clone());
+        let older: i64 = tx.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM events
+                 WHERE thread_id = ?1 AND rowid < ?2 AND kind NOT IN {HEARTBEATS}"
+            ),
+            params![thread, edge_rowid],
+            |r| r.get(0),
+        )?;
+        let kept = rows
+            .iter()
+            .filter(|row| row.rowid < edge_rowid && shown(row))
+            .count();
+        let omitted = older as usize - kept;
+        Ok(ThreadPage {
+            omitted,
+            cut,
+            // One that is older than the edge is among the omitted until its page is asked for.
+            unreadable: rows
+                .iter()
+                .filter(|row| row.rowid >= edge_rowid && row.event.is_none())
+                .count(),
+            before: edge_id.filter(|_| omitted > 0),
+            events: rows.into_iter().filter_map(|row| row.event).collect(),
+        })
+    }
+
+    /// The `limit` events of a Thread just older than `before`, oldest first and with none left
+    /// out between them but heartbeats, which no timeline draws.
+    pub fn thread_page_before(
+        &self,
+        thread_id: &ThreadId,
+        before: &str,
+        limit: usize,
+    ) -> Result<ThreadPage> {
+        let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        let edge: Option<i64> = tx
+            .query_row(
+                "SELECT rowid FROM events WHERE id = ?1 AND thread_id = ?2",
+                params![before, thread_id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(edge) = edge else {
+            // Pruned or forgotten since: everything older went first, or with it.
+            return Err(StoreError::Invalid(
+                "Those earlier events are no longer stored.".to_string(),
+            ));
+        };
+        let limit = limit.max(1);
+        let mut rows = page_rows(
+            &tx,
+            &format!(
+                "e.thread_id = ?1 AND e.rowid < ?2 AND e.kind NOT IN {HEARTBEATS}
+                 ORDER BY e.rowid DESC LIMIT ?3"
+            ),
+            params![thread_id.as_str(), edge, limit as i64 + 1],
+        )?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        rows.reverse();
+        Ok(ThreadPage {
+            omitted: 0,
+            cut: false,
+            unreadable: rows.iter().filter(|row| row.event.is_none()).count(),
+            // The oldest row read, readable or not, so a page nobody can read is not a wall.
+            before: rows.first().filter(|_| more).map(|row| row.id.clone()),
+            events: rows.into_iter().filter_map(|row| row.event).collect(),
+        })
+    }
+
     /// A Thread's events from its newest of `kind` on, in insertion order, at most `limit`.
     ///
     /// For a question about a Thread's latest something, its plan above all. Searching the
@@ -3717,6 +3857,60 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
     })
 }
 
+/// Part of a Thread, oldest first, with what was left out of it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ThreadPage {
+    pub events: Vec<tervin_core::TervinEvent>,
+    /// Older stored events that are not here, heartbeats aside. Zero on a page asked for with
+    /// a cursor, which leaves nothing out.
+    pub omitted: usize,
+    /// Whether some of those are kinds the caller did not say could go, because there were more
+    /// than [`MOST_OLDER_EVENTS`] of them.
+    pub cut: bool,
+    /// Stored rows this build cannot decode.
+    pub unreadable: usize,
+    /// The event to ask for what is older than, or `None` where nothing older is left out.
+    pub before: Option<String>,
+}
+
+/// How many of the older events a view derives from are read beside the newest ones.
+///
+/// Three times the newest page, which is the largest one a window asks for: a run of several
+/// days' tool calls, at about the most one IPC answer should carry.
+const MOST_OLDER_EVENTS: usize = 15_000;
+
+/// The kinds that restate a running count, and what makes two of them the same count.
+const HEARTBEATS: &str = "('reasoning.progress', 'subagent.progress')";
+const BEAT: &str =
+    "kind, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.tool_use_id') END";
+
+/// One stored row of a page. The event is `None` where this build cannot decode it.
+struct PageRow {
+    rowid: i64,
+    id: String,
+    event: Option<tervin_core::TervinEvent>,
+}
+
+fn page_rows(
+    conn: &rusqlite::Connection,
+    condition: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<PageRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT e.id, e.thread_id, e.ts, e.runtime_id, e.summary, e.project, e.cwd, e.payload,
+                e.links, e.raw_pointer, e.rowid
+         FROM events e WHERE {condition}"
+    ))?;
+    let rows = stmt.query_map(params, |row| {
+        Ok(PageRow {
+            rowid: row.get(10)?,
+            id: row.get(0)?,
+            event: row_to_event(row),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// One Thread's events in insertion order, at most `limit` rows, and how many rows were read.
 fn read_thread_events(
     conn: &rusqlite::Connection,
@@ -5250,6 +5444,162 @@ mod history_tests {
         );
         assert_eq!(store.thread_events(&thread, 2).unwrap().len(), 1);
         assert_eq!(store.thread_events_read(&ThreadId::new(), 2).unwrap().1, 0);
+    }
+
+    /// A Thread's events on disk, in the order given.
+    fn long_thread(
+        payloads: Vec<EventPayload>,
+    ) -> (Store, tempfile::TempDir, ThreadId, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = ThreadId::new();
+        let ids = payloads
+            .into_iter()
+            .map(|payload| {
+                // Every one at the same instant: the order is the order of insertion.
+                let mut event = aged(payload, 0);
+                event.thread_id = Some(thread.clone());
+                store.append_event(&event, None).unwrap();
+                event.id.as_str().to_string()
+            })
+            .collect();
+        (store, dir, thread, ids)
+    }
+
+    fn said(text: &str) -> EventPayload {
+        EventPayload::AgentMessage {
+            text: text.to_string(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        }
+    }
+
+    fn page_ids(page: &ThreadPage) -> Vec<String> {
+        page.events
+            .iter()
+            .map(|event| event.id.as_str().to_string())
+            .collect()
+    }
+
+    fn talk() -> Vec<String> {
+        vec!["agent.message".to_string()]
+    }
+
+    #[test]
+    fn a_long_thread_s_newest_page_is_its_newest_rows_in_insertion_order() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..601).map(|n| said(&n.to_string())).collect());
+        let page = store.thread_page(&thread, 500, &talk()).unwrap();
+        assert_eq!(page_ids(&page), ids[101..]);
+        assert_eq!(page.omitted, 101);
+        assert_eq!(page.before.as_ref(), Some(&ids[101]));
+        assert!(!page.cut);
+
+        // The whole of a shorter one, with nothing said to be missing.
+        let page = store.thread_page(&thread, 601, &talk()).unwrap();
+        assert_eq!(page_ids(&page), ids);
+        assert_eq!((page.omitted, page.before), (0, None));
+        // The packet's read is still from the beginning (review round 1: do not reverse it).
+        let (oldest, _) = store.thread_events_read(&thread, 2).unwrap();
+        assert_eq!(oldest[0].id.as_str(), ids[0]);
+    }
+
+    #[test]
+    fn an_older_event_a_view_derives_from_is_read_beside_the_newest_ones() {
+        let beat = |tool: &str, uses| EventPayload::SubagentProgress {
+            tool_use_id: tool.to_string(),
+            subagent_type: "general".to_string(),
+            description: "looking".to_string(),
+            tool_uses: uses,
+            total_tokens: 0,
+            elapsed_ms: 0,
+        };
+        let (store, _dir, thread, ids) = long_thread(vec![
+            EventPayload::UserPrompted {
+                text: "fix it".to_string(),
+            },
+            said("left out"),
+            said("before a read"),
+            EventPayload::FileRead {
+                path: "a.rs".to_string(),
+                lines: None,
+            },
+            beat("one", 1),
+            beat("one", 2),
+            beat("one", 3),
+            said("newest but one"),
+            said("newest"),
+        ]);
+        let page = store.thread_page(&thread, 2, &talk()).unwrap();
+        // The first and newest heartbeat, as a live Thread keeps, and neither is counted.
+        let expected = [0, 2, 3, 4, 6, 7, 8].map(|n: usize| ids[n].clone());
+        assert_eq!(page_ids(&page), expected);
+        assert_eq!(page.omitted, 1);
+        assert_eq!(page.before.as_ref(), Some(&ids[7]));
+    }
+
+    #[test]
+    fn more_older_events_than_one_answer_carries_are_cut_and_said_and_the_opening_stays() {
+        let mut payloads = vec![EventPayload::UserPrompted {
+            text: "the task".to_string(),
+        }];
+        payloads.extend(
+            (0..MOST_OLDER_EVENTS + 5).map(|_| EventPayload::ThreadCompleted {
+                result: None,
+                duration_ms: None,
+                cost: None,
+            }),
+        );
+        let (store, _dir, thread, ids) = long_thread(payloads);
+        let page = store.thread_page(&thread, 2, &talk()).unwrap();
+        assert!(page.cut);
+        assert_eq!(page.events.len(), MOST_OLDER_EVENTS + 2 + 1);
+        assert_eq!(page.events[0].id.as_str(), ids[0]);
+        assert_eq!(page.omitted, 3);
+    }
+
+    #[test]
+    fn undecodable_rows_in_the_newest_page_are_counted_and_not_shown() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..6).map(|n| said(&n.to_string())).collect());
+        for id in [&ids[0], &ids[4]] {
+            store
+                .conn
+                .lock()
+                .execute(
+                    "UPDATE events SET payload = 'invalid JSON' WHERE id = ?1",
+                    params![id],
+                )
+                .unwrap();
+        }
+        let page = store.thread_page(&thread, 3, &talk()).unwrap();
+        assert_eq!(page_ids(&page), [ids[3].clone(), ids[5].clone()]);
+        assert_eq!((page.unreadable, page.omitted), (1, 3));
+        // The one that is older is counted by the page it is on, and once.
+        let page = store.thread_page_before(&thread, &ids[3], 10).unwrap();
+        assert_eq!(page_ids(&page), ids[1..3]);
+        assert_eq!((page.unreadable, page.before), (1, None));
+    }
+
+    #[test]
+    fn events_before_a_cursor_are_the_page_just_older_than_it_and_in_order() {
+        let (store, _dir, thread, ids) =
+            long_thread((0..10).map(|n| said(&n.to_string())).collect());
+        let page = store.thread_page_before(&thread, &ids[7], 4).unwrap();
+        assert_eq!(page_ids(&page), ids[3..7]);
+        assert_eq!(page.before.as_ref(), Some(&ids[3]));
+        let page = store.thread_page_before(&thread, &ids[3], 4).unwrap();
+        assert_eq!(page_ids(&page), ids[..3]);
+        assert_eq!(page.before, None);
+
+        // Another Thread's event is not a place in this one, and nor is one that is gone.
+        for (of, cursor) in [(&ThreadId::new(), ids[3].as_str()), (&thread, "evt_gone")] {
+            let refused = store.thread_page_before(of, cursor, 4).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "Those earlier events are no longer stored."
+            );
+        }
     }
 
     #[test]

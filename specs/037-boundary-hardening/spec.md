@@ -102,7 +102,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 1. ~~**Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.~~ **Given** the retention setting, **Then** it prunes agent transcripts and saved pane output and never a Block, and every place that describes a Block's or a notebook output's lifetime says so: `docs/ARCHITECTURE.md` (corrected in `809d0a1`) and the notebook's unresolved-run copy (`Notebook.tsx:910-913`), which stops offering retention as a reason. *Rewritten after review round 1: keeping Blocks is the code's stated policy and the document was the defect (plan.md D3); aging `audit` is deferred (D4).*
 2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** neither half-migrates, runs a step twice, indexes an annotation twice or stamps a newer file back; the second waits for the first under one lock and then opens the migrated file, or, if the lock outlasts its wait, fails with an error that names the update in progress and changes nothing (`tervin-work/src/store.rs:668`: an immediate transaction, the version re-read and a future version refused inside it; `block-engine/src/store.rs:251-599`, with `reindex_annotations` at `:627-634`, likewise, its maintenance kept on a current file). *Narrowed after review round 1: "both succeed" cannot be promised against a migration of unbounded length (plan.md D5).*
 3. **Given** `agents.toml`, a terminal profile or a notebook is saved and the process dies mid-write, **Then** the old file or the new one is on disk, never an empty one (`paths.rs:202-219`).
-4. **Given** a Thread streaming for hours, **Then** ~~its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and~~ one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice). ~~**Given** a recorded Thread with more events than one read returns, **Then** it opens on its newest events, in order, with its state, title and pane taken correctly, and the Thread panel says how many of the stored events it shows and how many could not be read.~~ *Narrowed after review round 1: the cap and loading older events need the 45 readers of a Thread's events decided first, and are deferred with T087 (plan.md D6). Deferred after review round 2 (plan.md D8): the newest page changes what six readers say and needs one snapshot across processes, so a recorded Thread still opens on its oldest 5000 events ("Not claimed").*
+4. **Given** a Thread streaming for hours, **Then** ~~its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and~~ one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice). ~~**Given** a recorded Thread with more events than one read returns, **Then** it opens on its newest events, in order, with its state, title and pane taken correctly, and the Thread panel says how many of the stored events it shows and how many could not be read.~~ *Narrowed after review round 1: the cap and loading older events need the 45 readers of a Thread's events decided first, and are deferred with T087 (plan.md D6). Deferred after review round 2 (plan.md D8): the newest page changes what six readers say and needs one snapshot across processes, so a recorded Thread still opens on its oldest 5000 events ("Not claimed").* *Landed 2026-12-22 (#138), both halves: `specs/feat-boundary-037/plan.md` part 3.*
 5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7300-7304`; landed in `5a8bd6d`).
 
 ### Edge Cases
@@ -136,10 +136,10 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 What this spec leaves as it is, each with the entry that says why. Nothing here is a defect this spec
 introduced; each is today's behaviour, said so that no document implies otherwise.
 
-- **A recorded Thread opens on its oldest 5000 events.** A Thread with more stored events opens
-  without its newest, and its state, latest plan and cost are read from that prefix (plan.md D8,
-  after review round 2). The plan save's lookup reads the same oldest-first page and can pick an older
-  plan: issue #211.
+- **A Thread's events are capped by kind, not by count.** The newest 5,000 are held whole. Past them
+  only what nothing but the timeline draws is left out, so a run of nothing but tool calls still
+  grows in memory. A recorded Thread with more than 15,000 older events of the kinds that are kept
+  opens without the oldest of them; Graph and Usage say so, and the Thread panel counts them.
 - **Verification does not detect rows removed from the end of the ledger.** A ledger cut at its tail
   verifies as a shorter, intact one, and every place that describes verification says so (US5 AS2;
   plan.md D1).
@@ -193,7 +193,7 @@ lists every commit; this is the summary.
 | Story | State on 2026-11-16 |
 |---|---|
 | US1.1, US1.3, US1.2's classifier half, H24 | Landed (`f9dfd89`, `e9fb098`, `cf0388c`, `446ac4b`, and six commits after round 5). Rounds 3 to 6 said NO-GO; rounds 5 and 6 found nothing rated lower than at `c1a352a`. The owner merged it on that evidence on 2026-11-16 and moved the classifier's completeness for git to spec 054 (`docs/superpowers/plans/2026-11-16-r1-review-round7.md`) |
-| US1.2's policy half | The policy plan's revision 4 is GO (round 4). Waits on spec 054, which replaces the git reading the new rules would call |
+| US1.2's policy half | Landed 2026-12-22 (`e9e2b5d7`, #138), re-planned against spec 054: `specs/feat-boundary-037/plan.md` part 1 |
 | US2.1 to US2.3 | Landed (`5a8bd6d` and the answers to rounds 3 to 6); GO in round 7 (`d6a043a`). The spec save is a fourth save the rounds did not cover; it is T034, under review |
 | US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
 | US4.1 | Landed (`d9d6ec7`) |
@@ -204,7 +204,7 @@ lists every commit; this is the summary.
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
 | US8.1 | Round 2 GO (`b9de217`); landed (`7a2073f`). zsh and bash observed on a real PTY; fish, PowerShell and nushell are not installed where it was built, so their tests return early and the fish and PowerShell hooks are checked by reading only |
 | US8.2 | Landed (`e3fb4a1`) |
-| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`); round 2 (`b9de217`) GO on parts A and B. US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy landed (`0e92d3c`), audit aging deferred (plan.md D3, D4). US9.2: landed (`f6e8b53`), "both succeed" narrowed (D5). US9.4: the newest page deferred after round 2 (D8), with the cap and cursor (D6) |
+| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`); round 2 (`b9de217`) GO on parts A and B. US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy landed (`0e92d3c`), audit aging deferred (plan.md D3, D4). US9.2: landed (`f6e8b53`), "both succeed" narrowed (D5). US9.4: the newest page, the cap and the cursor landed 2026-12-22 (#138) by `specs/feat-boundary-037/plan.md` part 3, after D6 and D8 |
 | US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
 | US9.4's selectors | Landed (`6af8118`) |
 

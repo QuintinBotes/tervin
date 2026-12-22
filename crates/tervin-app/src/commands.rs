@@ -8710,18 +8710,25 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
     })
 }
 
+/// A Thread's newest events, or with `before` the ones just older than that event (spec 037
+/// US9). `may_omit` is the window's, because only it knows which kinds its views derive from.
 #[tauri::command]
 pub async fn thread_events(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     limit: usize,
-) -> Result<Vec<tervin_core::TervinEvent>> {
+    may_omit: Vec<String>,
+    before: Option<String>,
+) -> Result<block_engine::ThreadPage> {
     let store = state.store.clone();
     let id = ThreadId::from_external(thread_id);
+    let limit = limit.min(5000);
     blocking(move || {
-        store
-            .thread_events(&id, limit.min(5000))
-            .map_err(CommandError::from)
+        match before {
+            Some(before) => store.thread_page_before(&id, &before, limit),
+            None => store.thread_page(&id, limit, &may_omit),
+        }
+        .map_err(CommandError::from)
     })
     .await
 }

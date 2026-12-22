@@ -6,16 +6,17 @@
  * the list of what is not drawn. The IPC boundary is stubbed at Tauri's own `invoke`, so every
  * command the surface sends is recorded.
  */
+import { storedPage } from "../../storedpage.harness";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { map } from "../../design/unknot.testkit";
 import type * as api from "../../lib/api";
-import { STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 import { UsageSurface } from "./UsageSurface";
 
 let sent: string[];
 let ledger: () => Promise<unknown>;
-let stored: (limit: number) => unknown[];
+let stored: () => api.ThreadPage;
 let board: (since: string) => Promise<unknown>;
 
 const ANSWER: api.InsightsSeries = {
@@ -27,12 +28,12 @@ const ANSWER: api.InsightsSeries = {
 beforeEach(() => {
   sent = [];
   ledger = () => Promise.resolve([run("observed"), run("observed"), run("enforced_deny")]);
-  stored = () => [];
+  stored = () => storedPage([]);
   board = () => Promise.resolve(ANSWER);
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: { limit?: number; since?: string }) => {
       sent.push(command);
-      if (command === "thread_events") return Promise.resolve(stored(args.limit!));
+      if (command === "thread_events") return Promise.resolve(stored());
       if (command === "unknot_architecture") return Promise.resolve({ map, hubs: [], cycles: [], edge_type: "IMPORTS" });
       if (command === "insights_series") return board(args.since!);
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
@@ -180,26 +181,19 @@ describe("Usage", () => {
     expect(screen.getByTestId("usage-board").textContent).toContain("16 of 25");
   });
 
-  it("a_stored_thread_whose_timeline_reached_the_loaders_cap_says_later_events_were_not_read", async () => {
-    // Through the store's own loader: it asks for as many events as the host gives, the
-    // oldest first, and a full answer is the only sign that more may be stored.
+  it("a_stored_thread_whose_oldest_events_were_not_loaded_says_so", async () => {
+    // Through the store's own loader, which takes the host's word for what it left out.
     const report = reporting("s", { input_tokens: 100 }).events[0]!;
-    stored = (limit) => Array.from({ length: limit }, (_, i) => ({ ...report, id: `e-${i}` }));
-    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
-    await act(() => useWorkspace.getState().openStoredThread("s"));
-    render(<UsageSurface />);
-    const row = screen.getByTestId("usage-agent").textContent ?? "";
-    expect(row).toContain(`the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read`);
-    expect(row).toContain("the last loaded at");
-    expect(row).not.toContain("the newest");
-
-    // One fewer is a timeline read whole.
-    stored = (limit) => Array.from({ length: limit - 1 }, (_, i) => ({ ...report, id: `e-${i}` }));
+    const drawn = async (cut: boolean) => {
+      stored = () => storedPage([report], { omitted: 3, cut });
+      useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
+      await act(() => useWorkspace.getState().openStoredThread("s"));
+      render(<UsageSurface />);
+      return screen.getByTestId("usage-agent").textContent ?? "";
+    };
+    expect(await drawn(true)).toContain("its earliest reports may not be counted");
     cleanup();
-    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
-    await act(() => useWorkspace.getState().openStoredThread("s"));
-    render(<UsageSurface />);
-    expect(screen.getByTestId("usage-agent").textContent).not.toContain("not read");
+    expect(await drawn(false)).not.toContain("may not be counted");
   });
 
   it("with_no_agent_reporting_it_says_so_and_offers_to_start_one", async () => {

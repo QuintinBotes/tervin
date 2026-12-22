@@ -93,6 +93,91 @@ function LiveGlyph() {
   return <LoaderCircle aria-hidden data-live="" className="size-3.5 shrink-0 text-primary data-[live]:animate-spin" />;
 }
 
+/** How many earlier events one press asks for: a few screens, so the press is quick to draw. */
+const EARLIER_EVENTS = 500;
+
+/**
+ * The timeline's events with whatever earlier ones the reader asked for, and the line above
+ * them saying what is not there (spec 037 US9).
+ *
+ * What was asked for lives here and never in the store, which would leave it out again. It is
+ * kept beside a copy of the events held at the press, so a live Thread leaving more out
+ * meanwhile opens no gap. Once a whole cap of newer events has arrived the copy no longer
+ * reaches what is held, and the timeline goes back to saying how many are not shown.
+ */
+function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.TervinEvent[]; line: ReactNode } {
+  const pushNotice = useWorkspace((s) => s.pushNotice);
+  const [asked, setAsked] = useState<{
+    threadId: string;
+    events: api.TervinEvent[];
+    before: string | null;
+    unreadable: number;
+  } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const held = thread?.events;
+  const marker = thread?.eventsBefore ?? null;
+  const open =
+    asked && asked.threadId === thread?.id && asked.events.some((e) => e.id === marker) ? asked : null;
+
+  const { events, more } = useMemo(() => {
+    const all = held ?? [];
+    if (!open) return { events: all, more: 0 };
+    const inAsked = new Set(open.events.map((e) => e.id));
+    const from = all.findIndex((e) => inAsked.has(e.id));
+    const inHeld = new Set(all.map((e) => e.id));
+    return {
+      events: [...all.slice(0, from), ...open.events, ...all.slice(from).filter((e) => !inAsked.has(e.id))],
+      more: open.events.filter((e) => !inHeld.has(e.id) && !e.payload.type.endsWith(".progress")).length,
+    };
+  }, [held, open]);
+
+  const missing = Math.max(0, (thread?.eventsOmitted ?? 0) - more);
+  const unreadable = (thread?.eventsUnreadable ?? 0) + (open?.unreadable ?? 0);
+  const before = open ? open.before : marker;
+  if (!thread || (marker === null && unreadable === 0)) return { events, line: null };
+
+  const ask = async () => {
+    const tail = open?.events ?? thread.events.slice(thread.events.findIndex((e) => e.id === marker));
+    setAsking(true);
+    try {
+      const page = await api.threadEvents(thread.id, EARLIER_EVENTS, [], before);
+      setAsked({
+        threadId: thread.id,
+        events: [...page.events, ...tail],
+        before: page.before,
+        unreadable: (open?.unreadable ?? 0) + page.unreadable,
+      });
+    } catch (error) {
+      pushNotice(describeError(error));
+    } finally {
+      setAsking(false);
+    }
+  };
+  const said = [
+    marker !== null &&
+      (before === null
+        ? t("thread.earlier.none")
+        : missing > 0 && t(missing === 1 ? "thread.earlier.count.one" : "thread.earlier.count", { n: missing.toLocaleString() })),
+    unreadable > 0 &&
+      t(unreadable === 1 ? "thread.earlier.unreadable.one" : "thread.earlier.unreadable", {
+        n: unreadable.toLocaleString(),
+      }),
+  ].filter(Boolean);
+  return {
+    events,
+    line: (
+      <div className={cn(META, "flex flex-wrap items-center gap-2 px-2 py-1")} data-testid="thread-earlier">
+        {said.join(" ")}
+        {before !== null && (
+          <Button variant="outline" size="xs" disabled={asking} onClick={() => void ask()}>
+            {asking ? t("thread.earlier.asking") : t("thread.earlier.show")}
+          </Button>
+        )}
+      </div>
+    ),
+  };
+}
+
 /**
  * Which half of this panel the caller wants.
  *
@@ -369,10 +454,6 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread?.id, thread?.state, turnActive, held.length, showComposer]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [thread?.events.length]);
-
   // A prepared handoff lands in the composer, not on the wire. The user chooses the
   // agent and can read — or edit — every word before it is shared.
   //
@@ -537,9 +618,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     return out;
   }, [thread]);
 
+  const earlier = useEarlierEvents(thread);
   const shownEvents = useMemo(() => {
-    if (!thread) return [];
-    return thread.events.filter((e) => {
+    return earlier.events.filter((e) => {
       // `runtime.unclassified` is deliberately not filtered. The adapter kept the
       // message precisely so it would not vanish, and dropping it here undid that one
       // layer higher: subagent `task_progress` was on this timeline for months as an
@@ -560,7 +641,14 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       if (e.payload.type === "thread.state") return false;
       return true;
     });
-  }, [thread, showReasoning]);
+  }, [earlier.events, showReasoning]);
+
+  // On the newest row rather than the count, which stands still once older events are left out
+  // and grows when earlier ones are asked for.
+  const newestShown = shownEvents[shownEvents.length - 1]?.id;
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [newestShown]);
 
   /**
    * Collapse runs of identical consecutive events into one row with a count.
@@ -1049,7 +1137,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             No Thread open. Describe a task in the composer below and send it with{" "}
             <Shortcut action="composer.send" otherwise="the Send button" />.
           </div>
-        ) : grouped.length === 0 ? (
+        ) : grouped.length === 0 && !earlier.line ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
           // `shownEvents` filters out `thread.state`, `subagent.progress` and
           // `reasoning.progress` on top of that — so the first thing a reader sees after
@@ -1060,6 +1148,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
           <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Nothing has happened on this Thread yet.</div>
         ) : (
           <>
+            {earlier.line}
             {grouped.map(({ event, count }) => (
               <TimelineRow
                 key={event.id}
@@ -1311,7 +1400,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               rather than something the user finds out by pressing. What is left are the
               two answers that are genuinely about *this* Thread. `flexBasis` rather than
               a new row: the strip already wraps, and this belongs to the button. */}
-          {showReasoning && !reasoning.hasText && caps?.reasoning_text?.level !== "unsupported" && (
+          {/* Not where earlier events are left out: one of them may be reasoning. */}
+          {showReasoning && !reasoning.hasText && !thread?.eventsOmitted && caps?.reasoning_text?.level !== "unsupported" && (
             <span className={cn(META, "basis-full select-text")} data-testid="thread-reasoning-note">
               {/* The first arm keeps both halves — no words, but a count did arrive, and
                   where it is drawn — because that is the difference between a runtime

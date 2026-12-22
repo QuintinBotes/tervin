@@ -230,7 +230,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | Story | Area | Why | Gate | 2026-11-16 |
 |---|---|---|---|---|
 | US1 classifier (round 2 and 3 answers, H24) | owner's review R1 | Not `policy.rs`, but the owner put the classifier diff to adversarial review and two rounds refused it | T027, T028 | Landed; rounds 3 to 6 NO-GO; merged on the owner's decision (round 7 record); completeness moves to spec 054 |
-| US1.2 | 1, and what `rules_list` carries | A new serialised `Pattern::Git`; three default rules change | T027, T028 (the policy plan is the third subject of round 3) | Revision 4 GO in round 4; blocked on spec 054 |
+| US1.2 | 1, and what `rules_list` carries | A new serialised `Pattern::Git`; three default rules change | T027, T028 (the policy plan is the third subject of round 3) | Revision 4 GO in round 4; landed 2026-12-22, re-planned against spec 054 in `specs/feat-boundary-037/plan.md` part 1 |
 | US2 write paths | owner's review R1 | Same review; round 2 left two P1 open | T027, T028 | Landed; GO in round 7 |
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
@@ -247,9 +247,9 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | Block pruning withdrawn (D3, `809d0a1`), audit aging deferred (D4); the notebook copy GO in round 2 and landed (`0e92d3c`) |
 | US9.2 | 3 | Both migrations | T084 | Round 2 GO (part B), "both succeed" narrowed (D5); landed (`f6e8b53`) |
 | US9.4 selectors | none | UI only | none | Landed (`6af8118`) |
-| US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | Deferred (D6) |
-| US9.4 load older | 4 | `thread_events` has no cursor today | T089 | Deferred (D6) |
-| US9.4 newest page | 4 | `thread_events`'s answer changes shape; one new store read | T112 | Rounds 1 and 2 NO-GO on part C; deferred (D8) |
+| US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | Landed 2026-12-22 by `specs/feat-boundary-037/plan.md` part 3 |
+| US9.4 load older | 4 | `thread_events` has no cursor today | T089 | Landed 2026-12-22, same plan |
+| US9.4 newest page | 4 | `thread_events`'s answer changes shape; one new store read | T112 | Rounds 1 and 2 NO-GO on part C (D8); landed 2026-12-22, same plan |
 
 ## Spec claims checked against the tree
 
@@ -1120,7 +1120,8 @@ after edit-and-run's round 3, is edit-and-run. The MCP server took nothing out.
   The third design on that surface; decision 3 after round 2 defers it with T087 rather than plan a
   fourth. What stays is today's behaviour, written in spec.md's "Not claimed": a recorded Thread
   opens on its oldest 5000 events and derives its state, plan and cost from that prefix. The plan
-  lookup that reads the same oldest-first page is issue #211.
+  lookup that reads the same oldest-first page is issue #211. *Settled 2026-12-22 (#138), same
+  place.*
 - **D9. "Edit and run" settles the request it replaced** (US4.2; T042 to T045, T110). **The
   coordinating session's decision, recorded as its own, on 2026-11-17**, after edit-and-run round 3
   said NO-GO (`reviews/edit-and-run-review-round3.md`). The reason: three design rounds, each

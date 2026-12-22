@@ -521,7 +521,7 @@ export function useAgents() {
       // A row read back from the database has no events until it is opened.
       // `openStoredThread` fetches them and derives the state from the stream, which is the
       // true one where the stored column is only what was last written to it.
-      if (row.storedOnly) void s.openStoredThread(row.id);
+      if (row.storedOnly) void s.openStoredThread(row.id).catch((error) => s.pushNotice(describeError(error)));
       else s.setActiveThread(row.id);
       // Selecting and showing are two acts: the composer under the table sends to whichever
       // agent is selected, so closing the timeline must not deselect the agent being replied
@@ -575,7 +575,7 @@ export function useAgents() {
           // asking about this agent rather than about whichever one was selected before.
           label: t("agents.kebab.terminal"),
           onSelect: () => {
-            if (view.storedOnly) void s.openStoredThread(view.id);
+            if (view.storedOnly) void s.openStoredThread(view.id).catch((error) => s.pushNotice(describeError(error)));
             else s.setActiveThread(view.id);
             s.setSurface("terminal");
           },
@@ -591,7 +591,7 @@ export function useAgents() {
                 onSelect: () => {
                   // The events have to be there for the plan review to find the proposal, and
                   // a stored row has none until it is opened.
-                  if (view.storedOnly) void s.openStoredThread(view.id);
+                  if (view.storedOnly) void s.openStoredThread(view.id).catch((error) => s.pushNotice(describeError(error)));
                   else s.setActiveThread(view.id);
                   s.showBoard("specs");
                 },

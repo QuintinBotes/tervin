@@ -3229,16 +3229,17 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
-   * Set where the stored events read back reached {@link STORED_THREAD_EVENTS} (spec 010
-   * T046, spec 011). `thread_events` returns the first that many in insertion order, so
-   * the beginning is here and later events may not be: a reader drawing this Thread's end,
-   * or a figure taken from its newest report, has to say so.
-   *
-   * shortcut: the host drops a stored row whose payload does not decode, so a read that
-   * reached the cap with one dropped comes back one short and is not marked; exact needs
-   * `thread_events` to return the rows it read, which the handoff's reader already counts.
+   * Set by a read of the stored events: true where even the kinds the views derive from were
+   * too many to hold, so the oldest are missing and a reader drawing this Thread's beginning,
+   * or counting over it, has to say so. The newest are always here.
    */
   eventsCut?: boolean;
+  /** How many earlier events are not in `events`, heartbeats aside. Absent is none. */
+  eventsOmitted?: number;
+  /** The event the newest of those came just before: the cursor for asking for them. */
+  eventsBefore?: string | null;
+  /** How many stored rows the read could not decode. */
+  eventsUnreadable?: number;
   /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
@@ -5366,8 +5367,8 @@ function heartbeatKey(event: api.TervinEvent): string | null {
  * both cleared by events that are never dropped, and a dropped heartbeat always has a newer one
  * of its key after it); Fleet reads a subagent's first event for its node and its time; the
  * timeline filters heartbeats out; and nothing counts them. A count cap was weighed and not
- * taken (spec 037 plan.md D6): it drops tool calls, plans and cost reports that Fleet, Usage
- * and Specs derive from the whole list. The Activity card's newest rows show what happened
+ * taken for these (spec 037 plan.md D6): it drops tool calls, plans and cost reports that
+ * Fleet, Usage and Specs derive from the whole list. {@link withinCap} caps the rest. The Activity card's newest rows show what happened
  * rather than a column of restated counts.
  */
 function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.TervinEvent[] {
@@ -5386,14 +5387,71 @@ function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.Tervi
 }
 
 /**
- * How many of a stored Thread's events are read back, the oldest first.
+ * How many of a Thread's newest events are held whole, live or read back.
  *
  * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
- * request to it (`crates/tervin-app/src/commands.rs`), so asking for more would read no
- * more. A Thread that reaches it carries `eventsCut`, because its later events may not be
- * in memory.
+ * request to it (`crates/tervin-app/src/commands.rs`), so asking for more would read no more.
  */
 export const STORED_THREAD_EVENTS = 5000;
+
+/**
+ * The kinds left out of a Thread once they are older than its newest {@link STORED_THREAD_EVENTS}.
+ *
+ * A list of what may go rather than of what stays, so a kind nobody has thought about is held.
+ * Requests, plans, tool calls, prompts, cost reports and state changes are not on it, because
+ * the waiting count, Graph, Specs and Usage derive from the whole list. What is on it only the
+ * timeline draws, and the timeline can ask for it back; the one other reader is the Agents
+ * table's last message, which is then the newest among the events held.
+ *
+ * shortcut: a run of nothing but tool calls still grows, as it did; bound those when Graph can
+ * draw a run it does not hold whole.
+ */
+const MAY_OMIT: ReadonlySet<string> = new Set([
+  "agent.message",
+  "command.proposed",
+  "command.started",
+  "command.output",
+  "command.completed",
+  "context.attached",
+  "diagnostic.detected",
+  "runtime.unclassified",
+]);
+
+/** `events` with the older ones that may go left out, how many went, and where they stop. */
+function withinCap(events: api.TervinEvent[]): { events: api.TervinEvent[]; omitted: number; before: string | null } {
+  const older = events.length - STORED_THREAD_EVENTS;
+  if (older <= 0) return { events, omitted: 0, before: null };
+  let before: string | null = null;
+  const kept = events.filter((event, i) => {
+    if (i >= older || !MAY_OMIT.has(event.payload.type)) return true;
+    const next = events[i + 1]!;
+    // The code map reads the event before a `file.read` to tell a read that happened from one
+    // that was only asked for, so that neighbour stays.
+    if (next.payload.type === "file.read") return true;
+    // Never a heartbeat, which the next one folds away: whoever asks for what is older has to
+    // find this one still held.
+    before = (events.slice(i + 1).find((e) => heartbeatKey(e) === null) ?? next).id;
+    return false;
+  });
+  return { events: kept, omitted: events.length - kept.length, before };
+}
+
+/** A Thread's event fields from a stored page and what this window heard beside it. */
+function fromPage(page: api.ThreadPage, heard: api.TervinEvent[]) {
+  const read = new Set(page.events.map((e) => e.id));
+  const newestRead = heard.map((e) => read.has(e.id)).lastIndexOf(true);
+  // Heard events go after the read unless it has them. One the read left out for its age is
+  // older than one it has, and would otherwise come back at the end.
+  const later = heard.filter((e, i) => !read.has(e.id) && !(i < newestRead && MAY_OMIT.has(e.payload.type)));
+  const held = withinCap([...page.events, ...later]);
+  return {
+    events: held.events,
+    eventsCut: page.cut,
+    eventsOmitted: page.omitted + held.omitted,
+    eventsBefore: held.before ?? page.before,
+    eventsUnreadable: page.unreadable,
+  };
+}
 
 /**
  * Whether a row's stored events are in memory. A row this window started has seen every
@@ -8863,12 +8921,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           ? withCostPoint(s.costPoints, event.thread_id, existing.events, event)
           : null;
 
+      const held = withinCap(withEvent(existing.events, event));
       return {
         notices,
         ...(cost ?? {}),
         threads: {
           ...s.threads,
-          [event.thread_id]: { ...existing, events: withEvent(existing.events, event) },
+          [event.thread_id]: {
+            ...existing,
+            events: held.events,
+            ...(held.omitted > 0 && {
+              eventsOmitted: (existing.eventsOmitted ?? 0) + held.omitted,
+              eventsBefore: held.before,
+            }),
+          },
         },
       };
     });
@@ -9056,23 +9122,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   loadThreadEvents: async (threadId) => {
-    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    const page = await api.threadEvents(threadId, STORED_THREAD_EVENTS, [...MAY_OMIT]);
     set((s) => {
       const was = s.threads[threadId];
       // Gone, or loaded by somebody else while this read was out: theirs stands.
       if (!was || historyRead(was)) return {};
-      // Live events heard before the read go after it, unless the read already has them.
-      const read = new Set(events.map((e) => e.id));
-      return {
-        threads: {
-          ...s.threads,
-          [threadId]: {
-            ...was,
-            events: [...events, ...was.events.filter((e) => !read.has(e.id))],
-            eventsCut: events.length >= STORED_THREAD_EVENTS,
-          },
-        },
-      };
+      return { threads: { ...s.threads, [threadId]: { ...was, ...fromPage(page, was.events) } } };
     });
   },
 
@@ -9087,12 +9142,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (existing && existing.events.length > 0) {
       set({ activeThreadId: threadId });
       ask();
-      // A failed read leaves the live events on screen, as before; the next open asks again.
-      if (!historyRead(existing)) await get().loadThreadEvents(threadId).catch(() => {});
+      // A failed read leaves the live events on screen and says so; the next open asks again.
+      if (!historyRead(existing))
+        await get().loadThreadEvents(threadId).catch((error) => get().pushNotice(describeError(error)));
       return;
     }
 
-    const recorded = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    const page = await api.threadEvents(threadId, STORED_THREAD_EVENTS, [...MAY_OMIT]);
+    const recorded = page.events;
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -9112,14 +9169,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // The row as it is now rather than as it was before the read: a registry answer
     // written while the events were on their way, a `null` after a stop included, is
     // newer than anything captured before the await.
-    const eventsCut = recorded.length >= STORED_THREAD_EVENTS;
-    const read = new Set(recorded.map((e) => e.id));
     set((s) => {
       const now = s.threads[threadId];
       // What was heard while the read was out goes after it, as `loadThreadEvents` puts it (#425):
       // on the row, or in the bucket where there was no row to hear it.
       const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
-      const events = [...recorded, ...heard.filter((e) => !read.has(e.id))];
+      const held = fromPage(page, heard);
       return {
         activeThreadId: threadId,
         threads: {
@@ -9131,16 +9186,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             profileId: now?.profileId ?? "",
             runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
             title: now?.title ?? title,
-            // A cut read is the oldest events, so its last state is not the Thread's (#357);
-            // the row's own state is what the Graph-preloaded open keeps too. Nor is it on a
-            // row a restart cut off: only the registry's answer takes that back (#413).
+            // The read always has the newest events, so its last state is the Thread's (#357).
+            // Not on a row a restart cut off: only the registry's answer takes that back (#413).
             // And a record with no state in it says nothing about the row's (#426).
-            state:
-              (eventsCut || now?.interruptedByRestart ? null : lastThreadState(events)) ??
-              now?.state ??
-              "completed",
-            events,
-            eventsCut,
+            state: (now?.interruptedByRestart ? null : lastThreadState(held.events)) ?? now?.state ?? "completed",
+            ...held,
             capabilities: now?.capabilities ?? null,
             permissions: now?.permissions ?? null,
             info: now?.info ?? null,

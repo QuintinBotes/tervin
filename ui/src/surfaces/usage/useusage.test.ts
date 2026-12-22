@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { CycleTimes, GateWaits, LedgerGate, SealedRun, TervinEvent, VerdictCounts } from "../../lib/api";
-import { STORED_THREAD_EVENTS, type ThreadView } from "../../lib/store";
+import { type ThreadView } from "../../lib/store";
 import { agentRows, boardFigures, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE, windowStart } from "./useUsage";
 
 function costEvent(snapshot: Record<string, unknown>, ts = "2026-11-16T10:00:00Z"): TervinEvent {
@@ -141,7 +141,8 @@ describe("this window's agents", () => {
     ]) {
       expect(seen(snapshot)).toMatchObject({ cost: "no cost reported", costAt: null, usd: null });
     }
-    expect(seen(total, { eventsCut: true }).cost).toBe("no cost reported");
+    // The newest report is always loaded, so leaving out the oldest events changes no estimate.
+    expect(seen(total, { eventsCut: true }).cost).toBe("$17.75 estimated at prices as of 2026-12-10");
   });
 
   it("an_agent_that_reported_nothing_is_not_a_row_and_not_a_zero", () => {
@@ -161,16 +162,13 @@ describe("this window's agents", () => {
     expect(rows[0]).toMatchObject({ tokens: "7", reports: "1 report" });
   });
 
-  it("a_thread_read_to_the_loaders_cap_says_later_events_were_not_read_and_calls_no_report_the_newest", () => {
-    // Review round 4 of 011: the loader reads the oldest 5,000 events, so with 5,001 stored
-    // the 5,001st report is the newest and was never read.
+  it("a_thread_whose_oldest_events_were_not_loaded_says_its_count_may_be_short", () => {
     const events = [costEvent({ input_tokens: 100 }, "2026-11-16T10:00:00Z")];
     const [capped] = agentRows([thread("t1", events, { eventsCut: true })]);
     expect(capped!.partial).toBe(
-      `These figures come from the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read, so a newer report may exist.`,
+      "Only this Thread's newest events were loaded, so its earliest reports may not be counted.",
     );
-    expect(capped!.newest).toBe(`the last loaded ${at("2026-11-16T10:00:00Z")}`);
-    expect(Object.values(capped!).join("\n")).not.toMatch(/newest/);
+    expect(capped!.newest).toBe(`the newest ${at("2026-11-16T10:00:00Z")}`);
 
     const [whole] = agentRows([thread("t1", events)]);
     expect(whole!.partial).toBeNull();

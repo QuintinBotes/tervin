@@ -49,17 +49,20 @@ answers, plans, tool calls, costs, reads, edits, handoffs and state changes are 
 nothing a waiting approval needs, and none of the readers round 1 (C1) and round 2 (C6) listed, reads
 a gap.
 
-- Store: `thread_history(thread, limit, may_omit)` in one SQL statement, which is one snapshot
-  (C9): the newest `limit` rows, every older row of a kind not in `may_omit`, the first
-  `thread.started` and `user.prompted`, and a row a `file.read` follows (the Code view reads that
-  adjacency). With a ceiling on the older rows, the counts of what was left out by kind, and how
-  many rows did not decode. `thread_events_before(thread, cursor, limit)` is a contiguous page.
-- IPC: a new read, `thread_history`; `thread_events` keeps its name and two arguments and gains an
-  optional `before`. The handoff and `ctl` readers are unchanged.
-- Window: `openStoredThread` and `loadThreadEvents` read `thread_history`. `appendThreadEvent`
-  applies the same rule. The Thread panel says how many earlier events are not shown and offers
-  "Show earlier events", a page at a time, into the panel only: a page never goes through the live
-  reducer (C3).
+- Store: `thread_page(thread, limit, may_omit)` in one transaction, which is one snapshot (C9): the
+  newest `limit` rows, every older row of a kind not in `may_omit`, and a row a `file.read` follows
+  (the Code view reads that adjacency). Of heartbeats, the first and newest per key, as a live Thread
+  keeps. At most 15,000 older rows, and then the first `thread.started` and `user.prompted` beside
+  them, with `cut` set. It counts what is not there and what did not decode.
+  `thread_page_before(thread, event id, limit)` is a contiguous page.
+- IPC: `thread_events` keeps its name and two arguments, gains `may_omit` and `before`, and answers a
+  page rather than a list. Changed while building from a second command: two reads of one record under
+  two names was the larger surface. The handoff, `ctl` and trace readers are unchanged.
+- Window: `openStoredThread` and `loadThreadEvents` read it. `appendThreadEvent` applies the same
+  rule. The Thread panel says how many earlier events are not shown and offers "Show earlier events",
+  a page at a time, into the panel only: a page never goes through the live reducer (C3).
+- `eventsCut` now means the older rows were too many, and never that the newest are missing, so
+  Usage, Graph and the Code map say that instead.
 - No schema step.
 
 ## Left out
