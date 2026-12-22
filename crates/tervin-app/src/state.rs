@@ -4788,7 +4788,29 @@ impl TervinArbiter {
                     detail: Some(reason),
                     ..decided("allowed")
                 };
-                match self.recorder.attempted(move |rows| rows.record(row)).await {
+                let attempt = self.recorder.attempted(move |rows| rows.record(row));
+                // Inside the hold: a hook that expires unanswered leaves the call to the agent's
+                // own checks, and SQLite alone can take longer than an older one is held (#836).
+                let recorded = match wait {
+                    Some(hold) => {
+                        tokio::time::timeout(hold.saturating_sub(asked.elapsed()), attempt).await
+                    }
+                    None => Ok(attempt.await),
+                };
+                let Ok(recorded) = recorded else {
+                    // The row above may still be written, and it says "allowed". This one is
+                    // written after it, so the newest word on the call is what happened.
+                    let row = AuditRecord {
+                        detail: Some(crate::recorder::NOT_RECORDED_IN_TIME.to_string()),
+                        ..decided("denied")
+                    };
+                    self.recorder.queue(move |rows| rows.audit(row));
+                    return ArbiterDecision::Deny {
+                        reason: crate::recorder::NOT_RECORDED_IN_TIME.to_string(),
+                        role: None,
+                    };
+                };
+                match recorded {
                     Some(Ok(_)) => ArbiterDecision::Allow,
                     // Nobody decided this but Tervin, so it is not done unrecorded (#587), and a
                     // recording that panicked is answered rather than left hanging (#502).
@@ -6517,6 +6539,48 @@ mod tests {
         assert!(!entries
             .iter()
             .any(|e| e.decision.as_deref() == Some("held")));
+    }
+
+    /// #836: a real writer holds the database for longer than the agent waits.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_allow_that_cannot_be_recorded_inside_the_hold_is_refused_inside_it() {
+        let (arbiter, dir) = arbiter();
+        let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let asked = std::time::Instant::now();
+        let answer = arbiter
+            .decide(ArbiterRequest {
+                wait: Some(Duration::from_millis(400)),
+                ..ask(&thread, "execute", &input)
+            })
+            .await;
+        let took = asked.elapsed();
+        other.execute_batch("ROLLBACK").unwrap();
+        match answer {
+            ArbiterDecision::Deny { reason, .. } => {
+                assert_eq!(reason, crate::recorder::NOT_RECORDED_IN_TIME)
+            }
+            other => panic!("an unrecorded allow went ahead: {other:?}"),
+        }
+        assert!(took < Duration::from_secs(2), "answered after {took:?}");
+
+        // Both rows are written once the database is free, and the last word is the refusal.
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let rows = arbiter.recorder.rows().store.recent_audit(10).unwrap();
+        let said: Vec<_> = rows.iter().filter_map(|r| r.decision.as_deref()).collect();
+        assert_eq!(said, ["denied", "allowed"]);
+        // With the database free, the same call goes ahead.
+        assert!(matches!(
+            arbiter
+                .decide(ArbiterRequest {
+                    wait: Some(Duration::from_secs(10)),
+                    ..ask(&thread, "execute", &input)
+                })
+                .await,
+            ArbiterDecision::Allow
+        ));
     }
 
     /// circuit-breaker's own `bin/cb`: `TERVIN_CB`, else the owner's checkout, else PATH.

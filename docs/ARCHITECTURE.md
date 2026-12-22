@@ -3602,7 +3602,9 @@ arbiter and `resolve_request` write nothing themselves: they queue their rows on
 `tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
 the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
 agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
-worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and an
+worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and no
+longer than the agent's hold: past it the call is refused, with a denied row after the late one
+(`an_allow_that_cannot_be_recorded_inside_the_hold_is_refused_inside_it`). An
 approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
 changes no answer: whether it should is not decided. The agent's waiter is registered, and its
 `held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
