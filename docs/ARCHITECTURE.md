@@ -4529,6 +4529,12 @@ no test that the two spellings match. **A typo on either side compiles, passes e
 produces an event that silently never arrives.** The listener simply never fires, which looks
 exactly like a thing that did not happen.
 
+**The payload had the same gap, and that one was a defect.** The window typed both `block://` events
+as a `BlockSummary` while the host sent a whole `Block`, which has its size at `output.total_bytes`,
+so `output_total` was always undefined there. Both now send `BlockSummary::from(&block)`:
+`a_block_event_carries_the_summary_the_window_reads` holds the emits and
+`a_block_is_announced_as_the_store_would_read_it_back` holds the fields to the store's own read.
+
 That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
 with nothing binding them. It is recorded here rather than fixed because fixing it is a change
 to the IPC surface and wants its own plan and review.

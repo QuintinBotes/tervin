@@ -1341,7 +1341,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
         match event {
             BlockEvent::Started(block) => {
                 state.blocks.started(&block);
-                let _ = app.emit("block://started", &block);
+                let _ = app.emit("block://started", BlockSummary::from(&block));
             }
             BlockEvent::Progress {
                 block_id,
@@ -1417,7 +1417,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             let _ = origins.settle(reserved, &block);
                         }
                     }
-                    let _ = app.emit("block://finished", &to_emit);
+                    let _ = app.emit("block://finished", BlockSummary::from(&to_emit));
                     // After the emit, not before: the tab strip's own marker is the
                     // thing the user sees when they do come back, and it should not wait
                     // on a round trip to Notification Center to appear.
@@ -16858,6 +16858,28 @@ pub async fn search_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window types both events as a `BlockSummary` and nothing compares the two. A whole
+    /// `Block` has its size at `output.total_bytes`, so every listener that read `output_total`
+    /// got nothing, and no finished card was ever drawn from the store.
+    #[test]
+    fn a_block_event_carries_the_summary_the_window_reads() {
+        let mut emits = 0;
+        for source in [include_str!("commands.rs"), include_str!("agent_blocks.rs")] {
+            let host = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
+            for name in ["started", "finished"] {
+                for call in host.split(&format!("emit(\"block://{name}\", ")).skip(1) {
+                    emits += 1;
+                    assert!(
+                        call.starts_with("BlockSummary::from("),
+                        "{:?}",
+                        call.lines().next()
+                    );
+                }
+            }
+        }
+        assert_eq!(emits, 5, "an emit this test does not know how to read");
+    }
 
     #[test]
     fn a_page_crosses_ipc_as_raw_bytes() {

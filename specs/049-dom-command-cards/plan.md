@@ -180,3 +180,6 @@ Written before the code, for the one Codex review of the built diff.
   has been drawn, and stay for good when the read fails, when the output was cut at the ceiling
   (the screen has the end and the store does not), or when the output moves the cursor up or
   clears the screen, which only the pane it was drawn in can place.
+- **The two `block://` events carry a `BlockSummary`.** Found in the real window: the host sent a
+  whole `Block`, the window read it as a `BlockSummary`, and `output_total` was undefined, so no
+  card ever asked for a page while every unit test passed on fixtures of the declared type.

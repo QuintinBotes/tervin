@@ -14,16 +14,13 @@ use crate::model::{
     MAX_ANNOTATION,
 };
 use crate::parse::{OutputScan, SgrState};
-use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder};
+use crate::query::{BlockFact, BlockFilter, BlockSummary, SortOrder, PREVIEW_CHARS};
 use jiff::SignedDuration;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
-
-/// Characters of output text kept on a summary row for preview.
-const PREVIEW_CHARS: usize = 2000;
 
 /// The schema this build writes, and the highest one it will open.
 ///
@@ -6044,6 +6041,36 @@ mod search_tests {
         b.output.inline = output.as_bytes().to_vec();
         b.output.total_bytes = output.len() as u64;
         b
+    }
+
+    /// The window is told of a Block by an event and reads the same Block from here later. A
+    /// field that differed between the two would change under the person with nothing run.
+    #[test]
+    fn a_block_is_announced_as_the_store_would_read_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let mut b = block(
+            "make",
+            &format!("\u{1b}[31mé{}\u{1b}[0m", "x".repeat(9_000)),
+        );
+        b.thread_id = Some(ThreadId::new());
+        b.exit_code = Some(2);
+        b.duration_ms = Some(12);
+        b.project = Some("proj".into());
+        b.git.branch = Some("main".into());
+        b.tags = vec!["slow".into()];
+        b.note = Some("why".into());
+        b.bookmarked = true;
+        b.parsed.error_count = 3;
+        b.parsed.warning_count = 4;
+        b.parsed.ports = vec![5173];
+        b.output.truncated = true;
+        store.upsert_block(&b).unwrap();
+        let read = store.query_blocks(&BlockFilter::default()).unwrap();
+        assert_eq!(
+            serde_json::to_value(BlockSummary::from(&b)).unwrap(),
+            serde_json::to_value(&read[0]).unwrap()
+        );
     }
 
     fn prompt(text: &str) -> TervinEvent {

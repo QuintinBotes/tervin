@@ -1,6 +1,6 @@
 //! Filters and list projections for Blocks.
 
-use crate::model::{BlockStatus, TestSummary};
+use crate::model::{Block, BlockStatus, TestSummary};
 use serde::{Deserialize, Serialize};
 use tervin_core::{BlockId, PaneId, ThreadId, Timestamp};
 
@@ -148,6 +148,46 @@ pub struct BlockSummary {
     pub ports: Vec<u16>,
     /// Leading plain text of the output, for the collapsed row.
     pub preview: String,
+}
+
+/// Characters of output text kept on a summary row for preview.
+pub(crate) const PREVIEW_CHARS: usize = 2000;
+
+/// What the store would read back for this Block, for announcing one without a query. The
+/// window's `block://` events carry this and never the Block, whose fields are named differently.
+impl From<&Block> for BlockSummary {
+    fn from(block: &Block) -> Self {
+        // Four bytes is the longest a UTF-8 character gets, so this holds the whole preview.
+        let head = &block.output.inline[..block.output.inline.len().min(PREVIEW_CHARS * 4)];
+        let head: String = String::from_utf8_lossy(head)
+            .chars()
+            .take(PREVIEW_CHARS)
+            .collect();
+        Self {
+            id: block.id.clone(),
+            pane_id: block.pane_id.clone(),
+            thread_id: block.thread_id.clone(),
+            command: block.command.clone(),
+            cwd: block.cwd.clone(),
+            host: block.host.clone(),
+            project: block.project.clone(),
+            started_at: block.started_at,
+            duration_ms: block.duration_ms,
+            exit_code: block.exit_code,
+            status: block.status,
+            bookmarked: block.bookmarked,
+            tags: block.tags.clone(),
+            note: block.note.clone(),
+            output_total: block.output.total_bytes,
+            output_truncated: block.output.truncated,
+            git_branch: block.git.branch.clone(),
+            error_count: block.parsed.error_count,
+            warning_count: block.parsed.warning_count,
+            tests: block.parsed.tests.clone(),
+            ports: block.parsed.ports.clone(),
+            preview: crate::parse::strip_ansi(&head),
+        }
+    }
 }
 
 impl BlockSummary {
