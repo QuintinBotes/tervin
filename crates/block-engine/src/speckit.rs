@@ -148,8 +148,9 @@ pub struct Requirement {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
     pub text: String,
-    /// The answer of a `## Clarifications` bullet whose question contains this marker's
-    /// text, and `None` otherwise: anything else written near it resolves nothing.
+    /// The answer of a `## Clarifications` bullet whose question is this marker's text, or
+    /// contains it and no longer marker it is part of, and `None` otherwise: anything else
+    /// written near it resolves nothing.
     pub resolution: Option<String>,
 }
 
@@ -248,12 +249,43 @@ impl TasksFile {
     }
 }
 
+/// Which lines are fenced code, asked of each in order: a heading, a marker or a task line in
+/// an example is none. The one that writes into `spec.md` asks the same question.
+#[derive(Debug, Default)]
+pub struct Fences(Option<(char, usize)>);
+
+impl Fences {
+    /// Whether this line is a fence or stands inside one.
+    pub fn is_code(&mut self, line: &str) -> bool {
+        let line = line.trim();
+        let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'));
+        let run = mark.map_or(0, |mark| line.chars().take_while(|c| *c == mark).count());
+        let rest = &line[run..];
+        match self.0 {
+            // Closed by its own mark, at least as long, with nothing after it.
+            Some((open, length)) => {
+                if mark == Some(open) && run >= length && rest.is_empty() {
+                    self.0 = None;
+                }
+                true
+            }
+            // Three backticks around one line's words are a code span and open nothing.
+            None if run >= 3 && !(mark == Some('`') && rest.contains('`')) => {
+                self.0 = mark.map(|mark| (mark, run));
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// Read a `spec.md`.
 pub fn parse_spec(text: &str) -> SpeckitSpec {
     let mut spec = SpeckitSpec::default();
     let lines: Vec<&str> = text.lines().collect();
     let mut seen_section = false;
-    let mut in_fence = false;
+    let mut fences = Fences::default();
+    let mut in_clarifications = false;
     let mut story: Option<usize> = None;
     let mut answers: Vec<(String, String)> = Vec::new();
     let mut i = 0;
@@ -261,12 +293,7 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
         let line = lines[i];
         let trimmed = line.trim();
         i += 1;
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-            spec.raw.push(line.to_string());
-            continue;
-        }
-        if in_fence {
+        if fences.is_code(line) {
             spec.raw.push(line.to_string());
             continue;
         }
@@ -294,6 +321,9 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
                 }
             } else {
                 seen_section = true;
+            }
+            if trimmed.starts_with("# ") || trimmed.starts_with("## ") {
+                in_clarifications = trimmed == "## Clarifications";
             }
             // A heading at the level of a story's or above ends the story.
             if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
@@ -333,19 +363,40 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
             });
             continue;
         }
-        if let Some(caps) = CLARIFICATION.captures(line) {
+        // Under that heading and nowhere else, and never one with its answer left blank.
+        let answer = CLARIFICATION
+            .captures(line)
+            .filter(|caps| in_clarifications && !caps[2].trim().is_empty());
+        if let Some(caps) = answer {
             answers.push((caps[1].to_string(), caps[2].trim().to_string()));
             continue;
         }
         spec.raw.push(line.to_string());
     }
-    spec.questions = markers(text)
+    let markers = markers(text);
+    let wanted: Vec<String> = markers.iter().map(|marker| normalise(marker)).collect();
+    let answers: Vec<(String, String)> = answers
         .into_iter()
-        .map(|marker| {
-            let wanted = normalise(&marker);
+        .map(|(question, answer)| (normalise(&question), answer))
+        .collect();
+    spec.questions = markers
+        .into_iter()
+        .zip(&wanted)
+        .map(|(marker, own)| {
+            // A clarify session writes a question of its own around the marker's words, so a
+            // bullet that contains them answers it. Where it also contains a longer marker
+            // these words are part of, it is that marker's answer and says nothing of this one.
             let resolution = answers
                 .iter()
-                .find(|(question, _)| normalise(question).contains(&wanted))
+                .find(|(question, _)| question == own)
+                .or_else(|| {
+                    answers.iter().find(|(question, _)| {
+                        question.contains(own.as_str())
+                            && !wanted.iter().any(|other| {
+                                other != own && other.contains(own) && question.contains(other)
+                            })
+                    })
+                })
                 .map(|(_, answer)| answer.clone());
             Question {
                 text: marker,
@@ -373,15 +424,10 @@ fn normalise(text: &str) -> String {
 /// not finish is not an answered one.
 fn markers(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut in_fence = false;
+    let mut fences = Fences::default();
     let mut searchable = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-            searchable.push('\n');
-            continue;
-        }
-        if in_fence {
+        if fences.is_code(line) {
             searchable.push('\n');
         } else {
             searchable.push_str(line);
@@ -426,13 +472,11 @@ pub fn parse_tasks(text: &str) -> TasksFile {
     let mut file = TasksFile::default();
     let mut phase: Option<String> = None;
     let mut phase_number = 0;
-    let mut in_fence = false;
+    let mut fences = Fences::default();
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim();
         // An example of a task line is not a task.
-        let fence = trimmed.starts_with("```");
-        if fence || in_fence {
-            in_fence ^= fence;
+        if fences.is_code(line) {
             file.raw.push(line.to_string());
             continue;
         }
@@ -608,6 +652,49 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_bullet_that_is_one_markers_own_text_answers_no_other_marker() {
+        // "contains" is for the question a clarify session words itself. Read for every
+        // bullet, it answered "which colour" with what somebody said about the border.
+        let spec = parse_spec(
+            "# Feature Specification: x\n\n## Clarifications\n\n### Session 2026-12-22\n\n\
+             - Q: Which colour is the border? \u{2192} A: Grey\n\n## Requirements\n\n\
+             - **FR-001**: One [NEEDS CLARIFICATION: which colour].\n\
+             - **FR-002**: Two [NEEDS CLARIFICATION: which colour is the border?].\n",
+        );
+        let answers: Vec<_> = spec
+            .questions
+            .iter()
+            .map(|q| q.resolution.as_deref())
+            .collect();
+        assert_eq!(answers, [None, Some("Grey")]);
+        // Nor does one that says more than the marker it is about.
+        let spec = parse_spec(
+            "## Clarifications\n\n- Q: Which colour is the border? (mobile) \u{2192} A: Grey\n\n\
+             ## Requirements\n\n[NEEDS CLARIFICATION: which colour]\n\
+             [NEEDS CLARIFICATION: which colour is the border?]\n",
+        );
+        assert_eq!(spec.questions[0].resolution, None);
+        assert_eq!(spec.questions[1].resolution.as_deref(), Some("Grey"));
+    }
+
+    #[test]
+    fn a_bullet_elsewhere_in_a_code_fence_or_with_no_answer_resolves_nothing() {
+        let marker = "## Requirements\n\n[NEEDS CLARIFICATION: which method?]\n";
+        let bullet = "- Q: which method? \u{2192} A: Passwords\n";
+        for text in [
+            format!("{marker}\n## Rejected\n\n{bullet}"),
+            format!("~~~md\n## Clarifications\n```\n{bullet}~~~\n{marker}"),
+            format!("## Clarifications\n\n- Q: which method? \u{2192} A:   \n\n{marker}"),
+        ] {
+            let spec = parse_spec(&text);
+            assert_eq!(spec.questions.len(), 1, "{text}");
+            assert_eq!(spec.questions[0].resolution, None, "{text}");
+        }
+        let spec = parse_spec(&format!("## Clarifications\n\n{bullet}\n{marker}"));
+        assert_eq!(spec.questions[0].resolution.as_deref(), Some("Passwords"));
     }
 
     #[test]

@@ -773,8 +773,12 @@ pub enum RunFailure {
 /// otherwise be held whole until the deadline. `u64::MAX` is no bound, which is
 /// [`run_briefly_for_status`].
 ///
+/// Stopping it stops everything it started and did not detach ([`end_whole`]): a shim that is
+/// killed alone leaves the program it started running (#116).
+///
 /// A child that has exited is answered with what was read, even where something else holds
-/// its pipe open: that costs a second `limit` and is not a timeout.
+/// its pipe open: that costs a second `limit` and is not a timeout. What it left running is left
+/// alone.
 ///
 /// Standard error is discarded; a caller that needs to know whether the command
 /// succeeded reads the status.
@@ -811,7 +815,7 @@ fn run_bounded_with(
     } else {
         std::process::Stdio::null()
     };
-    let mut child = command
+    let mut child = in_its_own_session(command)
         .stdout(std::process::Stdio::piped())
         .stderr(stderr)
         .spawn()
@@ -823,8 +827,7 @@ fn run_bounded_with(
         .take()
         .map(|pipe| drain_head(pipe, STDERR_KEPT));
     let stop = |child: &mut std::process::Child, failure: RunFailure| {
-        let _ = child.kill();
-        let _ = child.wait();
+        end_whole(child);
         Err(failure)
     };
 
@@ -852,9 +855,15 @@ fn run_bounded_with(
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
-            // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever it is still doing, nobody is waiting for it now.
-            _ => return stop(&mut child, RunFailure::TimedOut),
+            // Out of time: whatever it is still doing, nobody is waiting for it now.
+            Ok(None) => return stop(&mut child, RunFailure::TimedOut),
+            // It cannot be waited on, so its id may no longer be its own: its group is not
+            // signalled.
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(RunFailure::TimedOut);
+            }
         }
     };
 
@@ -880,6 +889,46 @@ fn run_bounded_with(
         })
         .unwrap_or_default();
     Ok((status, stdout, stderr))
+}
+
+/// Start `command` in a session of its own, so [`end_whole`] can end what it starts with it.
+///
+/// A session and not only a group. Some callers run an interactive login shell, and one that has
+/// a terminal but is not in its foreground group stops itself until it is: from `pnpm app` or
+/// `tervin` in a terminal, a group alone would make the PATH probe time out. With no controlling
+/// terminal there is nothing to wait for, which is already what a `.app` gives it.
+fn in_its_own_session(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(unix)]
+    // SAFETY: `pre_exec` runs between `fork` and `exec`, where only async-signal-safe calls are
+    // allowed: `setsid`, `getpgrp` and `getpid` are, and the error is an integer from `errno`.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            // Refused to a process that already leads its group, which is what a caller that
+            // asked for one, or a second run of the same `Command`, gives it. That is enough
+            // for the stop.
+            if libc::setsid() == -1 && libc::getpgrp() != libc::getpid() {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    command
+}
+
+/// Kill a child started by [`in_its_own_session`] and everything still in its group, then reap
+/// it. A descendant that moved to a group of its own is not reached.
+///
+/// Only for a child that has not been reaped: until then its id, and so its group's, cannot be
+/// another process's.
+fn end_whole(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    // SAFETY: only sends a signal, to the group the unreaped child leads.
+    unsafe {
+        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Read `pipe` to its end on a thread of its own, holding only its first `keep` bytes.
@@ -1112,7 +1161,8 @@ pub fn usable_key(value: &[u8]) -> Result<String, &'static str> {
 /// [`run_briefly_for_status`] reads without a bound and waits a second `limit` for the pipe
 /// after the child exits; this one spends one `Instant` on both, so a caller that resolved
 /// something first runs under what is left. Nothing is started once the deadline has passed.
-/// A child past the byte cap is killed. A grandchild that holds the pipe after the child exits
+/// A child past the byte cap or the deadline is killed with what it started, as [`run_bounded`]
+/// does. A grandchild that holds the pipe after the child exits
 /// does not extend the deadline: what was read by then is the answer.
 ///
 /// `Err` holds a reason: [`COULD_NOT_CHECK_IN_TIME`], "printed more than N KiB", or "could not
@@ -1126,14 +1176,13 @@ pub fn run_briefly_bounded(
     if Instant::now() >= deadline {
         return Err(COULD_NOT_CHECK_IN_TIME.to_string());
     }
-    let mut child = command
+    let mut child = in_its_own_session(command)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("could not be started: {e}"))?;
     let Some(pipe) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
+        end_whole(&mut child);
         return Err("could not be started: no output pipe".to_string());
     };
 
@@ -1143,8 +1192,9 @@ pub fn run_briefly_bounded(
     let mut exited = None;
     loop {
         if lock(&read).len() > max_bytes {
-            let _ = child.kill();
-            let _ = child.wait();
+            if exited.is_none() {
+                end_whole(&mut child);
+            }
             return Err(format!("printed more than {} KiB", max_bytes / 1024));
         }
         if exited.is_none() {
@@ -1167,8 +1217,7 @@ pub fn run_briefly_bounded(
             return match exited {
                 Some(status) => Ok((status, taken())),
                 None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    end_whole(&mut child);
                     Err(COULD_NOT_CHECK_IN_TIME.to_string())
                 }
             };
@@ -1930,6 +1979,141 @@ mod tests {
             "took {:?}: the child was waited for rather than killed",
             started.elapsed()
         );
+    }
+
+    /// The pid a script wrote to `file`, once it has.
+    #[cfg(unix)]
+    fn pid_in(file: &Path) -> i32 {
+        for _ in 0..200 {
+            if let Some(pid) = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+            {
+                return pid;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("the script wrote no pid");
+    }
+
+    /// Whether `pid` goes within five seconds; it is killed if it does not, so a failure
+    /// leaves nothing running.
+    #[cfg(unix)]
+    fn goes(pid: i32) -> bool {
+        for _ in 0..200 {
+            // SAFETY: signal 0 checks existence and sends nothing.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        // SAFETY: the pid of the `sleep` this test's own script started.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        false
+    }
+
+    /// `/bin/sh` as a shim is: it starts the program that does the work, writes its pid to
+    /// `file`, runs `then` and waits for it.
+    #[cfg(unix)]
+    fn shim(file: &Path, then: &str) -> std::process::Command {
+        let mut command = std::process::Command::new("/bin/sh");
+        command
+            .args(["-c", &format!("sleep 60 & echo $! > \"$0\"; {then}; wait")])
+            .arg(file);
+        command
+    }
+
+    /// #116: a shim was killed and the program it had started ran on.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_past_its_time_or_its_bound_takes_what_it_started_with_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let limit = Duration::from_millis(500);
+        let run = |name: &str, then: &str, run: &dyn Fn(&mut std::process::Command) -> bool| {
+            let file = dir.path().join(name);
+            assert!(run(&mut shim(&file, then)), "{name}: not the failure meant");
+            assert!(
+                goes(pid_in(&file)),
+                "{name}: the grandchild outlived the run"
+            );
+        };
+        run("bounded-late", ":", &|c| {
+            run_bounded(c, limit, 1024) == Err(RunFailure::TimedOut)
+        });
+        run("bounded-long", "echo 0123456789", &|c| {
+            run_bounded(c, Duration::from_secs(20), 4) == Err(RunFailure::Overflow { limit: 4 })
+        });
+        run("briefly-late", ":", &|c| {
+            run_briefly_bounded(c, std::time::Instant::now() + limit, 1024)
+                .is_err_and(|why| why == COULD_NOT_CHECK_IN_TIME)
+        });
+        run("briefly-long", "echo 0123456789", &|c| {
+            run_briefly_bounded(c, std::time::Instant::now() + Duration::from_secs(20), 4)
+                .is_err_and(|why| why.contains("printed more"))
+        });
+    }
+
+    /// Once the child has exited and been reaped its id may be somebody else's, so nothing is
+    /// signalled after it: what it left running is left running, as before #116.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_child_that_exited_left_running_is_not_signalled() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let limit = Duration::from_secs(1);
+        let leaves = |name: &str, script: &str, run: &dyn Fn(&mut std::process::Command)| {
+            let file = dir.path().join(name);
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", script]).arg(&file);
+            run(&mut command);
+            let pid = pid_in(&file);
+            // SAFETY: signal 0 sends nothing, `getsid` reads, and the pid is the one this
+            // test's own script wrote.
+            let (alive, session) = unsafe { (libc::kill(pid, 0) == 0, libc::getsid(pid)) };
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            assert!(alive, "{name}: it was ended with a child that had exited");
+            // A session of its own, so an interactive shell among the callers has no terminal
+            // it could be stopped by for not being in front.
+            assert_ne!(session, unsafe { libc::getsid(0) }, "{name}: our session");
+        };
+        let quiet = "sleep 60 & echo $! > \"$0\"; echo ok";
+        leaves("bounded", quiet, &|c| {
+            let (status, out) = run_bounded(c, limit, 1024).expect("it exited");
+            assert!(status.success());
+            assert_eq!(out, b"ok\n");
+        });
+        leaves("briefly", quiet, &|c| {
+            let (status, out) =
+                run_briefly_bounded(c, std::time::Instant::now() + limit, 1024).expect("it exited");
+            assert!(status.success());
+            assert_eq!(out, b"ok\n");
+        });
+        leaves(
+            "overflow-after-exit",
+            "(echo $(exec sh -c 'echo $PPID') > \"$0\"; sleep 0.5; echo past-the-bound; exec sleep 60) & exit 0",
+            &|c| {
+                assert_eq!(
+                    run_bounded(c, Duration::from_secs(5), 4),
+                    Err(RunFailure::Overflow { limit: 4 })
+                );
+            },
+        );
+    }
+
+    /// A caller that already gives its command a group of its own, or runs one command twice,
+    /// is still started: its child leads its group, which is all a stop needs.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_already_leads_its_group_still_runs_and_is_still_ended_whole() {
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("grouped");
+        let mut command = shim(&file, ":");
+        command.process_group(0);
+        for _ in 0..2 {
+            let answer = run_bounded(&mut command, Duration::from_millis(500), 1024);
+            assert_eq!(answer, Err(RunFailure::TimedOut));
+            assert!(goes(pid_in(&file)), "the grandchild outlived the run");
+        }
     }
 
     /// The budget is the whole difference between finding a user's agents and telling
