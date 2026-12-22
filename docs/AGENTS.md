@@ -39,7 +39,9 @@ default is `default_profile`'s runtime. The profile is then yours: `default_prof
 that runtime, else the first profile in the file that does. A rule naming a runtime no profile
 runs, a profile id included, is skipped and the answer says so. An unknown key, two rules with
 one id, or an id, category or agent that is not a plain word makes the file a reported error,
-as any typo in `agents.toml` is, rather than a rule that quietly never fires. Keywords are
+as any typo in `agents.toml` is, rather than a rule that quietly never fires. Settings, Agent tools
+says how many rules are loaded, how many of them are off and the default, and, while the file on
+disk is refused, why, beside the count that is still in use. Keywords are
 matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
 word.
 
@@ -1151,6 +1153,17 @@ unauthenticated. The file is refused, naming the server, for plain `http` to any
 machine, a user name or password in the URL, or an `Authorization` header written into
 `headers`. An HTTP server goes only to an agent that declares HTTP MCP support; any other is
 told it was left out. Stdio entries are read and passed on exactly as before.
+
+SCF's own MCP server is one of these. SCF's source answers at `/api/v1/mcp` under the server's
+address (read on SCF's `main` at `18f79c0`; not seen on a running server from here), so an ACP agent
+gets it from this entry, with your own address and variable:
+
+```json
+{ "mcpServers": { "scf": { "type": "http", "url": "https://scf.example/api/v1/mcp",
+                           "bearerTokenEnv": "SCF_TOKEN" } } }
+```
+
+Naming the server in Settings, Integrations does not write it: `mcp.json` is yours to edit.
 
 A stdio server may take `"envFrom": ["NAME", ...]`: each variable is read as the session starts,
 from Tervin's environment and then your login shell, and given to that server under its own name,

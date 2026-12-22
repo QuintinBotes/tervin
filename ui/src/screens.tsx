@@ -364,6 +364,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
     truncated: false,
     command_count: 0,
     consent: { state: "unasked" },
+    policy: null,
     trigger_problems: [],
     digest: "",
   }),

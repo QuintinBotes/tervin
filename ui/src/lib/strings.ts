@@ -191,6 +191,8 @@ export const STRINGS = {
   "integrations.scf.url": "SCF server",
   "integrations.scf.tokenEnv": "Token variable",
   "integrations.scf.tokenLine": "Tervin keeps the name and reads the value when it connects.",
+  "integrations.scf.mcp":
+    "SCF's MCP server speaks HTTP, and Tervin hands an HTTP server to an ACP agent that declares support for one. Saving here adds none: write it into {file} as type http, with its url and bearerTokenEnv naming this variable.",
   "integrations.scf.sends": "Sends on a press only: a read through scf-cli or forge-cli, or one run's event stream while you follow it. The token goes only as that variable or a bearer header.",
   "grill.row": "Grill this Task",
   "grill.noSpec": "Grill needs a Spec to hang its questions on",
@@ -450,6 +452,8 @@ export const STRINGS = {
   "workspace.member.triggers": "Triggers",
   "workspace.member.sidecars": "Sidecars",
   "workspace.member.routing": "Routing rules",
+  "workspace.member.policy": "Rules for Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
   "sidecars.unread": "Tervin could not read this project's sidecars: {why}",
   "sidecars.none": "{project} declares no sidecars.",
@@ -523,6 +527,10 @@ export const STRINGS = {
     "Programs this project asks Tervin to keep running. Enabling starts none of them: each starts only when you press Start in Settings, Advanced, Sidecars, with external control on, and its command line still goes to Tervin Rules. What a sidecar sends over the network is its own, and Tervin does not watch it.",
   "workspace.reach.routing":
     "Rules proposing which agent a Task goes to. Enabling lets the rules that are on pick the agent ahead of yours, among your own profiles; a rule names a runtime and nothing else, and runs nothing.",
+  "workspace.reach.policy":
+    "Not covered by enabling this directory. Settings, Approvals says which of these rules are in force, and is where a rule that allows is approved.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# of them allows, and is} other {# of them allow, and are}} in force only while you have approved this file's exact bytes there.",
   "workspace.routing.keywords": "when the Task says",
   "workspace.routing.categories": "or for the category",
   "workspace.routing.off.why": "The committed file switched this rule off. It picks nothing.",
@@ -546,6 +554,7 @@ export const STRINGS = {
     " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine.",
   "workspace.decision.lines": "these {n, plural, one {# command line} other {# command lines}}",
   "workspace.decision.above": "what is above",
+  "workspace.decision.notPolicy": "{lines}, not policy.yaml",
   "workspace.decision.given":
     "Enabled on {when}, for exactly {lines}. Any change to any of them asks again.",
   "workspace.decision.pending":
@@ -2303,6 +2312,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
   "settings.label.audibleBell": "Audible bell",
@@ -2654,6 +2664,13 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
+  "settings.routing.off": "{n} off",
+  "settings.routing.default": "default {runtime}",
+  "settings.routing.refused":
+    "That is what Tervin has loaded, and not what the file says now, which cannot be used: {problem}",
+  "settings.routing.open": "Open the file",
+  "settings.routing.outside": "{reason} It is {path}. Press Open the file again to open it.",
   "settings.projectInstructions.hint":
     "Instruction files this repository already carries, with whether the runtime you pick will obey each one.",
   "settings.terminalProfileForm.hint":
@@ -3625,6 +3642,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "workspace.reach.triggers",
   "workspace.reach.sidecars",
   "workspace.reach.routing",
+  "workspace.reach.policy",
+  "workspace.reach.policy.allows",
   "form.no_password",
   "workspace.stale",
   "workspace.stale.matching",

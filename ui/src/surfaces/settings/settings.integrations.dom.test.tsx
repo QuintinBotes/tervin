@@ -281,6 +281,18 @@ describe("the SCF row (spec 042)", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("https://scf.test", "SCF_TOKEN"));
   });
 
+  it("the_scf_mcp_sentence_says_http_and_which_agents_get_it", async () => {
+    // T019: not "stdio servers only", which stopped being true with HTTP entries (#176).
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: null, token_env: null });
+    await open([github()]);
+    const said = screen.getByTestId("integration-row-scf").textContent;
+    expect(said).toContain("speaks HTTP");
+    expect(said).toContain("an ACP agent that declares support for one");
+    expect(said).toContain("Saving here adds none");
+    expect(said).toMatch(/mcp\.json as type http, with its url and bearerTokenEnv/);
+    expect(said).not.toMatch(/stdio/);
+  });
+
   it("a_refused_name_is_shown_as_the_host_said_it", async () => {
     vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: null, token_env: null });
     vi.spyOn(api, "scfSettingsSave").mockRejectedValue(

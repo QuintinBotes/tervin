@@ -184,6 +184,7 @@ function McpRow() {
  * refuses a token pasted into the name; the value is read only when a read or a follow runs.
  */
 function ScfRow() {
+  const mcpPath = useWorkspace((s) => s.agents?.mcp_path ?? "mcp.json");
   const [url, setUrl] = useState("");
   const [tokenEnv, setTokenEnv] = useState("SCF_TOKEN");
   const [saved, setSaved] = useState<api.ScfSettings | null>(null);
@@ -252,6 +253,7 @@ function ScfRow() {
         </Button>
       </form>
       <span className={NOTE}>{t("integrations.scf.tokenLine")}</span>
+      <span className={NOTE}>{t("integrations.scf.mcp", { file: mcpPath })}</span>
       {saved?.url && <span className={cn(NOTE, "select-text")}>{saved.url}</span>}
       {error && <span role="alert" className="text-xs text-destructive select-text">{error}</span>}
     </div>
