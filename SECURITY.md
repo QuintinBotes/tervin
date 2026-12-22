@@ -223,6 +223,16 @@ your data directory. Raw payloads are stored unredacted so an audit is faithful 
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 
+**Checkpoints are a second, unencrypted copy of an agent's working files.** Before each prompt to an
+agent with a worktree of its own, and after each command that finishes there, Tervin stores that
+worktree's tracked and untracked files, and its submodules', in a Git repository of Tervin's own under
+`checkpoints/` in your data directory. Files git ignores are left out, so **a secret in a file git
+does not ignore is copied there**, and it stays in the older checkpoints after you delete it from the
+worktree. The directory is readable only by you (`0700`), nothing in it has a remote and Tervin sends
+none of it anywhere, but any process running as you and any backup of your data directory can read
+it. The store goes when Tervin removes the worktree, and stays while the worktree is kept; deleting
+`checkpoints/<thread>.git` by hand removes it sooner. Tervin stops adding to one at 2 GiB.
+
 **A pane's recent output is stored unencrypted on this Mac.** While *Reopen last session* is on
 in Settings, which is the default, Tervin saves each pane's newest output, up to 2,000 lines and 256
 KiB, to `workspace.sqlite3` in your data directory: **every 30 seconds for a pane that printed
@@ -1151,6 +1161,14 @@ over IPC: a hole in the model rather than in a default install, and closed eithe
 `a_tightening_rule_still_reads_a_line_it_is_not_at_the_front_of` is the guard on what must not
 move, and `a_safe_head_does_not_hide_a_dangerous_tail_from_a_trigger` is the same line arriving
 from the one actor with nobody at the keyboard.
+
+**A built-in git rule reads what git runs, and not only the text of the line.** "Force push", "Hard
+reset" and "Git clean" were regular expressions over the line, so a standing approval of
+`git -C repo reset --hard` answered for the next one. Each still matches its expression, and now
+also whatever the classifier's git reader finds doing the same thing; an allow rule is never widened
+this way. `the_hard_reset_and_clean_rules_hold_back_every_spelling_git_reads_as_one` and
+`the_force_push_rule_holds_back_every_spelling_git_reads_as_one` are the claims, and
+`no_git_rule_matches_less_than_its_regex` is the guard on what must not move.
 
 ## Why unsigned was a decision, and what changed
 

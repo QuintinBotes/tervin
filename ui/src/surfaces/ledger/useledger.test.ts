@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { storedPage } from "../../storedpage.harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { LedgerActor, LedgerGate, LedgerVerification, SealedRun, TervinEvent } from "../../lib/api";
@@ -33,7 +34,7 @@ beforeEach(() => {
       calls.push({ command, args });
       if (command === "ledger_recent") return Promise.resolve(recent);
       if (command === "ledger_verify") return Promise.resolve(verification);
-      if (command === "thread_events" && threadEvents) return Promise.resolve(threadEvents);
+      if (command === "thread_events" && threadEvents) return Promise.resolve(storedPage(threadEvents));
       return Promise.reject(new Error(`unstubbed command: ${command}`));
     },
   };
@@ -276,7 +277,7 @@ describe("Ledger rules through the Tauri boundary", () => {
     await waitFor(() => expect(useWorkspace.getState().surface).toBe("agents"));
     expect(useWorkspace.getState().activeThreadId).toBe("thr_7");
     expect(useWorkspace.getState().returnPlace).toMatchObject({ surface: "history", label: "Back to the Ledger" });
-    expect(calls).toContainEqual({ command: "thread_events", args: { threadId: "thr_7", limit: 5000 } });
+    expect(calls).toContainEqual({ command: "thread_events", args: { threadId: "thr_7", limit: 5000, mayOmit: expect.any(Array), before: null } });
     act(() => useWorkspace.getState().returnFromReveal());
     expect(useWorkspace.getState().surface).toBe("history");
     expect(calls.some((call) => call.command === "pty_write")).toBe(false);

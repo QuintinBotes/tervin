@@ -23,6 +23,7 @@
  * test that rendered both at once would assert about a window nobody has.
  */
 
+import { storedPage } from "../storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
@@ -299,7 +300,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
 
     // The store is the only source: this Thread was never observed in this window, which
     // is exactly the case the other two crossings cannot serve.
-    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadEvents").mockResolvedValue(storedPage([]));
     let reached = false;
     await act(async () => {
       reached = await useWorkspace.getState().revealThread("thr_stored", "Back to the Ledger");

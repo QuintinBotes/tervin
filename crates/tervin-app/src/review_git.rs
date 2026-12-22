@@ -489,7 +489,9 @@ pub fn checkpoint_restore(
 ) -> Result<String> {
     let store = checkpoint_store(checkout)?;
     // A project opened at a Thread's worktree is the person's directory, whatever cut it.
-    if matches!((checkout.path.canonicalize(), project.canonicalize()), (Ok(a), Ok(b)) if a == b) {
+    // Or opened anywhere inside it: a restore writes the whole worktree.
+    if matches!((checkout.path.canonicalize(), project.canonicalize()), (Ok(a), Ok(b)) if b.starts_with(&a))
+    {
         return Err(CommandError::new(
             "outside_project",
             "This copy of the repo is open as your project, and Tervin does not restore your project directory.",
@@ -506,7 +508,18 @@ pub fn checkpoint_restore(
             "An agent is running in this copy of the repo. Stop it first, so nothing writes there while its files are put back.",
         ));
     }
-    Ok(git.restore_checkpoint(&store, &checkout.path, sha)?)
+    // Counted on both sides of the writes, whether or not they all succeed: a command that ended
+    // before either left files that are not there now. A restore refused first counts nothing.
+    let wrote = std::cell::Cell::new(false);
+    let writing = || {
+        wrote.set(true);
+        crate::checkpoints::restoring(thread.as_str());
+    };
+    let restored = git.restore_checkpoint(&store, &checkout.path, sha, &writing);
+    if wrote.get() {
+        crate::checkpoints::restoring(thread.as_str());
+    }
+    Ok(restored?)
 }
 
 /// What the commits of `checkout`'s change reach, per Proofmesh (#340).

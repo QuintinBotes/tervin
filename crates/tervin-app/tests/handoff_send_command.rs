@@ -83,6 +83,7 @@ impl World {
                     path: PathBuf::from("/tmp"),
                     reason: "fixture".into(),
                 },
+                task_hold: None,
             },
         );
     }

@@ -20,6 +20,10 @@ use tervin_core::binaries::Located;
 use tervin_core::{ThreadId, Verdict};
 use tervin_work::{PullRequestState, Task, TaskStatus};
 
+#[path = "support/other_tervin.rs"]
+mod other_tervin;
+use other_tervin::OtherTervin;
+
 const REPO: &str = "owner/repo";
 const BRANCH: &str = "task/change";
 const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"isMergeQueueEnabled":false,"reviewThreads":{"totalCount":101,"nodes":[
@@ -815,6 +819,13 @@ async fn a_read_that_finds_the_approved_commit_merged_finishes_the_task_and_no_o
     );
 
     f.answer("pr-list", &f.listed("MERGED", &f.head));
+    if let Some(other) = OtherTervin::holding(&f.board, &f.task.id) {
+        let seen = f.status().await;
+        assert!(!seen.finished, "finished under another Tervin's agent");
+        assert!(seen.problem.unwrap().contains("Another Tervin"));
+        assert_eq!(f.task_now().status, TaskStatus::InReview);
+        drop(other);
+    }
     assert!(f.status().await.finished);
     assert_eq!(f.task_now().status, TaskStatus::Done);
     assert_eq!(f.board.verdicts(&f.task.id).unwrap().len(), 1);
@@ -1216,6 +1227,34 @@ async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_ag
             assert!(f.ran(["pr", "merge"]).is_empty());
         }
     }
+}
+
+/// Review of #786: the reason was kept with Orbit's run before the verdict was refused.
+#[tokio::test]
+async fn an_approve_refused_for_another_tervins_agent_keeps_no_reason() {
+    let Some(f) = Fixture::new() else { return };
+    let root = PathBuf::from(f.task_now().project_root);
+    orbit_failed(&f, &root, None);
+    let Some(_other) = OtherTervin::holding(&f.board, &f.task.id) else {
+        return;
+    };
+    let refused = work::decide_verdict(
+        f.host(),
+        &f.task.id,
+        None,
+        Verdict::Approve,
+        None,
+        None,
+        Some(&over(None)),
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "agent_elsewhere", "{}", refused.message);
+    let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+    let kept = std::fs::read_to_string(record).unwrap();
+    assert!(!kept.contains("Flaky check"), "{kept}");
 }
 
 #[tokio::test]

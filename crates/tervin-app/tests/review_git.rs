@@ -563,6 +563,11 @@ fn checkpoints_are_kept_only_for_an_agents_copy_and_never_restored_while_an_agen
     // Review round 1, finding 3: the same directory open as the project is the person's.
     let refused = review_git::checkpoint_restore(&f.git, &there, &tree, &zeros, idle);
     assert_eq!(refused.unwrap_err().code, "outside_project");
+    // And a project opened below it, whose files a restore would write too.
+    std::fs::create_dir(tree.join("inner")).unwrap();
+    let below = tree.join("inner");
+    let refused = review_git::checkpoint_restore(&f.git, &there, &below, &zeros, idle);
+    assert_eq!(refused.unwrap_err().code, "outside_project");
     // Finding 4: a running agent that reports no turn (Claude) still refuses it.
     let refused = review_git::checkpoint_restore(&f.git, &there, &f.root(), &zeros, |_| true);
     assert_eq!(refused.unwrap_err().code, "thread_busy");
