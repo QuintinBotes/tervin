@@ -1176,6 +1176,12 @@ fn record_modes(shared: &Arc<Shared>, result: &Value) {
         .filter(|mode| !mode.is_empty())
     {
         shared.normalizer.lock().mode = Some(current.to_string());
+        // From the answer alone. An update sent ahead of it may be another session's, which
+        // cannot be told before this one has its id.
+        shared.metadata.lock().reported_mode = Some(tervin_core::thread::ReportedMode {
+            id: current.to_string(),
+            bypass: SessionMode::names_a_bypass(current) || refused.iter().any(|m| m.id == current),
+        });
     }
 }
 
@@ -1824,8 +1830,6 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     // waiter, so a mode the agent moves to right behind it is still the later one.
                     if conn.shared.normalizer.lock().session_id.is_none() {
                         record_modes(&conn.shared, &result);
-                        let mode = conn.shared.normalizer.lock().mode.clone();
-                        conn.shared.metadata.lock().reported_mode = mode;
                     }
                 }
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {

@@ -79,6 +79,8 @@ struct World {
     home: throwaway_home::ThrowawayHome,
     project: PathBuf,
     state: Arc<AppState>,
+    /// The mode the agent moves itself to once launched, which [`World::launched`] waits to hear.
+    moves_to: Mutex<Option<&'static str>>,
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -131,6 +133,7 @@ impl World {
             home,
             project,
             state,
+            moves_to: Mutex::new(None),
         })
     }
 
@@ -208,6 +211,17 @@ impl World {
             "the session id was not kept: {:?}",
             first.payload
         );
+        let moves_to = *self.moves_to.lock().unwrap();
+        if let Some(mode) = moves_to {
+            let now = || started.launched.session.session_metadata().permission_mode;
+            for _ in 0..100 {
+                if now().as_deref() == Some(mode) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(now().as_deref(), Some(mode), "its own change was not heard");
+        }
         started.launched.session.shutdown().await.unwrap();
         (started.thread_id, started.placement)
     }
@@ -1294,11 +1308,19 @@ for line in sys.stdin:
     if method == 'initialize':
         result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True}, 'authMethods': []}
     elif method == 'session/new':
+        if AT_NEW == 'unsaid':
+            # An update ahead of the answer, which itself names no mode.
+            send(update('edit'))
+            AT_NEW = None
         result = opened({'sessionId': 'sess-fixture'}, AT_NEW)
+        if AT_NEW == 'yolo':
+            result['modes']['availableModes'].append({'id': 'yolo', 'name': 'Bypass permissions'})
         if AFTER_NEW:
             then = update(AFTER_NEW)
     elif method == 'session/load':
         result = opened({}, AT_LOAD)
+        if AT_NEW == 'yolo':
+            del result['modes']['availableModes']
     elif method == 'session/set_mode':
         asked = request['params']['modeId']
         log('asked for ' + asked)
@@ -1346,8 +1368,13 @@ const PLAN_THEN_EDIT: Modes = Modes {
     on_set: "accept",
 };
 
+fn reported(launch: &tervin_core::thread::LaunchRecord) -> Option<&str> {
+    launch.reported_mode.as_ref().map(|mode| mode.id.as_str())
+}
+
 impl World {
     fn agent(&self, modes: Modes) {
+        *self.moves_to.lock().unwrap() = modes.after_new;
         let word = |mode: Option<&str>| mode.map_or("None".into(), |m| format!("'{m}'"));
         let settings = format!(
             "{}, {}, {}, '{}'",
@@ -1381,7 +1408,7 @@ async fn a_session_launched_with_no_mode_is_put_back_in_the_one_its_agent_report
     world.agent(PLAN_THEN_EDIT);
     let (id, placement) = world.launched().await;
     let launch = world.launch_of(&id);
-    assert_eq!(launch.reported_mode.as_deref(), Some("plan"));
+    assert_eq!(reported(&launch), Some("plan"));
     assert_eq!(launch.permission_mode, None, "nobody asked for a mode");
     world.restart();
 
@@ -1397,7 +1424,7 @@ async fn a_session_launched_with_no_mode_is_put_back_in_the_one_its_agent_report
     );
     assert_eq!(started.attachment_notices, Vec::<String>::new());
     // What the next continuation is held to.
-    assert_eq!(started.launch.reported_mode.as_deref(), Some("plan"));
+    assert_eq!(reported(&started.launch), Some("plan"));
     assert_eq!(started.launch.permission_mode, None);
     started.launched.session.shutdown().await.unwrap();
 
@@ -1492,7 +1519,7 @@ async fn a_session_recorded_before_its_mode_was_is_continued_and_said_to_be_unch
     world.reads_the_prompt().await;
     assert_eq!(world.mode_log(&world.project), "prompted in edit\n");
     // Held from here on, to the first mode there is a record of.
-    assert_eq!(started.launch.reported_mode.as_deref(), Some("edit"));
+    assert_eq!(reported(&started.launch), Some("edit"));
     started.launched.session.shutdown().await.unwrap();
 }
 
@@ -1505,7 +1532,7 @@ async fn a_mode_the_agent_moves_itself_to_is_not_the_one_it_is_resumed_in() {
     });
     let (id, placement) = world.launched().await;
     assert_eq!(
-        world.launch_of(&id).reported_mode.as_deref(),
+        reported(&world.launch_of(&id)),
         Some("plan"),
         "the agent's own later change was taken for the mode it opened in"
     );
@@ -1522,7 +1549,10 @@ async fn threads_of_one_session_that_reported_different_modes_are_not_chosen_bet
     let mut newer = world.state.store.get_thread(&id).unwrap().unwrap();
     newer.id = ThreadId::new();
     newer.updated_at = tervin_core::now();
-    newer.launch.as_mut().unwrap().reported_mode = Some("edit".into());
+    newer.launch.as_mut().unwrap().reported_mode = Some(tervin_core::thread::ReportedMode {
+        id: "edit".into(),
+        bypass: false,
+    });
     world.state.store.upsert_thread(&newer).unwrap();
     let refusal = world.refuses_to_continue("sess-fixture", None).await;
     assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
@@ -1572,7 +1602,7 @@ async fn a_mode_a_person_set_is_recorded_only_as_the_one_they_set() {
         .expect("the agent offers it");
     let launch = world.launch_of(&id);
     assert_eq!(launch.permission_mode.as_deref(), Some("edit"));
-    assert_eq!(launch.reported_mode.as_deref(), Some("plan"));
+    assert_eq!(reported(&launch), Some("plan"));
     session.shutdown().await.unwrap();
 
     // Accepted, and the agent says it is in `edit`: not the mode the person is told it is in.
@@ -1616,5 +1646,71 @@ async fn another_sessions_mode_does_not_stand_for_this_ones() {
             .as_deref(),
         Some("plan")
     );
+    world.reads_the_prompt().await;
+    assert_eq!(
+        world.mode_log(&world.project),
+        "asked for plan\nprompted in plan\n"
+    );
     started.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_mode_said_ahead_of_the_opening_answer_is_not_taken_for_the_one_it_opened_in() {
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        at_new: Some("unsaid"),
+        at_load: Some("plan"),
+        ..PLAN_THEN_EDIT
+    });
+    let (id, placement) = world.launched().await;
+    assert_eq!(reported(&world.launch_of(&id)), None);
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert!(resumed.notice.is_some());
+    assert_eq!(world.mode_log(placement.cwd()), "");
+    resumed.launched.session.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_older_thread_is_resumed_in_the_mode_its_session_has_on_another_threads_record() {
+    let Some(world) = World::start() else { return };
+    world.agent(PLAN_THEN_EDIT);
+    let (id, placement) = world.launched().await;
+    let mut newer = world.state.store.get_thread(&id).unwrap().unwrap();
+    newer.id = ThreadId::new();
+    world.state.store.upsert_thread(&newer).unwrap();
+    world.edit(&id, |t| t.launch.as_mut().unwrap().reported_mode = None);
+    let resumed = world.resume(&id).await.expect("the resume was refused");
+    assert_eq!(resumed.notice, None);
+    assert_eq!(world.mode_log(placement.cwd()), "asked for plan\n");
+    resumed.launched.session.shutdown().await.unwrap();
+
+    // Two that disagree are not chosen between.
+    newer.id = ThreadId::new();
+    newer.launch.as_mut().unwrap().reported_mode = Some(tervin_core::thread::ReportedMode {
+        id: "edit".into(),
+        bypass: false,
+    });
+    world.state.store.upsert_thread(&newer).unwrap();
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_ambiguous", "{}", refusal.message);
+}
+
+#[tokio::test]
+async fn a_mode_whose_name_says_it_is_a_bypass_is_never_set_again_by_its_id() {
+    // The load gives ids and no names, so only the record knows what `yolo` is.
+    let Some(world) = World::start() else { return };
+    world.agent(Modes {
+        at_new: Some("yolo"),
+        ..PLAN_THEN_EDIT
+    });
+    let (id, placement) = world.launched().await;
+    assert_eq!(reported(&world.launch_of(&id)), Some("yolo"));
+    let refusal = refused(world.resume(&id).await);
+    assert_eq!(refusal.code, "resume_mode", "{}", refusal.message);
+    assert!(
+        refusal.message.contains("permission check"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(world.mode_log(placement.cwd()), "");
 }

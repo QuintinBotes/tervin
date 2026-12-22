@@ -84,7 +84,7 @@ describe("a Thread Tervin launched, after a restart", () => {
     await waitFor(() => expect(history).toHaveBeenCalledWith("thr_back", expect.any(Number)));
     await waitFor(() =>
       expect(JSON.stringify(useWorkspace.getState().notices)).toContain(
-        "Tervin started “tidy the README” again with its saved session id and sent it nothing.",
+        "Tervin started “tidy the README” again with its saved session id and sent it no prompt.",
       ),
     );
     // What the host could not check about it is said too (#782).

@@ -521,10 +521,11 @@ pub struct SessionMetadata {
     pub resume_id: Option<String>,
     pub model: Option<String>,
     pub permission_mode: Option<String>,
-    /// The mode the runtime itself said the session was in when it opened, whatever has been set
+    /// The mode the runtime's answer opening the session said it was in, whatever has been set
     /// since. `None` from an adapter that names the mode at every start, so has none to be told.
-    #[serde(default)]
-    pub reported_mode: Option<String>,
+    /// For the launch record alone, so it does not cross to the window.
+    #[serde(skip)]
+    pub reported_mode: Option<tervin_core::thread::ReportedMode>,
     pub runtime_version: Option<String>,
     /// Tool names the runtime reported having.
     pub tools: Vec<String>,

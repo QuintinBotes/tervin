@@ -7367,10 +7367,7 @@ fn stored_session(
     let modes: std::collections::BTreeSet<_> = ran.iter().filter_map(mode_of).collect();
     // Only where none was asked for does the reported one decide. A Thread with none on record
     // disagrees with nothing.
-    let mut reported: std::collections::BTreeSet<_> = ran
-        .iter()
-        .filter_map(|t| t.launch.as_ref()?.reported_mode.clone())
-        .collect();
+    let mut reported = modes_reported(&ran);
     if modes.len() > 1
         || (reported.len() > 1 && modes.contains(&None))
         || ran.windows(2).any(|two| held(&two[0]) != held(&two[1]))
@@ -7423,7 +7420,7 @@ fn stored_session(
         return Err(CommandError::new(
             "resume_mode",
             format!(
-                "This session ran in {}, and is continued in no other. Leave the mode out to \
+                "This session is on record in {}, and is continued in no other. Leave the mode out to \
                  continue it, or start a new Thread.",
                 match ran_in {
                     Some(mode) => format!("mode `{mode}`"),
@@ -8083,7 +8080,16 @@ fn mode_on_record(launch: &tervin_core::thread::LaunchRecord) -> Option<&str> {
     launch
         .permission_mode
         .as_deref()
-        .or(launch.reported_mode.as_deref())
+        .or(launch.reported_mode.as_ref().map(|mode| mode.id.as_str()))
+}
+
+/// Every mode the agent reported opening one session, over the Threads that ran it.
+fn modes_reported(
+    ran: &[tervin_core::thread::Thread],
+) -> std::collections::BTreeSet<tervin_core::thread::ReportedMode> {
+    ran.iter()
+        .filter_map(|t| t.launch.as_ref()?.reported_mode.clone())
+        .collect()
 }
 
 /// Whether a resumed session runs in the mode its Thread was launched in, asking for it again
@@ -8124,7 +8130,10 @@ async fn resumed_as_launched(
                 })
         });
     let Some(want) = want.filter(|_| !held_read_only) else {
-        return Ok(now.filter(|_| metadata.reported_mode.is_some()).map(|now| {
+        // These name the mode at every start, a resume too, so theirs is no news from the agent.
+        let named_by_tervin =
+            ["claude-code", "codex", "muse"].contains(&thread.agent.runtime_id.as_str());
+        return Ok(now.filter(|_| !named_by_tervin).map(|now| {
             format!(
                 "Tervin has no record of the mode this session ran in, so it could not check it. \
                  {} reports it is now in `{now}`.",
@@ -8135,13 +8144,36 @@ async fn resumed_as_launched(
     if now.as_deref() == Some(want) {
         return Ok(None);
     }
-    session.set_permission_mode(want).await.map_err(|e| {
+    let agent = &thread.agent.display_name;
+    // Its name said so and its id may not, which is all the adapter would be asked for.
+    let bypass = launch.is_some_and(|l| {
+        l.permission_mode.is_none() && l.reported_mode.as_ref().is_some_and(|m| m.bypass)
+    });
+    if bypass {
+        return Err(format!(
+            "{agent} opened this session in `{want}`, which turns every permission check off, and \
+             did not load it in that one. Tervin sets no such mode, so it does not go on with it."
+        ));
+    }
+    let not_back = |why: String| {
         format!(
-            "{} did not put this session back in `{want}`, the mode on its record ({e}), so it \
-             was stopped again.",
-            thread.agent.display_name
+            "{agent} did not put this session back in `{want}`, the mode on its record ({why}), so \
+             Tervin does not go on with it."
         )
-    })?;
+    };
+    session
+        .set_permission_mode(want)
+        .await
+        .map_err(|e| not_back(e.to_string()))?;
+    // Read again, because the agent may have moved on since it accepted. Codex reports the sandbox
+    // its next turn replaces, so its own says nothing yet.
+    let now = session.session_metadata().permission_mode;
+    if thread.agent.runtime_id != "codex" && now.as_deref() != Some(want) {
+        return Err(not_back(match now {
+            Some(now) => format!("it reports it is in `{now}`"),
+            None => "it reports no mode".into(),
+        }));
+    }
     Ok(None)
 }
 
@@ -8158,7 +8190,7 @@ struct PreparedResume {
 /// act on. **Blocking**: the store, the board and git.
 fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     let refuse = |code: &str, why: String| CommandError::new(code, why);
-    let thread = state.store.get_thread(id)?.ok_or_else(|| {
+    let mut thread = state.store.get_thread(id)?.ok_or_else(|| {
         refuse(
             "no_such_thread",
             "That Thread is not in this workspace's record.".into(),
@@ -8186,8 +8218,27 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     };
     // The same session under a Role in another Thread: this one's record, written when it was
     // continued without the Role's hold (#718), does not take it out of that Role.
+    let mut ran = state.store.threads_of_session(&resume_id)?;
+    // A Thread stored before its agent's mode was, whose session went on in another that has it.
+    if let Some(own) = thread
+        .launch
+        .as_mut()
+        .filter(|l| mode_on_record(l).is_none())
+    {
+        ran.retain(|t| t.role.is_some() || t.agent.runtime_id == thread.agent.runtime_id);
+        let mut reported = modes_reported(&ran);
+        if reported.len() > 1 {
+            return Err(refuse(
+                "resume_ambiguous",
+                "This Thread has no record of the mode it ran in, and other Threads of its session \
+                 have more than one, so Tervin does not choose between them. Resume the Thread you \
+                 mean."
+                    .into(),
+            ));
+        }
+        own.reported_mode = reported.pop_first();
+    }
     if thread.role.is_none() {
-        let ran = state.store.threads_of_session(&resume_id)?;
         if let Some(role) = ran.into_iter().find_map(|t| t.role) {
             return Err(refuse(
                 "resume_role",
@@ -17019,6 +17070,29 @@ mod tests {
         assert_eq!(
             launch.unwrap().permission_mode.as_deref(),
             Some("read-only")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_moves_on_from_the_mode_it_accepted_is_not_gone_on_with() {
+        // The session accepts `read-only` and reports `edit` once it is read again.
+        let mut thread = launched_thread(
+            tervin_core::AgentIdentity::new("an-acp", "Agent", tervin_core::Tier::Structured),
+            ThreadId::new(),
+            "/w".into(),
+            "t".into(),
+            None,
+        );
+        thread.launch = serde_json::from_value(serde_json::json!({
+            "profile_id": "an-acp", "reported_mode": { "id": "read-only" },
+        }))
+        .ok();
+        let why = resumed_as_launched(&thread, &HeldCodex("edit"))
+            .await
+            .unwrap_err();
+        assert!(
+            why.contains("`edit`") && why.contains("`read-only`"),
+            "{why}"
         );
     }
 

@@ -821,7 +821,7 @@ again.
   `pty_attach` deliberately builds its pane with no thread id. What survives is its row: the launch
   record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
   it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
-  mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
+  mode, Role and token limit it ran with; it sends no prompt, and refuses with a sentence where any of
   those cannot be established (`crates/tervin-app/tests/thread_resume.rs`). `thread_start` with a
   `resume_id` continues a session as a new Thread, and holds it the same way: `stored_session` finds
   the Thread that ran it, by any session id its runtime reported, and the new one keeps the mode,

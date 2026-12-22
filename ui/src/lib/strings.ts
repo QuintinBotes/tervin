@@ -1281,13 +1281,13 @@ export const STRINGS = {
   "threads.kebab.window": "Open in new window",
   "threads.kebab.resume": "Resume",
   "threads.resume.offer":
-    "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit it ran with. Tervin sends it nothing, and the turn it was in is not continued by Tervin.",
+    "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit on its record. Tervin sends it no prompt, and the turn it was in is not continued by Tervin.",
   "threads.resume.unrecorded":
     "Tervin has no record of how this Thread was launched, so it cannot resume it: it was started before Tervin kept one, seen in a pane, run in a container, or stopped.",
   "threads.resume.noSession":
     "{runtime} reported no session id for this Thread, so there is nothing to resume.",
   "threads.resume.done":
-    "Tervin started “{title}” again with its saved session id and sent it nothing. Whether its runtime took the session back shows when it answers.",
+    "Tervin started “{title}” again with its saved session id and sent it no prompt. Whether its runtime took the session back shows when it answers.",
   "threads.kebab.reason.record":
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
