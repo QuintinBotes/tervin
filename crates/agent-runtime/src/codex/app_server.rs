@@ -1787,6 +1787,7 @@ impl AgentSession for AppServerSession {
             resume_id: self.shared.codex_thread.lock().clone(),
             model: self.shared.model.lock().clone(),
             permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),

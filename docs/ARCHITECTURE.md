@@ -881,15 +881,18 @@ again.
   `pty_attach` deliberately builds its pane with no thread id. What survives is its row: the launch
   record and the session id its runtime reported. `thread_resume`, on a press in its menu, starts
   it again with the runtime's own resume, as the same Thread, in its own worktree, under the profile,
-  mode, Role and token limit it ran with; it sends nothing, and refuses with a sentence where any of
+  mode, Role and token limit it ran with; it sends no prompt, and refuses with a sentence where any of
   those cannot be established (`crates/tervin-app/tests/thread_resume.rs`). `thread_start` with a
   `resume_id` continues a session as a new Thread, and holds it the same way: `stored_session` finds
   the Thread that ran it, by any session id its runtime reported, and the new one keeps the mode,
   Role and token limit on that Thread's record or is refused; so does `thread_resume` where another
   Thread's record puts the session under a Role. A Thread launched for no Task had no hold and gets
   none, and a session seen only in a pane, or in no record, is continued as asked (#718). An ACP
-  agent launched with no mode named is not held to the one it chose for itself, which is not on
-  record.
+  agent launched with no mode named is held to the one it reported when its session opened, kept
+  apart from a mode anyone asked for: a session it loads in another is put back in it before
+  anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
+  changes neither. Where neither is on record, as for a session stored before Tervin kept the
+  reported one, the session goes on and a notice says its mode was not checked (#782).
 - **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
   `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The line under the replay states that.
