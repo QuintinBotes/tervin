@@ -901,15 +901,15 @@ the program may use the network and that Tervin does not watch it.
 random bytes in `TERVIN_SIDECAR_TOKEN`, held in memory only and dead when the process exits. A
 request carrying a live one acts as `sidecar “<name>”` with the name from `sidecars.toml`; a dead
 one is refused whole rather than downgraded. The nonce sits in the sidecar's environment, which
-any program running as you can read (`KERN_PROCARGS2`), so under the default access mode it is
-honoured only from the sidecar's own process or one descended from it: the walk the mode makes for
-a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
+any program running as you can read (`KERN_PROCARGS2`), so under either access mode it is
+honoured only from the sidecar's own process or one descended from it: the walk the default mode
+makes for a pane, from the caller (`LOCAL_PEERPID`) up its parent chain to the process Tervin started for
 that launch, matched by id and the start time read at the spawn, refusing at a process being
 debugged, and reading the caller again after the walk. A live nonce from anywhere else is refused,
 and the refusal is recorded as an audit pair under the sidecar's name, since the nonce was taken
 from it or handed on by it. An admitted request's `requested` row records "started by Tervin as
-sidecar <name>" and that its caller descends from it. Under *Any program running as you* the nonce
-attributes on possession, as that mode answers any such program anyway. Conceded: a program the
+sidecar <name>" and that its caller descends from it. *Any program running as you* answers such a
+program as itself, when it sends no nonce, and never as the sidecar. Conceded: a program the
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field

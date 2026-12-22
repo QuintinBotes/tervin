@@ -24,8 +24,8 @@
 //!
 //! **Identity.** Each launch is handed a fresh 32-byte nonce in `TERVIN_SIDECAR_TOKEN` and the
 //! socket path in `TERVIN_CTL_SOCKET`. A request carrying a live nonce came from the process Tervin
-//! started or from one it gave the nonce to; under the default access mode the socket also walks
-//! the caller up to the process recorded here at the spawn (`ctl::descends`). The nonce lives in memory
+//! started or from one it gave the nonce to, so the socket also walks the caller up to the process
+//! recorded here at the spawn, under either access mode (`ctl::descends`). The nonce lives in memory
 //! only and is forgotten the moment its process is seen to exit.
 //!
 //! The process-group lifecycle (spawn, SIGTERM then SIGKILL to the group, reaping under one lock)

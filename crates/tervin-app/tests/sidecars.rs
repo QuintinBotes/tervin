@@ -7,9 +7,11 @@
 //! Settings switch, as `external_control.rs` serves it.
 //!
 //! The script that "speaks to the socket" writes the nonce and the socket path it was handed
-//! to a file and waits; the test then speaks with that nonce over a real connection. A shell
-//! has no portable Unix-socket client (`nc -U` is not on every Mac), and what is under test is
-//! that the nonce Tervin handed out is the one it honours, not how a script sends a line.
+//! to a file and waits; the test then speaks with that nonce over a real connection. A nonce is
+//! honoured only from the sidecar's own process tree, so that connection is made by a child of
+//! the script: this test binary again, as [`the_relay_the_scripts_start`], which passes lines
+//! between the test and the control socket. A shell has no portable Unix-socket client (`nc -U`
+//! is not on every Mac).
 
 mod throwaway_home;
 
@@ -46,10 +48,14 @@ const FAILS: &str =
     "#!/bin/sh\necho $$ >> \"$(dirname \"$0\")/failed\"\necho 'cannot find config' >&2\nexit 1\n";
 /// Starts a child in its own background, records the child's pid, and exits.
 const FORKS: &str = "#!/bin/sh\nsleep 30 &\necho $! > \"$(dirname \"$0\")/child\"\nexit 0\n";
-/// Hands the nonce and the socket path it was given to the test, then waits.
-const SPEAKS: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/handed.tmp\"\nmv \"$(dirname \"$0\")/handed.tmp\" \"$(dirname \"$0\")/handed\"\nexec sleep 30\n";
-/// Hands over its nonce as `speaks.sh` does, to a file of its own, so two can speak at once.
-const ECHOES: &str = "#!/bin/sh\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$(dirname \"$0\")/echoed.tmp\"\nmv \"$(dirname \"$0\")/echoed.tmp\" \"$(dirname \"$0\")/echoed\"\nexec sleep 30\n";
+/// Hands the nonce and the socket path it was given to the test, starts the relay the test speaks
+/// through as a child of its own, then waits.
+const SPEAKS: &str = "#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexport TERVIN_TEST_RELAY_FOR=$$\nTERVIN_TEST_RELAY=\"$d/speaks.sock\" $TERVIN_FIXTURE_RELAY &\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$d/handed.tmp\"\nmv \"$d/handed.tmp\" \"$d/handed\"\nexec sleep 30\n";
+/// As `speaks.sh`, with files and a relay of its own, so two can speak at once.
+const ECHOES: &str = "#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexport TERVIN_TEST_RELAY_FOR=$$\nTERVIN_TEST_RELAY=\"$d/echoes.sock\" $TERVIN_FIXTURE_RELAY &\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$d/echoed.tmp\"\nmv \"$d/echoed.tmp\" \"$d/echoed\"\nexec sleep 30\n";
+/// As `speaks.sh`, with a shell between it and the relay that ends once `bin/orphan` is there,
+/// which leaves the relay running with launchd for a parent.
+const ORPHANS: &str = "#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexport TERVIN_TEST_RELAY_FOR=$$\n(TERVIN_TEST_RELAY=\"$d/speaks.sock\" $TERVIN_FIXTURE_RELAY & while [ ! -f \"$d/orphan\" ]; do sleep 0.05; done; echo gone > \"$d/orphaned\") &\nprintf '%s\\n%s\\n' \"$TERVIN_SIDECAR_TOKEN\" \"$TERVIN_CTL_SOCKET\" > \"$d/handed.tmp\"\nmv \"$d/handed.tmp\" \"$d/handed\"\nexec sleep 30\n";
 /// Waits for `bin/go`, records its pid, then exits 1: a failure the test decides the moment of.
 const WAITS: &str = "#!/bin/sh\nwhile [ ! -f \"$(dirname \"$0\")/go\" ]; do sleep 0.05; done\necho $$ >> \"$(dirname \"$0\")/failed\"\nexit 1\n";
 /// Prints more than a log ring holds, then waits.
@@ -83,12 +89,21 @@ impl Project {
             ("speaks.sh", SPEAKS),
             ("chatty.sh", CHATTY),
             ("echoes.sh", ECHOES),
+            ("orphans.sh", ORPHANS),
             ("waits.sh", WAITS),
             ("asks.sh", ASKS),
         ] {
             let path = bin.join(name);
             // The CLI's path is spelled into the script rather than handed in the environment.
-            let body = body.replace("$TERVIN_FIXTURE_BIN", env!("CARGO_BIN_EXE_tervin"));
+            let body = body
+                .replace("$TERVIN_FIXTURE_BIN", env!("CARGO_BIN_EXE_tervin"))
+                .replace(
+                    "$TERVIN_FIXTURE_RELAY",
+                    &format!(
+                        "'{}' --exact the_relay_the_scripts_start >/dev/null 2>&1",
+                        std::env::current_exe().expect("this binary").display()
+                    ),
+                );
             std::fs::write(&path, body).expect("could not write a script");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
                 .expect("could not make a script executable");
@@ -99,8 +114,8 @@ impl Project {
             root,
             state: AppState::new().expect("could not build application state"),
         };
-        // Most of these speak to the socket without a nonce too, from the test process, which no
-        // pane started; they are about what a verb does once a caller is answered, so the mode is
+        // Most of these speak to the socket without a nonce too, from a process no pane started;
+        // they are about what a verb does once a caller is answered, so the mode is
         // widened. The default mode is held by its own test below.
         project
             .state
@@ -188,6 +203,12 @@ impl Client {
         self.call_raw(&request.to_string())
     }
 
+    /// A connection made by the relay a script started, so its peer is a child of that sidecar.
+    fn through(relay: &Path) -> Self {
+        until("the relay to listen", || UnixStream::connect(relay).is_ok());
+        Self::connect_to(relay)
+    }
+
     /// A line as written, for what a `Value` cannot hold (a field given twice).
     fn call_raw(&mut self, line: &str) -> Value {
         let mut line = line.to_string();
@@ -200,6 +221,43 @@ impl Client {
             .read_line(&mut response)
             .expect("no response arrived");
         serde_json::from_str(response.trim()).expect("the response was not JSON")
+    }
+}
+
+/// Not a claim of its own: what `speaks.sh` runs as its child, to speak for it.
+///
+/// Listens at `TERVIN_TEST_RELAY` and passes each connection's bytes to the control socket and
+/// back, until the sidecar it was started for is gone.
+#[test]
+fn the_relay_the_scripts_start() {
+    let Ok(at) = std::env::var("TERVIN_TEST_RELAY") else {
+        return;
+    };
+    let sidecar: i32 = std::env::var("TERVIN_TEST_RELAY_FOR")
+        .ok()
+        .and_then(|pid| pid.parse().ok())
+        .expect("the sidecar's pid");
+    std::thread::spawn(move || {
+        while alive(sidecar) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::process::exit(0);
+    });
+    let _ = std::fs::remove_file(&at);
+    let listener = std::os::unix::net::UnixListener::bind(&at).expect("could not listen");
+    for test in listener.incoming() {
+        let test = test.expect("a connection");
+        let control = UnixStream::connect(std::env::var("TERVIN_CTL_SOCKET").expect("a socket"))
+            .expect("could not reach the control socket");
+        for (mut from, mut to) in [
+            (test.try_clone().unwrap(), control.try_clone().unwrap()),
+            (control, test),
+        ] {
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(std::net::Shutdown::Both);
+            });
+        }
     }
 }
 
@@ -807,6 +865,7 @@ impl Project {
         (nonce, socket)
     }
 
+    /// Start `speaks` and speak as it: its nonce, on a connection from its own process tree.
     fn speaking(&self) -> (String, Client) {
         self.control_on();
         self.allow_bin();
@@ -815,7 +874,8 @@ impl Project {
         let (nonce, socket) = self.handed();
         assert_eq!(nonce.len(), 64, "32 bytes, as hex");
         assert_eq!(socket, ctl::socket_path());
-        (nonce, Client::connect_to(&socket))
+        let relay = self.root.path().join("bin/speaks.sock");
+        (nonce, Client::through(&relay))
     }
 }
 
@@ -882,7 +942,9 @@ fn a_nonce_stops_working_when_its_sidecar_exits() {
     let _lock = one_at_a_time();
     let project = Project::with(SPEAKS_TOML);
     let (pane, output) = project.open_shell();
-    let (nonce, mut client) = project.speaking();
+    let (nonce, _) = project.speaking();
+    // Its relay goes with it; a dead nonce is refused before anyone asks where it came from.
+    let mut client = Client::connect_to(&ctl::socket_path());
     sidecar::stop(&project.state, "speaks");
     until("it to stop", || !project.row("speaks").running);
     until("its process to be gone", || {
@@ -1211,7 +1273,8 @@ fn a_form_answer_reaches_only_the_sidecar_that_asked() {
         sidecar::FormAnswer::Answered(values),
     )
     .expect("answered");
-    let theirs = client.call(json!({ "verb": "read-form", "nonce": other, "form_id": id }));
+    let theirs = Client::through(&project.root.path().join("bin/echoes.sock"))
+        .call(json!({ "verb": "read-form", "nonce": other, "form_id": id }));
     refused(&theirs, &id);
     assert!(theirs.get("values").is_none(), "{theirs}");
     let mine = client.call(json!({ "verb": "read-form", "nonce": nonce, "form_id": id }));
@@ -1516,7 +1579,8 @@ fn a_held_request_from_a_sidecar_that_has_exited_is_not_sent_when_approved() {
             .contains("ready-after-exit"),
         "an approval given after the sidecar exited sent its line"
     );
-    let status = client.call(json!({ "verb": "request-status", "request_id": id }));
+    let status = Client::connect_to(&ctl::socket_path())
+        .call(json!({ "verb": "request-status", "request_id": id }));
     assert!(status.to_string().contains("no longer running"), "{status}");
     project.reap();
 }
@@ -1564,8 +1628,8 @@ fn a_held_start_is_not_offered_again_and_says_where_to_answer() {
 }
 
 // Spec 040 T033 with spec 041 T010/T012: the access mode's fourth origin. A nonce is readable
-// from the sidecar's environment by any program running as the person, so under the default mode
-// it is honoured only from the sidecar's own process or one it started.
+// from the sidecar's environment by any program running as the person, so under either mode it is
+// honoured only from the sidecar's own process or one it started.
 
 /// The default mode, which the fixture widens for the tests about verbs.
 fn spawned_mode(project: &Project) {
@@ -1581,9 +1645,21 @@ fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_and_rec
     let _lock = one_at_a_time();
     let project = Project::with(SPEAKS_TOML);
     spawned_mode(&project);
+    refuses_a_taken_nonce(&project);
+}
+
+// #142: the wide mode answers any program running as the person, but not as a sidecar.
+#[test]
+fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_under_the_wide_mode_too() {
+    let _lock = one_at_a_time();
+    refuses_a_taken_nonce(&Project::with(SPEAKS_TOML));
+}
+
+fn refuses_a_taken_nonce(project: &Project) {
     let (pane, output) = project.open_shell();
+    let (nonce, _) = project.speaking();
     // The test process read the nonce out of the sidecar's hands: it is no child of the sidecar.
-    let (nonce, mut client) = project.speaking();
+    let mut client = Client::connect_to(&ctl::socket_path());
 
     let reply = client.call(json!({
         "verb": "send-text", "pane_id": pane, "text": "echo taken-nonce",
@@ -1592,6 +1668,19 @@ fn a_program_outside_the_sidecars_tree_holding_its_live_nonce_is_refused_and_rec
     assert_eq!(reply["ok"], json!(false), "{reply}");
     let why = reply["error"].as_str().unwrap_or_default();
     assert!(why.contains("sidecar “speaks”"), "{why}");
+    // No mode answers it, so the refusal does not send the person to widen one.
+    assert!(!why.contains("Any program running as you"), "{why}");
+    refused(
+        &client.call(json!({
+            "verb": "contribute", "nonce": nonce, "kind": "status", "text": "not the sidecar",
+        })),
+        "sent sidecar “speaks”'s nonce",
+    );
+    assert!(group(project, "speaks")["status"].is_null(), "it drew");
+    refused(
+        &client.call(json!({ "verb": "watch", "nonce": nonce })),
+        "sent sidecar “speaks”'s nonce",
+    );
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         !output
@@ -1739,27 +1828,35 @@ fn an_unreadable_acting_request_with_a_live_nonce_is_recorded_as_the_sidecar() {
     project.reap();
 }
 
-// Review round 4: a watch a nonce opened under the wide mode is judged again under the mode as it
-// is at each event, as a watch from anywhere else is.
+// Review round 4: a watch a nonce opened is judged again at each event, so one whose holder no
+// longer descends from the sidecar ends though the nonce is live and the mode is wide.
 #[test]
-fn a_watch_a_nonce_opened_under_the_wide_mode_ends_when_the_mode_is_narrowed() {
+fn a_watch_a_nonce_opened_ends_once_its_caller_no_longer_descends_from_the_sidecar() {
     let _lock = one_at_a_time();
-    let project = Project::with(SPEAKS_TOML);
-    // The test process holds the nonce but is no child of the sidecar.
+    let project = Project::with("[[sidecar]]\nname = \"speaks\"\ncommand = \"bin/orphans.sh\"\n");
     let (nonce, mut client) = project.speaking();
     let ack = client.call(json!({ "verb": "watch", "nonce": nonce }));
     assert_eq!(ack["ok"], json!(true), "{ack}");
-    spawned_mode(&project);
-    project
-        .state
-        .blocks
-        .events
-        .pane_exited("pane-gone", Some(0));
-    let mut next = String::new();
-    client
-        .read
-        .read_line(&mut next)
-        .expect("the watch said nothing");
+    let mut heard = |pane: &str| {
+        project.state.blocks.events.pane_exited(pane, Some(0));
+        let mut next = String::new();
+        client
+            .read
+            .read_line(&mut next)
+            .expect("the watch said nothing");
+        next
+    };
+    let while_a_child = heard("pane-first");
+    assert!(while_a_child.contains("pane-first"), "{while_a_child}");
+
+    std::fs::write(project.root.path().join("bin/orphan"), "").expect("could not say so");
+    until("the shell between them to end", || {
+        !project.read("orphaned").is_empty()
+    });
+    // The shell exits right after it writes that.
+    std::thread::sleep(GRACE);
+    assert!(project.state.sidecars.who(&nonce).is_some(), "still live");
+    let next = heard("pane-second");
     assert!(next.contains("\"ok\":false"), "an event reached it: {next}");
     project.reap();
 }
