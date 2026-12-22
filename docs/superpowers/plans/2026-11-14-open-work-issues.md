@@ -31,7 +31,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | # | Title | Labels | Story |
 |---|---|---|---|
 | H1 | The classifier rates a wrapped, upper-cased or interpreter-run command as Low **(landed: `f9dfd89` to `6c64f50`; rounds 3 to 6 NO-GO, merged on the owner's decision of 2026-11-16 that nothing rates lower than at `c1a352a`; completeness for git moves to spec 054)** | bug, security | US1 |
-| H2 | #152 "Force push" policy misses `git -C … push --force`, `-uf` and `+refspec` (`policy.rs:880-886`; the plan's revision 4 is GO in round 4; waits on spec 054) | bug, security | US1.2 |
+| H2 | #152 "Force push" policy misses `git -C … push --force`, `-uf` and `+refspec` **(landed: the push half in #152, the hard reset and clean half on 2026-12-22, `specs/feat-boundary-037/plan.md` part 1)** | bug, security | US1.2 |
 | H3 | A committed symlink at `<name>.tervin-tmp` redirects a save outside the project **(landed in `5a8bd6d`; GO in round 7)** | bug, security | US2.1 |
 | H4 | `notebook_save` follows committed symlinks **(landed in `5a8bd6d` and the answers to rounds 3 to 6; GO in round 7)** | bug, security | US2.2 |
 | H5 | A `tervin://project/…` link can make the home directory the project root **(landed in `5a8bd6d`; GO in round 7)** | bug, security | US2.3 |

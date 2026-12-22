@@ -163,6 +163,16 @@ export function rulePattern(pattern: Record<string, unknown>): string {
   }
 }
 
+/**
+ * The built-in rules the host also asks git's own reader about (`does_what_a_rule_asks_about`,
+ * `crates/rules-engine/src/git.rs`): their pattern alone would understate what they hold back.
+ */
+const READ_AS_GIT = ["built_in.force_push", "built_in.hard_reset", "built_in.git_clean"];
+
+/** What a rule matches beyond the pattern its row draws, or null for nothing. */
+export const ruleAlso = (rule: api.PolicyRule) =>
+  rule.source === "built_in" && READ_AS_GIT.includes(rule.id) ? t("settings.rules.readAsGit") : null;
+
 /** How a rule the form writes matches, in the order the form offers them. */
 export type RuleKind = api.DraftPattern["match"];
 export const RULE_KINDS: ReadonlyArray<{ id: RuleKind; label: StringKey }> = [

@@ -2152,6 +2152,7 @@ export const STRINGS = {
   "settings.rules.readOnly":
     "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed; one that asks can be switched off.",
   "settings.rules.none": "No rules are configured.",
+  "settings.rules.readAsGit": "and every spelling Tervin reads as the same git command",
   "settings.rules.whose.builtIn": "Built in",
   "settings.rules.whose.yours": "Yours",
   "settings.rules.whose.project": "Project {name}",
