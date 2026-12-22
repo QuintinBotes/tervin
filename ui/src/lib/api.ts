@@ -7210,6 +7210,11 @@ export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
   invoke<VoiceOutput>("review_voice_feedback", { feedback });
 /** review-voice's printed account of a run, for a person to read. */
 export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
+/** One pull request review-voice lists, under its own word for what it needs. */
+export interface VoiceQueueEntry { repository: string; pull: number; author: string; word: string; rule: string | null }
+export interface VoiceQueue { entries: VoiceQueueEntry[]; not_reached: number; outside_allowlist: number; truncated: boolean }
+/** Reads GitHub through review-voice, on a press. Starts no review. */
+export const reviewVoiceQueue = (expected: string) => invoke<VoiceQueue>("review_voice_queue", { expected });
 export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
 export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
   invoke<VoiceOutput>("review_voice_policy", { request });

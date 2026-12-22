@@ -10,20 +10,22 @@
 //! `specs/020-review-voice/review-gate.md` is the design this follows, and `reviews/` holds what
 //! each review of it said.
 //!
-//! ## The verbs run here reach no network
+//! ## One verb run here reaches the network
 //!
 //! `--version`, `status`, `policy` (`show` and `approve <id>`), `calibrate`, `feedback` and
 //! `explain`. [`ALLOWED_VERBS`]
 //! is the list, and `every_argv_starts_with_an_allowed_verb` holds each builder to it. They read
-//! and write review-voice's SQLite file. The one verb that sends anything, `review`, is
-//! [`crate::review_voice_run`]'s, behind its sheet.
+//! and write review-voice's SQLite file and reach nothing. `queue` reads GitHub, on a press of its
+//! own ([`queue_with`]). The one verb that sends code, `review`, is [`crate::review_voice_run`]'s,
+//! behind its sheet.
 //!
 //! ## The child is given almost nothing
 //!
 //! Its environment is cleared and rebuilt from four variables ([`child_env`]), its working
 //! directory is `/` and its `PATH` is `/var/empty`, so no inherited `GIT_DIR`, `NODE_OPTIONS` or
 //! `REVIEW_VOICE_*` reaches it, and review-voice's own `git rev-parse` finds no git and no
-//! repository, and so reads no repository's `.review-voice/config.yaml`.
+//! repository, and so reads no repository's `.review-voice/config.yaml`. `queue` alone runs in the
+//! project, with the search path its `gh` and `git` are on.
 //!
 //! ## Pinned to what was tested
 //!
@@ -56,17 +58,18 @@ pub const BUNDLE_KEY: &str = "review_voice.bundle";
 const BUNDLE_NAME: &str = "review-voice.mjs";
 
 /// Every first word an argv from this module may have.
-pub const ALLOWED_VERBS: [&str; 6] = [
+pub const ALLOWED_VERBS: [&str; 7] = [
     "--version",
     "status",
     "policy",
     "calibrate",
     "feedback",
     "explain",
+    "queue",
 ];
 
 /// The child's whole `PATH`: a directory macOS keeps empty, so review-voice can run no program
-/// by name. None of the four verbs needs one; `status` and `calibrate` ask `git` only whether
+/// by name. None of the store's verbs needs one; `status` and `calibrate` ask `git` only whether
 /// their directory is a repository, and a `git` that cannot be found answers no.
 const CHILD_PATH: &str = "/var/empty";
 
@@ -80,6 +83,13 @@ pub const VERSION_BOUND: Duration = Duration::from_secs(10);
 /// Every other verb is one SQLite transaction. Thirty seconds is far past any measured here
 /// (under a second) and short enough to say "stopped" while someone is still looking.
 pub const STORE_BOUND: Duration = Duration::from_secs(30);
+
+/// `queue` asks GitHub about each pull request in turn, a few requests each. Ninety seconds is
+/// room for the twenty it lists by default and still inside [`PRESS_BOUND`].
+const QUEUE_BOUND: Duration = Duration::from_secs(90);
+
+/// [`QUEUE_BOUND`]'s verb. It reads only, and never starts a review.
+const QUEUE_ARGV: [&str; 2] = ["queue", "--json"];
 
 /// What `watch` gives a review between SIGTERM and SIGKILL (`help.ts:914`), used for the same
 /// purpose: review-voice closes its store on SIGTERM, which takes a moment.
@@ -108,7 +118,7 @@ const STDOUT_LIMIT: u64 = 32 * 1024 * 1024;
 const STDERR_TAIL: usize = 16 * 1024;
 
 /// review-voice's own store file name inside its data directory (`store/paths.ts:33-35`).
-const STORE_FILE: &str = "review-voice.db";
+pub const STORE_FILE: &str = "review-voice.db";
 
 /// One review-voice command at a time from this process. Two `calibrate`s at once can both
 /// read one scope's highest version and collide (round 2, finding 8); Tervin does not start
@@ -473,15 +483,25 @@ fn child_env(data_dir: Option<&Path>) -> Vec<(String, std::ffi::OsString)> {
 /// Run `node <bundle> <argv>` at `/`, in its own process group, bounded by `bound`, against the
 /// store in `data_dir` (`None` only for `--version`, which opens none).
 pub fn spawn(bundle: &Bundle, argv: &[String], data_dir: Option<&Path>, bound: Duration) -> Output {
+    spawn_in(bundle, argv, Path::new("/"), child_env(data_dir), bound)
+}
+
+fn spawn_in(
+    bundle: &Bundle,
+    argv: &[String],
+    dir: &Path,
+    env: Vec<(String, std::ffi::OsString)>,
+    bound: Duration,
+) -> Output {
     use std::os::unix::process::CommandExt;
 
     let mut command = Command::new(&bundle.node);
     command
         .arg(&bundle.path)
         .args(argv)
-        .current_dir("/")
+        .current_dir(dir)
         .env_clear()
-        .envs(child_env(data_dir))
+        .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -985,6 +1005,107 @@ pub fn on_finding(
     Ok(spawn(&bundle, argv, Some(&dir), STORE_BOUND))
 }
 
+/// The pull requests review-voice says need the person's review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VoiceQueue {
+    pub entries: Vec<QueueEntry>,
+    /// Counts, as it gives them: past its own limit for one pass, and in repositories its
+    /// configuration does not list.
+    pub not_reached: usize,
+    pub outside_allowlist: u64,
+    /// Whether GitHub held more than it read.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QueueEntry {
+    pub repository: String,
+    pub pull: u64,
+    pub author: String,
+    /// Its own word (REVIEW, VERDICT-ONLY, RECHECK-CI, SKIP, SURFACE), or one Tervin has not seen.
+    pub word: String,
+    /// The rule a SKIP names.
+    pub rule: Option<String>,
+}
+
+/// `queue --json` in `root`, whose `.review-voice/config.yaml` says which repositories it reads.
+///
+/// The one verb here that reaches a host: GitHub, with the credential the person's `gh` holds,
+/// which review-voice asks `gh` for and Tervin never sees. So it is the one that gets a `PATH`.
+pub fn queue_with(
+    bundle: Result<Bundle, String>,
+    data_dir: Result<PathBuf, String>,
+    root: &Path,
+) -> Result<VoiceQueue, String> {
+    let bundle = bundle?;
+    let _one = store_turn()?;
+    let dir = data_dir?;
+    store_present(&dir)?;
+    let path = std::env::join_paths(binaries::search_dirs_without_probe())
+        .map_err(|e| format!("Your PATH cannot be handed on: {e}"))?;
+    let mut env = child_env(Some(&dir));
+    env.retain(|(name, _)| name != "PATH");
+    env.push(("PATH".into(), path));
+    // Where `gh` keeps its sign-in, for somebody who moved it. No token is passed.
+    for name in ["GH_CONFIG_DIR", "XDG_CONFIG_HOME"] {
+        if let Some(value) = std::env::var_os(name) {
+            env.push((name.into(), value));
+        }
+    }
+    let argv = QUEUE_ARGV.map(String::from);
+    let out = spawn_in(&bundle, &argv, root, env, QUEUE_BOUND);
+    if out.exit != Some(0) || out.stopped_after_secs.is_some() || out.problem.is_some() {
+        return Err(format!(
+            "review-voice did not list a queue{}: {}",
+            ending(&out),
+            out.stderr.trim()
+        ));
+    }
+    read_queue(&out.stdout)
+        .map_err(|why| format!("What review-voice's queue printed was not read: {why}"))
+}
+
+fn read_queue(stdout: &str) -> Result<VoiceQueue, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Printed {
+        entries: Vec<Entry>,
+        not_reached: Vec<serde::de::IgnoredAny>,
+        outside_allowlist: u64,
+        truncated: bool,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        repository: String,
+        pull: u64,
+        author: String,
+        action: Action,
+    }
+    #[derive(Deserialize)]
+    struct Action {
+        kind: String,
+        rule: Option<String>,
+    }
+    let printed: Printed = serde_json::from_str(stdout).map_err(|e| e.to_string())?;
+    Ok(VoiceQueue {
+        entries: printed
+            .entries
+            .into_iter()
+            .map(|entry| QueueEntry {
+                repository: entry.repository,
+                pull: entry.pull,
+                author: entry.author,
+                // What its own printed line calls each kind.
+                word: entry.action.kind.to_uppercase(),
+                rule: entry.action.rule,
+            })
+            .collect(),
+        not_reached: printed.not_reached.len(),
+        outside_allowlist: printed.outside_allowlist,
+        truncated: printed.truncated,
+    })
+}
+
 /// A lowercase UUID, the shape `randomUUID` gives every policy and run id.
 fn check_uuid(value: &str, what: &str) -> Result<(), String> {
     let shape = [8, 4, 4, 4, 12];
@@ -1092,6 +1213,22 @@ pub async fn review_voice_explain(
     .map_err(refused)
 }
 
+/// The pull requests that need the person's review, asked of GitHub on their press. `expected`
+/// is the project the Launchpad was drawn for.
+#[tauri::command]
+pub async fn review_voice_queue(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    expected: String,
+) -> crate::commands::Result<VoiceQueue> {
+    let root = state.project_root();
+    crate::work::expected_project(&root, &expected)?;
+    press(&state, move |c| {
+        queue_with(resolve(c.setting.as_deref()), c.data_dir(), &root)
+    })
+    .await?
+    .map_err(refused)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1124,6 +1261,7 @@ mod tests {
         for argv in [
             feedback_argv(&said(FeedbackAction::Keep, None, None)).unwrap(),
             explain_argv(run).unwrap(),
+            QUEUE_ARGV.map(String::from).to_vec(),
         ] {
             assert!(ALLOWED_VERBS.contains(&argv[0].as_str()), "{argv:?}");
         }

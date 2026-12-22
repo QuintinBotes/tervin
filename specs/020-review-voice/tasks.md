@@ -102,7 +102,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 9: Launchpad and shared findings
 
-- [ ] T026 [BLOCKED: spec 013 T033, the Launchpad, re-checked 2026-12-22: not built, so the command would have no caller] `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
+- [x] T026 Built 2026-12-22: `review_voice::queue_with`, drawn on a press by `useLaunchpad.ts`; the real bundle was run only as far as its empty-allowlist refusal, and its answer is read from a stand-in, because a real queue reads GitHub with the owner's sign-in. `review_voice_queue` (`queue --json`) with its caller in 013's Launchpad. It also reads GitHub, so it would need its own review round.
 - [x] T027 Built 2026-12-22: `review_voice_run::keep`, on the Task that holds the commits; `a_review_that_did_not_end_whole_keeps_nothing`. A run's findings filed in 043's `findings` table.
 - [x] T028 **Built 2026-12-22**, now that spec 004 lists a host's plugins with their install path. With no path saved in Settings, the one enabled `review-voice` install is run; with two enabled Tervin asks for the path instead of picking (`with_no_path_saved_the_one_enabled_plugin_is_the_bundle_and_two_are_a_question`). A saved path wins, as Q2 decided.
 

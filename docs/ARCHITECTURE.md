@@ -3405,7 +3405,8 @@ status bar went in spec 048 phase 3.
 `tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
 as `node <bundle> <verb>` and drawn as what it printed. A store verb gets a cleared environment, `/` as its
 directory and `/var/empty` as its `PATH`, so nothing inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a
-`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. The bundle is one canonical
+`REVIEW_VOICE_*`) reaches it and it reads no repository's configuration. `queue` is the exception, on its
+own press: it reads GitHub, so it runs in the project with the search path its `gh` is on, and no token. The bundle is one canonical
 path, the saved one or the one enabled install a host lists, so the file whose identity is checked is
 the file `node` runs. The store is the one review-voice's own lexical `path.join` names, and is never
 created by Tervin: with no store file the answer is review-voice's `/review-voice:init` sentence and

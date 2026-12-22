@@ -29,6 +29,30 @@ export function LaunchpadRows({ launchpad }: { launchpad: ReturnType<typeof useL
           ))}
         </section>
       ))}
+      {launchpad.voice && (
+        <section aria-label={launchpad.voice.ask.label} className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={launchpad.voice.ask.disabled} onClick={launchpad.voice.ask.onPress}>
+              {launchpad.voice.ask.label}
+            </Button>
+          </div>
+          <p className="m-0 text-xs text-muted-foreground">{launchpad.voice.sentence}</p>
+          {launchpad.voice.problem && <p role="alert" className="m-0 text-xs text-destructive [overflow-wrap:anywhere]">{launchpad.voice.problem}</p>}
+          {launchpad.voice.answer && (
+            <>
+              <h2 className="m-0 text-sm font-medium">{launchpad.voice.answer.title}</h2>
+              {launchpad.voice.answer.none && <p className="m-0 text-xs text-muted-foreground">{launchpad.voice.answer.none}</p>}
+              {launchpad.voice.answer.rows.map((row) => (
+                <div key={row.key} data-testid="voice-queue-row" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3.5 py-2 select-text">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.title}</span>
+                  <span className="font-mono text-xs [overflow-wrap:anywhere]">{row.word}</span>
+                </div>
+              ))}
+              <p className="m-0 text-xs text-muted-foreground">{launchpad.voice.answer.more}</p>
+            </>
+          )}
+        </section>
+      )}
     </>
   );
 }

@@ -1615,7 +1615,9 @@ own Claude Code, on whichever account that is signed in to, which Tervin does no
 commit the sheet names, whatever is committed meanwhile. The findings, and those held back with their
 reasons, are drawn as review-voice printed them. Keep, Dismiss,
 Rewrite, Never flag and the row's menu each record one line in review-voice's own store, which Propose
-rules reads. Why these findings shows its `explain` for the run. A whole review's findings are kept on the
+rules reads. Why these findings shows its `explain` for the run. In Review's Launchpad, Ask Review Voice runs its `queue`: it
+reads GitHub with your `gh` sign-in for the repositories its configuration lists, and draws each pull request under its own
+word. It starts no review. A whole review's findings are kept on the
 Task that holds the commits, each a candidate under From reviewers until you verify or drop it. The merge queue starts no
 review: its row says what the last review of the approved commit raised, or that none is on record, and a `blocking` finding
 on that commit that you have not dropped stops the merge before the rebase. Tervin posts nothing to GitHub. Stop, 45 minutes or

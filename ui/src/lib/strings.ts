@@ -3177,6 +3177,14 @@ export const STRINGS = {
   "launchpad.take": "Make a Task",
   "launchpad.takeOne": "Make a Task of #{n}",
   "launchpad.held": "On {key}",
+  "launchpad.voice": "Ask Review Voice what needs your review",
+  "launchpad.voice.sentence":
+    "Reads GitHub through review-voice with the sign-in your gh holds, for every repository its configuration lists. It starts no review.",
+  "launchpad.voice.title": "Needs your review, per review-voice",
+  "launchpad.voice.none": "It lists none.",
+  "launchpad.voice.more": "{reached} not reached in this pass, {outside} in repositories its configuration does not list.",
+  "launchpad.voice.cut": "GitHub holds more than it read.",
+  "launchpad.voice.asking": "Asking review-voice",
   "launchpad.took": "#{n} is {key} on the Board.",
 
   // --- The merge queue in Review (spec 013 US2) ---

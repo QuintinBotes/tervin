@@ -37,3 +37,25 @@ it("an_unread_github_is_a_problem_and_never_an_empty_list", async () => {
   await view.findByText("gh is not signed in");
   expect(view.queryByText("None open.")).toBeNull();
 });
+
+it("review_voices_queue_is_asked_only_on_its_press_and_drawn_in_its_own_words", async () => {
+  vi.spyOn(api, "launchpadList").mockResolvedValue(pad());
+  const ask = vi.spyOn(api, "reviewVoiceQueue").mockResolvedValueOnce({ not_reached: 2, outside_allowlist: 3, truncated: true, entries: [
+    { repository: "o/r", pull: 12, author: "ann", word: "REVIEW", rule: null },
+    { repository: "o/other", pull: 4, author: "bot", word: "SKIP", rule: "drafts" },
+  ] }).mockRejectedValueOnce({ code: "review_voice", message: "No repositories are allowlisted." });
+  const view = render(<ReviewSurface />);
+  const press = await view.findByRole("button", { name: "Ask Review Voice what needs your review" });
+  expect(ask).not.toHaveBeenCalled();
+  expect(view.getByText(/It starts no review\./)).toBeTruthy();
+  fireEvent.click(press);
+  await view.findByText("o/r#12 @ann");
+  expect(ask).toHaveBeenCalledExactlyOnceWith("/repo");
+  expect(view.getByText("SKIP (drafts)")).toBeTruthy();
+  expect(view.getByText(/2 not reached in this pass, 3 in repositories.*GitHub holds more than it read\./)).toBeTruthy();
+  // A refusal is not an empty queue, and the earlier answer does not stand under it.
+  fireEvent.click(press);
+  await view.findByText("No repositories are allowlisted.");
+  expect(view.queryByTestId("voice-queue-row")).toBeNull();
+  expect(view.queryByText("It lists none.")).toBeNull();
+});
