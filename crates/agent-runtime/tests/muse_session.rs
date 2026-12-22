@@ -429,6 +429,25 @@ async fn a_prompt_is_sent_as_turn_start_and_queued_when_busy() {
     session.session.shutdown_and_wait().await.unwrap();
 }
 
+#[tokio::test]
+async fn a_first_prompt_sent_after_the_launch_still_carries_the_launchs_effort() {
+    // How a handoff and a continued session start: the prompt follows the launch (#718).
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.effort = Some("low".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    for text in ["hello", "again"] {
+        session
+            .session
+            .send_input(text.into(), Vec::new())
+            .await
+            .unwrap();
+    }
+    let turns = peer.calls("turn/start");
+    assert_eq!(turns[0]["params"]["reasoningEffort"], "low");
+    assert!(turns[1]["params"]["reasoningEffort"].is_null());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
 // ------------------------------------------------------------------ steering (spec 030)
 
 /// Muse's `turn/started` for turn `t-1`, in the schema's shape (`TurnStartedParams`).
