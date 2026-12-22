@@ -2763,10 +2763,15 @@ impl Store {
         // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
         // Role deleted a moment later, rather than a foreign key refusing the finish under an
         // agent that is already running (#255; spec 005's plan, B2 and N2).
+        // Where the earlier attempt ran is not where this one does: a launch on a host records its
+        // own after this (`set_task_remote`), and it has no worktree here, which is no path at all
+        // and never an empty one, since every path starts with an empty one.
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
                 role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
-                isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
+                isolation = ?5, status = ?6, updated_at = ?7, host_alias = NULL, remote_repo = NULL,
+                remote_worktree = NULL, supervisor_session = NULL, host_key_fingerprint = NULL,
+                last_seen_at = NULL WHERE id = ?1",
+            params![id.as_str(), branch, Some(worktree).filter(|path| !path.is_empty()), role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -7117,6 +7122,53 @@ mod tests {
             store.set_task_last_seen(&local.id, seen),
             Err(WorkError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_task_launched_again_here_is_no_longer_on_its_host_and_no_path_is_never_an_empty_one() {
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::ReadyForAgent);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launch = |worktree: &str| {
+            let current = store.task(&task.id).expect("read").expect("a Task");
+            let thread = ThreadId::new();
+            store
+                .claim_task_launch(&current, &[], None, &thread, None)
+                .expect("claimed");
+            store
+                .finish_task_launch(
+                    &task.id,
+                    &thread,
+                    "task/terv-1",
+                    worktree,
+                    None,
+                    Isolation::Worktree,
+                    &MoveActor::Person,
+                )
+                .expect("finished")
+        };
+        assert_eq!(launch("").worktree, None);
+        store
+            .set_task_remote(&task.id, &a_remote_run())
+            .expect("recorded");
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::ReadyForAgent,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("moved back");
+        let held = store.task(&task.id).expect("read").expect("a Task");
+        store
+            .update_task(&Task {
+                thread_id: None,
+                ..held
+            })
+            .expect("let go");
+        assert_eq!(launch("/here").worktree.as_deref(), Some("/here"));
+        assert_eq!(store.remote_run(&task.id).expect("read"), None);
     }
 
     #[test]
