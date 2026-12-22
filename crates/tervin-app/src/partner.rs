@@ -884,7 +884,12 @@ fn prepare(
     let mut refusal = task.branch.filter(|_| implement).map(|name| format!(
         "This Task already has branch {name}. A partner run cuts its own branch from HEAD; hand off before launching, or file a new Task."
     ))
-    .or(asking);
+    .or(asking)
+    // No partner is Claude Code, so none can be held to the slice it would implement.
+    .or_else(|| {
+        (implement && crate::unknot::slice_of(&task.body).is_some())
+            .then(|| crate::work::SLICE_HOST.to_string())
+    });
     let argv = match &host.stack {
         Ok(stack) => draft.argv(stack, &slug)?,
         Err(_) => Vec::new(),

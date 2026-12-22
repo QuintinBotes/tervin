@@ -603,6 +603,24 @@ fn a_task_that_has_a_branch_is_told_why_it_cannot_be_handed_off() {
 }
 
 #[test]
+fn an_unknot_slice_is_not_handed_to_a_partner_to_implement() {
+    let Some(f) = Fixture::new(Some("codex"), false, Behaviour::default()) else {
+        return;
+    };
+    let mut task = f.host.board.task(&f.task).unwrap().unwrap();
+    task.body = "From Unknot slice UK-0001 of CMP-1\n".into();
+    f.host.board.update_task(&task).unwrap();
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &f.implement()))
+        .unwrap();
+    assert!(!sheet.confirm);
+    assert_eq!(
+        sheet.refusal.as_deref(),
+        Some("Unknot's slice confinement runs in Claude Code hooks only.")
+    );
+}
+
+#[test]
 fn a_task_whose_feature_has_an_open_question_is_not_handed_off_to_be_implemented() {
     let Some(mut f) = Fixture::new(Some("codex"), false, Behaviour::default()) else {
         return;
