@@ -54,3 +54,9 @@ and `resolve_request`. `launch_args_…` in `claude/mod.rs` for 1.
 
 - A call Tervin Rules hold at the hook and the person allows may be asked a second time by Claude.
 - An unattended Thread now waits where Claude Code used to refuse and move on.
+
+## After the review
+
+`review-round1.md` has the findings and answers. It added: a refusal is sealed in the Ledger only once
+the call's result carries it, and is then not repeated as the runtime's; `RulesEngine::let_go` marks a
+request whose wait was dropped as past its deadline; `shutdown` tells the reaper before it takes stdin.

@@ -1351,8 +1351,8 @@ impl AgentSession for ClaudeSession {
         // Two independent routes to a real gate. Whichever is live decides what the
         // UI is allowed to claim, and the wording distinguishes them because they
         // fail differently.
-        const ASKED: &str = "Claude Code asks Tervin about a call it wants approved: a Tervin \
-             deny rule refuses it, and otherwise it waits for your answer.";
+        const ASKED: &str = "Claude Code asks Tervin about a call it wants approved: Tervin may \
+             refuse it, and only your answer allows it.";
         let (intercept, explanation) = if gate_live {
             let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
                 "A hook that cannot reach Tervin denies the call."
@@ -1456,12 +1456,14 @@ impl AgentSession for ClaudeSession {
     async fn shutdown(&self) -> Result<()> {
         self.shared.running.store(false, Ordering::SeqCst);
         self.shared.end_asks();
-        // ChildStdin's shutdown does not close its descriptor. Drop the owned
-        // handle so EOF reaches the child before the reaper's grace period.
-        self.stdin.lock().await.take();
+        // First, because a child that stopped reading leaves a write holding stdin, and only
+        // the reaper's kill ends that.
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
         }
+        // ChildStdin's shutdown does not close its descriptor. Drop the owned
+        // handle so EOF reaches the child within the reaper's grace period.
+        self.stdin.lock().await.take();
         Ok(())
     }
 
@@ -1547,17 +1549,34 @@ async fn read_stream(
                 // In a task of its own: a person may take hours, and this loop is what reads
                 // the runtime's answer to an interrupt meanwhile. Started under the lock it
                 // claims its answer by, so it cannot finish before it is listed.
-                if let Some(asks) = shared.asks.lock().as_mut() {
-                    let ask = tokio::spawn(handle_inbound_control(
-                        id.clone(),
-                        value,
-                        shared.clone(),
-                        stdin.clone(),
-                        arbiter.clone(),
-                        cwd.clone(),
-                        thread_id.clone(),
-                    ));
-                    asks.insert(id, ask.abort_handle());
+                let mut asks = shared.asks.lock();
+                let Some(asks) = asks.as_mut() else { continue };
+                // One answer names one request, so a second under an open id could never be told
+                // which it was. Not started, and so never allowed.
+                match asks.entry(id) {
+                    std::collections::hash_map::Entry::Occupied(open) => {
+                        shared.diagnostics.lock().push(RuntimeDiagnostic {
+                            severity: tervin_core::events::Severity::Warning,
+                            message: format!(
+                                "Claude Code sent a second request under the id `{}` while the \
+                                 first waits, so Tervin did not answer it.",
+                                open.key()
+                            ),
+                            at: tervin_core::now(),
+                        });
+                    }
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        let ask = tokio::spawn(handle_inbound_control(
+                            slot.key().clone(),
+                            value,
+                            shared.clone(),
+                            stdin.clone(),
+                            arbiter.clone(),
+                            cwd.clone(),
+                            thread_id.clone(),
+                        ));
+                        slot.insert(ask.abort_handle());
+                    }
                 }
             }
 
@@ -1689,19 +1708,26 @@ async fn handle_inbound_control(
     if !shared.claim_ask(&request_id) {
         return;
     }
-    let allowed = match decided {
-        Some((tool, (allowed, reason, role))) => {
-            shared.publish(|n| n.tervin_decision(&tool, allowed, &reason, role));
-            allowed
-        }
-        None => false,
-    };
-    if stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok() {
-        let _ = report.send(if allowed {
-            Delivery::PassedOn
-        } else {
-            Delivery::Stopped
+    let mut report = Some(report);
+    let call = request.get("tool_use_id").and_then(Value::as_str);
+    if let Some((tool, (allowed, reason, role))) = decided {
+        shared.publish(|n| {
+            // Before the write, which the call's result can follow at once.
+            if let (false, Some(call)) = (allowed, call) {
+                if let Some(report) = report.take() {
+                    n.await_refusal(call.to_string(), reason.clone(), report);
+                }
+            }
+            n.tervin_decision(&tool, allowed, &reason, role)
         });
+    }
+    let written = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok();
+    match (report, call) {
+        (Some(report), _) if written => {
+            let _ = report.send(Delivery::PassedOn);
+        }
+        (None, Some(call)) if !written => shared.normalizer.lock().forget_refusal(call),
+        _ => {}
     }
 }
 

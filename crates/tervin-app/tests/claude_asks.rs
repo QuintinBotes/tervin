@@ -28,7 +28,8 @@ const RECORDED: &str =
 
 /// `FAKE_ASK` is the recorded request it sends once prompted. An interrupt is acknowledged and
 /// withdraws the request, as the runtime does. `FAKE_HELPER` leaves a child behind that holds
-/// stdout open after it exits.
+/// stdout open after it exits; `FAKE_DEAF` asks once more and then reads nothing; `FAKE_TWICE`
+/// sends its request two times.
 const STAND_IN: &str = r#"import json,os,subprocess,sys
 if '--version' in sys.argv:
  print('2.1.325 (Claude Code)'); sys.exit()
@@ -41,14 +42,20 @@ for line in sys.stdin:
  if m['type']=='user':
   if os.environ.get('FAKE_HELPER'): subprocess.Popen(['/bin/sleep','20'],stdin=subprocess.DEVNULL)
   say(ask)
+  if os.environ.get('FAKE_TWICE'): say(ask)
  elif m['type']=='control_request':
   say({'type':'control_response','response':{'subtype':'success','request_id':m['request_id'],'response':{}}})
   if m['request']['subtype']=='interrupt':
    say({'type':'control_cancel_request','request_id':ask['request_id']})
  elif m['type']=='control_response':
   answer=m['response']['response']
-  if answer['behavior']=='allow': subprocess.run(answer['updatedInput']['command'],shell=True)
+  ran=answer['behavior']=='allow'
+  if ran: subprocess.run(answer['updatedInput']['command'],shell=True)
+  result={'type':'tool_result','tool_use_id':ask['request']['tool_use_id'],'is_error':not ran,'content':answer.get('message','')}
+  say({'type':'user','message':{'role':'user','content':[result]}})
   open('done','w').write('answered')
+  if os.environ.get('FAKE_DEAF'):
+   say(dict(ask,request_id='second')); import time; time.sleep(60)
 "#;
 
 struct Fixture {
@@ -79,7 +86,7 @@ async fn until(what: &str, mut met: impl FnMut() -> bool) {
 }
 
 impl Fixture {
-    async fn launch(&self, ask: Value, helper: bool) -> LaunchedSession {
+    async fn launch(&self, ask: Value, mode: &str) -> LaunchedSession {
         let script = self.dir.path().join("stand-in.py");
         std::fs::write(&script, STAND_IN).unwrap();
         // A discovered Python may be a shell shim, which a kernel shebang cannot run.
@@ -98,8 +105,8 @@ impl Fixture {
         config.binary = Some(binary.to_string_lossy().into_owned());
         config.permission_mode = Some("manual".into());
         config.env = vec![("FAKE_ASK".into(), ask.to_string())];
-        if helper {
-            config.env.push(("FAKE_HELPER".into(), "1".into()));
+        if !mode.is_empty() {
+            config.env.push((mode.into(), "1".into()));
         }
         ClaudeCodeRuntime::new()
             .with_arbiter(self.state.arbiter().expect("an arbiter"))
@@ -204,7 +211,7 @@ fn a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_
             },
             Effect::Allow,
         ));
-        let mut launched = f.launch(recorded(), false).await;
+        let mut launched = f.launch(recorded(), "").await;
         let request = f.held().await;
         assert_eq!((request.action.as_str(), request.once_only), (LINE, true));
         assert!(!f.ran() && f.answers_heard().is_empty());
@@ -219,7 +226,7 @@ fn a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_
             CapabilityLevel::Supported
         );
         let says = launched.session.permissions().explanation;
-        assert!(says.contains("waits for your answer"), "{says}");
+        assert!(says.contains("only your answer allows it"), "{says}");
 
         assert_eq!(f.answer(&request, ONCE)["result"], "approved");
         // The input as it came, and none of the standing permissions the runtime suggested.
@@ -237,7 +244,7 @@ fn a_call_claude_wants_approved_waits_for_a_person_whatever_the_rules_allow_and_
 #[test]
 fn the_bridge_is_not_claimed_before_claude_asks() {
     case(|f| async move {
-        let launched = f.launch(json!({ "type": "nothing" }), false).await;
+        let launched = f.launch(json!({ "type": "nothing" }), "").await;
         assert!(matches!(
             launched.session.capabilities().native_permission_bridge,
             CapabilityLevel::Partial { .. }
@@ -250,7 +257,7 @@ fn the_bridge_is_not_claimed_before_claude_asks() {
 #[test]
 fn a_call_the_person_refuses_does_not_run_and_the_agent_is_told_why() {
     case(|f| async move {
-        let mut launched = f.launch(recorded(), false).await;
+        let mut launched = f.launch(recorded(), "").await;
         let request = f.held().await;
         let reason = Some("Not in this directory.".to_string());
         f.answer(&request, ApprovalOutcome::Deny { reason });
@@ -278,7 +285,7 @@ fn a_deny_rule_refuses_the_call_and_nobody_is_asked() {
             },
             Effect::Deny,
         ));
-        let launched = f.launch(recorded(), false).await;
+        let launched = f.launch(recorded(), "").await;
         assert_eq!(f.told().await["behavior"], "deny");
         assert!(f.state.rules.pending_requests().is_empty());
         assert!(!f.ran());
@@ -289,7 +296,7 @@ fn a_deny_rule_refuses_the_call_and_nobody_is_asked() {
 #[test]
 fn a_question_nobody_answered_ends_with_its_session_though_a_helper_holds_stdout_open() {
     case(|f| async move {
-        let mut launched = f.launch(recorded(), true).await;
+        let mut launched = f.launch(recorded(), "FAKE_HELPER").await;
         let request = f.held().await;
         launched.session.shutdown_and_wait().await.unwrap();
         until("the wait ended", || f.state.holds.blocked() == 0).await;
@@ -308,11 +315,14 @@ fn a_question_nobody_answered_ends_with_its_session_though_a_helper_holds_stdout
 #[test]
 fn an_interrupt_is_answered_while_a_question_waits_and_the_withdrawn_question_ends() {
     case(|f| async move {
-        let mut launched = f.launch(recorded(), false).await;
+        let mut launched = f.launch(recorded(), "").await;
         let request = f.held().await;
         // The adapter gives an interrupt ten seconds, and returns an error after.
         launched.session.interrupt().await.unwrap();
         until("the wait ended", || f.state.holds.blocked() == 0).await;
+        // The window stops saying the agent waits for as long as they take.
+        let drawn = f.state.rules.pending_requests().remove(0);
+        assert!(drawn.holds_until.unwrap() <= tervin_core::now());
         assert_eq!(f.answer(&request, ONCE)["result"], "undelivered");
         assert!(verdicts(&mut launched).is_empty());
         // Whatever was sent before this answer has been read once it comes.
@@ -330,11 +340,53 @@ fn a_question_tervin_cannot_show_is_refused_rather_than_answered_empty() {
         let mut ask = recorded();
         ask["request"]["tool_name"] = json!("AskUserQuestion");
         ask["request"]["input"] = json!({ "questions": [{ "question": "Which one?" }] });
-        let launched = f.launch(ask, false).await;
+        let launched = f.launch(ask, "").await;
         let told = f.told().await;
         assert_eq!(told["behavior"], "deny");
         assert!(told["message"].as_str().unwrap().contains("in your reply"));
         assert!(f.state.rules.pending_requests().is_empty());
         launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_second_request_under_an_open_id_is_never_answered_and_leaves_no_question_behind() {
+    case(|f| async move {
+        let launched = f.launch(recorded(), "FAKE_TWICE").await;
+        let request = f.held().await;
+        until("the second was noticed", || {
+            let said = launched.session.diagnostics();
+            said.iter().any(|d| d.message.contains("second request"))
+        })
+        .await;
+        assert_eq!(f.state.rules.pending_requests().len(), 1);
+        assert_eq!(f.answer(&request, ONCE)["result"], "approved");
+        f.told().await;
+        launched.session.shutdown_and_wait().await.unwrap();
+        assert_eq!(f.answers_heard().len(), 1);
+        assert_eq!(f.state.holds.blocked(), 0);
+    });
+}
+
+#[test]
+fn a_session_whose_agent_stopped_reading_still_shuts_down() {
+    case(|f| async move {
+        // Longer than a pipe holds and short enough for the environment, so the answer that carries it back cannot be written whole.
+        let mut ask = recorded();
+        ask["request"]["input"]["description"] = json!("x".repeat(200_000));
+        let launched = f.launch(ask, "FAKE_DEAF").await;
+        let first = f.held().await;
+        f.answer(&first, ONCE);
+        f.told().await;
+        let second = f.held().await;
+        f.answer(&second, ONCE);
+        until("the answer was taken", || f.state.holds.blocked() == 0).await;
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            launched.session.shutdown_and_wait(),
+        )
+        .await
+        .expect("the shutdown never ended")
+        .unwrap();
     });
 }
