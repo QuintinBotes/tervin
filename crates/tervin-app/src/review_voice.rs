@@ -1013,7 +1013,7 @@ pub struct VoiceQueue {
     /// configuration does not list.
     pub not_reached: usize,
     pub outside_allowlist: u64,
-    /// Whether GitHub held more than it read.
+    /// Whether it says its search may be incomplete.
     pub truncated: bool,
 }
 
@@ -1028,7 +1028,8 @@ pub struct QueueEntry {
     pub rule: Option<String>,
 }
 
-/// `queue --json` in `root`, whose `.review-voice/config.yaml` says which repositories it reads.
+/// `queue --json` in `root`, whose `.review-voice/config.yaml` says which repositories it lists.
+/// Its searches are of the whole account, and what they find elsewhere it counts and leaves out.
 ///
 /// The one verb here that reaches a host: GitHub, with the credential the person's `gh` holds,
 /// which review-voice asks `gh` for and Tervin never sees. So it is the one that gets a `PATH`.
@@ -1041,14 +1042,20 @@ pub fn queue_with(
     let _one = store_turn()?;
     let dir = data_dir?;
     store_present(&dir)?;
-    let path = std::env::join_paths(binaries::search_dirs_without_probe())
+    // It reads the configuration at the top of the repository, which is then not this project's.
+    if !root.join(".git").exists() {
+        return Err("The open project is not the top of a Git repository, and review-voice reads which repositories to ask about there. Open that directory to ask.".into());
+    }
+    // It runs in the checkout, where a relative directory would be one of the checkout's.
+    let dirs = binaries::search_dirs_without_probe();
+    let path = std::env::join_paths(dirs.into_iter().filter(|dir| dir.is_absolute()))
         .map_err(|e| format!("Your PATH cannot be handed on: {e}"))?;
     let mut env = child_env(Some(&dir));
     env.retain(|(name, _)| name != "PATH");
     env.push(("PATH".into(), path));
     // Where `gh` keeps its sign-in, for somebody who moved it. No token is passed.
     for name in ["GH_CONFIG_DIR", "XDG_CONFIG_HOME"] {
-        if let Some(value) = std::env::var_os(name) {
+        if let Some(value) = std::env::var_os(name).filter(|dir| Path::new(dir).is_absolute()) {
             env.push((name.into(), value));
         }
     }

@@ -52,7 +52,7 @@ it("review_voices_queue_is_asked_only_on_its_press_and_drawn_in_its_own_words", 
   await view.findByText("o/r#12 @ann");
   expect(ask).toHaveBeenCalledExactlyOnceWith("/repo");
   expect(view.getByText("SKIP (drafts)")).toBeTruthy();
-  expect(view.getByText(/2 not reached in this pass, 3 in repositories.*GitHub holds more than it read\./)).toBeTruthy();
+  expect(view.getByText(/2 not reached in this pass, 3 search results outside.*may be incomplete\./)).toBeTruthy();
   // A refusal is not an empty queue, and the earlier answer does not stand under it.
   fireEvent.click(press);
   await view.findByText("No repositories are allowlisted.");

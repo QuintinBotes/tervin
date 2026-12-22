@@ -907,7 +907,11 @@ console.log(readFileSync(`${here}answer.json`, "utf8"));
         std::fs::write(dir.join("answer.json"), answer).unwrap();
         review_voice::queue_with(Ok(bundle.clone()), Ok(data.clone()), &project)
     };
+    // Its configuration would be read at a top this project is not.
+    assert!(ask("{}").unwrap_err().contains("not the top of a Git"));
+    std::fs::create_dir(project.join(".git")).unwrap();
     std::env::set_var("GITHUB_TOKEN", "not-a-token");
+    std::env::set_var("GH_CONFIG_DIR", "bin");
     let read = ask(
         r#"{"entries":[
             {"repository":"o/r","pull":12,"head":"abc","author":"ann","sources":["requested"],"action":{"kind":"verdict-only"},"createdAt":"x"},
@@ -916,6 +920,7 @@ console.log(readFileSync(`${here}answer.json`, "utf8"));
     )
     .unwrap();
     std::env::remove_var("GITHUB_TOKEN");
+    std::env::remove_var("GH_CONFIG_DIR");
     assert_eq!(read.entries[0].word, "VERDICT-ONLY");
     assert_eq!(read.entries[1].rule.as_deref(), Some("drafts"));
     assert_eq!(
@@ -927,6 +932,10 @@ console.log(readFileSync(`${here}answer.json`, "utf8"));
     assert_eq!(seen["argv"], serde_json::json!(["queue", "--json"]));
     assert_eq!(seen["cwd"], project.display().to_string());
     assert!(seen["env"].get("GITHUB_TOKEN").is_none(), "{seen}");
+    // It runs in the checkout, so a relative directory would be one of the checkout's.
+    assert!(seen["env"].get("GH_CONFIG_DIR").is_none(), "{seen}");
+    let path = seen["env"]["PATH"].as_str().unwrap();
+    assert!(path.split(':').all(|dir| dir.starts_with('/')), "{path}");
     for partial in ["", r#"{"entries":[]}"#, "[]"] {
         assert!(ask(partial).unwrap_err().contains("was not read"));
     }

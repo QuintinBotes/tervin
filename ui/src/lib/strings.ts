@@ -3179,11 +3179,11 @@ export const STRINGS = {
   "launchpad.held": "On {key}",
   "launchpad.voice": "Ask Review Voice what needs your review",
   "launchpad.voice.sentence":
-    "Reads GitHub through review-voice with the sign-in your gh holds, for every repository its configuration lists. It starts no review.",
+    "Runs review-voice with the sign-in your gh holds. It searches your whole GitHub account for pull requests that ask for you, are assigned to you or that you reviewed, and lists those in the repositories this project's .review-voice/config.yaml names. That file can also have it read your teams, CODEOWNERS and pull requests nobody asked you about. It starts no review.",
   "launchpad.voice.title": "Needs your review, per review-voice",
   "launchpad.voice.none": "It lists none.",
-  "launchpad.voice.more": "{reached} not reached in this pass, {outside} in repositories its configuration does not list.",
-  "launchpad.voice.cut": "GitHub holds more than it read.",
+  "launchpad.voice.more": "{reached} not reached in this pass, {outside} search results outside the repositories it lists.",
+  "launchpad.voice.cut": "It says its search may be incomplete.",
   "launchpad.voice.asking": "Asking review-voice",
   "launchpad.took": "#{n} is {key} on the Board.",
 
