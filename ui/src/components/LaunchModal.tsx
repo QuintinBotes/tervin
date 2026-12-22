@@ -485,7 +485,8 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         </div>
         {!arena && <>
         <TextField label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
-        <Choice caption="Where it runs">
+        {/* A Grill and a handoff are this Mac's only, so neither offers a host to be refused. */}
+        {!purpose && <Choice caption="Where it runs">
           <Picker label="Where it runs" placeholder="This machine" value={draft.host?.alias ?? HERE}
             groups={[{ label: "This machine", rows: [row(HERE, "This machine")] },
               { label: "Hosts in your ssh config", rows: hostAliases.map((alias) => row(alias, alias)) }]}
@@ -493,7 +494,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
           {draft.host && <TextField label={`Repository path on ${draft.host.alias}`} value={draft.host.repo}
             placeholder="/home/you/project" onChange={(repo) => change({ host: { alias: draft.host!.alias, repo } })} />}
           {draft.host && <p className="text-xs text-muted-foreground">Nothing is sent to {draft.host.alias} until you press Launch agent.</p>}
-        </Choice>
+        </Choice>}
         <Choice caption="Isolation">
           <ToggleGroup aria-label="Isolation" value={[draft.isolation ?? preview.isolation]} spacing={0}
             className="rounded-lg border bg-muted p-0.5"

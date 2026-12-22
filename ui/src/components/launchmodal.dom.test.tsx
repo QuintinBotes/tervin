@@ -820,6 +820,21 @@ it("a_host_launch_lists_the_alias_the_path_the_command_line_and_every_text_that_
   }
 });
 
+it("a_grill_and_a_handoff_offer_no_host", async () => {
+  withHosts();
+  vi.spyOn(api, "launchPreview").mockImplementation(async () => preview());
+  const modal = (purpose?: "grill" | "handoff") =>
+    <LaunchModal taskId="task-a" purpose={purpose} returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />;
+  const view = render(modal());
+  await flush();
+  expect(screen.queryByRole("button", { name: "Where it runs" })).not.toBeNull();
+  for (const purpose of ["grill", "handoff"] as const) {
+    view.rerender(modal(purpose));
+    await flush();
+    expect(screen.queryByRole("button", { name: "Where it runs" })).toBeNull();
+  }
+});
+
 it("nothing_is_sent_before_the_press", async () => {
   withHosts();
   vi.spyOn(api, "launchPreview").mockImplementation(async (draft) => preview(draft.host ? onHost : {}));
