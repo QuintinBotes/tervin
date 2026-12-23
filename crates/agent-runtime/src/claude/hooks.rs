@@ -622,7 +622,7 @@ pub async fn start_gate(
     fails_closed: bool,
     events: &'static [&'static str],
 ) -> std::io::Result<HookGate> {
-    tervin_core::paths::create_private_dir(dir)?;
+    tervin_core::paths::create_socket_dir(dir)?;
     let socket = socket_path(dir, thread_id);
     // A stale socket from a crashed session would make `bind` fail.
     let _ = std::fs::remove_file(&socket);
@@ -1270,7 +1270,7 @@ mod tests {
     fn a_socket_path_stays_inside_the_platform_limit() {
         // Unix socket paths are capped near 104 bytes on macOS; a long thread id
         // would otherwise make `bind` fail at runtime rather than here.
-        let dir = tervin_core::paths::runtime_dir();
+        let dir = tervin_core::paths::socket_dir();
         let path = socket_path(&dir, &ThreadId::new());
         assert!(
             path.display().to_string().len() < 100,
