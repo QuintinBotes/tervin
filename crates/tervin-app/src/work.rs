@@ -483,9 +483,17 @@ pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     }
 }
 
-/// Every Task this process holds, by lock file, with how many holds are on it.
-static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::fs::File, usize)>> =
+/// Every Task this process holds, by lock file.
+static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, Held>> =
     parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+struct Held {
+    file: std::fs::File,
+    /// How many holds are on it.
+    count: usize,
+    /// What the one hold is for, where it lets no other beside it ([`hold_task_alone`]).
+    alone: Option<String>,
+}
 
 /// This process's hold on a Task: while one exists no other Tervin on the same board can launch,
 /// delete, or give a verdict on it (#786). The kernel ends it with the process, however that dies.
@@ -500,7 +508,7 @@ impl Drop for TaskHold {
     fn drop(&mut self) {
         let Some(path) = &self.file else { return };
         let mut holds = TASK_HOLDS.lock();
-        let Some((file, count)) = holds.get_mut(path) else {
+        let Some(Held { file, count, .. }) = holds.get_mut(path) else {
             return;
         };
         *count -= 1;
@@ -513,11 +521,24 @@ impl Drop for TaskHold {
     }
 }
 
-/// Hold `task` for this process, or refuse because another Tervin does. A process never refuses
-/// itself, so what a window may do to its own agents is decided where it always was.
+/// Hold `task` for this process, or refuse because another Tervin does. A process refuses itself
+/// only while it has a [`hold_task_alone`], so what a window may do to its own agents is decided
+/// where it always was.
 ///
 /// The lock file is never unlinked, for [`SpecOperation`]'s reason.
 pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
+    hold_task_for(board, task, None)
+}
+
+/// [`hold_task`] for one act that a verdict, a launch or a second act of its kind must not come
+/// between: until it is dropped this process refuses itself too, saying that Tervin is `doing` it,
+/// and it is itself refused while anything here holds the Task. Nobody waits for it, so an act as
+/// long as a connection to a host keeps no other action waiting.
+pub(crate) fn hold_task_alone(board: &Board, task: &TaskId, doing: &str) -> Result<TaskHold> {
+    hold_task_for(board, task, Some(doing))
+}
+
+fn hold_task_for(board: &Board, task: &TaskId, alone: Option<&str>) -> Result<TaskHold> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = |file| TaskHold {
         file,
@@ -536,8 +557,21 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     dir.push(".task-locks");
     let path = PathBuf::from(dir).join(task.as_str());
     let mut holds = TASK_HOLDS.lock();
-    if let Some((_, count)) = holds.get_mut(&path) {
-        *count += 1;
+    if let Some(here) = holds.get_mut(&path) {
+        if let Some(doing) = &here.alone {
+            return Err(CommandError::new(
+                "task_busy",
+                format!("Tervin is {doing} now. Try again when that has finished."),
+            ));
+        }
+        if alone.is_some() {
+            return Err(CommandError::new(
+                "task_busy",
+                "Tervin is changing this Task or running an agent on it now. Try again when that \
+                 has finished.",
+            ));
+        }
+        here.count += 1;
         return Ok(held(Some(path)));
     }
     if let Some(dir) = path.parent() {
@@ -566,7 +600,9 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
             if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {}
         Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
     }
-    holds.insert(path.clone(), (file, 1));
+    let alone = alone.map(str::to_owned);
+    let count = 1;
+    holds.insert(path.clone(), Held { file, count, alone });
     Ok(held(Some(path)))
 }
 
@@ -579,7 +615,7 @@ pub(crate) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
     let alone = TASK_HOLDS
         .lock()
         .get(path)
-        .is_some_and(|(file, holds)| *holds == 1 && file.try_lock().is_ok());
+        .is_some_and(|here| here.count == 1 && here.file.try_lock().is_ok());
     alone.then_some(hold)
 }
 

@@ -2397,6 +2397,19 @@ A session's name ends in its launch's Thread id, so a run is the claim's only wh
 While a Task is launched again the board names the earlier run for a moment under the new claim, and
 Resume and Fetch refuse that run (#863).
 
+What this process heard of a run is not enough to act on, since another Tervin can have resumed it
+since (#884). Resume and Fetch take `hold_task_alone`: another Tervin is refused the Task as by any
+hold, and until they are done so are this window's verdict, launch and delete of it, in words and
+without waiting. Under it the host is asked again. Fetch goes on only where tmux calls every pane of
+the session dead or has no such session. Resume's script has tmux ask and start in one: `if-shell -F`
+tests that every pane of the session is dead and opens the agent's window in the same command, so no
+other client comes between and two scripts, however late one is, start one agent. A session that is
+gone is made again, and tmux gives its name once. Where tmux does not say, nothing starts. The agent's
+own `sh` enters the worktree before it starts the CLI, since tmux falls back to the home directory.
+A resume that started writes `last_seen_at`, and a report of an end from before that write is no longer
+drawn or acted on (`RemoteRun::seen_since`). A Reconnect's writes carry the run they are about and are
+refused where the board names another, or saw this one since (`set_task_last_seen`, `end_host_run`).
+
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
