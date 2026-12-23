@@ -665,7 +665,7 @@ pub struct SpecQuestionView {
     pub source: DecisionSource,
     /// The answer a person gave here, where one was.
     pub decision: Option<DecisionView>,
-    /// What a Grill's agent wrote beside the question, on a row a Grill raised.
+    /// What an agent wrote beside the question, on a row a Grill or a Clarify raised.
     pub asked: Option<GrillAsk>,
 }
 
@@ -2242,10 +2242,12 @@ async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
 #[tauri::command]
 pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
     let board = state.work.clone();
+    let store = state.store.clone();
     let root = state.project_root();
     blocking(move || {
         let mut specs = list_specs(&board, &root)?;
-        specs.extend(crate::speckit::list(&root));
+        let asked = crate::clarify::asked(&board, &store, &project_key(&root));
+        specs.extend(crate::speckit::list(&root, &asked));
         Ok(specs)
     })
     .await
@@ -2255,9 +2257,13 @@ pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummar
 #[tauri::command]
 pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Result<SpecDetail> {
     let board = state.work.clone();
+    let store = state.store.clone();
     let root = state.project_root();
     blocking(move || match crate::speckit::feature_of(&spec_id) {
-        Some(feature) => crate::speckit::read(&board, &root, &feature),
+        Some(feature) => {
+            let asked = crate::clarify::asked(&board, &store, &project_key(&root));
+            crate::speckit::read(&board, &root, &feature, &asked)
+        }
         None => read_spec(&board, &root, &SpecId::from_external(spec_id)),
     })
     .await
@@ -2337,7 +2343,7 @@ async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
     })
 }
 
-fn speckit_feature(spec_id: &str) -> Result<String> {
+pub(crate) fn speckit_feature(spec_id: &str) -> Result<String> {
     crate::speckit::feature_of(spec_id)
         .ok_or_else(|| CommandError::new("no_such_spec", "That is not a spec-kit feature."))
 }
@@ -2458,9 +2464,13 @@ pub async fn question_resolve(
             reread_problem: None,
         });
     }
-    let board = state.work.clone();
+    let (board, store) = (state.work.clone(), state.store.clone());
     let root = state.project_root();
-    blocking(move || resolve_question(&board, &root, &answer)).await
+    blocking(move || {
+        let asked = crate::clarify::asked(&board, &store, &project_key(&root));
+        resolve_question(&board, &root, &answer, &asked)
+    })
+    .await
 }
 
 /// What is missing from a Spec, and which of it stops an approval.
@@ -2486,6 +2496,7 @@ pub async fn task_list(
     let filter = filter.unwrap_or_default();
     blocking(move || {
         let mut cards = list_tasks(&board, &project, &filter)?;
+        crate::clarify::asked(&board, &store, &project).count_on(&project, &mut cards);
         // The proposal is extra: Roles this build cannot read cost the line and never the board.
         if let Err(e) = propose_handoffs(&mut cards, &board, &store, &project) {
             tracing::warn!("no handoff could be proposed: {}", e.message);
@@ -6197,11 +6208,14 @@ pub fn resolve_question(
     board: &Board,
     root: &Path,
     request: &QuestionAnswer,
+    asked: &crate::clarify::Asked,
 ) -> Result<QuestionResolved> {
     let answer = answered(request)?;
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
-        DecisionSource::SpeckitMarker => crate::speckit::resolve(board, root, request, answer),
+        DecisionSource::SpeckitMarker | DecisionSource::Clarify => {
+            crate::speckit::resolve(board, root, request, answer, asked)
+        }
         DecisionSource::Orbit if request.question_ref.starts_with(crate::grill::ID_PREFIX) => {
             resolve_grill_question(board, root, request, answer)
         }
@@ -6522,8 +6536,10 @@ fn spec_count(
     let id = SpecId::from_external(format!("{}{feature}", crate::speckit::ID_PREFIX));
     let read = counts.read.entry(id).or_insert_with(|| {
         (
-            // An unreadable file counts none here, and the feature's own row says why.
-            crate::speckit::open_questions(&task.project_root, feature).unwrap_or(0),
+            // An unreadable file counts none here, and the feature's own row says why. What a
+            // Clarify asked is not the board's, and `task_list` adds it.
+            crate::speckit::open_questions(&task.project_root, feature, &Default::default())
+                .unwrap_or(0),
             Some(feature.clone()),
         )
     });
@@ -6546,14 +6562,24 @@ fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
 ///
 /// A question of a `.tervin/specs` file needs no such check: with one open the Spec cannot be
 /// approved, and a launch under it needs the approval. A feature is approved by nobody here.
-pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+pub(crate) fn feature_questions_open(
+    board: &Board,
+    task: &Task,
+    asked: &crate::clarify::Asked,
+) -> Result<Option<String>> {
     if task.spec_id.is_some() {
         return grill_questions_open(board, task);
     }
     let Some(feature) = feature_of_task(board, task)? else {
         return Ok(None);
     };
-    let open = match crate::speckit::open_questions(&task.project_root, &feature) {
+    if let Some(why) = &asked.problem {
+        return Ok(Some(format!(
+            "Tervin could not read what a Clarify asked about {feature}, so it cannot say whether \
+             a question of it is open: {why}"
+        )));
+    }
+    let open = match crate::speckit::open_questions(&task.project_root, &feature, asked) {
         Ok(open) => open,
         Err(why) => {
             return Ok(Some(format!(
@@ -8023,7 +8049,7 @@ pub struct LaunchDraft {
 
 /// A work launch; a Grill: a read-only Thread asked Orbit's inquisition over the Task and its
 /// Spec (spec 018 US1); or a handoff: the Task moves from the Thread that holds it to a new one
-/// (spec 012 US4). 032's `clarify` is the next arm.
+/// (spec 012 US4). A Clarify (spec 032 US4) has no Task and is `clarify::start`'s.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LaunchPurpose {
@@ -8094,12 +8120,14 @@ fn grill_note(runtime_id: &str) -> String {
 }
 
 /// The Codex adapter's runtime id, which it exports no name for.
-const CODEX: &str = "codex";
+pub(crate) const CODEX: &str = "codex";
 
 /// What a Grill on Codex may use: its Role's tools, or every kind, less the three that change
 /// something or start another agent. Edit and shell both gone is what keeps Codex in its
 /// read-only sandbox (`LaunchConfig::role_writes_nothing`).
-fn grill_tools(role: Option<&Role>) -> std::collections::BTreeSet<tervin_core::ToolKind> {
+pub(crate) fn grill_tools(
+    role: Option<&Role>,
+) -> std::collections::BTreeSet<tervin_core::ToolKind> {
     use tervin_core::ToolKind::{self, Edit, Shell, Subagent};
     let mut tools = role.map_or_else(|| ToolKind::ALL.into_iter().collect(), |r| r.tools.clone());
     tools.retain(|kind| !matches!(kind, Edit | Shell | Subagent));
@@ -8223,6 +8251,9 @@ pub struct LaunchIsolation {
     pub unseen: Vec<TaskId>,
     /// The packet of the Thread that holds the Task, for a handoff.
     pub packet: Option<crate::commands::TaskPacket>,
+    /// What Clarifies asked about this project's spec-kit features (spec 032 US4): one left open
+    /// refuses a launch of that feature's Tasks.
+    pub clarify: crate::clarify::Asked,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -8298,6 +8329,7 @@ impl Default for LaunchIsolation {
             live: Vec::new(),
             unseen: Vec::new(),
             packet: None,
+            clarify: Default::default(),
         }
     }
 }
@@ -8311,6 +8343,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.config_locations = config_locations(&state.profiles.read().profiles);
     docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
     docker.skills_home = dirs::home_dir();
+    docker.clarify = crate::clarify::asked(&state.work, &state.store, &project_key(root));
     docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
     docker.live = state
         .threads
@@ -9403,7 +9436,7 @@ pub fn preview_launch(
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
         unmet = Some(said);
-    } else if let Some(said) = feature_questions_open(board, &task)? {
+    } else if let Some(said) = feature_questions_open(board, &task, &docker.clarify)? {
         unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
         s.approved_at.is_none()
@@ -9902,11 +9935,14 @@ fn launch_prompt(
     if !decisions.is_empty() {
         prompt.push_str("\nDecisions:");
         for (question, answer) in decisions {
-            prompt.push_str(&format!(
+            let line = format!(
                 "\n- {} -> {}",
                 serde_json::Value::from(question.as_str()),
                 serde_json::Value::from(answer.as_str())
-            ));
+            );
+            // An agent can have written the question, and Claude Code attaches the file an `@path`
+            // names.
+            prompt.push_str(&line.replace('@', "\u{ff20}"));
         }
     }
     // Only names that resolved, each a JSON string: a name passed Tervin's rule at the Role's
@@ -10025,9 +10061,14 @@ fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch
 
 /// Refuse a launch whose questions were reopened, or whose answers are no longer the ones its
 /// prompt was shown with.
-pub(crate) fn answers_still_shown(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
+pub(crate) fn answers_still_shown(
+    board: &Board,
+    ledger: &block_engine::Store,
+    prepared: &PreparedLaunch,
+) -> Result<()> {
+    let asked = crate::clarify::asked(board, ledger, &prepared.task.project_root);
     // Asked of the file again: a preview can stand open while its spec.md is edited.
-    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+    if let Some(reason) = feature_questions_open(board, &prepared.task, &asked)? {
         return Err(CommandError::new("launch_unmet", reason));
     }
     if launch_decisions(board, &prepared.task)? != prepared.decisions {
@@ -10136,7 +10177,7 @@ pub fn attempt_launch<T>(
             ));
         }
     }
-    answers_still_shown(board, prepared)?;
+    answers_still_shown(board, ledger, prepared)?;
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
         return Err(CommandError::new(
             "stale_preview",
@@ -12099,7 +12140,7 @@ mod tests {
             chosen_option: None,
             answer: text.to_string(),
         };
-        resolve_question(&board, root, &answer("Initial answer")).unwrap();
+        resolve_question(&board, root, &answer("Initial answer"), &Default::default()).unwrap();
         let task = board
             .file(&tervin_work::Filing {
                 project_root: &project_key(root),
@@ -12153,7 +12194,12 @@ mod tests {
                 let refused = if resolve {
                     // A decided question is never answered twice: the second waits for the
                     // approval and is then refused.
-                    let second = resolve_question(&editing, root, &answer("Revised answer"));
+                    let second = resolve_question(
+                        &editing,
+                        root,
+                        &answer("Revised answer"),
+                        &Default::default(),
+                    );
                     Some(second.expect_err("a second answer").code)
                 } else {
                     save_spec_text(&editing, root, id, replacement).unwrap();

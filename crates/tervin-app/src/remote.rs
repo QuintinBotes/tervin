@@ -1599,7 +1599,7 @@ pub fn launch(
     }
     let alias = &shown.alias;
     // What was shown may have changed under an open preview, as for a launch on this machine.
-    crate::work::answers_still_shown(board, prepared)?;
+    crate::work::answers_still_shown(board, ledger, prepared)?;
     crate::work::routing_still_consented(ledger, prepared)?;
     // Every later connection compares with this key, so a launch that cannot read one is
     // refused before anything is sent.

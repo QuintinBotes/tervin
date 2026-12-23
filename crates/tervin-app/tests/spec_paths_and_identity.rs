@@ -35,6 +35,7 @@ fn resolve(
             chosen_option: None,
             answer: answer.to_string(),
         },
+        &Default::default(),
     )
     .map(|resolved| resolved.spec.expect("the Spec read again"))
 }

@@ -378,6 +378,7 @@ impl Fixture {
                 chosen_option: option.map(str::to_string),
                 answer: answer.into(),
             },
+            &Default::default(),
         )
     }
 }

@@ -1825,22 +1825,28 @@ impl AppState {
         self.project_root.lock().clone()
     }
 
-    /// Hold every action of this Thread to its Role's level, and to its Task's token limit,
-    /// from now on.
+    /// Hold every action of this Thread to its Role's level, and to its Task's token limit where
+    /// it has a Task, from now on.
     pub fn hold_to(
         &self,
         thread_id: &ThreadId,
         level: tervin_core::PermissionLevel,
-        task: tervin_core::TaskId,
+        task: impl Into<Option<tervin_core::TaskId>>,
         role: Option<RoleHold>,
     ) -> Result<(), tervin_work::WorkError> {
+        let task = task.into();
         let _moving = self.token_limits.lock();
-        let tokens = self.work.token_use(&task)?.unwrap_or_default();
+        let tokens = match &task {
+            Some(task) => self.work.token_use(task)?.unwrap_or_default(),
+            None => Default::default(),
+        };
         let mut terms = self.launch_terms.write();
-        terms.tasks.entry(task.clone()).or_insert(tokens);
+        if let Some(task) = &task {
+            terms.tasks.entry(task.clone()).or_insert(tokens);
+        }
         let launched = Launched {
             level,
-            task: Some(task),
+            task,
             counted: 0,
             role,
         };

@@ -26,6 +26,7 @@ pub mod agent_blocks;
 pub mod block_watch;
 pub mod checkpoints;
 pub mod circuit_breaker;
+pub mod clarify;
 pub mod cli;
 pub mod code_map;
 pub mod commands;
@@ -1576,6 +1577,8 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_validate,
             grill::spec_grills,
             grill::grill_overturn,
+            clarify::clarify_sheet,
+            clarify::clarify_run,
             // the work model: a Task is a card on one project's board
             work::task_list,
             work::launch_preview,

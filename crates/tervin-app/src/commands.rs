@@ -7981,8 +7981,8 @@ fn stored_session(
         return Err(CommandError::new(
             "resume_unrecorded",
             "Tervin has no record of what this session was restricted to, so it does not \
-             continue it: it was stopped, ran in a container or a Grill, or is older than the \
-             record. Launch its Task again from the board, or start a new Thread.",
+             continue it: it was stopped, ran in a container, a Grill or a Clarify, or is older than \
+             the record. Launch its Task again from the board, or start a new Thread.",
         ));
     };
     // Its arguments and its account are part of what it ran as, whatever its mode.
@@ -8591,6 +8591,9 @@ pub(crate) async fn register_launched_thread(
                     ) {
                         tell_the_card(&host, &app, &planner);
                     }
+                    if crate::clarify::ended(&planner, &event.payload) {
+                        retire_check(&host, &app, &planner, "board://handoff", &());
+                    }
                     let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
                     if let Some(ended) = ended {
                         retire_check(&host, &app, &planner, "check://ended", &ended);
@@ -8606,6 +8609,9 @@ pub(crate) async fn register_launched_thread(
             // Its agent can go without a last event, and the Task would say a check is running.
             if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
                 retire_check(&app_state, &app, &thread_id, "check://ended", &ended);
+            }
+            if crate::clarify::unanswered(&thread_id) {
+                retire_check(&app_state, &app, &thread_id, "board://handoff", &());
             }
             let board = app_state.work.clone();
             let judge = thread_id.clone();
@@ -8631,8 +8637,8 @@ pub(crate) async fn register_launched_thread(
     })
 }
 
-/// Say how a check, or an arena's judge, ended. One answer is all it was asked for: its process,
-/// its hook socket and its registration go, as a Stop takes them.
+/// Say how a check, an arena's judge or a Clarify ended. One answer is all it was asked for: its
+/// process, its hook socket and its registration go, as a Stop takes them.
 fn retire_check(
     host: &AppState,
     app: &AppHandle,
@@ -9305,6 +9311,7 @@ pub async fn thread_send(
     let session = session_for(&state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     crate::work::judge::refuse_more(&id)?;
+    crate::clarify::refuse_more(&id)?;
     let worktree = state.thread_worktree(&id);
     let (attachments, mut notices) = rebase_attachments(attachments, worktree.as_ref());
     // Held until the prompt is with the agent, so no restore runs between the two.
@@ -9356,6 +9363,7 @@ pub async fn set_thread_mode(
     mode: String,
 ) -> Result<()> {
     crate::work::judge::refuse_more(&id)?;
+    crate::clarify::refuse_more(&id)?;
     // One change of a Thread's mode at a time, from asking to writing, so two in flight cannot
     // leave the earlier one on disk. Per Thread: an agent slow to answer holds up only its own.
     type Turns = std::collections::HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>;
@@ -10093,6 +10101,7 @@ where
         HandoffTarget::Thread { thread_id } => {
             let id = ThreadId::from_external(thread_id);
             crate::work::judge::refuse_more(&id)?;
+            crate::clarify::refuse_more(&id)?;
             let (session, identity) = state
                 .threads
                 .read()

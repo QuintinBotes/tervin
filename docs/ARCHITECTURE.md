@@ -489,6 +489,17 @@ asked. A Grill that ended while Tervin was quitting is read at the next start (`
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 
+`tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
+its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
+because it asks about a whole feature and a claimed Task would look started. A feature has no row on the
+board either, so its questions are stored nowhere: they are read again from the Threads a person's sealed
+`clarify_launch` Runs name, and one nobody answered goes when its Thread is forgotten. An answer is a
+`decisions` row holding the question's words, open until Save has written it into `spec.md` as a marker's
+is, and an open one refuses the feature's launches as an open marker does. The person is shown the whole
+prompt first. Only Claude Code and Codex are offered, held read-only as a Grill is on each, Claude Code at
+the Plan level besides. It takes no message after the sheet's and its process ends with its one turn, so
+nothing said to it replaces what it asked.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read

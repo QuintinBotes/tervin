@@ -6493,7 +6493,7 @@ export interface SpecCriterion {
  * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
  * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
  */
-export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit"] as const;
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 /** A recorded answer, as a row draws it. */
@@ -6519,13 +6519,13 @@ export interface SpecQuestion {
   source: DecisionSource;
   /** The answer a person gave here, where one was. A spec-kit one is open until Save writes it. */
   decision: DecisionView | null;
-  /** What a Grill's agent wrote beside the question, on a row a Grill raised (spec 018). */
+  /** What the agent wrote beside the question, on a row a Grill (spec 018) or a Clarify raised. */
   asked?: GrillAsk | null;
 }
 
-/** A Grill's question as its agent asked it. An agent's words: drawn as text, never acted on. */
+/** A Grill's or a Clarify's question as its agent asked it. An agent's words: drawn as text, never acted on. */
 export interface GrillAsk {
-  /** Null where the Task was deleted since. */
+  /** Null where the Task was deleted since, and on a Clarify's, which has none. */
   task_key: string | null;
   question: {
     changes: string[];
@@ -6536,9 +6536,10 @@ export interface GrillAsk {
   } | null;
 }
 
-/** What a Task's newest Grill left beside the questions it raised, read again from its Thread. */
+/** What a Task's newest Grill, or a feature's newest Clarify, left beside the questions it raised, read again from its Thread. */
 export interface GrillView {
-  task_id: string;
+  /** Null on a Clarify's, which claims no Task and assumes nothing. */
+  task_id: string | null;
   task_key: string;
   /** What it answered for itself, each with its reason. */
   assumed: { id: string; question: string; option: string; reason: string }[];
@@ -6754,12 +6755,34 @@ export const questionResolve = (answer: {
   answer: string;
 }) => invoke<QuestionResolved>("question_resolve", { answer });
 
-/** What the Grills of a Spec's Tasks assumed, and what of their answers is not a question. */
+/**
+ * What the Grills of a Spec's Tasks assumed, and what of their answers is not a question. A
+ * spec-kit feature's is its newest Clarify's.
+ */
 export const specGrills = (specId: string) => invoke<GrillView[]>("spec_grills", { specId });
 
 /** File one assumed item as an open question. The host reads it from the Grill's own message. */
 export const grillOverturn = (taskId: string, questionId: string) =>
   invoke<void>("grill_overturn", { taskId, questionId });
+
+/** Mirrors `ClarifySheet` in `crates/tervin-app/src/clarify.rs`: `prompt` is every byte Tervin sends. */
+export interface ClarifySheet {
+  id: string;
+  feature: string;
+  profile_id: string;
+  profile: string;
+  model: string | null;
+  profiles: { id: string; name: string; unmet: string | null }[];
+  /** What the agent is held by, reads and leaves behind, a sentence each. */
+  lines: string[];
+  prompt: string;
+}
+
+/** What a Clarify of a spec-kit feature would be sent, and by which profile. Starts nothing. */
+export const clarifySheet = (specId: string, profileId?: string) =>
+  invoke<ClarifySheet>("clarify_sheet", { specId, profileId });
+/** Start the Clarify a sheet showed: a paid agent run. */
+export const clarifyRun = (id: string) => invoke<string>("clarify_run", { id });
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });

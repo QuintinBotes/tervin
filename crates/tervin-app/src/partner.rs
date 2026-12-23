@@ -877,7 +877,10 @@ fn prepare(
         .filter(|tree| !implement && tree.is_dir())
         .unwrap_or_else(|| host.root.clone());
     let asking = match implement {
-        true => crate::work::feature_questions_open(&host.board, &task)?,
+        true => {
+            let asked = crate::clarify::asked(&host.board, &host.store, &task.project_root);
+            crate::work::feature_questions_open(&host.board, &task, &asked)?
+        }
         false => None,
     };
     let branch = implement.then(|| format!("partner/{}/{slug}", draft.agent.name()));
