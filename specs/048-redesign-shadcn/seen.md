@@ -318,7 +318,8 @@ Claude Code Thread held on a permission, Return doing nothing in its pane, and t
 
 What a person should look at first, in this order:
 
-1. **A real Claude Code Thread held on a permission, in a pane.** The card at the pane's foot
+1. **A real Claude Code session Tervin launched, continued by hand in a pane, held on a permission.** (A launched
+   Thread alone has no pane and is the sheet's, #851.) The card at the pane's foot
    against `Approval.png`, Return and `y` doing nothing in that pane, Allow once and Deny
    answering, and the Ledger row in History. The pane loses rows while the card is drawn, so
    Claude Code's own screen redraws; watch that it recovers when the card goes.
