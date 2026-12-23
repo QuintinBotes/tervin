@@ -83,7 +83,7 @@ view itself is not driven by any test; what was seen of it is the spec's "State"
   was undefined, a cookie and a `localStorage` value did not survive to the next run, and the exit
   codes. Line 105 says the title bar itself was not seen, "since this session may not read another
   process's windows".
-- **Known gaps** (line 105): no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in the window; macOS only.
+- **Known gaps** (line 105): no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in the window (built since, 2026-12-23: T032); macOS only.
 
 ## What could not be found
 
