@@ -177,7 +177,7 @@ const ROUTES: [string, (panes: Three) => Promise<void>][] = [
  *
  * Seen in the real window through the e2e harness on spec 051's branch: two panes wearing
  * xterm's `.xterm.focus` after a directional focus, and a focus line that only a
- * `mousedown` moved. Neither was looked at on screen here; the screen was locked.
+ * `mousedown` moved. One `.xterm.focus` was seen there after the fix, on 2026-12-23.
  */
 describe("the focus line follows the keyboard", () => {
   async function sideBySide(): Promise<{ first: string; second: string }> {
@@ -214,6 +214,22 @@ describe("the focus line follows the keyboard", () => {
     expect(drawn.map((el) => el.closest("[data-pane]")!.getAttribute("data-pane"))).toEqual([
       second,
     ]);
+  });
+
+  it("splitting_the_focused_pane_leaves_one_terminal_drawn_focused", async () => {
+    // The split moves the focused terminal's element, and an engine sends no blur for a
+    // focused element taken out of the document. Seen in WebKit as a cursor in each pane.
+    const { container } = await mountApp();
+    const drawn = () =>
+      [...container.querySelectorAll(".xterm.focus")].map((el) =>
+        el.closest("[data-pane]")!.getAttribute("data-pane"),
+      );
+    for (const shift of [false, true]) {
+      pressKey(document.activeElement!, "d", { meta: true, shift });
+      await settle();
+      expect(document.activeElement).toBe(keyboardOf(container, activeTab().activePaneId!));
+      expect(drawn()).toEqual([activeTab().activePaneId]);
+    }
   });
 
   it("focus_that_arrives_without_a_mousedown_moves_the_focus_line_with_it", async () => {
