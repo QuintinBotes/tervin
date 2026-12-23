@@ -3884,8 +3884,9 @@ downloads, uploads, the camera, the microphone and sign-in prompts refused; a ti
 words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
-defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
-it (`wry-0.55.1/src/wkwebview/mod.rs:553`).
+defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/mod.rs:692`), and
+the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
+preview's title and bar, so the preview turns that off again.
 
 **A preview the window opens has a channel, and one typed at a prompt has none** (spec 044, step A
 of its tasks). The palette's Open preview calls `preview_open`, which `tervin-app/src/drive.rs` answers
@@ -4908,9 +4909,9 @@ wry installs the platform's drag destination on the webview and it sees a drag b
 page does: `dragstart` fires, `dragover` never does, and every HTML5 drag inside the window
 silently does nothing — which is why **reordering tabs** and **reordering the steps of a
 plan** had never worked despite both being written correctly. That much was right, and it
-is still true. The mechanism is `wry-0.55.1/src/wkwebview/drag_drop.rs`, and it is not
+is still true. The mechanism is `wry-0.57.4/src/wkwebview/drag_drop.rs`, and it is not
 unconditional *there* — wry falls through to WebKit when the listener returns false — but
-`tauri-runtime-wry-2.11.4/src/lib.rs:4897` ends its listener in a hardcoded `true`, so
+`tauri-runtime-wry-2.12.5/src/lib.rs:4819` ends its listener in a hardcoded `true`, so
 there is no arrangement of this setting under which both the OS handler and an in-page
 drag work. One or the other.
 

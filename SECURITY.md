@@ -1357,7 +1357,7 @@ skill directory, the project's included, when Settings or a launch lists skills 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`
-runs over the 610 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 624 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Advisories are filed
 without a commit here, so the count is dated rather than kept: on 2026-12-10 the command printed 14
 (4 high, 10 moderate, none critical), in the six packages below. Every one is in the WebdriverIO
