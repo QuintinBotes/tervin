@@ -1034,6 +1034,8 @@ impl Store {
     /// write that follows. A rating that matches nothing must leave a board restored
     /// in rollback-journal mode exactly as it was.
     pub fn open_current(path: &Path) -> Result<Self> {
+        // For the reason `open` gives: closing a connection folds in a WAL a newer build left.
+        Self::refuse_if_newer(path)?;
         let conn = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -8150,16 +8152,17 @@ mod tests {
                 "the newer build left no WAL to test against: {before:?}"
             );
 
-            assert!(
-                matches!(Store::open(&opened), Err(WorkError::FutureSchema { .. })),
-                "a board from a newer build was not refused"
-            );
-
-            assert_eq!(
-                before,
-                every_file_in(dir.path()),
-                "the refusal changed the files (writer live: {live}, through a link: {linked})"
-            );
+            for open in [Store::open, Store::open_current] {
+                assert!(
+                    matches!(open(&opened), Err(WorkError::FutureSchema { .. })),
+                    "a board from a newer build was not refused"
+                );
+                assert_eq!(
+                    before,
+                    every_file_in(dir.path()),
+                    "the refusal changed the files (writer live: {live}, through a link: {linked})"
+                );
+            }
             drop(writer);
         }
     }

@@ -7968,6 +7968,29 @@ mod migration_tests {
             refused.len(),
             refused[0]
         );
+        // A name that matches no test exits well having written nothing.
+        let grown: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM grown", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(grown, 60, "the closing process did not write");
+    }
+
+    /// The count of pages is not asked of the header alone (#854), so the open has to ask it.
+    #[test]
+    fn a_workspace_cut_short_is_still_refused_by_the_open_that_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        drop(Store::open(&path).unwrap());
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+
+        Store::refuse_if_newer(&path).expect("no newer build wrote it");
+        let refused = Store::open(&path)
+            .err()
+            .expect("a damaged workspace opened");
+        assert!(refused.to_string().contains("malformed"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), &whole[..whole.len() / 2]);
     }
 
     #[test]
