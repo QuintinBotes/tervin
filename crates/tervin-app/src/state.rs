@@ -4309,6 +4309,7 @@ struct TervinArbiter {
     /// The directory a Thread was started in, whose session holds it wherever it has `cd`ed to.
     started_in: StartedIn,
     /// The folder each Claude Code Thread's process keeps its own files in, as its adapter said.
+    /// Never removed as a Thread ends, as [`LaunchTerms`] is not: one path each, in memory only.
     notes: RwLock<HashMap<ThreadId, String>>,
 }
 

@@ -70,7 +70,16 @@ pub(crate) fn command_leaves(command: &str, ground: &Ground) -> Option<String> {
     let over = line.writes.len() >= MOST_WRITES
         || line.work.get() == 0
         || command.contains(&SHELL_ENDS[..3]);
-    leaves(line.writes, ground)
+    let mut ground = ground.clone();
+    // `~` is read as the home the line began with, so under another one it names other folders.
+    let sets_home = command.match_indices("HOME").any(|(at, _)| {
+        let before = &command[..at];
+        !(before.ends_with('$') || before.ends_with("${"))
+    });
+    if sets_home {
+        ground.notes.clear();
+    }
+    leaves(line.writes, &ground)
         .map(|(_, reason)| reason)
         .or_else(|| over.then(|| TOO_MANY.to_string()))
 }
@@ -1130,6 +1139,7 @@ mod tests {
             "echo x > ~/.claude/plans/a/../b.md",
             "cd ~/.claude/plans && cat a > b.md",
             "cp a ~/.claude/plans/a.md",
+            "cp a \"$HOME/.claude/plans/a.md\" && cp a ${HOME}/.claude/plans/b.md",
             "sed -i '' 's/a/b/' ~/.claude/plans/a.md",
             "echo x >> ~/.claude/projects/-Users-dev-proj/memory/MEMORY.md",
         ] {
@@ -1167,7 +1177,10 @@ mod tests {
             let path = format!("/Users/dev/.claude/{path}");
             let line = format!("echo x > {path}");
             assert!(command_leaves(&line, &ground).is_some(), "{line}");
-            assert!(file_leaves(&[path.clone()], &ground).is_some(), "{path}");
+            assert!(
+                file_leaves(std::slice::from_ref(&path), &ground).is_some(),
+                "{path}"
+            );
         }
         for line in [
             // The folder itself could be made a link to anywhere.
@@ -1180,6 +1193,10 @@ mod tests {
             "echo x > ~/.claude/plans/a/$X",
             "cd ~/.claude/plans/a/$X && touch a",
             "echo x > ~/.claude/plans/a.md; touch ~/.claude/settings.json",
+            // Another home, whose `.claude/plans` is another folder.
+            "HOME=/tmp/h; echo x > ~/.claude/plans/a.md",
+            "read HOME < a; echo x > ~/.claude/plans/a.md",
+            "HOME=/tmp/h bash -c 'echo x > ~/.claude/plans/a.md'",
         ] {
             assert!(command_leaves(line, &ground).is_some(), "{line}");
         }

@@ -814,9 +814,7 @@ impl ClaudeCodeRuntime {
         // would hand Claude a gate that can only fail.
         let contained = config.isolation != tervin_core::Isolation::Worktree;
         if let Some(arbiter) = &self.arbiter {
-            // A container's folders are not this machine's.
-            let folder = config_dir(&config).filter(|dir| !contained && dir.is_absolute());
-            arbiter.keeps_notes_in(&config.thread_id, folder);
+            arbiter.keeps_notes_in(&config.thread_id, known_config_dir(&config));
         }
         let version = if contained {
             None
@@ -1927,26 +1925,26 @@ fn plans_dir(config: &LaunchConfig) -> Option<String> {
     Some(plans.to_string_lossy().into_owned())
 }
 
-/// The config directory of the process this launch starts, from what [`apply_env`] will give it:
-/// the launch's own variables, an empty one removed, over the ones Tervin was started with.
-///
-/// [`apply_env`]: crate::runtime::apply_env
+/// The config directory this launch chooses, or the default one.
 fn config_dir(config: &LaunchConfig) -> Option<std::path::PathBuf> {
-    let given = |name: &str| {
-        let set = config.env.iter().rev().find(|(k, _)| k == name);
-        set.map(|(_, v)| v.clone())
-    };
-    let configured = given("CLAUDE_CONFIG_DIR").or_else(|| std::env::var("CLAUDE_CONFIG_DIR").ok());
-    if let Some(dir) = configured.filter(|dir| !dir.is_empty()) {
-        return Some(dir.into());
-    }
-    let home = match given("HOME") {
-        // Removed, and then the runtime works one out by itself.
-        Some(home) if home.is_empty() => return None,
-        Some(home) => home.into(),
-        None => dirs::home_dir()?,
-    };
-    Some(home.join(".claude"))
+    let configured = config
+        .env
+        .iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map(|(_, v)| std::path::PathBuf::from(v));
+    configured.or_else(|| Some(dirs::home_dir()?.join(".claude")))
+}
+
+/// [`config_dir`] where nothing else can have moved it, for the arbiter to let writes into
+/// (#521). `None` for a container, whose folders are not this machine's; for a launch with a
+/// home of its own, where `~` is not the folder Tervin reads it as; and where a
+/// `CLAUDE_CONFIG_DIR` that Tervin was started with would reach the process.
+fn known_config_dir(config: &LaunchConfig) -> Option<std::path::PathBuf> {
+    let says = |name: &str| config.env.iter().any(|(k, _)| k == name);
+    let moved = config.isolation != tervin_core::Isolation::Worktree
+        || says("HOME")
+        || !says("CLAUDE_CONFIG_DIR") && std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
+    config_dir(config).filter(|dir| !moved && dir.is_absolute())
 }
 
 /// The longest folder name [`project_folder`] was compared with, and so the longest it gives.
@@ -2074,9 +2072,9 @@ cat > /dev/null
         rt
     }
 
-    /// Before the agent can ask anything, and never a folder this launch does not use (#521).
+    /// What the launch was given, and nothing where the process may use another (#521).
     #[tokio::test]
-    async fn a_launch_tells_the_arbiter_which_config_folder_its_process_uses() {
+    async fn a_launch_tells_the_arbiter_the_config_folder_it_was_given_or_none() {
         type Told = Arc<Mutex<Vec<Option<std::path::PathBuf>>>>;
         struct Hears(Told);
         #[async_trait]
@@ -2089,24 +2087,28 @@ cat > /dev/null
             }
         }
         use tervin_core::Isolation::{Container, Worktree};
-        for (isolation, set, expected) in [
-            (Worktree, "/accounts/b", Some("/accounts/b")),
-            (Worktree, "accounts/b", None),
-            (Container, "/accounts/b", None),
+        let default = dirs::home_dir().map(|home| home.join(".claude"));
+        for (isolation, set, home, expected) in [
+            (Worktree, "/accounts/b", None, Some("/accounts/b".into())),
+            // Removed, so the default applies whatever Tervin was started with.
+            (Worktree, "", None, default),
+            (Worktree, "accounts/b", None, None),
+            (Worktree, "/accounts/b", Some("/other"), None),
+            (Worktree, "", Some("/other"), None),
+            (Container, "/accounts/b", None, None),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let (mut config, _log) = wrapped_launch(dir.path(), false);
             config.isolation = isolation;
             config.env.push(("CLAUDE_CONFIG_DIR".into(), set.into()));
+            config
+                .env
+                .extend(home.map(|home: &str| ("HOME".into(), home.into())));
             let told = Told::default();
             let mut runtime = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Hears(told.clone())));
             runtime.executable = None;
             let launched = runtime.launch(config).await.unwrap();
-            assert_eq!(
-                *told.lock(),
-                [expected.map(Into::into)],
-                "{isolation:?} {set}"
-            );
+            assert_eq!(*told.lock(), [expected], "{isolation:?} {set}");
             launched.session.shutdown().await.unwrap();
         }
     }
@@ -3248,12 +3250,6 @@ HELP",
                 .into_owned()
         });
         assert_eq!(plans_dir(&blank), default);
-
-        // With no choice of a config directory, the home the process is given decides.
-        blank.env.push(("HOME".to_string(), "/other".to_string()));
-        assert_eq!(plans_dir(&blank).as_deref(), Some("/other/.claude/plans"));
-        blank.env.push(("HOME".to_string(), String::new()));
-        assert_eq!(plans_dir(&blank), None);
     }
 
     /// The paths are ones whose folders were seen on disk, by name (#521).

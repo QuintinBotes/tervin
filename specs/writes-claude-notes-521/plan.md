@@ -12,25 +12,28 @@ For a Thread whose runtime is Claude Code, a write to a file **inside** one of:
 2. `<config>/projects/<folder>/memory/`, where `<folder>` is the one Claude Code uses for this
    Thread's project, and no other.
 
-`<config>` is what the launch gave the process: `CLAUDE_CONFIG_DIR` from its environment, else
-`.claude` in its home folder. Everything else there asks as before: settings, `CLAUDE.md`, hooks,
+`<config>` is the launch's `CLAUDE_CONFIG_DIR`, else `~/.claude`. It is "not known", and nothing goes
+through, for a container, for a launch that sets a `HOME` of its own, for a relative path, and where a
+`CLAUDE_CONFIG_DIR` Tervin itself was started with would reach the process. Everything else there asks as before: settings, `CLAUDE.md`, hooks,
 skills, agents, commands, plugins, transcripts, another project's memory.
 
 "Goes through" means only that this check does not raise the rating. A rating `classify` or a rule
-gave for another reason stands, and so does the Role's level and the token limit.
+gave for another reason stands, and so does the Role's level and the token limit. An allow rule decides
+such a write again, as it did before the branch below. A request Claude Code itself puts to a person
+(`can_use_tool`) still goes to one.
 
 ## Where it is decided
 
 - `ClaudeCodeRuntime::start` tells the arbiter the config folder of the launch it is about to make
   (`PermissionArbiter::keeps_notes_in`). Every launch and resume passes there, no other runtime calls
-  it, and a container launch says "not known", because its folders are not this machine's.
+  it.
 - `TervinArbiter` puts the two places on the request's `Ground` (`notes`), only when the runtime that
   asks is Claude Code. `ground_for` does not, so `tervin ctl` from a pane never has them, and the
   field is not serialised, so no stored or sent context can bring its own.
 - `first_outside` in `writes.rs` accepts a destination inside one of them.
 
-`commands.rs::plans_directories` lists every profile's plans folder, because a stored Thread does not
-say which profile it ran under. That is too wide here. The adapter's `plans_dir` already had the rule
+`commands.rs::plans_directories` lists every profile's plans folder, for Threads of
+any profile. That is too wide here. The adapter's `plans_dir` already had the rule
 for one launch, so its config half became `config_dir` and both use it.
 
 ## How a place is compared
@@ -39,6 +42,7 @@ for one launch, so its config half became `config_dir` and both use it.
   `projects/<folder>/memory` under it are compared by name. So a link at `plans/x`, at `plans` itself
   or at the project's folder that leads elsewhere asks. `..` is taken where the kernel takes it.
 - The folder itself is not inside itself. `ln -s ~/x <config>/plans` and `mkdir <config>/plans` ask.
+- A line that names `HOME` other than to read it has no exception, because `~` is read as the home the line began with.
 - A name only the shell knows asks (`plans/a/$X`), because `$X` may climb out with `..`.
 - When the disk does not answer, the text decides, with `..` folded, as it does for the project. A link
   is then not seen, as there.
@@ -66,7 +70,8 @@ share one auto memory directory", and outside a repository it is the project roo
 It goes on asking where those differ from what Claude Code works out: the open project is a folder
 inside a repository, or is itself a linked worktree; a Thread without a worktree was started in a folder
 under the project; the window has moved to another project;
-`autoMemoryDirectory` or `plansDirectory` puts them elsewhere. No session in a Tervin worktree was run
+`autoMemoryDirectory`,
+`plansDirectory`, `CLAUDE_CODE_PROJECT_DIR_NAME` or another variable of Claude Code's puts them elsewhere. No session in a Tervin worktree was run
 to confirm the worktree half; if it is wrong, that Thread asks.
 
 Claude Code's naming is not one to one: `/a/b-c` and `/a/b_c` have the same folder. Claude Code itself
@@ -74,7 +79,8 @@ shares that memory between them, and the exception does too.
 
 ## What this costs
 
-**A memory note is read by later Claude sessions of the same project, so an agent that writes one can
+**A memory note can be read by later Claude sessions of the same project (the start of `MEMORY.md` at
+each start, other notes when Claude opens them), so an agent that writes one can
 influence them, and nobody is asked.** A page the agent read can put words there too.
 
 What still shows such a write afterwards: the Thread's timeline names the file (or the command) and
