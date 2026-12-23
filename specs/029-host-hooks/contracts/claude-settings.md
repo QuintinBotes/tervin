@@ -14,7 +14,7 @@ From 2.1.325 (`FULL_REGISTRATION_SINCE`), one entry for each event in `REGISTERE
           {
             "type": "command",
             "command": "<tervin executable>",
-            "args": ["--tervin-hook", "<runtime_dir>/h-<short id>.sock"],
+            "args": ["--tervin-hook", "<socket_dir>/h-<short id>.sock"],
             "timeout": <hook timeout seconds>,
             "statusMessage": "Checking Tervin Rules",
             "onFailure": "block"
@@ -28,7 +28,7 @@ From 2.1.325 (`FULL_REGISTRATION_SINCE`), one entry for each event in `REGISTERE
           {
             "type": "command",
             "command": "<tervin executable>",
-            "args": ["--tervin-hook", "<runtime_dir>/h-<short id>.sock"],
+            "args": ["--tervin-hook", "<socket_dir>/h-<short id>.sock"],
             "timeout": <hook timeout seconds>,
             "statusMessage": "Checking Tervin Rules"
           }

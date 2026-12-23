@@ -11,6 +11,7 @@ use agent_runtime::runtime::{
     AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, PermissionArbiter,
 };
 use tervin_core::ThreadId;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 struct Refuses;
 
@@ -18,7 +19,7 @@ struct Refuses;
 impl PermissionArbiter for Refuses {
     async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
         ArbiterDecision::Deny {
-            reason: "no".into(),
+            reason: "not under this home".into(),
             role: None,
         }
     }
@@ -52,25 +53,47 @@ async fn claude_code_is_gated_under_a_home_too_deep_for_a_socket() {
     let runtime = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Refuses));
     let launched = runtime.launch(config).await.unwrap();
 
-    // The program was started with hook settings, whose socket is there and answers.
+    // The program was started with hook settings that name a socket, and a call put to that
+    // socket is refused.
     let words = std::fs::read_to_string(&log).unwrap();
     let settings = words
         .lines()
         .skip_while(|word| *word != "--settings")
         .nth(1)
         .unwrap_or_else(|| panic!("no hook settings: {words}"));
-    let folder = std::path::Path::new(settings).parent().unwrap();
+    let hooks: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    let socket = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1]
+        .as_str()
+        .expect("a socket");
+    let folder = std::path::Path::new(socket).parent().unwrap();
     assert!(!folder.starts_with(&home), "{folder:?}");
     let mode = std::fs::metadata(folder).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
-    let socket = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|e| e == "sock"))
-        .expect("a socket");
-    std::os::unix::net::UnixStream::connect(&socket).expect("a gate that listens");
+
+    let call = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "ls" },
+        "cwd": "/tmp",
+    });
+    let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+    stream
+        .write_all(format!("{call}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    BufReader::new(&mut stream)
+        .read_line(&mut answer)
+        .await
+        .unwrap();
+    assert!(
+        answer.contains("deny") && answer.contains("not under this home"),
+        "{answer}"
+    );
 
     launched.session.shutdown().await.unwrap();
     drop(launched);
-    let _ = std::fs::remove_dir_all(folder);
+    // Only where it is empty: another process with this home would keep its own there.
+    let _ = std::fs::remove_dir(folder);
 }

@@ -6,7 +6,7 @@
 //!
 //! ## How it fits together
 //!
-//! 1. Tervin opens a Unix socket in its own runtime directory, owner-only.
+//! 1. Tervin opens a Unix socket in its own `paths::socket_dir()`, owner-only.
 //! 2. It writes a settings file registering a hook that runs Tervin's own executable
 //!    with `--tervin-hook <socket>`, and passes it to the agent with `--settings`. That
 //!    flag loads *additional* settings, so the user's own configuration is never read,
