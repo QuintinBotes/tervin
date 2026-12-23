@@ -2742,6 +2742,69 @@ describe("the project's committed .tervin/ directory", () => {
     expect(notices[0]).toContain("Nothing in it is enabled, and nothing has run");
   });
 
+  it("says_on_the_rail_how_many_deny_or_ask_rules_are_already_in_force", async () => {
+    const read = vi.spyOn(api, "workspaceDir");
+    const stale: api.WorkspaceConsent = { state: "stale", at: "2026-08-01T09:00:00Z" };
+    for (const consent of [{ state: "unasked" } as const, stale]) {
+      read.mockResolvedValue(listing({ consent, policy: { rules: 3, allows: 1, problem: null } }));
+      await useWorkspace.getState().refreshWorkspaceDir();
+      const several = useWorkspace.getState().notices[0] ?? "";
+      expect(several).toContain("2 rules that deny or ask, and they are already in force");
+      expect(several).toContain("The rest of the directory is not enabled");
+      expect(several).not.toMatch(/Nothing (in|from) it is enabled/);
+
+      read.mockResolvedValue(listing({ consent, policy: { rules: 1, allows: 0, problem: null } }));
+      await useWorkspace.getState().refreshWorkspaceDir();
+      const one = useWorkspace.getState().notices[0] ?? "";
+      expect(one).toContain("1 rule that denies or asks, and it is already in force");
+      expect(one).not.toMatch(/Nothing (in|from) it is enabled/);
+    }
+  });
+
+  it("says_nothing_is_enabled_where_no_deny_or_ask_rule_is_in_force", async () => {
+    const read = vi.spyOn(api, "workspaceDir");
+    const problem = ".tervin/policy.yaml cannot be used: unknown field `enabled`.";
+    const open = "Open “Project directory” in the command palette to read it.";
+    for (const policy of [
+      null,
+      { rules: 2, allows: 2, problem: null },
+      { rules: 0, allows: 0, problem },
+    ]) {
+      read.mockResolvedValue(listing({ policy }));
+      await useWorkspace.getState().refreshWorkspaceDir();
+      expect(useWorkspace.getState().notices).toEqual([
+        `~/Projects/thing has a committed .tervin/ directory: 4 files, 3 commands. Nothing in it is enabled, and nothing has run. ${open}`,
+      ]);
+
+      read.mockResolvedValue(
+        listing({ policy, consent: { state: "stale", at: "2026-08-01T09:00:00Z" } }),
+      );
+      await useWorkspace.getState().refreshWorkspaceDir();
+      expect(useWorkspace.getState().notices).toEqual([
+        `~/Projects/thing has a committed .tervin/ directory that has changed since you enabled it: 4 files, 3 commands. Nothing from it is enabled until it has been read again. ${open}`,
+      ]);
+    }
+  });
+
+  it("says_on_the_rail_that_rules_and_triggers_are_both_already_at_work", async () => {
+    const read = vi.spyOn(api, "workspaceDir");
+    const stale: api.WorkspaceConsent = { state: "stale", at: "2026-08-01T09:00:00Z" };
+    for (const consent of [{ state: "unasked" } as const, stale]) {
+      read.mockResolvedValue(
+        listing({
+          consent,
+          entries: [...listing().entries, triggersEntry()],
+          command_count: 4,
+          policy: { rules: 2, allows: 0, problem: null },
+        }),
+      );
+      await useWorkspace.getState().refreshWorkspaceDir();
+      const said = useWorkspace.getState().notices[0] ?? "";
+      expect(said).toContain("2 rules that deny or ask, and they are already in force");
+      expect(said).toContain("Its 2 triggers are already matching");
+    }
+  });
+
   it("takes the sentence back off the rail once the question is answered", async () => {
     const read = vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
     await useWorkspace.getState().refreshWorkspaceDir();

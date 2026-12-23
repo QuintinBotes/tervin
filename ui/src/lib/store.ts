@@ -9790,9 +9790,9 @@ function lastThreadState(events: api.TervinEvent[]): api.ThreadState | null {
  * What the notice rail says about a project's `.tervin/`, or null for nothing to say.
  *
  * This is the whole of what opening a project does about a committed directory of
- * somebody else's commands: one sentence saying it is there, what it holds, and that
- * none of it is enabled. Not a dialog — a repository you cloned should not be able to
- * interrupt you on open, and it certainly should not be able to run.
+ * somebody else's commands: one notice saying it is there, what it holds, and what of it
+ * is already at work without an answer. Not a dialog — a repository you cloned should not
+ * be able to interrupt you on open, and it certainly should not be able to run.
  *
  * Null once the question has been answered, because a sentence that stays up after its
  * question is settled is one people learn to skip, and the next one then loses its
@@ -9817,9 +9817,26 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
       : ` Its ${patterns} trigger${patterns === 1 ? " is" : "s are"} already matching ` +
         `this project's output, which runs nothing; what enabling covers there is the ` +
         `commands they run and the Threads they start.`;
-  return dir.consent.state === "stale"
-    ? `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. Nothing from it is enabled until it has been read again.${matching} ${read}`
-    : `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. Nothing in it is enabled, and nothing has run.${matching} ${read}`;
+  // `policy.yaml` is outside the answer too: a rule that denies or asks only holds more
+  // back, so it is in force from project open. One that allows waits for its own approval
+  // in Settings, which this listing does not carry, so it is not counted here.
+  const restricting = dir.policy ? dir.policy.rules - dir.policy.allows : 0;
+  const inForce =
+    restricting === 1
+      ? "Its policy.yaml has 1 rule that denies or asks, and it is already in force."
+      : `Its policy.yaml has ${restricting} rules that deny or ask, and they are already in force.`;
+  if (dir.consent.state === "stale") {
+    const off =
+      restricting > 0
+        ? `${inForce} The rest of the directory is not enabled until it has been read again.`
+        : "Nothing from it is enabled until it has been read again.";
+    return `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. ${off}${matching} ${read}`;
+  }
+  const off =
+    restricting > 0
+      ? `${inForce} The rest of the directory is not enabled, and nothing has run.`
+      : "Nothing in it is enabled, and nothing has run.";
+  return `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. ${off}${matching} ${read}`;
 }
 
 /**
