@@ -27,7 +27,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use tauri::State;
-use tervin_core::{EventPayload, PermissionLevel, TaskId, ThreadId};
+use tervin_core::{EventPayload, PermissionLevel, TaskId, ThreadId, Tier};
 use tervin_work::{ArenaOpinion, LaneOutcome, ShownLane, Store as Board, TaskStatus};
 
 /// The most a judge is sent. Past it a person cannot read the sheet they consent to, and a diff
@@ -57,6 +57,8 @@ and a bar, so a line without them is not from a lane. Tervin wrote the at sign a
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct JudgedLane {
     pub letter: String,
+    /// The commit its branch was at, which is what its diff ends in.
+    pub tip: Option<String>,
     /// The files whose diff is sent.
     pub files: Vec<String>,
     /// Why nothing of this lane is sent, where nothing is.
@@ -92,11 +94,16 @@ struct Ticket {
     project: String,
     /// What the profile ran as when the sheet opened.
     identity: String,
+    /// The commits its diffs end in. Two can have one diff.
+    shown: Vec<ShownLane>,
 }
 
 static SHEETS: LazyLock<Mutex<Vec<Ticket>>> = LazyLock::new(Default::default);
 
 /// A judge that has not ended, as the row it will become.
+// shortcut: this window's own, so a second Tervin on this board can start another judge of the
+// Task, its verdict does not stop this one, and a quit loses the answer; hold it in the board if
+// two windows on one project become a way people work.
 static RUNNING: LazyLock<Mutex<HashMap<ThreadId, (TaskId, ArenaOpinion)>>> =
     LazyLock::new(Default::default);
 
@@ -106,8 +113,15 @@ fn refused(why: impl std::fmt::Display) -> CommandError {
 
 /// Why `profile` cannot be a judge. An agent Tervin only watches could act on what a diff says
 /// before anybody saw it.
-pub fn unmet(profile: &AgentProfile) -> Option<String> {
-    (profile.runtime_id != agent_runtime::claude::RUNTIME_ID).then(|| {
+pub fn unmet(state: &AppState, profile: &AgentProfile) -> Option<String> {
+    // A model endpoint saved under Claude Code's id takes its place in the registry.
+    let claude = profile.runtime_id == agent_runtime::claude::RUNTIME_ID
+        && state
+            .agents
+            .read()
+            .get(&profile.runtime_id)
+            .is_some_and(|runtime| runtime.identity().tier == Tier::Structured);
+    (!claude).then(|| {
         format!(
             "{} cannot judge: Tervin can refuse every tool call before it runs only in Claude Code. \
              Choose a profile that runs Claude Code, or compare the lanes yourself in Review.",
@@ -119,6 +133,18 @@ pub fn unmet(profile: &AgentProfile) -> Option<String> {
 /// Whether a judge of this Task has been started and has not ended.
 pub fn running(task: &TaskId) -> bool {
     RUNNING.lock().values().any(|(of, _)| of == task)
+}
+
+/// Why nothing more may be put to a judge: its opinion is recorded as an answer to what the sheet
+/// showed.
+pub fn refuse_more(thread: &ThreadId) -> Result<()> {
+    match RUNNING.lock().contains_key(thread) {
+        true => Err(refused(
+            "This Thread is an arena's judge, and its answer is kept as an answer to what its \
+             sheet showed. Nothing more is sent to it. Stop it, or wait for its answer in Review.",
+        )),
+        false => Ok(()),
+    }
 }
 
 /// The whole prompt for a Task's open arena, and each lane as it is in it.
@@ -150,6 +176,7 @@ fn compose(
         let letter = lane.letter.to_uppercase();
         let mut row = JudgedLane {
             letter: lane.letter.clone(),
+            tip: None,
             files: Vec::new(),
             left_out: None,
             uncommitted: None,
@@ -166,6 +193,7 @@ fn compose(
         let tip = git
             .resolve_commit(root, &arena::branch_ref(lane))
             .map_err(|e| refused(format!("Lane {letter}'s branch could not be read: {e}")))?;
+        row.tip = Some(tip.clone());
         let range = DiffMode::Range {
             base: open.base_sha.clone(),
             candidate: tip.clone(),
@@ -174,7 +202,7 @@ fn compose(
             .diff(root, range, "")
             .map_err(|e| refused(format!("Lane {letter}'s change could not be read: {e}")))?;
         if diff.is_empty() {
-            row.left_out = Some("it committed nothing".into());
+            row.left_out = Some("its branch holds no change since the base".into());
             lanes.push(row);
             continue;
         }
@@ -205,7 +233,7 @@ fn compose(
     }
     if shown.len() < 2 {
         return Err(refused(
-            "Fewer than two lanes have committed anything, so there is nothing to compare. Read \
+            "Fewer than two lanes have committed a change, so there is nothing to compare. Read \
              the lanes in Review.",
         ));
     }
@@ -225,14 +253,14 @@ fn compose(
 /// What a judge would be sent, kept for [`start`]. Nothing is started.
 pub fn sheet(state: &AppState, task: &TaskId, profile_id: Option<&str>) -> Result<JudgeSheet> {
     let root = state.project_root();
-    let (prompt, lanes, _) = compose(&state.work, &state.git, &root, task)?;
+    let (prompt, lanes, shown) = compose(&state.work, &state.git, &root, task)?;
     let profiles = state.profiles.read();
     let chosen = match profile_id {
         Some(id) => profiles.profiles.iter().find(|p| p.id == id),
         None => profiles
             .default_or_first()
-            .filter(|p| unmet(p).is_none())
-            .or_else(|| profiles.profiles.iter().find(|p| unmet(p).is_none())),
+            .filter(|p| unmet(state, p).is_none())
+            .or_else(|| profiles.profiles.iter().find(|p| unmet(state, p).is_none())),
     }
     .ok_or_else(|| {
         refused(
@@ -240,7 +268,7 @@ pub fn sheet(state: &AppState, task: &TaskId, profile_id: Option<&str>) -> Resul
              Add one in Settings, or compare the lanes yourself in Review.",
         )
     })?;
-    if let Some(why) = unmet(chosen) {
+    if let Some(why) = unmet(state, chosen) {
         return Err(refused(why));
     }
     let sheet = JudgeSheet {
@@ -255,7 +283,7 @@ pub fn sheet(state: &AppState, task: &TaskId, profile_id: Option<&str>) -> Resul
             .map(|p| JudgeProfile {
                 id: p.id.clone(),
                 name: p.name.clone(),
-                unmet: unmet(p),
+                unmet: unmet(state, p),
             })
             .collect(),
         lanes,
@@ -270,6 +298,7 @@ pub fn sheet(state: &AppState, task: &TaskId, profile_id: Option<&str>) -> Resul
         sheet: sheet.clone(),
         project: project_key(&root),
         identity: execution_identity(chosen),
+        shown,
     });
     Ok(sheet)
 }
@@ -306,7 +335,7 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedJudge> {
         ));
     }
     let resolved = resolve_launch(state, Some(&sheet.profile_id), None, None)?;
-    if let Some(why) = unmet(&resolved.profile) {
+    if let Some(why) = unmet(state, &resolved.profile) {
         return Err(refused(why));
     }
     if execution_identity(&resolved.profile) != ticket.identity
@@ -326,7 +355,7 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedJudge> {
         Ok((prompt, shown, limited))
     })
     .await?;
-    if prompt != sheet.prompt {
+    if prompt != sheet.prompt || shown != ticket.shown {
         return Err(stale(
             "The lanes, the Task or its criteria changed after this was shown. Nothing was \
              started; open it again.",
@@ -362,11 +391,12 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedJudge> {
     config.token_limited = limited;
     config.env = profile.resolved_env();
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
-    config.extra_args = profile.args.clone();
-    // Not offered at all, beside being refused: no tool of its own, and no MCP server.
-    config
-        .extra_args
-        .extend(["--tools", "", "--strict-mcp-config"].map(String::from));
+    // Not offered at all, beside being refused: no tool of its own, and no MCP server. The profile's
+    // own arguments are left out: one can resume a session, add a prompt or name a server, and the
+    // sheet shows none of that.
+    config.extra_args = ["--tools", "", "--strict-mcp-config"]
+        .map(String::from)
+        .to_vec();
     let config = config.with_agent_marker(&profile.runtime_id);
 
     let hold = RoleHold {
@@ -436,8 +466,7 @@ pub fn ended(board: &Board, thread: &ThreadId, payload: &EventPayload) -> Option
     let said = match payload {
         EventPayload::ThreadCompleted { result, .. } => result
             .as_deref()
-            .map(str::trim)
-            .filter(|said| !said.is_empty())
+            .filter(|said| !said.trim().is_empty())
             .map(str::to_owned)
             .ok_or_else(|| "It ended without an answer.".to_string()),
         EventPayload::ThreadFailed { reason, .. } => Err(format!("It did not finish: {reason}")),
@@ -464,10 +493,9 @@ fn keep(
         Ok(answer) => opinion.answer = Some(answer),
         Err(problem) => opinion.problem = Some(problem),
     }
-    let problem = board
-        .add_arena_opinion(&task_id, &opinion)
-        .err()
-        .map(|e| format!("The judge's answer could not be kept: {e} It is in its Thread."));
+    let problem = board.add_arena_opinion(&task_id, &opinion).err().map(|e| {
+        format!("The judge's answer could not be kept: {e} Its Thread may still show it.")
+    });
     Some(JudgeEnded { task_id, problem })
 }
 

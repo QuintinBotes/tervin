@@ -1276,7 +1276,7 @@ async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired
 }
 
 /// A command `lane` ran, as its Block is kept.
-fn ran(f: &Fixture, lane: &ThreadId, command: &str, output: &str) {
+fn block_of(lane: &ThreadId, command: &str, output: &str) -> block_engine::Block {
     let mut block = block_engine::Block::new(
         tervin_core::PaneId::new(),
         tervin_core::SessionId::new(),
@@ -1287,9 +1287,16 @@ fn ran(f: &Fixture, lane: &ThreadId, command: &str, output: &str) {
     block.thread_id = Some(lane.clone());
     block.status = block_engine::BlockStatus::Succeeded;
     block.output.inline = output.as_bytes().to_vec();
+    // As every Block of an agent's is.
+    block.output.truncated = true;
     block.parsed = block_engine::parse::extract(output, "/");
-    assert!(block.parsed.tests.is_some(), "no summary was read");
-    f.ledger.upsert_block(&block).unwrap();
+    block
+}
+
+fn ran(f: &Fixture, lane: &ThreadId, command: &str, output: &str) {
+    f.ledger
+        .upsert_block(&block_of(lane, command, output))
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1317,7 +1324,9 @@ async fn a_criterion_is_seen_only_where_that_lane_ran_the_test_it_names() {
         seen(0)
     };
     let lanes = f.arena(&task).lanes;
-    let log = |line: &str| format!("{line}\ntest result: ok. 1 passed; 0 failed; 0 ignored\n");
+    let log = |line: &str| {
+        format!("running 1 test\n{line}\ntest result: ok. 1 passed; 0 failed; 0 ignored\n")
+    };
     assert_eq!(seen(0), Seen::NotSeen);
     // It names the test and passes, and ran something else; then a saved log is printed.
     ran(
@@ -1345,6 +1354,19 @@ async fn a_criterion_is_seen_only_where_that_lane_ran_the_test_it_names() {
         Seen::NotSeen,
         "another lane's run was taken for it"
     );
+    // A longer log an adapter cut may have held a later failure, so the older pass is not offered.
+    let cut = format!(
+        "running 90 tests\n{}\u{2026}",
+        "test a::b ... ok\n".repeat(9)
+    );
+    let mut newer = block_of(&lanes[0].thread_id, "cargo test", &cut);
+    f.ledger.upsert_block(&newer).unwrap();
+    assert_eq!(seen(0), Seen::NotSeen);
+    // A newer failure whose summary Tervin reads no count from is still the newest.
+    newer.command = "pytest -v".into();
+    newer.output.inline = b"a.py::adds FAILED\n".to_vec();
+    f.ledger.upsert_block(&newer).unwrap();
+    assert!(matches!(seen(0), Seen::Failed { command, .. } if command == "pytest -v"));
     // The newest run decides, and one failure of that name in it is a failure.
     let both = log("test a::adds ... ok\ntest b::adds ... FAILED");
     ran(&f, &lanes[0].thread_id, "cargo test", &both);

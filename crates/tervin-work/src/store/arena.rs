@@ -477,6 +477,14 @@ impl Store {
             params![thread.as_str(), wire(LaneOutcome::Running)?, worktree],
         )?;
         let at = tervin_core::now();
+        if first {
+            // Whatever column it is in: a project's check is run on this machine only where this
+            // says the agents worked on it.
+            tx.execute(
+                "UPDATE tasks SET isolation = ?2 WHERE id = ?1",
+                params![task.id.as_str(), wire(tier)?],
+            )?;
+        }
         if first
             && (task.status == TaskStatus::InProgress
                 || can_transition(task.status, TaskStatus::InProgress))
@@ -484,14 +492,13 @@ impl Store {
         {
             // As `finish_task_launch` resolves a Role deleted since the claim to none (#255).
             tx.execute(
-                "UPDATE tasks SET status = ?2, updated_at = ?3, isolation = ?4, role_id =
-                    (SELECT id FROM roles WHERE id = ?5 AND project_root IN (?6, ''))
+                "UPDATE tasks SET status = ?2, updated_at = ?3, role_id =
+                    (SELECT id FROM roles WHERE id = ?4 AND project_root IN (?5, ''))
                   WHERE id = ?1",
                 params![
                     task.id.as_str(),
                     TaskStatus::InProgress.as_str(),
                     rfc3339(&at),
-                    wire(tier)?,
                     role.map(RoleId::as_str),
                     task.project_root
                 ],

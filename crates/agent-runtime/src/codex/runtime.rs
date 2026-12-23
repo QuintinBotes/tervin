@@ -903,11 +903,16 @@ impl CodexSession {
                 let removed = crate::isolation::after_client_reaped(Some(container), &self.cwd);
                 return Err(RuntimeError::possibly_sent(match removed.await {
                     Ok(()) => RuntimeError::Protocol(why),
-                    Err(removal) => RuntimeError::ContainerUnconfirmed {
-                        container: Box::new(container.clone()),
-                        cause: why,
-                        removal,
-                    },
+                    Err(removal) => {
+                        // Kept for a later Stop to answer with, as a turn that ran keeps its own.
+                        let reaped = tokio::sync::watch::channel(Some(Err(removal.clone()))).1;
+                        *turn = Some(TurnProcess { stop: None, reaped });
+                        RuntimeError::ContainerUnconfirmed {
+                            container: Box::new(container.clone()),
+                            cause: why,
+                            removal,
+                        }
+                    }
                 }));
             }
         }

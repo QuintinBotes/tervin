@@ -1164,18 +1164,59 @@ async fn the_reaper_ends_a_failed_lane_on_its_own_row_and_leaves_the_tasks_claim
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lane_that_may_have_started_keeps_its_mark_until_its_arena_is_decided() {
     let Some(f) = Fixture::new() else { return };
-    let (task, [_, b]) = arena(&f);
+    let (task, [a, b]) = arena(&f);
     let mut gone = kernel(std::process::id());
     gone.pid = dead_pid();
-    let (path, _) = f.record(&b, None, Some(gone));
+    let (path, _) = f.record(&b, None, Some(gone.clone()));
+    // And one whose row says running, from a Tervin that ended with it.
+    let (ran, _) = f.record(&a, None, Some(gone));
     let reaper = f.reaper();
     for _ in 0..3 {
         reaper.pass();
     }
-    assert!(path.exists(), "the mark went while the lane was claimed");
+    assert!(
+        path.exists() && ran.exists(),
+        "a mark went while its lane was claimed"
+    );
     assert_eq!(outcomes(&f, &task)[1], LaneOutcome::Claimed);
     assert!(Path::new(b.worktree.as_ref().unwrap()).exists());
     verdict(&f, &task, Verdict::Reject).await.unwrap();
     reaper.pass();
-    assert!(!path.exists(), "the mark outlived its arena");
+    assert!(!path.exists() && !ran.exists(), "a mark outlived its arena");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_turn_whose_container_was_not_seen_to_go_still_refuses_a_stop() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let (path, record) = f.record(&task, Some(Outcome::Launched), None);
+    f.docker_down(true);
+    // Its path holds a tab, which a record refuses, so the turn fails after its client started.
+    let client = f.dir.path().join("client\there");
+    std::fs::copy(std::env::current_exe().unwrap(), &client).unwrap();
+    let thread = task.thread_id.clone().unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), task.worktree.clone().unwrap());
+    config.binary = Some(client.display().to_string());
+    config.permission_mode = Some("exec".into());
+    config.container = Some(isolation::ContainerIdentity {
+        name: record.container.clone(),
+        thread,
+        docker: record.pinned(),
+        record: path,
+    });
+    // As a handoff starts: the first prompt comes once the Thread is registered.
+    let launched = agent_runtime::codex::CodexRuntime::new()
+        .launch(config)
+        .await
+        .unwrap();
+    let sent = launched.session.send_input("go".into(), Vec::new()).await;
+    let Err(refused) = sent else {
+        panic!("the turn ran");
+    };
+    assert!(
+        refused.to_string().contains("could not be recorded"),
+        "{refused}"
+    );
+    let stopped = launched.session.shutdown_and_wait().await;
+    assert!(stopped.is_err(), "a Stop said the container is gone");
 }

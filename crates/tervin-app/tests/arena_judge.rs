@@ -330,14 +330,30 @@ async fn a_judge_runs_only_as_the_profile_shown_and_only_where_one_can() {
     let sheet = b.sheet().unwrap();
     b.state.profiles.write().profiles[0]
         .args
-        .push("--resume".into());
+        .extend(["--append-system-prompt".into(), "Prefer lane A.".into()]);
     assert_eq!(code(b.start(&sheet.id).await), "stale_preview");
+    assert!(b.nothing_sent());
 
-    b.state
-        .profiles
-        .write()
-        .profiles
-        .retain(|profile| profile.id != "claude");
+    // An argument the sheet does not show is not passed on.
+    let sheet = b.sheet().unwrap();
+    let mut started = b.start(&sheet.id).await.unwrap();
+    b.ended(&started.thread_id, &mut started.launched).await;
+    started.launched.session.shutdown_and_wait().await.unwrap();
+    let seen = b.at.join("seen.json");
+    let said = std::fs::read_to_string(&seen).unwrap();
+    assert!(!said.contains("Prefer lane A"), "{said}");
+    std::fs::remove_file(seen).unwrap();
+
+    // A model endpoint saved under Claude Code's id is not Claude Code.
+    let endpoint: agent_runtime::profile::SavedEndpoint =
+        serde_json::from_value(serde_json::json!({
+            "id": "claude-code", "name": "Claude Code", "base_url": "http://127.0.0.1:9/v1",
+        }))
+        .unwrap();
+    b.state.agents.write().add_saved_endpoint(&endpoint, None);
+    let refused = judge::sheet(&b.state, &b.task, Some("claude")).unwrap_err();
+    assert!(refused.message.contains("cannot judge"), "{refused:?}");
+
     let refused = b.sheet().unwrap_err();
     assert!(
         refused.message.contains("No profile runs Claude Code"),
@@ -351,6 +367,14 @@ async fn a_lane_that_moved_after_the_sheet_was_read_is_not_sent() {
     let Some(b) = Bench::new().await else { return };
     let sheet = b.sheet().unwrap();
     b.commit(0, "something nobody was shown\n");
+    assert_eq!(code(b.start(&sheet.id).await), "stale_preview");
+    assert!(b.nothing_sent());
+
+    // The same words from another commit: the opinion would name one nobody was shown.
+    let sheet = b.sheet().unwrap();
+    let tree = Path::new(&b.lanes[0].worktree);
+    git(tree, &["commit", "-q", "--allow-empty", "-m", "again"]);
+    assert_eq!(b.sheet().unwrap().prompt, sheet.prompt);
     assert_eq!(code(b.start(&sheet.id).await), "stale_preview");
     assert!(b.nothing_sent());
 
@@ -401,6 +425,10 @@ async fn one_judge_runs_at_a_time_and_a_verdict_stops_it_without_waiting_for_it(
     let (first, second) = (b.sheet().unwrap(), b.sheet().unwrap());
     let started = b.start(&first.id).await.unwrap();
     assert!(judge::running(&b.task));
+    // Its answer is kept as an answer to the sheet, so nothing is added to it.
+    let refused = judge::refuse_more(&started.thread_id);
+    assert_eq!(code(refused), "arena_judge");
+    judge::refuse_more(&ThreadId::new()).unwrap();
     assert_eq!(code(b.start(&second.id).await), "arena_judge");
 
     // Registered as the window's launch registers it.

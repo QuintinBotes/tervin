@@ -396,10 +396,10 @@ impl Reaper {
                 .lanes
                 .into_iter()
                 .find(|lane| lane.thread_id.as_str() == record.thread)?;
-            // Nothing is claimed in an arena a verdict closed.
+            // Nothing is claimed in an arena a verdict closed, whatever its row was left saying.
             Some(match arena.closed_at {
-                Some(_) if lane.outcome == LaneOutcome::Claimed => LaneOutcome::Stopped,
-                _ => lane.outcome,
+                Some(_) => LaneOutcome::Stopped,
+                None => lane.outcome,
             })
         }))
     }

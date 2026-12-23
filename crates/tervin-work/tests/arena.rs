@@ -188,6 +188,26 @@ fn the_first_lane_moves_the_task_once_and_a_late_one_leaves_it_where_a_person_pu
     }
 }
 
+/// What a project's checks read before running an agent's code on this machine.
+#[test]
+fn a_task_moved_to_review_before_its_first_lane_started_still_says_it_ran_in_a_container() {
+    let board = Store::open_in_memory().unwrap();
+    let task = card(&board);
+    let lanes = lanes(2);
+    reserve(&board, &task, &lanes).unwrap();
+    for to in [TaskStatus::InProgress, TaskStatus::InReview] {
+        board
+            .move_task(&task.id, to, &MoveActor::Person, None, now())
+            .unwrap();
+    }
+    let lane = &lanes[0];
+    let ran = board
+        .finish_arena_lane(&lane.thread_id, &lane.worktree, None, Isolation::Container)
+        .unwrap();
+    assert_eq!(ran.status, TaskStatus::InReview);
+    assert_eq!(ran.isolation, Isolation::Container);
+}
+
 #[test]
 fn an_arena_no_lane_started_in_closes_and_leaves_the_task_launchable() {
     let board = Store::open_in_memory().unwrap();

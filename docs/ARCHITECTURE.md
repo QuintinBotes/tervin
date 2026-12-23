@@ -1704,8 +1704,9 @@ the arena such a verdict closes is the last thing that names it.
 
 **What was seen of a criterion's test is computed, not kept.** `tervin-app/src/work/evidence.rs`
 reads the lane's own Blocks each time Review does. It looks for the runner's result line for the one
-test a criterion names, in the output of a command that ran that runner: a command that only names
-the test, a saved log printed again and a passing summary are none of them that. The answers are
+test a criterion names, in a line that ran that runner and nothing else that prints: a command that
+only names the test, a saved log printed again, what a test itself printed and a passing summary are
+none of them that. A newer run whose output was cut hides an older pass, since it may have failed. The answers are
 seen to pass, seen to fail, not seen, and names no test, and nothing says a criterion is met. A
 stored answer would outlive the criterion, which a save writes again, and the Block, which is pruned.
 
@@ -1713,11 +1714,14 @@ stored answer would outlive the criterion, which a save writes again, and the Bl
 starts one from Review while no lane is picked. A diff is text an agent wrote, so a judge that could
 read files could be talked into reading one nobody attached; it gets no tool rather than a read-only
 set. Only Claude Code can be held to that before a call runs, so any other profile is refused, and so
-is a Claude Code whose hook could not fail closed. The host composes the message, the sheet shows all
+is a Claude Code whose hook could not fail closed. The profile's own arguments are left out, and
+nothing more can be sent to its Thread. The host composes the message, the sheet shows all
 of it, and Send starts that ticket or nothing: a lane that moved since makes it stale. Every line of
 a diff carries its lane's letter, so none can pass for Tervin's, and `@` is written as `＠`, so
 Claude Code attaches no file of that name. The answer is one row of `arena_opinions`, written once
 with its author and the commits it was sent, and neither the pick nor a verdict reads that table.
+A running judge is known to its own window only: another Tervin on the same board can start a second,
+its verdict does not stop this one, and a quit loses the answer.
 
 `crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents,
 `handoff_launch.rs` beside it drives the handoff, `container_records.rs` a container lane's record,

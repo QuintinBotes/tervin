@@ -646,17 +646,20 @@ that lane's work. Reject needs no pick.
 Under each lane, each acceptance criterion says what was seen of the test it names: seen to pass or
 seen to fail, in which command and when, or not seen. Tervin reads that from the output of `cargo`,
 `jest` and `pytest` run by that lane's agent. It does not say the criterion is met, and does not
-look again after a later change.
+look again after a later change. A line that also runs something else that prints, `npm test` and a
+script are not read, so their tests are "not seen".
 
 **Ask a judge**, below the lanes, gives you another agent's opinion before you pick. The sheet shows
 the whole message first: the Task's title, its criteria and each lane's committed diff. Nothing is
 sent until you press Send. A judge has no tools, so it can read nothing else and change nothing, and
 only a profile that runs Claude Code can be one, because that is the only agent whose calls Tervin
-can refuse before they run. Claude Code adds its own system prompt, your user-level `CLAUDE.md` and
+can refuse before they run. It runs under that profile's account, settings and model, without its
+extra arguments. Claude Code adds its own system prompt, your user-level `CLAUDE.md` and
 your hooks' output, which the sheet says and does not show. The answer is drawn with who gave it and
 the commits it was sent. It picks nothing.
 
-The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+The project's checks run on the lane you pick, once you pick it, and not at all for lanes in
+containers, whose code is not run on this Mac. Until then no check has run on any
 lane, and no lane's agent is held to one.
 
 If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in

@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { short } from "./usePullRequest";
 
@@ -29,7 +29,7 @@ function sheetLane(lane: api.JudgeSheet["lanes"][number]): string {
     : lane.uncommitted > 0 ? t("judge.lane.uncommitted", { n: lane.uncommitted }) : null;
   return [
     lane.left_out ? t("judge.lane.out", { letter, why: lane.left_out })
-      : t("judge.lane.files", { letter, n: lane.files.length, files: lane.files.join(", ") }),
+      : t("judge.lane.files", { letter, tip: short(lane.tip ?? ""), n: lane.files.length, files: lane.files.join(", ") }),
     ...(beside ? [beside] : []),
   ].join("; ");
 }
@@ -45,16 +45,20 @@ export function useJudge({ task, review, open, here, reread }: {
 }) {
   const key = `${here}\u0000${task ?? ""}`;
   const [held, setHeld] = useState<{ key: string; sheet: api.JudgeSheet | null; problem: string | null; busy: "reading" | "starting" | null } | null>(null);
+  // Dropped as the Task changes: coming back asks again rather than drawing a sheet from before.
+  if (held && held.key !== key) setHeld(null);
   const now = held?.key === key ? held : null;
   // The newest ask or press: an answer to an older one is dropped.
   const turn = useRef(0);
   const read = useRef(reread);
   useEffect(() => { read.current = reread; });
+  useEffect(() => () => { turn.current += 1; }, [key]);
 
   useEffect(() => {
     const listening = api.onArenaJudged(({ task_id, problem }) => {
-      if (task_id !== task) return;
-      if (problem) setHeld({ key, sheet: null, problem, busy: null });
+      if (problem && task_id === task) setHeld({ key, sheet: null, problem, busy: null });
+      else if (problem) useWorkspace.getState().pushNotice(problem);
+      // Whichever Task it was: the listing holds them all, and choosing one does not read it again.
       read.current();
     }).catch(() => () => {});
     return () => void listening.then((stop) => stop());
@@ -81,11 +85,13 @@ export function useJudge({ task, review, open, here, reread }: {
       await api.arenaJudgeRun(sheet.id);
     } catch (error) {
       // The agent started and only its record was not saved: it is running, and its end will be said.
-      problem = (error as { code?: string } | null)?.code === "launch_persistence" ? describeError(error)
+      // One not seen to end may be running too.
+      problem = ["launch_persistence", "process_unconfirmed"].includes((error as { code?: string } | null)?.code ?? "")
+        ? describeError(error)
         : t("judge.notStarted", { reason: describeError(error) });
     }
-    if (mine !== turn.current) return;
-    setHeld({ key, sheet: null, problem, busy: null });
+    if (mine === turn.current) setHeld({ key, sheet: null, problem, busy: null });
+    else if (problem) useWorkspace.getState().pushNotice(problem);
     read.current();
   }
 
@@ -96,7 +102,7 @@ export function useJudge({ task, review, open, here, reread }: {
     said: now?.busy === "reading" ? t("judge.asking") : now?.busy === "starting" ? t("judge.starting")
       : review.judging ? t("judge.running") : null,
     problem: now?.problem ?? null,
-    sheet: open && sheet ? {
+    sheet: open && sheet && !review.judging ? {
       lines: [t("judge.sends", { profile: sheet.profile, model: modelOf(sheet.model) }), t("judge.held"), t("judge.beside"), t("judge.opinion")],
       picker: {
         label: t("judge.profile"), placeholder: sheet.profile, value: sheet.profile_id,

@@ -2624,11 +2624,16 @@ fn newest_test_block(
     store: &block_engine::Store,
     thread: &ThreadId,
 ) -> Option<block_engine::BlockSummary> {
-    test_blocks(store, thread).into_iter().next()
+    thread_blocks(store, thread)
+        .into_iter()
+        .find(|block| block.tests.is_some())
 }
 
-/// All of them, newest first.
-fn test_blocks(store: &block_engine::Store, thread: &ThreadId) -> Vec<block_engine::BlockSummary> {
+/// A Thread's last [`TEST_LOOKBACK`] Blocks, newest first.
+fn thread_blocks(
+    store: &block_engine::Store,
+    thread: &ThreadId,
+) -> Vec<block_engine::BlockSummary> {
     store
         .query_blocks(&block_engine::BlockFilter {
             thread_id: Some(thread.clone()),
@@ -2636,9 +2641,6 @@ fn test_blocks(store: &block_engine::Store, thread: &ThreadId) -> Vec<block_engi
             ..Default::default()
         })
         .unwrap_or_default()
-        .into_iter()
-        .filter(|block| block.tests.is_some())
-        .collect()
 }
 
 /// Fill each row's Role, runtime and tests from the board, this window's Threads and the

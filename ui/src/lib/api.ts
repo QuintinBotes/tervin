@@ -6856,7 +6856,7 @@ export interface JudgeSheet {
   profile: string;
   model: string | null;
   profiles: { id: string; name: string; unmet: string | null }[];
-  lanes: { letter: string; files: string[]; left_out: string | null; uncommitted: number | null }[];
+  lanes: { letter: string; tip: string | null; files: string[]; left_out: string | null; uncommitted: number | null }[];
   prompt: string;
 }
 
