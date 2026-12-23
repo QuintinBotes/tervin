@@ -6796,6 +6796,8 @@ export interface GateReview {
   gate_observed?: boolean;
   /** Where its approval is in the merge queue, once it has one. */
   queued?: MergeState | null;
+  /** The host the work is still on, until its branch is fetched. */
+  on_host?: string | null;
   /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
   arena?: ArenaReview | null;
 }

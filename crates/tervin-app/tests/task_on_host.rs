@@ -435,7 +435,8 @@ macro_rules! host_or_return {
 /// Launch `board`'s Task on `host` from a fresh preview.
 fn launch(host: &Host, board: &Board) -> Result<tervin_work::Task, String> {
     let prepared = host.preview(board)?;
-    remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).map_err(|e| e.message)
+    remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
+        .map_err(|e| e.message)
 }
 
 #[test]
@@ -444,7 +445,7 @@ fn a_task_launched_on_a_host_runs_in_a_worktree_there_and_not_here() {
     let board = board_with(&host, &[]);
     let prepared = host.preview(&board).unwrap();
     let shown = prepared.view.host.clone().expect("a host preview");
-    let task = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap();
+    let task = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).unwrap();
 
     assert_eq!(task.status, tervin_work::status::TaskStatus::InProgress);
     let run = board
@@ -565,7 +566,7 @@ fn the_bytes_sent_to_the_host_equal_the_preview() {
     let board = board_with(&host, &[]);
     let prepared = host.preview(&board).unwrap();
     let shown = prepared.view.host.clone().unwrap();
-    remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap();
+    remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).unwrap();
     assert_eq!(host.recorded(), vec![(shown.command_line, shown.stdin)]);
 }
 
@@ -611,7 +612,7 @@ fn a_host_where_the_check_could_not_run_says_could_not_check_and_never_not_insta
         ),
     )
     .unwrap();
-    let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn())
+    let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
         .unwrap_err()
         .message;
     assert!(refused.contains("could not check"), "{refused}");
@@ -662,7 +663,7 @@ fn a_launch_with_a_flag_that_disables_the_hosts_permission_prompts_is_refused() 
         let prepared = host.preview(&board).unwrap();
         let unmet = prepared.view.launch_unmet.clone().unwrap_or_default();
         assert!(unmet.contains("permission prompts"), "{flags:?}: {unmet}");
-        let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn())
+        let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
             .unwrap_err()
             .message;
         assert_eq!(refused, unmet);
@@ -1911,7 +1912,7 @@ fn what_needs_a_thread_on_this_mac_is_refused_a_host_in_words() {
     let prepared = host.preview(&slice).unwrap();
     let why = prepared.view.launch_unmet.clone().unwrap_or_default();
     assert!(why.contains("Unknot") && why.contains("host"), "{why}");
-    let refused = remote::launch(&slice.board, &slice.ledger, &prepared, &host.conn())
+    let refused = remote::launch(&slice.board, &slice.ledger, &prepared, &host.conn(), || ())
         .unwrap_err()
         .message;
     assert_eq!(refused, why);
@@ -1957,7 +1958,8 @@ fn a_launch_on_a_host_is_refused_when_what_it_was_shown_with_changed() {
     });
     let board = host.board();
     let refused = |prepared: PreparedLaunch| {
-        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
+            .unwrap_err();
         assert_eq!(e.code, "stale_preview", "{}", e.message);
     };
     // A repository's routing rules nobody consents to any more.
@@ -2012,7 +2014,7 @@ fn a_task_another_tervin_holds_is_not_launched_fetched_or_resumed_on_a_host() {
         return;
     };
     let conn = host.conn();
-    let launch = || remote::launch(&board.board, &board.ledger, &prepared, &conn);
+    let launch = || remote::launch(&board.board, &board.ledger, &prepared, &conn, || ());
     assert_eq!(launch().unwrap_err().code, "agent_elsewhere");
     drop(other);
     launch().unwrap();
@@ -2083,7 +2085,8 @@ fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
         // Nothing beside the refusal says that gate is there.
         assert_eq!(prepared.view.permission_note, None);
         assert_eq!(prepared.view.limit_note, None);
-        let e = remote::launch(&board.board, &board.ledger, prepared, &host.conn()).unwrap_err();
+        let e =
+            remote::launch(&board.board, &board.ledger, prepared, &host.conn(), || ()).unwrap_err();
         assert_eq!(e.message, why);
     };
     let role = |permission| tervin_work::Role {
@@ -2138,9 +2141,9 @@ fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
     let shown = host.preview_draft(&board, &draft).unwrap();
     assert_eq!(shown.view.launch_unmet, None);
     board.board.save_role(&role(PermissionLevel::Ask)).unwrap();
-    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn()).is_err());
+    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn(), || ()).is_err());
     board.board.save_role(&reader).unwrap();
-    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn()).is_err());
+    assert!(remote::launch(&board.board, &board.ledger, &shown, &host.conn(), || ()).is_err());
 
     // A limit set after the preview, then one the preview reads.
     let board = host.board();
@@ -2150,7 +2153,7 @@ fn a_launch_that_needs_a_gate_the_host_does_not_have_is_refused_in_words() {
         .board
         .set_token_limit(&board.task, Some(1_000))
         .unwrap();
-    let e = remote::launch(&board.board, &board.ledger, &shown, &host.conn()).unwrap_err();
+    let e = remote::launch(&board.board, &board.ledger, &shown, &host.conn(), || ()).unwrap_err();
     assert_eq!(e.code, "launch_unmet", "{}", e.message);
     assert!(e.message.contains("token limit"), "{}", e.message);
     let prepared = host.preview(&board).unwrap();
@@ -2175,7 +2178,7 @@ fn a_chosen_effort_reaches_the_hosts_cli_in_its_own_words_or_the_launch_is_refus
         };
         let prepared = host.preview_draft(&board, &with_effort(&board)).unwrap();
         assert_eq!(prepared.view.launch_unmet, None);
-        remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap();
+        remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).unwrap();
         let run = board.board.remote_run(&board.task).unwrap().unwrap();
         for word in words {
             host.pane_shows(&run.session, word);
@@ -2189,7 +2192,8 @@ fn a_chosen_effort_reaches_the_hosts_cli_in_its_own_words_or_the_launch_is_refus
         why.contains("effort") && why.contains("not be sent"),
         "{why}"
     );
-    let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+    let e =
+        remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).unwrap_err();
     assert_eq!(e.message, why);
 }
 
@@ -2335,7 +2339,7 @@ fn a_nul_in_the_prompt_never_runs_the_line_after_it_on_the_host() {
     assert!(script.contains("TERVIN_PROMPT_END\0\n"), "{script:?}");
     let why = prepared.view.launch_unmet.take().unwrap_or_default();
     // Asked again at the press, whatever the preview said.
-    let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn());
+    let refused = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ());
     assert!(!ran.exists(), "a line of the Task ran as a command");
     assert!(why.contains("NUL"), "{why}");
     assert_eq!(refused.unwrap_err().message, why);
@@ -2388,7 +2392,8 @@ fn a_connection_lost_after_the_agent_may_have_started_keeps_the_claim_and_names_
     let board = Arc::new(host.board());
     let prepared = host.preview(&board).unwrap();
     let shown = prepared.view.host.clone().unwrap();
-    let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+    let e =
+        remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).unwrap_err();
     assert!(
         e.message.contains("may have started")
             && e.message.contains(&shown.session)
@@ -2471,7 +2476,8 @@ fn a_profiles_permission_mode_reaches_claude_on_a_host_and_is_refused_for_any_ot
             why.contains("permission mode plan") && why.contains("not be sent"),
             "{why}"
         );
-        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
+            .unwrap_err();
         assert_eq!(e.message, why);
     }
 }
@@ -2604,6 +2610,38 @@ fn a_fetch_names_the_files_no_commit_holds_and_ends_the_offer_to_resume() {
     let e = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
     assert!(e.message.contains("fetched once"), "{}", e.message);
     assert_eq!(offer.note, Some(e.message));
+}
+
+#[test]
+fn a_run_of_a_task_that_was_sent_back_is_not_resumed() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let mut task = card_task(&board);
+    task.thread_id = None;
+    board.board.update_task(&task).unwrap();
+    let e = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+    assert!(e.message.contains("sent back"), "{}", e.message);
+    let offer = card_of(&board).resume.expect("an offer with its reason");
+    assert!(!offer.available, "{offer:?}");
+    assert_eq!(offer.note, Some(e.message));
+}
+
+#[test]
+fn a_launch_says_it_holds_the_task_before_anything_reaches_the_host() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let board = host.board();
+    let prepared = host.preview(&board).unwrap();
+    let mut told = false;
+    remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || {
+        told = true;
+        assert!(card_task(&board).thread_id.is_some());
+        assert_eq!(host.recorded(), Vec::<(String, String)>::new());
+    })
+    .unwrap();
+    assert!(told);
 }
 
 #[test]
@@ -2803,8 +2841,9 @@ fn a_launch_names_its_host_and_session_on_the_board_before_the_host_starts_anyth
     let prepared = host.preview(&board).unwrap();
     let session = prepared.view.host.as_ref().unwrap().session.clone();
     let recorded = std::thread::scope(|scope| {
-        let launching = scope
-            .spawn(|| remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).is_ok());
+        let launching = scope.spawn(|| {
+            remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).is_ok()
+        });
         wait_for("the launch to reach tmux", || reached.exists());
         let recorded = board.board.remote_run(&board.task).unwrap();
         std::fs::write(&go, "").unwrap();

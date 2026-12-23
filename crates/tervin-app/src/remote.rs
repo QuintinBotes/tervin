@@ -327,12 +327,12 @@ pub fn card(
         return Ok(None);
     };
     let mut report = heard_of(&task.id, &run);
-    if let (Some(offer), Some(local)) = (
+    if let (Some(offer), Some(why)) = (
         report.as_mut().and_then(|report| report.resume.as_mut()),
-        &task.worktree,
+        resume_refusal(task, &run.alias),
     ) {
         offer.available = false;
-        offer.note = Some(fetched_already(&run.alias, local));
+        offer.note = Some(why);
     }
     let reach = match &report {
         Some(report) => report.sentence.clone(),
@@ -355,6 +355,19 @@ pub fn card(
         heard: report.as_ref().map(|r| r.heard),
         resume: report.and_then(|r| r.resume),
     }))
+}
+
+/// Why a Task's earlier run on `alias` is not resumed, or `None`.
+fn resume_refusal(task: &Task, alias: &str) -> Option<String> {
+    if let Some(local) = &task.worktree {
+        return Some(fetched_already(alias, local));
+    }
+    // Sent back, so an earlier session of it on this machine may go on, beside this one (#844).
+    task.thread_id.is_none().then(|| {
+        format!(
+            "This Task was sent back, so its run on {alias} no longer holds it. Launch the Task again."
+        )
+    })
 }
 
 /// Why a run whose branch is here is not resumed there.
@@ -1178,8 +1191,11 @@ pub fn resume(
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
     let alias = &run.alias;
-    if let Some(local) = board.task(task)?.and_then(|task| task.worktree) {
-        return Err(CommandError::new("fetched", fetched_already(alias, &local)));
+    if let Some(why) = board
+        .task(task)?
+        .and_then(|task| resume_refusal(&task, alias))
+    {
+        return Err(CommandError::new("resume_refused", why));
     }
     check_host_key(&run, ssh)?;
     let report = heard_of(task, &run);
@@ -1529,12 +1545,13 @@ fn reported(stdout: &str) -> Option<&str> {
 
 /// Launch what the preview showed on its host: one `ssh` connection carrying exactly the
 /// preview's bytes, then the Task's claim, its host fields and one Ledger Run marked
-/// [`NOT_GATED`]. Blocking.
+/// [`NOT_GATED`]. `claimed` runs once the board names this launch, before anything is sent. Blocking.
 pub fn launch(
     board: &Board,
     ledger: &block_engine::Store,
     prepared: &PreparedLaunch,
     ssh: &Ssh,
+    claimed: impl FnOnce(),
 ) -> Result<Task> {
     use block_engine::run::{Gate, Outcome, Run};
     let view = &prepared.view;
@@ -1615,6 +1632,7 @@ pub fn launch(
         &prepared.thread_id,
         prepared.role.as_ref(),
     )?;
+    claimed();
     // Where the run will be, before anything can start there: a Tervin that dies while the host
     // answers leaves a claim that names the host and its session.
     let mut recorded = RemoteRun {

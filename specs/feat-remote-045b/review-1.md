@@ -56,3 +56,18 @@ connection now ends after a minute (`ServerAliveInterval`), the third P3.
 
 Open, all P3: two fetches at one moment share `FETCH_HEAD`; Claude Code's `auto` mode is accepted on a host; a crash
 during the send leaves the Task in Ready with its claim.
+
+# Third look, at the merge with #844 and #853 (`801ce420`)
+
+Verdict: NO-GO on one P2, and three more to fix. The wide `never` match, the keepalive's effect on the
+pause setting and the rest of the merge were cleared.
+
+| Finding | What was done | Test |
+|---|---|---|
+| **P2, blocking** An Approve of work still on its host was refused as "refresh Review", which brings nothing | The host asks whether the work is fetched before it compares what Review showed | `an_approve_of_work_still_on_its_host_says_to_fetch_it_and_changes_nothing` |
+| **P2** Review called that Task an incomplete launch | It names the host and Fetch branch | `a_task_whose_work_is_still_on_its_host_says_to_fetch_it` |
+| **P2** The verdict lock was held for the whole send, so a host that hangs held up every Stop | Let go once the board names the launch | `a_launch_says_it_holds_the_task_before_anything_reaches_the_host` |
+| **P2** Resume on a host never asked whether the Task was sent back since | Refused, on the card and at the press | `a_run_of_a_task_that_was_sent_back_is_not_resumed` |
+
+Open, P3: where the ssh config shares one connection (`ControlMaster`), the options Tervin adds do not
+reach a connection that is already open.

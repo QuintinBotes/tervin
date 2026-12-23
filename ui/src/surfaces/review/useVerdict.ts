@@ -303,7 +303,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
     }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
-        ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && incompleteLaunch
+        ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && chosen.on_host
+        ? t("verdict.on_host", { host: chosen.on_host }) : verdict === "approve" && !cut && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && unreadWork
         ? unreadWork : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
         ? t("mergeQueue.approve.waits") : verdict !== "approve" && !note.trim()
@@ -408,7 +409,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
       ...(cut.delivered ? [t("orbit.cut.delivered", { branch: cut.delivered })] : []),
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
-    ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [incompleteLaunch
+    ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [chosen.on_host ? t("verdict.on_host", { host: chosen.on_host }) : incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
       : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
       : chosen.task.worktree

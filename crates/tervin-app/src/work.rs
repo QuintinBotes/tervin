@@ -86,7 +86,8 @@
 //! and nothing else. Each takes extra mounts as data and runs nothing on them; the project is
 //! `project_key` of the root `AppState` holds, never one the webview names.
 //!
-//! [`gate_list`] reads this project's review Tasks and their Pr gates. [`gate_answer`]
+//! [`gate_list`] reads this project's review Tasks and their Pr gates, and [`task_change`] what one
+//! of them would merge, from the checkout that Task records. [`gate_answer`]
 //! and [`task_verdict`] scope that same identity before deciding anything. An approval
 //! squashes into the project's current checkout, validates the stored worktree against
 //! Git's own listing, and cleans up only after the merge and decision have landed.
@@ -2592,6 +2593,8 @@ pub struct GateReview {
     pub gate_observed: bool,
     /// Where its approval is in the merge queue, once it has one.
     pub queued: Option<tervin_work::MergeState>,
+    /// The host the work is still on, until its branch is fetched (spec 045).
+    pub on_host: Option<String>,
     /// The Task's arena while no verdict has closed it, for the pick (spec 031).
     pub arena: Option<arena::ArenaReview>,
 }
@@ -2640,6 +2643,7 @@ pub fn describe_review_gates(
     let roles = board.roles(&project_key(root)).unwrap_or_default();
     let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     for row in rows {
+        row.on_host = crate::remote::unfetched(board, &row.task).unwrap_or_default();
         row.gate_observed = store
             .ran_ungateable(&row.task.id, row.task.thread_id.as_ref())
             .unwrap_or_default();
@@ -3429,6 +3433,7 @@ pub fn list_review_gates(
             tests_command: None,
             gate_observed: false,
             queued: None,
+            on_host: None,
             arena: None,
         })
         .collect())
@@ -3734,17 +3739,9 @@ pub async fn decide_verdict(
     } else {
         note
     };
-    // A pull request of the Task's own branch is about other work than Orbit's candidate.
-    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
-        match approve_commit(&host, &task, head, note.as_deref(), shown).await? {
-            OnGithub::Open => return Ok(task),
-            OnGithub::Merged => true,
-            OnGithub::No => false,
-        }
-    } else {
-        false
-    };
-    if verdict == Verdict::Approve && cut.is_none() && !merged_on_github {
+    // Before what Review showed is compared: it had nothing to show, and a refresh brings nothing.
+    if verdict == Verdict::Approve && cut.is_none() && !matches!(shown, Some(Shown::Merged { .. }))
+    {
         let (board, of) = (host.board.clone(), task.clone());
         if let Some(alias) = blocking(move || crate::remote::unfetched(&board, &of)).await? {
             return Err(CommandError::new(
@@ -3756,6 +3753,16 @@ pub async fn decide_verdict(
             ));
         }
     }
+    // A pull request of the Task's own branch is about other work than Orbit's candidate.
+    let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
+        match approve_commit(&host, &task, head, note.as_deref(), shown).await? {
+            OnGithub::Open => return Ok(task),
+            OnGithub::Merged => true,
+            OnGithub::No => false,
+        }
+    } else {
+        false
+    };
     // Before anything is stopped or removed, and until the answer is given. An Approve recorded on
     // an open pull request has returned above: it touches neither.
     let (board, held) = (host.board.clone(), task.id.clone());
@@ -11073,13 +11080,19 @@ pub async fn launch_on_host(
 ) -> Result<Task> {
     // As for a launch here: a session of this Task that went on in this window holds no claim, so
     // the board alone would start a second agent beside it (#844).
-    let mut _ordered = None;
-    if state.store.ran_for(&prepared.task.id)? {
-        _ordered = Some(state.verdicts.lock().await);
-    }
-    refuse_beside(&state, &prepared.task.id, &[]).await?;
-    let host = state.clone();
-    blocking(move || crate::remote::launch(&host.work, &host.store, &prepared, &ssh)).await
+    let bridge = tokio::runtime::Handle::current();
+    blocking(move || {
+        let ordered = match state.store.ran_for(&prepared.task.id)? {
+            true => Some(state.verdicts.blocking_lock()),
+            false => None,
+        };
+        bridge.block_on(refuse_beside(&state, &prepared.task.id, &[]))?;
+        // Let go once the board names this launch, which refuses such a session from then on: a
+        // host that hangs would otherwise hold up every Stop and verdict in this window.
+        let claimed = move || drop(ordered);
+        crate::remote::launch(&state.work, &state.store, &prepared, &ssh, claimed)
+    })
+    .await
 }
 
 /// Launch what [`prepare_launch`] composed: the one launch path, for the person's submit and for
@@ -11338,7 +11351,7 @@ mod tests {
         // Another branch with the same merge base, then `main` itself moved back.
         run(&["switch", "-q", "-c", "other", &cut.base]);
         let refused = squash().err().unwrap();
-        assert!(refused.message.contains("has moved"), "{}", refused.message);
+        assert_eq!(refused.code, "verdict_destination", "{}", refused.message);
         run(&["switch", "-q", "main"]);
         run(&["reset", "-q", "--hard", &first]);
         let refused = squash().err().unwrap();
@@ -11993,10 +12006,10 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            73,
+            74,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
-             commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
+             commands, the plan gate, two launch commands, two route commands, two isolation commands, four \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \
              Orbit commands, the six partner and stack commands and the five remote \

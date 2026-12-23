@@ -3227,6 +3227,8 @@ export const STRINGS = {
     "Below, first what the Task's branch has committed since it left the merge target, which is what Approve is of, then the uncommitted changes in its checkout, which no merge takes.",
   "verdict.change.none":
     "This Task has no checkout, so there is no change of its own to show. A diff below is of another change set.",
+  "verdict.on_host":
+    "The work is still on {host}. Press Fetch branch on the Task's card, read it here, then approve.",
   "verdict.gate.observed":
     "Gate was observed, not approved. Tervin saw something this Task's agent did and could not stop it.",
   "diagnostics.daemon": "Daemon",

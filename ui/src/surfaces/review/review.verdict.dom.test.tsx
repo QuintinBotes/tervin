@@ -291,6 +291,18 @@ it.each([
   expect(bar.textContent).not.toContain("Approve records the verdict without performing a merge");
 });
 
+it("a_task_whose_work_is_still_on_its_host_says_to_fetch_it", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([
+    { ...reviewTask(task("task_a", { thread_id: "thread_h", branch: "task/h", worktree: null })), on_host: "build-box" },
+  ]);
+  const view = render(<ReviewSurface />); await choose(view);
+  expect((view.getByRole("button", {name:"Approve and merge"}) as HTMLButtonElement).disabled).toBe(true);
+  const bar = view.getByRole("region", {name:"Task verdict"});
+  expect(bar.textContent).toContain("still on build-box");
+  expect(bar.textContent).toContain("Fetch branch");
+  expect(bar.textContent).not.toContain("Reconcile the incomplete launch");
+});
+
 it("two_answers_in_one_render_send_only_one_host_mutation", async () => {
   const held = deferred<api.Task>();
   vi.mocked(api.gateAnswer).mockReturnValue(held.promise);
