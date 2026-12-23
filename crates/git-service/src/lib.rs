@@ -5378,6 +5378,37 @@ mod tests {
     }
 
     #[test]
+    fn a_work_id_names_every_change_no_commit_holds_and_stays_while_nothing_changes() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["merge", "--abort"]);
+        repo.commit_file("notes.txt", "notes\n", "notes");
+        repo.write(".gitignore", "ignored\n");
+        let id = || svc().work_id(repo.path()).unwrap();
+        let mut seen = vec![id()];
+        let mut moved = |what: &str| {
+            let now = id();
+            assert!(!seen.contains(&now), "{what} was not noticed");
+            assert_eq!(id(), now, "{what}: the id moved by itself");
+            seen.push(now);
+        };
+        repo.write("notes.txt", "once\n");
+        moved("an edit");
+        repo.write("notes.txt", "twice\n");
+        moved("a second edit of the same file");
+        repo.git(&["add", "notes.txt"]);
+        moved("a file staged");
+        repo.write("new file", "one");
+        moved("an untracked file");
+        repo.write("new file", "two");
+        moved("an untracked file of the same length");
+        repo.write("ignored", "build output");
+        assert_eq!(Some(&id()), seen.last(), "an ignored file counted");
+    }
+
+    #[test]
     fn abort_after_anything_moved_discards_nothing() {
         if !have_git() {
             return;
