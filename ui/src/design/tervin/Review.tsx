@@ -96,6 +96,20 @@ function unplacedDeletions(checked: DeletionCheck | null, hunks: Hunk[]) {
   return rest.length === 0 ? null : <DeletionList commit={checked.commit} deleted={rest} />;
 }
 
+/** What a reviewer said of a line of this hunk (#829). It is judged in From reviewers, not here. */
+function HunkFindings({ findings }: { findings: ReturnType<NonNullable<Detail["file"]>["findings"]> }) {
+  if (findings.length === 0) return null;
+  return (
+    <div data-testid="hunk-findings" className="flex flex-col gap-0.5 px-3.5 py-1 font-sans text-xs text-terminal-muted [overflow-wrap:anywhere] whitespace-normal">
+      {findings.map((f) => (
+        <span key={f.key}>
+          {`Per ${f.reviewer}, ${f.where}${f.severity ? `, ${f.severity}` : ""}: ${f.text} ${f.state}.`}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function deletionSentence(commit: string, d: Deletion): string {
   if (d.verdict === "supported") return t("review.deletion.unused", { commit, name: d.name });
   if (d.verdict !== "refuted") return t("review.deletion.unknown", { commit, name: d.name });
@@ -162,6 +176,7 @@ export function ChangeSetDetail({
   report: Review["report"];
 }) {
   const file = detail.file;
+  const deletions = file && deletionNotes(file.deletions, file.hunks);
   return (
     <>
       <div className="flex flex-wrap items-start gap-3">
@@ -270,7 +285,12 @@ export function ChangeSetDetail({
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} onLine={file.onLine} hunkNotes={deletionNotes(file.deletions, file.hunks)} hunkActions={file.hunk ? (hunk) => {
+            <DiffView hunks={file.hunks} onLine={file.onLine} hunkNotes={(hunk) => (
+              <>
+                {deletions?.(hunk)}
+                <HunkFindings findings={file.findings(hunk)} />
+              </>
+            )} hunkActions={file.hunk ? (hunk) => {
               const actions = file.hunk!(hunk);
               const header = hunkHeader(hunk);
               return (

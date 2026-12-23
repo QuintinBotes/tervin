@@ -1240,6 +1240,10 @@ pub struct Trace {
     pub warden: Option<crate::warden::PipelineTrace>,
     /// The seal covers the name in the intent. The file is Orbit's own report.
     pub reported: Option<Vec<orbit::TimelineLine>>,
+    /// What a sidecar's own Run kept on a Task (#829), from the board and so outside the seal.
+    /// Absent for any other actor's Run, and where the board was not asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Vec<tervin_work::KeptFinding>>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -1286,6 +1290,26 @@ pub fn list_runs(
 
 pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> Result<Trace> {
     read_run_trace_in(store, id, &tervin_core::paths::data_dir().join("orbit"))
+}
+
+/// [`read_run_trace`], with the findings a sidecar's Run left on the board.
+pub fn read_run_trace_on(
+    store: &block_engine::Store,
+    board: &Board,
+    id: &tervin_core::RunId,
+) -> Result<Trace> {
+    let mut trace = read_run_trace(store, id)?;
+    let run = &trace.run.run;
+    if let block_engine::run::Actor::Sidecar { name } = &run.actor {
+        let found = board.findings_of_run(&crate::sidecar::actor(name), run.unmarked_id());
+        trace.findings = Some(found.map_err(|e| {
+            CommandError::new(
+                "run_findings",
+                format!("The findings this Run left on the board could not be read: {e}"),
+            )
+        })?);
+    }
+    Ok(trace)
 }
 
 fn reported_timeline(run: &block_engine::run::Run, dir: &Path) -> Option<Vec<orbit::TimelineLine>> {
@@ -1344,6 +1368,7 @@ pub fn read_run_trace_in(
     let warden = block.as_ref().and_then(crate::warden::pipeline_trace);
     Ok(Trace {
         reported: reported_timeline(&run.run, orbit_dir),
+        findings: None,
         run,
         block,
         events,
@@ -1438,6 +1463,15 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     if trace.reported.is_some() {
         text.push_str("The timeline lines are Orbit's report, outside the seal. This read includes at most the first 8 MiB.\n");
     }
+    if trace
+        .findings
+        .as_ref()
+        .is_some_and(|found| !found.is_empty())
+    {
+        text.push_str(
+            "The findings are the sidecar's claims, kept on a Task's board outside the seal.\n",
+        );
+    }
     text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\
         The ledger is tamper-evident, not signed; someone who can write the database can reseal it.\n\
         This copy contains the local trace records and does not export the ledger as a whole.\n\n```json\n");
@@ -1484,16 +1518,17 @@ pub async fn run_list(
 /// Read one Run, its named Block and a bounded page of its Thread's events.
 #[tauri::command]
 pub async fn run_trace(state: State<'_, Arc<AppState>>, id: String) -> Result<Trace> {
-    let store = state.store.clone();
-    blocking(move || read_run_trace(&store, &tervin_core::RunId::from_external(id))).await
+    let (store, board) = (state.store.clone(), state.work.clone());
+    blocking(move || read_run_trace_on(&store, &board, &tervin_core::RunId::from_external(id)))
+        .await
 }
 
 /// Copy one trace locally; no external disclosure or filesystem route is added.
 #[tauri::command]
 pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> Result<String> {
-    let store = state.store.clone();
+    let (store, board) = (state.store.clone(), state.work.clone());
     blocking(move || {
-        let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
+        let trace = read_run_trace_on(&store, &board, &tervin_core::RunId::from_external(id))?;
         render_run_trace_markdown(&trace)
     })
     .await
@@ -1502,9 +1537,9 @@ pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> 
 /// Copy one trace as an in-toto statement, locally, beside `run_trace_markdown`.
 #[tauri::command]
 pub async fn run_trace_statement(state: State<'_, Arc<AppState>>, id: String) -> Result<String> {
-    let store = state.store.clone();
+    let (store, board) = (state.store.clone(), state.work.clone());
     blocking(move || {
-        let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
+        let trace = read_run_trace_on(&store, &board, &tervin_core::RunId::from_external(id))?;
         render_run_trace_statement(&trace)
     })
     .await

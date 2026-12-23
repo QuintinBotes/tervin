@@ -2123,6 +2123,8 @@ export interface Trace {
   events: TervinEvent[];
   /** Orbit's own timeline is outside the seal and absent on older traces. */
   reported?: OrbitTimelineLine[] | null;
+  /** What a sidecar's own Run kept on a Task's board, dropped ones too; outside the seal (#829). */
+  findings?: KeptFinding[];
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;

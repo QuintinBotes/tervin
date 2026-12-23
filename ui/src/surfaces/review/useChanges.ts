@@ -528,6 +528,7 @@ export function useChanges() {
         // Blame reads the last commit, which has nothing of a file this change adds.
         onBlame: open.kind === "untracked" || open.kind === "added" ? null
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
+        findings: findings.onHunk(open),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
         onAccept: openPending && !openCannot ? () => void apply([{ file: openPending }], true, false) : null,
         onReject: openPending && !openCannot ? () => { setReport(null); setConfirming(openPending.path); } : null,

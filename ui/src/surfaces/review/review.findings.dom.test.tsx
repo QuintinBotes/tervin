@@ -306,6 +306,32 @@ describe("outside reviewers", () => {
     expect(view.getAllByText(/Tervin could not place it on this Task's changes when the sidecar named it/)).toHaveLength(1);
   });
 
+  it("a_finding_is_drawn_on_its_own_hunk_as_a_candidate_and_leaves_it_when_the_hunk_changes_or_it_is_dropped", async () => {
+    const sidecar = { reviewer: "sidecar “lint”", run_id: "run_1", diff_mark: "" };
+    const elsewhere = { ...held("x").finding, path: "src/other.rs" };
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_s", { ...sidecar, finding: { ...held("x").finding, severity: "blocking", text: "Two where one was meant." } }),
+      held("fnd_o", { ...sidecar, patch: null }), held("fnd_e", { ...sidecar, finding: elsewhere })] });
+    const view = await mounted();
+    const note = await view.findByTestId("hunk-findings");
+    expect(view.getByTestId("diff").contains(note)).toBe(true);
+    // One of the three: the others are on no hunk of this file. It is judged in the panel only.
+    expect(note.textContent).toBe("Per sidecar “lint”, src/lib.rs:1 (new), blocking: Two where one was meant. "
+      + "Candidate: the reviewer's claim, not verified.");
+    expect(within(note).queryByRole("button")).toBeNull();
+    expect(view.getAllByTestId("reviewer-finding")).toHaveLength(3);
+
+    diff = fileDiff("let a = 3;");
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.queryByTestId("hunk-findings")).toBeNull());
+    diff = fileDiff();
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await view.findByTestId("hunk-findings");
+    vi.mocked(api.findingJudge).mockResolvedValue(held("fnd_s", { ...sidecar, state: "dropped" }));
+    fireEvent.click(within(view.getAllByTestId("reviewer-finding")[0]!).getByRole("button", { name: "Drop" }));
+    await waitFor(() => expect(view.queryByTestId("hunk-findings")).toBeNull());
+  });
+
   it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {
     vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
       held("fnd_a", { finding: { ...held("x").finding, failing_case: "cargo test -p a" } }),

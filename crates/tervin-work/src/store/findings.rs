@@ -155,6 +155,18 @@ impl Store {
         of(&self.conn.lock(), task)
     }
 
+    /// What `reviewer` said in its run `run`, on every Task, dropped ones too. Both, because a
+    /// reviewer may choose its own run's id and Tervin gives it its name.
+    pub fn findings_of_run(&self, reviewer: &str, run: &str) -> Result<Vec<KeptFinding>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT * FROM findings WHERE reviewer = ?1 AND run_id = ?2 ORDER BY rowid")?;
+        let rows = stmt.query_map([reviewer, run], |row| Ok(row_of(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
     /// Verify or drop one of a Task's findings, and answer it as it then stands: a dropped one
     /// stays dropped, and one already verified keeps who did it and when. `None` where the Task
     /// has no such finding.

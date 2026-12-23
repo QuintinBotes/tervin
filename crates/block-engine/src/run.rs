@@ -685,6 +685,13 @@ impl Run {
         RunId::from_external(format!("{id}{MARK}{}", mark(id, &self.presence())))
     }
 
+    /// This row's id as it was before [`Self::marked_id`], which is what a record made while the
+    /// run went on holds.
+    pub fn unmarked_id(&self) -> &str {
+        let id = self.id.as_str();
+        id.rsplit_once(MARK).map_or(id, |(id, _)| id)
+    }
+
     /// Whether this row's id could be read as one with a mark.
     pub(crate) fn has_mark(&self) -> bool {
         self.id.as_str().contains(MARK)
