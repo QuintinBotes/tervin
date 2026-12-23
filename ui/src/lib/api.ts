@@ -1918,6 +1918,11 @@ export interface IntegrationTest {
 export interface IntegrationRow {
   kind: string;
   display: string;
+  /** One of the seven outside trackers, which are drawn under Board sync. */
+  tracker: boolean;
+  /** The host the person named, `""` while there is none; `null` where the host is fixed. */
+  host: string | null;
+  host_example: string | null;
   hosts: string[];
   sends: string[];
   variable: string;
@@ -2272,11 +2277,15 @@ export const notificationSettingsSave = (prefs: NotificationPrefs) =>
   invoke<NotificationSettings>("notification_settings_save", { prefs });
 
 /** Opening Settings must be able to show the last answer without sending a request. */
-export const integrationList = () => invoke<IntegrationRow[]>("integration_list");
+export const integrationList = (kind: string | null = null) =>
+  invoke<IntegrationRow[]>("integration_list", { kind });
 
-/** The host resolves the variable so its value never has to pass through the window. */
-export const integrationSave = (kind: string, variable: string) =>
-  invoke<IntegrationRow>("integration_save", { kind, variable });
+/**
+ * The host resolves the variable so its value never has to pass through the window. `host` is
+ * for a service reached at a host the person names, and `null` for the rest.
+ */
+export const integrationSave = (kind: string, variable: string, host: string | null) =>
+  invoke<IntegrationRow>("integration_save", { kind, variable, host });
 
 /** Only an explicit test press authorises a request to the connector's host. */
 export const integrationTest = (kind: string) => invoke<IntegrationRow>("integration_test", { kind });
@@ -6508,6 +6517,35 @@ export interface SpecQuestion {
   source: DecisionSource;
   /** The answer a person gave here, where one was. A spec-kit one is open until Save writes it. */
   decision: DecisionView | null;
+  /** What a Grill's agent wrote beside the question, on a row a Grill raised (spec 018). */
+  asked?: GrillAsk | null;
+}
+
+/** A Grill's question as its agent asked it. An agent's words: drawn as text, never acted on. */
+export interface GrillAsk {
+  /** Null where the Task was deleted since. */
+  task_key: string | null;
+  question: {
+    changes: string[];
+    evidence: string[];
+    options: { label: string; description: string; consequences: string }[];
+    recommendation: string;
+    recommendation_reason: string;
+  } | null;
+}
+
+/** What a Task's newest Grill left beside the questions it raised, read again from its Thread. */
+export interface GrillView {
+  task_id: string;
+  task_key: string;
+  /** What it answered for itself, each with its reason. */
+  assumed: { id: string; question: string; option: string; reason: string }[];
+  /** What of its answer is not a question, as written. `key` is empty for the whole message. */
+  raw: { key: string; text: string; note: string | null }[];
+  /** Why there is neither, where nothing could be read. */
+  problem: string | null;
+  /** How many open questions this read filed that an earlier one had not. */
+  filed: number;
 }
 
 /** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
@@ -6713,6 +6751,13 @@ export const questionResolve = (answer: {
   chosenOption?: string | null;
   answer: string;
 }) => invoke<QuestionResolved>("question_resolve", { answer });
+
+/** What the Grills of a Spec's Tasks assumed, and what of their answers is not a question. */
+export const specGrills = (specId: string) => invoke<GrillView[]>("spec_grills", { specId });
+
+/** File one assumed item as an open question. The host reads it from the Grill's own message. */
+export const grillOverturn = (taskId: string, questionId: string) =>
+  invoke<void>("grill_overturn", { taskId, questionId });
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
@@ -7859,6 +7904,8 @@ export interface TaskCard {
   remote?: RemoteCard | null;
   /** How many of its Spec's questions are open (spec 032); 0 with no Spec. */
   open_questions?: number;
+  /** Whether an open one was raised by this Task's own Grill (spec 018). */
+  grill_open?: boolean;
   /** Its Spec's file name, for "N open questions on <slug>". */
   spec_slug?: string | null;
   /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */

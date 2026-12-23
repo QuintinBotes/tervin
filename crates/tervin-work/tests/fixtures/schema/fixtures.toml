@@ -155,3 +155,9 @@ version = 24
 file = "v24.sqlite3"
 commit = "feat-arena-judge"
 reason = "v23.sqlite3 opened by feat-arena-judge's own Store (the first tree stamping 24: the arena_opinions table), then one opinion on the first Task's arena through Store::add_arena_opinion; checkpointed, WAL as v23."
+
+[[fixture]]
+version = 25
+file = "v25.sqlite3"
+commit = "feat-grill-questions"
+reason = "v24.sqlite3 opened by feat-grill-questions' own Store (the first tree stamping 25: the three spec_questions columns), then one question a Grill of the first Task raised filed through Store::ask_questions; checkpointed, WAL as v24."

@@ -14,6 +14,7 @@ pub const CONNECTOR: Connector = Connector {
     id: "slack",
     display: "Slack",
     hosts: &[HOST],
+    host_example: None,
     sends: &[
         "the event",
         "the Thread's title",

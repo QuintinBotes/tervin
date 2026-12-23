@@ -66,7 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
-  ├── tervin-connect      connectors to outside services: GitHub, Slack, their tests and observations
+  ├── tervin-connect      connectors to outside services: GitHub, Slack, seven trackers, their tests and observations
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -86,12 +86,14 @@ build.
 ## Connectors reach outside only from a press, and say what they observed
 
 `crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
-GitHub through a token and Slack through an incoming webhook. It depends on `tervin-core` alone.
+GitHub through a token, Slack through an incoming webhook, and seven trackers. It depends on `tervin-core` alone.
 `lib.rs` holds the one list, `registry()`, and the rule every row is drawn by: a connector is
 `Partial` with its note until a test answered, and `Supported` only while an answer that
 succeeded is held. `github.rs` is one `GET /repos/{owner}/{repo}`; `slack.rs` is one post of
-`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `http.rs` is the one
-client both send through, which follows no redirect and uses no proxy, so a request goes to the
+`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `trackers.rs` is the one
+table of Jira, Linear, Asana, Monday, ClickUp, Trello and GitLab, each a single read of who its
+credential belongs to, with no issue listed and nothing written; `http.rs` is the one
+client they all send through, which follows no redirect and uses no proxy, so a request goes to the
 host its row named. A secret is a variable's name: its value is read through the login shell
 (`binaries::login_env_var`) for one request and dropped, and no type holding one derives
 `Debug`, `Clone` or `Serialize`.
@@ -99,7 +101,9 @@ host its row named. A secret is a variable's name: its value is read through the
 What it observed is stored in the board's `integrations` and `notifications` tables
 (`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
 is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
-host and the path and never the token.
+host and the path and never the token. A Jira site and a GitLab host are the person's to name,
+HTTPS only, checked when saved and at every use. The host is kept in the `variable` cell as
+`NAME@host`, so the pair changes as one and an answer is never drawn for another host.
 
 ## The event vocabulary is the product
 
@@ -474,6 +478,17 @@ or the reviewer's name,
 Tervin calls no MCP server: the agent is told to, and where that tool was not seen to answer without
 an error nothing is kept, because what the agent wrote is then its own and not the tool's.
 
+`tervin-app/src/grill.rs` (spec 018 US1) reads a finished Grill Thread's last message. Its words are an
+agent's, so all they can do is add a question a person answers or be drawn: a question is open unless it
+is not material and carries a safe default with its reason, which is Assumed. A row's id is made of the
+Task and the question's words, so a message read twice, or asked again, files nothing and reopens nothing.
+Which Threads were Grills is read from the sealed launch Runs, and a turn that failed or was stopped is
+never read. An open one refuses each launch, each partner run that implements and each new Orbit run on a Task
+under its Spec, and the claim asks again in its own transaction; what resumes work already started is not
+asked. A Grill that ended while Tervin was quitting is read at the next start (`grill::recover`). What was
+assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
+`grill_overturn` files an assumed item by its id, never by text the window sent.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read
@@ -765,7 +780,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -992,7 +1007,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 24 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 25 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |

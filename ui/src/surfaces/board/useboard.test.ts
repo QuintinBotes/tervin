@@ -927,6 +927,20 @@ describe("a card whose Spec has open questions (spec 032)", () => {
     expect(two.kebabReason).toBe("Resolve open questions in this spec first");
   });
 
+  it("a_grilled_card_is_clarifying_in_progress_for_its_own_grills_question_only", async () => {
+    const view = await board([
+      { ...asking("a", "in_progress", 1), grill_open: true },
+      { ...asking("b", "in_progress", 1), grill_open: false },
+    ]);
+    const cards = view.result.current.columns.flatMap((column) => column.cards);
+    const grilled = cards.find((c) => c.id === "a")!;
+    expect(grilled.statusWord).toBe("Clarifying");
+    expect(grilled.kebab.find((row) => row.label === "Start agent run")!.disabled).toBe(true);
+    expect(grilled.kebabReason).toBe("Resolve open questions in this spec first");
+    // One an agent is working on keeps its own word, whatever a Grill beside it asked.
+    expect(cards.find((c) => c.id === "b")!.statusWord).toBeNull();
+  });
+
   it("draws_none_of_it_with_nothing_open_and_keeps_a_review_cards_own_reason", async () => {
     const view = await board([asking("a", "backlog", 0), asking("b", "in_review", 2)]);
     const cards = view.result.current.columns.flatMap((column) => column.cards);

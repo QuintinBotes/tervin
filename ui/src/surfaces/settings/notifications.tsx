@@ -103,7 +103,7 @@ export function NotificationMatrix({ onOpenIntegrations }: { onOpenIntegrations:
   const { notifications, save, error, slack, setSlack } = useNotificationSettings();
   const [unread, setUnread] = useState<string | null>(null);
   useEffect(() => {
-    void api.integrationList().then(
+    void api.integrationList("slack").then(
       (rows) => setSlack(rows.find((row) => row.kind === "slack") ?? null),
       (e) => setUnread(describeError(e)),
     );

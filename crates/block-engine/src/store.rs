@@ -2101,6 +2101,70 @@ impl Store {
             .filter(|text| !text.trim().is_empty()))
     }
 
+    /// The answer of the newest turn a Thread's agent finished, or `None` while there is none.
+    ///
+    /// The words an ending carries itself, or what the agent last said in that turn: not its
+    /// reasoning, not a subagent's, and never part of a later turn that was stopped or failed.
+    /// Muse ends a turn by going idle, and writes one message as many: what it said since its last
+    /// tool is joined. `stopped` is the summary of the `thread.completed` one runtime also writes
+    /// for a turn a person interrupted, which is not an answer. At most `max` characters.
+    pub fn finished_reply(
+        &self,
+        thread: &ThreadId,
+        stopped: &str,
+        max: usize,
+    ) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        let said = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+        let ending = conn
+            .query_row(
+                "SELECT rowid, substr(json_extract(payload, '$.result'), 1, ?3) FROM events
+                  WHERE thread_id = ?1 AND json_valid(payload) AND (
+                    (kind = 'thread.completed' AND summary <> ?2) OR
+                    (kind = 'thread.state' AND json_extract(payload, '$.state') = 'idle'))
+                  ORDER BY rowid DESC LIMIT 1",
+                params![thread.as_str(), stopped, max as i64],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?;
+        let Some((ending, result)) = ending else {
+            return Ok(None);
+        };
+        if let Some(result) = said(result) {
+            return Ok(Some(result));
+        }
+        let mut stmt = conn.prepare(
+            "WITH turn AS (SELECT rowid AS at, kind, payload, runtime_id FROM events
+               WHERE thread_id = ?1 AND rowid < ?2 AND rowid > COALESCE((
+                 SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND rowid < ?2 AND (
+                   kind IN ('user.prompted', 'thread.completed', 'thread.failed') OR
+                   (kind = 'thread.state' AND json_valid(payload)
+                     AND json_extract(payload, '$.state') = 'interrupted'))), 0))
+             SELECT runtime_id = 'muse', substr(json_extract(payload, '$.text'), 1, ?3) FROM turn
+              WHERE kind = 'agent.message' AND json_valid(payload)
+                AND COALESCE(json_extract(payload, '$.is_reasoning'), 0) = 0
+                AND json_extract(payload, '$.parent_tool_use_id') IS NULL
+                AND (runtime_id <> 'muse' OR at > COALESCE((SELECT MAX(at) FROM turn
+                  WHERE kind LIKE 'tool.%' OR kind LIKE 'command.%'
+                    OR (kind = 'agent.message' AND json_valid(payload)
+                      AND json_extract(payload, '$.is_reasoning') = 1)), 0))
+              ORDER BY at DESC",
+        )?;
+        let mut rows = stmt.query(params![thread.as_str(), ending, max as i64])?;
+        let (mut parts, mut held) = (Vec::new(), 0);
+        while let Some(row) = rows.next()? {
+            let part = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            held += part.len();
+            parts.push(part);
+            // Past the bound the caller reads none of it, so the rest need not be fetched.
+            if !row.get::<_, bool>(0)? || held > max {
+                break;
+            }
+        }
+        parts.reverse();
+        Ok(said(Some(parts.concat())))
+    }
+
     /// A Thread's newest event of any of `kinds`; `None` where it has none, or cannot be read.
     pub fn newest_thread_event(
         &self,
@@ -2911,6 +2975,43 @@ impl Store {
         let mut stmt = conn
             .prepare("SELECT 1 FROM threads WHERE json_extract(json, '$.launch.task_id') = ?1")?;
         Ok(stmt.exists(params![task.as_str()])?)
+    }
+
+    /// Every Task that was grilled.
+    pub fn grilled_tasks(&self) -> Result<Vec<tervin_core::TaskId>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT task_id FROM runs
+              WHERE task_id IS NOT NULL AND thread_id IS NOT NULL AND actor_kind <> 'agent'
+                AND CASE WHEN json_valid(intent) THEN
+                  json_extract(intent, '$.purpose') = 'grill' END",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(tervin_core::TaskId::from_external)
+            .collect())
+    }
+
+    /// The Threads started to grill a Task, oldest first, by the sealed rows of their launches.
+    /// Never an agent's own row, whose intent is whatever command the agent ran.
+    pub fn grills_of(&self, task: &tervin_core::TaskId) -> Result<Vec<ThreadId>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT thread_id FROM runs
+              WHERE task_id = ?1 AND thread_id IS NOT NULL AND actor_kind <> 'agent'
+                AND outcome = 'ok' AND CASE WHEN json_valid(intent) THEN
+                  json_extract(intent, '$.kind') = 'task_launch'
+                  AND json_extract(intent, '$.purpose') = 'grill' END
+              ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![task.as_str()], |row| row.get::<_, String>(0))?;
+        Ok(rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(ThreadId::from_external)
+            .collect())
     }
 
     /// The most recent runs, newest first.

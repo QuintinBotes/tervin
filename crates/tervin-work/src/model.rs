@@ -210,6 +210,12 @@ pub struct SpecQuestion {
     pub resolution: Option<String>,
     pub created_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+    /// Who asked it: the Spec's file, or a Grill (`orbit`).
+    pub source: DecisionSource,
+    /// A Grill's question as its agent wrote it, as JSON: options, recommendation, `changes`.
+    pub detail: Option<String>,
+    /// The Task that was grilled.
+    pub task_id: Option<TaskId>,
 }
 
 /// A card on the board.
@@ -1200,12 +1206,14 @@ mod tests {
 
 /// A connector's saved row (spec 015): the variable its secret is read from, and the last
 /// test's observation. Nothing here can hold a secret: `variable` is refused unless it is a
-/// variable's name, and the words are the connector's own sentence about an answer.
+/// variable's name and `host` unless it is a host with an optional port, and the words are the connector's own sentence about an answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Integration {
     /// The connector's id in `tervin_connect::registry()`.
     pub kind: String,
     pub variable: String,
+    /// The host the person named, for a tracker each account reaches at its own.
+    pub host: Option<String>,
     pub last_test: Option<IntegrationTest>,
 }
 

@@ -1704,3 +1704,9 @@ profile with real shells and stand-in agents. Each line below is a screenshot so
 ### What was seen wrong and left
 
 In `docs/superpowers/TODO.md`, under "What the real window showed".
+
+## Spec 018: Assumed, and a Grill's questions (#849)
+
+The pack draws neither, so both are composed from this spec's components, as 018 T034 rules: the label, the `Badge`, the
+outline `Button` and the muted note that Specs already uses, with the rest of the answer in a closed `details`. Seen in
+jsdom only. No picture of it was taken in the real window, in either theme.

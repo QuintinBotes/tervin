@@ -36,6 +36,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (22, "v22.sqlite3"),
     (23, "v23.sqlite3"),
     (24, "v24.sqlite3"),
+    (25, "v25.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -402,6 +403,22 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
         assert_eq!(
             queue.first().and_then(|row| row.base.as_deref()),
             (version >= 23).then_some("fixture-base"),
+            "{name}"
+        );
+        // Step 25 says who asked a question; every older one was read from a file.
+        let questions = store.questions(&spec_id).unwrap();
+        let raised: Vec<_> = questions
+            .iter()
+            .filter(|q| q.source == DecisionSource::Orbit)
+            .map(|q| (q.text.as_str(), q.detail.as_deref(), q.task_id.clone()))
+            .collect();
+        assert_eq!(
+            raised,
+            if version >= 25 {
+                vec![("Which cache?", Some("{}"), Some(first.clone()))]
+            } else {
+                vec![]
+            },
             "{name}"
         );
         // Step 21 adds the findings table empty; v21 holds one candidate on the first Task.

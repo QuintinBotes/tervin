@@ -8579,6 +8579,10 @@ pub(crate) async fn register_launched_thread(
                     let kept = store
                         .append_event(&event, body.as_deref())
                         .inspect_err(|_| tell_unstored(&app, &event));
+                    // An ending that was not kept would have the one before it read again.
+                    if kept.is_ok() {
+                        read_a_grill(&host, &app, &planner, &event.payload);
+                    }
                     if matches!(
                         event.payload,
                         tervin_core::EventPayload::ThreadCompleted { .. }
@@ -9567,6 +9571,37 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
         diagnostics: t.session.diagnostics(),
         placement: t.placement.clone(),
     })
+}
+
+/// A turn ended: where the Thread is a Grill, its answer's questions are filed and the card is told
+/// to draw itself again. A failure is said in the log and made good when the Spec is opened
+/// or Tervin starts.
+fn read_a_grill(
+    state: &AppState,
+    app: &tauri::AppHandle,
+    thread: &ThreadId,
+    payload: &tervin_core::EventPayload,
+) {
+    use tervin_core::{EventPayload, ThreadState};
+    let ended = matches!(
+        payload,
+        EventPayload::ThreadCompleted { .. }
+            | EventPayload::ThreadState {
+                state: ThreadState::Idle
+            }
+    );
+    let held = |t: &ThreadRuntime| Some(t.task_hold.as_ref()?.task.clone());
+    let Some(task) = ended
+        .then(|| state.threads.read().get(thread).and_then(held))
+        .flatten()
+    else {
+        return;
+    };
+    match crate::grill::finished(&state.work, &state.store, &task, thread) {
+        // One with no new question too: what it assumed is drawn beside the Spec.
+        Ok(_) => tell_the_card(state, app, thread),
+        Err(e) => tracing::warn!("could not read a Grill's questions: {}", e.message),
+    }
 }
 
 /// Say that what a Task's card proposes from may have changed, once it is written: the card is read

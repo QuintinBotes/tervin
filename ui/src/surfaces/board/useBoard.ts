@@ -305,12 +305,14 @@ const STATUS_WORD: Record<TaskStatus, string | null> = {
 /**
  * Whether a card waits on its Spec's open questions (spec 032): only where its status says a
  * position on the board, so a running or reviewed card keeps the word its own state gives it.
+ * A grilled card is In progress with nothing running, and what its own Grill asked is its state.
  */
 function clarifying(entry: api.TaskCard): boolean {
   const { status } = entry.task;
   return (
     (entry.open_questions ?? 0) > 0 &&
-    (status === "backlog" || status === "ready" || status === "ready_for_agent")
+    (status === "backlog" || status === "ready" || status === "ready_for_agent" ||
+      (status === "in_progress" && entry.grill_open === true))
   );
 }
 

@@ -24,6 +24,9 @@ function github(over: Partial<api.IntegrationRow> = {}): api.IntegrationRow {
   return {
     kind: "github",
     display: "GitHub",
+    tracker: false,
+    host: null,
+    host_example: null,
     hosts: ["api.github.com"],
     sends: [
       "Authorization: the token's value",
@@ -46,6 +49,9 @@ function slack(over: Partial<api.IntegrationRow> = {}): api.IntegrationRow {
   return {
     kind: "slack",
     display: "Slack",
+    tracker: false,
+    host: null,
+    host_example: null,
     hosts: ["hooks.slack.com"],
     sends: ["the event", "the Thread's title", "the Task's key", "what the request waits on", "the time"],
     variable: "SLACK_WEBHOOK_URL",
@@ -57,6 +63,26 @@ function slack(over: Partial<api.IntegrationRow> = {}): api.IntegrationRow {
     proxy: null,
     ...over,
   };
+}
+
+/** The seven as the host lists them before anybody saved a variable. */
+function trackers(over: Record<string, Partial<api.IntegrationRow>> = {}): api.IntegrationRow[] {
+  return ["Jira", "Linear", "Asana", "Monday", "ClickUp", "Trello", "GitLab"].map((display) => {
+    const kind = display.toLowerCase();
+    const named = kind === "jira" || kind === "gitlab";
+    return github({
+      kind,
+      display,
+      tracker: true,
+      host: named ? "" : null,
+      host_example: named ? "gitlab.com" : null,
+      hosts: named ? [] : [`api.${kind}.com`],
+      sends: ["Authorization: the token"],
+      variable: `${display.toUpperCase()}_TOKEN`,
+      variable_words: "No variable saved",
+      ...over[kind],
+    });
+  });
 }
 
 function mcp(files: Array<[string, string[]]>): api.ProjectInstructions {
@@ -101,7 +127,7 @@ describe("the Integrations rows", () => {
     const row = screen.getByTestId("integration-row-github");
     fireEvent.change(within(row).getByTestId("integration-variable"), { target: { value: "MY_TOKEN" } });
     fireEvent.click(within(row).getByTestId("integration-save"));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("github", "MY_TOKEN"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("github", "MY_TOKEN", null));
     await waitFor(() => expect(row.textContent).toContain("MY_TOKEN is set, not tested"));
     expect(within(row).getByTestId("integration-pill").textContent).toBe("Not tested");
     expect(within(row).getByTestId("integration-test").textContent).toContain("api.github.com");
@@ -204,11 +230,63 @@ describe("the Integrations rows", () => {
   });
 
   it("board_sync_names_all_seven_and_says_none_is_connected", async () => {
-    await open([github(), slack()]);
+    const { test } = await open([github(), slack(), ...trackers()]);
     const row = screen.getByTestId("integration-row-board-sync");
-    expect(row.textContent).toContain("Jira, Linear, Asana, Monday, ClickUp, Trello, GitLab");
-    expect(row.textContent).toContain("None connected");
-    expect(within(row).queryByRole("switch")).toBeNull();
+    expect(row.textContent).toContain("Jira, Linear, Asana, Monday, ClickUp, Trello, GitLab. None connected.");
+    for (const { kind } of trackers()) {
+      const tracker = screen.getByTestId(`integration-row-${kind}`);
+      expect(tracker.textContent).toContain("No variable saved");
+      expect(within(tracker).getByTestId("integration-pill").textContent).toBe("Not tested");
+      expect(within(tracker).queryByTestId("integration-test")).toBeNull();
+    }
+    expect(test).not.toHaveBeenCalled();
+  });
+
+  it("board_sync_names_all_seven_and_says_which_answered_and_when", async () => {
+    const at = "2026-12-23T09:41:00Z";
+    const ready = { variable_set: true, variable_words: "LINEAR_TOKEN is set" };
+    const { test } = await open([github(), slack(), ...trackers({ linear: ready })]);
+    const words = "Linear answered as Ada with LINEAR_TOKEN. Sends to api.linear.com.";
+    test.mockResolvedValue(
+      trackers({ linear: { ...ready, connected: true, last_test: { at, words, ok: true } } })[1]!,
+    );
+    const linear = screen.getByTestId("integration-row-linear");
+    expect(within(linear).getByTestId("integration-test").textContent).toContain("api.linear.com");
+    expect(within(linear).getByTestId("integration-sends").textContent).toContain("Authorization: the token");
+    fireEvent.click(within(linear).getByTestId("integration-test"));
+    const time = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const board = screen.getByTestId("integration-row-board-sync");
+    await waitFor(() => expect(board.textContent).toContain(`Linear answered ${time}`));
+    expect(board.textContent).toContain("Not connected: Jira, Asana, Monday, ClickUp, Trello, GitLab");
+    expect(linear.textContent).toContain(`${words} · ${time}`);
+    expect(test).toHaveBeenCalledTimes(1);
+    expect(test).toHaveBeenCalledWith("linear");
+  });
+
+  it("a_refused_tracker_is_never_counted_as_connected", async () => {
+    const last_test = { at: "2026-12-23T09:41:00Z", words: "api.asana.com answered 401: Not Authorized", ok: false };
+    await open([github(), slack(), ...trackers({ asana: { variable_set: true, last_test } })]);
+    expect(screen.getByTestId("integration-row-board-sync").textContent).toContain("None connected");
+    expect(within(screen.getByTestId("integration-row-asana")).getByTestId("integration-pill").textContent).toBe("Failed");
+  });
+
+  it("a_host_the_person_names_is_saved_before_it_can_be_tested", async () => {
+    const set = { variable_set: true, variable_words: "GITLAB_TOKEN is set" };
+    const { save } = await open([github(), slack(), ...trackers({ gitlab: set })]);
+    const row = screen.getByTestId("integration-row-gitlab");
+    expect(within(row).queryByTestId("integration-test")).toBeNull();
+    const field = within(row).getByLabelText("GitLab host");
+    fireEvent.change(field, { target: { value: "https://gitlab.example.com/" } });
+    expect(row.textContent).toContain("Save GitLab's host to test it");
+    save.mockResolvedValue(
+      trackers({ gitlab: { ...set, host: "gitlab.example.com", hosts: ["gitlab.example.com"] } })[6]!,
+    );
+    fireEvent.click(within(row).getByTestId("integration-save"));
+    await waitFor(() =>
+      expect(within(row).getByTestId("integration-test").textContent).toContain("gitlab.example.com"),
+    );
+    expect(save).toHaveBeenCalledWith("gitlab", "GITLAB_TOKEN", "https://gitlab.example.com/");
+    fireEvent.change(field, { target: { value: "gitlab.com" } });
     expect(within(row).queryByTestId("integration-test")).toBeNull();
   });
 

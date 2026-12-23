@@ -48,7 +48,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Twenty-four since #850's `arena_opinions` (twenty-three was #857's two `base` columns, twenty-two was spec 031's handoff arena,
+/// Twenty-five since #849's three `spec_questions` columns (twenty-four was #850's
+/// `arena_opinions`, twenty-three #857's two `base` columns, twenty-two spec 031's handoff arena,
 /// twenty-one spec 043's `findings`, twenty was spec 013's `merge_queue`, nineteen spec
 /// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
 /// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
@@ -70,7 +71,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 24;
+const SCHEMA_VERSION: i64 = 25;
 
 /// What one numbered step does.
 ///
@@ -411,7 +412,9 @@ fn memory_notes_step(conn: &Connection) -> Result<()> {
 /// at a merge moves one line.
 ///
 /// Neither has a column that can hold a secret. `variable` is a name, checked as one before
-/// it is written ([`Store::save_integration_variable`]); the words are the connector's own
+/// it is written ([`Store::save_integration`]), with `@host` after it for a tracker whose host
+/// the person names (#842). One cell, so the pair is saved, compared and replaced as one and a
+/// test's answer is never kept against half of it; no name holds an `@`. The words are the connector's own
 /// sentence about an answer, which never quotes a token or a webhook URL.
 fn connect_step(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -510,6 +513,24 @@ fn decisions_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+/// Issue #849: a question an agent's Grill raised is a row beside a Spec file's own. Every row
+/// written before it was read from a file, which is what the default says.
+fn grill_questions_step(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "spec_questions",
+        "source",
+        "TEXT NOT NULL DEFAULT 'tervin-spec'",
+    )?;
+    add_column_if_missing(conn, "spec_questions", "detail", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "spec_questions",
+        "task_id",
+        "TEXT REFERENCES tasks(id) ON DELETE SET NULL",
+    )
 }
 
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
@@ -1594,6 +1615,7 @@ impl Store {
         merge_queue::step(&tx)?;
         findings::step(&tx)?;
         merge_queue::base_step(&tx)?;
+        grill_questions_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -1991,8 +2013,8 @@ impl Store {
         let tx = writing(&mut conn)?;
         tx.execute(
             "INSERT INTO spec_questions
-                (id, spec_id, text, resolution, created_at, resolved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                (id, spec_id, text, resolution, created_at, resolved_at, source, detail, task_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 spec_id = excluded.spec_id,
                 text = excluded.text,
@@ -2006,10 +2028,44 @@ impl Store {
                 question.resolution,
                 rfc3339(&question.created_at),
                 question.resolved_at.as_ref().map(rfc3339),
+                question.source.as_str(),
+                question.detail,
+                question.task_id.as_ref().map(TaskId::as_str),
             ],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// File the questions a Grill raised, and how many of them were new. One already filed is
+    /// left as it is, so reading a Grill twice neither doubles a question nor reopens one.
+    pub fn ask_questions(&self, questions: &[SpecQuestion]) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let mut filed = 0;
+        for question in questions {
+            filed += tx.execute(
+                "INSERT INTO spec_questions (id, spec_id, text, created_at, source, detail, task_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO NOTHING",
+                params![
+                    question.id,
+                    question.spec_id.as_str(),
+                    question.text,
+                    rfc3339(&question.created_at),
+                    question.source.as_str(),
+                    question.detail,
+                    question.task_id.as_ref().map(TaskId::as_str),
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(filed)
+    }
+
+    /// The Task each of a Spec's unanswered Grill questions was raised on, one entry a question.
+    /// Read from the board alone, so a Spec file that cannot be read hides none.
+    pub fn open_grill_questions(&self, spec: &SpecId) -> Result<Vec<Option<TaskId>>> {
+        open_grill_questions(&self.conn.lock(), spec)
     }
 
     /// A Spec's questions in the order they were written.
@@ -2060,6 +2116,16 @@ impl Store {
     /// question of that Spec, checked here where it is written. A plain `INSERT`: the unique
     /// key on the question is what refuses a second answer, so two windows racing record one.
     pub fn record_decision(&self, decision: &Decision) -> Result<()> {
+        self.record_decision_proving(decision, None)
+    }
+
+    /// [`Self::record_decision`], and in the same write the criterion the answer asks its Task to
+    /// prove, which is how an answer that changes the proof is never recorded without it.
+    pub fn record_decision_proving(
+        &self,
+        decision: &Decision,
+        criterion: Option<&Criterion>,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         if decision.source == DecisionSource::TervinSpec {
@@ -2136,6 +2202,9 @@ impl Store {
             if changed == 0 {
                 return Err(WorkError::SpecNotFound(spec.clone()));
             }
+        }
+        if let Some(criterion) = criterion {
+            insert_criterion(&tx, &criterion.task_id, criterion)?;
         }
         tx.commit()?;
         Ok(())
@@ -4281,6 +4350,17 @@ impl Store {
     /// token carries lower-case letters, while the names of secrets are written in capitals
     /// by convention.
     pub fn save_integration_variable(&self, kind: &str, variable: &str) -> Result<Integration> {
+        self.save_integration(kind, variable, None)
+    }
+
+    /// [`Self::save_integration_variable`] with the host the secret is sent to, for a service
+    /// the person reaches at a host of their own. Another host drops the old observation too.
+    pub fn save_integration(
+        &self,
+        kind: &str,
+        variable: &str,
+        host: Option<&str>,
+    ) -> Result<Integration> {
         let mut chars = variable.chars();
         let named = chars
             .next()
@@ -4292,6 +4372,12 @@ impl Store {
                 "That is not a variable's name. Name the variable that holds the secret in capitals, such as GITHUB_TOKEN, and never the secret itself.".into(),
             ));
         }
+        // The connector checks a host in full; this keeps an address or a credential out of
+        // the file whatever the caller did.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
+        if host.is_some_and(|h| h.is_empty() || h.len() > 260 || !h.chars().all(plain)) {
+            return Err(WorkError::Invalid("That is not a host.".into()));
+        }
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         refuse_a_later_stamp(&tx)?;
@@ -4302,7 +4388,7 @@ impl Store {
                 last_test_at = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_at END,
                 last_test_words = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_words END,
                 last_test_ok = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_ok END",
-            params![kind, variable],
+            params![kind, asked(variable, host)],
         )?;
         let row = tx.query_row(
             "SELECT * FROM integrations WHERE kind = ?1",
@@ -4313,8 +4399,8 @@ impl Store {
         Ok(row)
     }
 
-    /// Record what a test of `kind` observed, against the variable it read. Refused when
-    /// another variable was saved while the test was out: its answer is not that one's.
+    /// Record what a test of `kind` observed, against the variable it read and the host it
+    /// asked. Refused when another of either was saved while the test was out: its answer is not that one's.
     pub fn record_integration_test(
         &self,
         kind: &str,
@@ -4322,6 +4408,7 @@ impl Store {
         words: &str,
         ok: bool,
         variable: &str,
+        host: Option<&str>,
     ) -> Result<Integration> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
@@ -4329,11 +4416,12 @@ impl Store {
         let changed = tx.execute(
             "UPDATE integrations SET last_test_at = ?2, last_test_words = ?3, last_test_ok = ?4
               WHERE kind = ?1 AND variable = ?5",
-            params![kind, at.to_rfc3339(), words, ok, variable],
+            params![kind, at.to_rfc3339(), words, ok, asked(variable, host)],
         )?;
         if changed == 0 {
             return Err(WorkError::Invalid(format!(
-                "{kind}'s variable is no longer {variable}, so this test's answer is not recorded."
+                "{kind} is no longer saved as {}, so this test's answer is not recorded.",
+                asked(variable, host)
             )));
         }
         let row = tx.query_row(
@@ -5602,6 +5690,24 @@ fn put_checkout(tx: &Connection, id: &TaskId, held: &Holder) -> Result<()> {
     Ok(())
 }
 
+fn open_grill_questions(conn: &Connection, spec: &SpecId) -> Result<Vec<Option<TaskId>>> {
+    let mut stmt = conn.prepare(
+        "SELECT q.task_id FROM spec_questions q JOIN specs s ON s.id = q.spec_id
+          WHERE q.spec_id = ?1 AND q.source = ?2 AND NOT EXISTS (
+            SELECT 1 FROM decisions d WHERE d.project_root = s.project_root
+               AND d.source = q.source AND d.question_ref = q.id)",
+    )?;
+    let rows = stmt.query_map(
+        params![spec.as_str(), DecisionSource::Orbit.as_str()],
+        |row| row.get::<_, Option<String>>(0),
+    )?;
+    Ok(rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(|id| id.map(TaskId::from_external))
+        .collect())
+}
+
 /// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview
 /// showed, and may be launched. Read inside the transaction that claims the launch, for one
 /// agent and for an arena alike. `from` is the one Thread a handoff may take the Task from.
@@ -5720,9 +5826,17 @@ fn check_launch(
         {
             return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
         }
+        // Filed by a Grill of another Task while this launch made its checkout.
+        if !open_grill_questions(tx, id)?.is_empty() {
+            return Err(WorkError::Invalid(QUESTIONS_OPEN.into()));
+        }
     }
     Ok(())
 }
+
+/// Why nothing starts under a Spec a Grill has asked about. The card's menu says it too, in
+/// `useBoard.ts`.
+pub const QUESTIONS_OPEN: &str = "Resolve open questions in this spec first.";
 
 /// The lowest number in `range` no Task and no arena lane holds, read inside the transaction
 /// that records it.
@@ -6442,6 +6556,11 @@ fn rfc3339(ts: &Timestamp) -> String {
 /// transition's costs a Task history that says a move happened just now. Neither is
 /// reachable by anything this build writes, so the cost of refusing is nothing and the
 /// cost of guessing is a record that reads as true.
+/// The `variable` cell: a variable's name, and `@host` after it where the person named one.
+fn asked(variable: &str, host: Option<&str>) -> String {
+    host.map_or(variable.to_string(), |host| format!("{variable}@{host}"))
+}
+
 fn integration_from_row(row: &Row<'_>) -> Result<Integration> {
     let kind: String = row.get("kind")?;
     let at: Option<String> = row.get("last_test_at")?;
@@ -6455,8 +6574,14 @@ fn integration_from_row(row: &Row<'_>) -> Result<Integration> {
         }),
         None => None,
     };
+    let cell: String = row.get("variable")?;
+    let (variable, host) = match cell.split_once('@') {
+        Some((variable, host)) => (variable.to_string(), Some(host.to_string())),
+        None => (cell, None),
+    };
     Ok(Integration {
-        variable: row.get("variable")?,
+        variable,
+        host,
         kind,
         last_test,
     })
@@ -6580,7 +6705,18 @@ fn decision_from_row(row: &Row<'_>) -> Result<Decision> {
 
 fn question_from_row(row: &Row<'_>) -> Result<SpecQuestion> {
     let id: String = row.get("id")?;
+    let word: String = row.get("source")?;
     Ok(SpecQuestion {
+        source: DecisionSource::from_word(&word).ok_or_else(|| WorkError::Unreadable {
+            table: "spec_questions",
+            column: "source",
+            id: id.clone(),
+            value: word,
+        })?,
+        detail: row.get("detail")?,
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(TaskId::from_external),
         spec_id: SpecId::from_external(row.get::<_, String>("spec_id")?),
         text: row.get("text")?,
         resolution: row.get("resolution")?,
@@ -10579,6 +10715,9 @@ mod tests {
                 resolution: None,
                 created_at: now,
                 resolved_at: None,
+                source: DecisionSource::TervinSpec,
+                detail: None,
+                task_id: None,
             })
             .expect("a question");
         let mut task = a_task("T-20", TaskStatus::Backlog);
@@ -11655,6 +11794,9 @@ mod tests {
                 resolution: None,
                 created_at: now,
                 resolved_at: None,
+                source: DecisionSource::TervinSpec,
+                detail: None,
+                task_id: None,
             })
             .expect("a question");
 
@@ -12677,6 +12819,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("a question");
         let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
@@ -12727,6 +12872,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("a question");
         let role = a_role("Reviewer");
@@ -13145,6 +13293,7 @@ mod tests {
                 "Reached o/r with MY_GITHUB_TOKEN.",
                 true,
                 "MY_GITHUB_TOKEN",
+                None,
             )
             .expect("a test");
         assert_eq!(tested.variable, "MY_GITHUB_TOKEN");
@@ -13164,12 +13313,54 @@ mod tests {
         store
             .save_integration_variable("slack", "HOOK_B")
             .expect("B");
-        let late =
-            store.record_integration_test("slack", tervin_core::now(), "answered", true, "HOOK_A");
+        let late = store.record_integration_test(
+            "slack",
+            tervin_core::now(),
+            "answered",
+            true,
+            "HOOK_A",
+            None,
+        );
         assert!(late.is_err(), "A's answer was stored against B");
         let row = store.integrations().expect("the rows").remove(0);
         assert_eq!(row.variable, "HOOK_B");
         assert_eq!(row.last_test, None);
+    }
+
+    #[test]
+    fn an_answer_is_kept_only_for_the_host_it_came_from_whichever_process_saved_it() {
+        // #842's review: two processes share the file, so the comparison is the write's own.
+        let (dir, store) = store();
+        let other = Store::open(&dir.path().join("work.sqlite3")).expect("a second process");
+        let tested = |store: &Store, host| {
+            let at = tervin_core::now();
+            store.record_integration_test("gitlab", at, "answered", true, "GITLAB_TOKEN", host)
+        };
+        let (old, new) = (Some("gitlab.com"), Some("gitlab.example.com:8443"));
+        store
+            .save_integration("gitlab", "GITLAB_TOKEN", old)
+            .expect("saved");
+        let row = tested(&store, old).expect("recorded");
+        assert_eq!(row.host.as_deref(), old);
+        assert_eq!(row.variable, "GITLAB_TOKEN");
+        let moved = other
+            .save_integration("gitlab", "GITLAB_TOKEN", new)
+            .expect("moved");
+        assert_eq!(moved.host.as_deref(), new);
+        assert_eq!(moved.last_test, None, "the old host's answer was kept");
+        assert!(tested(&store, old).is_err(), "a late answer was recorded");
+        assert_eq!(store.integrations().expect("the rows"), vec![moved]);
+
+        // A refused save keeps the whole pair that was there.
+        for host in ["", "a@b", "https://gitlab.com", "gitlab.com/x", "a b"] {
+            let refused = store.save_integration("gitlab", "NEW_TOKEN", Some(host));
+            assert!(refused.is_err(), "{host:?} was stored as a host");
+        }
+        let kept = store.integrations().expect("the rows").remove(0);
+        assert_eq!(
+            (kept.variable.as_str(), kept.host.as_deref()),
+            ("GITLAB_TOKEN", new)
+        );
     }
 
     #[test]
@@ -13249,6 +13440,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("asked");
         (spec, question.id)
@@ -13274,6 +13468,85 @@ mod tests {
             store.decisions_for_spec(&spec).expect("read"),
             vec![decision]
         );
+    }
+
+    #[test]
+    fn a_grills_question_is_filed_once_and_its_proof_is_written_with_the_answer_or_not_at_all() {
+        let (_dir, store) = store();
+        let (spec, _) = an_approved_spec_with_a_question(&store);
+        let mut task = a_task("T-9", TaskStatus::InProgress);
+        task.spec_id = Some(spec.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let raised = SpecQuestion {
+            id: "grill:one".to_string(),
+            spec_id: spec.clone(),
+            text: "Which proof?".to_string(),
+            resolution: None,
+            created_at: tervin_core::now(),
+            resolved_at: None,
+            source: DecisionSource::Orbit,
+            detail: Some("{}".to_string()),
+            task_id: Some(task.id.clone()),
+        };
+        assert_eq!(
+            store
+                .ask_questions(&[raised.clone(), raised.clone()])
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.question("grill:one").unwrap(), Some(raised.clone()));
+        // An agent's question takes no approval off.
+        assert_eq!(
+            store.spec(&spec).unwrap().unwrap().status,
+            SpecStatus::Approved
+        );
+        assert_eq!(
+            store.open_grill_questions(&spec).unwrap(),
+            [Some(task.id.clone())]
+        );
+        // Asked again where the claim is made: filing takes no approval off to refuse it by.
+        let hash = store.spec(&spec).unwrap().unwrap().spec_hash;
+        let claim = || {
+            let thread = ThreadId::from_external("thr_late");
+            let criteria = store.criteria(&task.id).unwrap();
+            store.claim_task_launch(&task, &criteria, hash.as_deref(), &thread, None)
+        };
+        assert!(claim().unwrap_err().to_string().contains(QUESTIONS_OPEN));
+
+        let mut answer = a_decision("grill:one", Some(&spec));
+        answer.source = DecisionSource::Orbit;
+        answer.task_id = Some(task.id.clone());
+        let proof = Criterion {
+            id: crate::mint_id("crit"),
+            task_id: task.id.clone(),
+            text: "A test on a real file".to_string(),
+            test_name: None,
+            met_at: None,
+            spec_criterion: None,
+        };
+        store
+            .record_decision_proving(&answer, Some(&proof))
+            .unwrap();
+        assert_eq!(
+            store.criteria(&task.id).unwrap(),
+            std::slice::from_ref(&proof)
+        );
+        assert!(store.open_grill_questions(&spec).unwrap().is_empty());
+        // Filed again after its answer, it is neither doubled nor open again.
+        assert_eq!(store.ask_questions(&[raised]).unwrap(), 0);
+        assert!(store.open_grill_questions(&spec).unwrap().is_empty());
+
+        // A second answer is refused, and its criterion with it.
+        let mut again = answer.clone();
+        again.id = crate::mint_id("dec");
+        let second = Criterion {
+            id: crate::mint_id("crit"),
+            ..proof
+        };
+        assert!(store
+            .record_decision_proving(&again, Some(&second))
+            .is_err());
+        assert_eq!(store.criteria(&task.id).unwrap().len(), 1);
     }
 
     #[test]

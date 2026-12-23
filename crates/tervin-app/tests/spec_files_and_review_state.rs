@@ -503,6 +503,9 @@ fn a_spec_stored_with_two_rows_for_one_question_opens_and_rewording_hides_no_ans
                     resolution: answer.map(str::to_string),
                     created_at: made,
                     resolved_at: answer.map(|_| made),
+                    source: tervin_work::DecisionSource::TervinSpec,
+                    detail: None,
+                    task_id: None,
                 })
                 .expect("the row");
         }

@@ -39,6 +39,7 @@ pub mod deletions;
 pub mod disclosure;
 pub mod drive;
 pub mod gates;
+pub mod grill;
 pub mod handoff_snapshots;
 pub mod host_plugins;
 pub mod hotkey;
@@ -1110,6 +1111,9 @@ pub fn run() -> anyhow::Result<()> {
         state.notice(notice);
     }
 
+    // Before any launch can be asked for: a question filed late is one a launch did not see.
+    grill::recover(&state.work, &state.store);
+
     // Spec 044 D9: a drive session ends when its Thread does or when it sits idle, whether
     // or not the window is looking.
     {
@@ -1570,6 +1574,8 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_approve,
             work::question_resolve,
             work::spec_validate,
+            grill::spec_grills,
+            grill::grill_overturn,
             // the work model: a Task is a card on one project's board
             work::task_list,
             work::launch_preview,
