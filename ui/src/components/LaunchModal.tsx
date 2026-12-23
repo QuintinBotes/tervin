@@ -257,7 +257,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   }
   const active = taskId !== null && openedAt.scope === scope;
   const asked = useMemo((): api.ArenaDraft => ({
-    taskId: draft.taskId, roleId: draft.roleId, baseBranch: draft.baseBranch,
+    taskId: draft.taskId, roleId: draft.roleId, baseBranch: draft.baseBranch, isolation: draft.isolation,
     lanes: [{ profileId: draft.profileId, model: draft.model, effort: draft.effort }, ...others],
     ...(draft.purpose === "handoff" ? { handoff: true } : {}),
   }), [draft, others]);
@@ -407,7 +407,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             ))}
           </ToggleGroup>
           {purpose === "handoff" && <p className="text-xs text-muted-foreground">{t("launch.handoff.lanes")}</p>}
-          {arena && <p className="text-xs text-muted-foreground">Each lane is a separate agent using its own quota, in its own worktree, sent the same prompt. You pick one in Review; the others are kept until your verdict.</p>}
+          {arena && <p className="text-xs text-muted-foreground">Each lane is a separate agent using its own quota, in its own checkout, sent the same prompt. You pick one in Review; the others are kept until your verdict.</p>}
         </Choice>}
         <div ref={termsView} className="flex flex-col gap-4">
         {arena && asked.lanes.map((lane, at) => {
@@ -422,7 +422,8 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             {current && <>
               <AgentFacts preview={one} draft={lane} current={current} />
               <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{one.tools.line}</p>
-              {[one.permission_note, one.limit_note, `Branch: ${one.branch}`, ...one.mounts].filter(Boolean).map((line) => (
+              {[one.permission_note, one.limit_note, `Branch: ${one.branch}`, ...one.mounts,
+                ...(one.isolation_detail ? detailRows(one.isolation_detail).map(([term, said]) => `${term}: ${said}`) : [])].filter(Boolean).map((line) => (
                 <p key={line} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{line}</p>
               ))}
             </>}
@@ -497,6 +498,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             placeholder="/home/you/project" onChange={(repo) => change({ host: { alias: draft.host!.alias, repo } })} />}
           {draft.host && <p className="text-xs text-muted-foreground">Nothing is sent to {draft.host.alias} until you press Launch agent.</p>}
         </Choice>}
+        </>}
         <Choice caption="Isolation">
           <ToggleGroup aria-label="Isolation" value={[draft.isolation ?? preview.isolation]} spacing={0}
             className="rounded-lg border bg-muted p-0.5"
@@ -521,12 +523,13 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
             <p className="text-xs text-muted-foreground" key={line}>{line}</p>
           ))}
           {preview.isolation_note && <p className="text-xs text-muted-foreground">{preview.isolation_note}</p>}
-          {current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
+          {!arena && current && preview.isolation !== "worktree" && preview.mounts.length > 0 && (
             <p data-testid="launch-mounts" className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
               Mounts: {preview.mounts.join("; ")}
             </p>
           )}
         </Choice>
+        {!arena && <>
         <Choice caption="Code graph">
           <label className="flex items-center gap-2 text-xs">
             <Switch checked={Boolean(draft.proofmesh) && preview.proofmesh.available} disabled={!preview.proofmesh.available}
@@ -563,7 +566,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
               <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
             </>}
             {preview.writes.length > 0 && <><dt>Writes in the worktree</dt><dd>{preview.writes.join("\n")}</dd></>}
-            {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
+            {!arena && preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}
             <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>

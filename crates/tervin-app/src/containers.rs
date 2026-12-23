@@ -18,6 +18,7 @@ use agent_runtime::isolation::{
 };
 use parking_lot::Mutex;
 use tervin_core::{TaskId, ThreadId, Timestamp};
+use tervin_work::LaneOutcome;
 
 use crate::commands::CommandError;
 
@@ -42,6 +43,9 @@ pub fn notes() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// What a lane's row says once the container of its failed launch is gone.
+const LANE_FAILED: &str = "Its agent did not start, and its container is confirmed removed.";
+
 fn refused(said: String) -> CommandError {
     CommandError::new("container_unconfirmed", said)
 }
@@ -51,6 +55,21 @@ fn refused(said: String) -> CommandError {
 /// the moment a release runs, so a record another build wrote since is seen. A cleaned
 /// record is a mark and refuses nothing.
 pub fn quarantine(dir: &Path, task: &TaskId, claimed: bool) -> Result<(), CommandError> {
+    held(dir, task, None, claimed)
+}
+
+/// [`quarantine`] for one lane of an arena, whose container's record names its Thread. A lane is
+/// claimed for as long as it is asked about.
+pub fn lane_quarantine(dir: &Path, task: &TaskId, lane: &ThreadId) -> Result<(), CommandError> {
+    held(dir, task, Some(lane), true)
+}
+
+fn held(
+    dir: &Path,
+    task: &TaskId,
+    lane: Option<&ThreadId>,
+    claimed: bool,
+) -> Result<(), CommandError> {
     let entries = match isolation::read_records(dir) {
         Ok(entries) => entries,
         Err(why) if claimed => {
@@ -65,7 +84,9 @@ pub fn quarantine(dir: &Path, task: &TaskId, claimed: bool) -> Result<(), Comman
     for entry in entries {
         match entry {
             RecordEntry::Record { path, record }
-                if record.task == task.as_str() && record.cleaned_at.is_none() =>
+                if record.task == task.as_str()
+                    && lane.is_none_or(|lane| record.thread == lane.as_str())
+                    && record.cleaned_at.is_none() =>
             {
                 let why = NOTES
                     .lock()
@@ -273,9 +294,17 @@ impl Reaper {
                 NOTES.lock().remove(path);
             }
             Some(Outcome::Failed) => {
+                // First, while the record still holds the lane: with neither, a person could pick
+                // work whose checkout is about to go.
+                let lane = self.lane(record)?;
+                if lane.is_some() {
+                    self.board
+                        .fail_arena_lane(&ThreadId::from_external(&record.thread), LANE_FAILED)
+                        .map_err(|e| format!("This lane's end could not be recorded: {e}"))?;
+                }
                 isolation::remove_record(path)?;
                 NOTES.lock().remove(path);
-                if let Some(kept) = self.retire(record) {
+                if let Some(kept) = self.retire(record, lane.is_some()) {
                     note(path, kept);
                 }
             }
@@ -307,7 +336,9 @@ impl Reaper {
     /// The failed-launch retirement, as `attempt_launch`'s ordinary failure branch does
     /// it: the worktree without force, the branch unless Git refuses, the claim and port.
     /// What Git kept is said.
-    fn retire(&self, record: &ContainerRecord) -> Option<String> {
+    ///
+    /// A lane of an arena was already ended on its own row, and its Task's claim is not its.
+    fn retire(&self, record: &ContainerRecord, lane: bool) -> Option<String> {
         let task = TaskId::from_external(&record.task);
         let thread = ThreadId::from_external(&record.thread);
         let mut kept = Vec::new();
@@ -338,7 +369,14 @@ impl Reaper {
             }
             None => kept.push("The repository could not be found; the worktree is kept.".into()),
         }
-        if let Err(e) =
+        if lane {
+            if !kept.is_empty() {
+                let said = format!("{LANE_FAILED} {}", kept.join(" "));
+                if let Err(e) = self.board.note_arena_lane(&thread, &said) {
+                    kept.push(format!("The lane does not say so: {e}"));
+                }
+            }
+        } else if let Err(e) =
             self.board
                 .release_task_launch(&task, &thread, record.port, record.handed_from.as_ref())
         {
@@ -347,8 +385,34 @@ impl Reaper {
         (!kept.is_empty()).then(|| kept.join(" "))
     }
 
-    /// A mark is removed once its Task no longer holds the claim it names.
+    /// The arena lane a record's launch was, by its Thread. `Err` where the board cannot say.
+    fn lane(&self, record: &ContainerRecord) -> Result<Option<LaneOutcome>, String> {
+        let arena = self
+            .board
+            .arena(&TaskId::from_external(&record.task))
+            .map_err(|e| format!("The Task's arena could not be read: {e}"))?;
+        Ok(arena.and_then(|arena| {
+            let lane = arena
+                .lanes
+                .into_iter()
+                .find(|lane| lane.thread_id.as_str() == record.thread)?;
+            // Nothing is claimed in an arena a verdict closed, whatever its row was left saying.
+            Some(match arena.closed_at {
+                Some(_) => LaneOutcome::Stopped,
+                None => lane.outcome,
+            })
+        }))
+    }
+
+    /// A mark is removed once its Task, or its lane of an arena, no longer holds the claim it
+    /// names.
     fn clear_mark(&self, path: &Path, record: &ContainerRecord) {
+        if !matches!(
+            self.lane(record),
+            Ok(None | Some(LaneOutcome::Failed | LaneOutcome::Stopped))
+        ) {
+            return;
+        }
         let task = self
             .board
             .task(&TaskId::from_external(&record.task))

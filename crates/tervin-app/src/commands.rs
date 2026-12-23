@@ -8593,7 +8593,11 @@ pub(crate) async fn register_launched_thread(
                     }
                     let ended = crate::lane_findings::check_ended(&board, &planner, &event.payload);
                     if let Some(ended) = ended {
-                        retire_check(&host, &app, &planner, &ended);
+                        retire_check(&host, &app, &planner, "check://ended", &ended);
+                    }
+                    if let Some(ended) = crate::work::judge::ended(&board, &planner, &event.payload)
+                    {
+                        retire_check(&host, &app, &planner, "arena://judged", &ended);
                     }
                     kept
                 })
@@ -8601,7 +8605,14 @@ pub(crate) async fn register_launched_thread(
             }
             // Its agent can go without a last event, and the Task would say a check is running.
             if let Some(ended) = crate::lane_findings::check_unanswered(&thread_id) {
-                retire_check(&app_state, &app, &thread_id, &ended);
+                retire_check(&app_state, &app, &thread_id, "check://ended", &ended);
+            }
+            let board = app_state.work.clone();
+            let judge = thread_id.clone();
+            let judged =
+                tokio::task::spawn_blocking(move || crate::work::judge::unanswered(&board, &judge));
+            if let Ok(Some(ended)) = judged.await {
+                retire_check(&app_state, &app, &thread_id, "arena://judged", &ended);
             }
         });
     }
@@ -8620,15 +8631,16 @@ pub(crate) async fn register_launched_thread(
     })
 }
 
-/// Say how a check ended. One answer is all it was asked for: its process, its hook socket and its
-/// registration go, as a Stop takes them.
+/// Say how a check, or an arena's judge, ended. One answer is all it was asked for: its process,
+/// its hook socket and its registration go, as a Stop takes them.
 fn retire_check(
     host: &AppState,
     app: &AppHandle,
     thread: &ThreadId,
-    ended: &crate::lane_findings::CheckEnded,
+    said_as: &str,
+    ended: &impl serde::Serialize,
 ) {
-    let _ = app.emit("check://ended", ended);
+    let _ = app.emit(said_as, ended);
     host.rules.clear_task_grants(thread);
     let ran = host.threads.write().remove(thread);
     if let Some(ran) = ran {
@@ -9292,6 +9304,7 @@ pub async fn thread_send(
 ) -> Result<Vec<String>> {
     let session = session_for(&state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
+    crate::work::judge::refuse_more(&id)?;
     let worktree = state.thread_worktree(&id);
     let (attachments, mut notices) = rebase_attachments(attachments, worktree.as_ref());
     // Held until the prompt is with the agent, so no restore runs between the two.
@@ -9342,6 +9355,7 @@ pub async fn set_thread_mode(
     id: ThreadId,
     mode: String,
 ) -> Result<()> {
+    crate::work::judge::refuse_more(&id)?;
     // One change of a Thread's mode at a time, from asking to writing, so two in flight cannot
     // leave the earlier one on disk. Per Thread: an agent slow to answer holds up only its own.
     type Turns = std::collections::HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>;
@@ -10078,6 +10092,7 @@ where
         }
         HandoffTarget::Thread { thread_id } => {
             let id = ThreadId::from_external(thread_id);
+            crate::work::judge::refuse_more(&id)?;
             let (session, identity) = state
                 .threads
                 .read()

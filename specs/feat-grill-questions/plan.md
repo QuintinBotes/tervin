@@ -1,6 +1,6 @@
 # A Grill's questions become rows a person can answer (#849, 018 T008 to T011)
 
-## Schema: board step 24
+## Schema: board step 25
 
 `grill_questions_step`, one function in the batch after `merge_queue::base_step`. Three columns on `spec_questions`, as
 032's `data-model.md` names them, all added with `add_column_if_missing`:
@@ -9,8 +9,8 @@
 - `detail TEXT`: the inquisitor's question as JSON (options, recommendation, `changes`, evidence). NULL on a file's row.
 - `task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL`: the Task that was grilled. NULL on a file's row.
 
-Additive, no backfill. An older build refuses a file stamped 24 (`FutureSchema`), as it refuses every newer one.
-`v24.sqlite3` is the fixture, made from `v23.sqlite3` by this build's own Store.
+Additive, no backfill. An older build refuses a file stamped 25 (`FutureSchema`), as it refuses every newer one.
+`v25.sqlite3` is the fixture, made from `v24.sqlite3` by this build's own Store.
 
 ## What is read, and when
 

@@ -36,6 +36,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (22, "v22.sqlite3"),
     (23, "v23.sqlite3"),
     (24, "v24.sqlite3"),
+    (25, "v25.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -355,6 +356,20 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             let expected = (version >= 22).then_some("thread_fixture_maker");
             assert_eq!(from.as_deref(), expected, "{name}");
         }
+        // Step 24 adds the opinions table empty; v24 holds one on the first Task's arena.
+        let opinions = store.arena_opinions(&first).unwrap();
+        assert_eq!(
+            opinions
+                .iter()
+                .map(|o| (o.answer.as_deref(), o.shown[0].letter.as_str()))
+                .collect::<Vec<_>>(),
+            if version >= 24 {
+                vec![(Some("Fixture opinion"), "a")]
+            } else {
+                vec![]
+            },
+            "{name}"
+        );
         // Step 19 adds the routines' tables empty; v19 holds one routine that fired once.
         let routines = store.routines(PROJECT).unwrap();
         if version >= 19 {
@@ -390,7 +405,7 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             (version >= 23).then_some("fixture-base"),
             "{name}"
         );
-        // Step 24 says who asked a question; every older one was read from a file.
+        // Step 25 says who asked a question; every older one was read from a file.
         let questions = store.questions(&spec_id).unwrap();
         let raised: Vec<_> = questions
             .iter()
@@ -399,7 +414,7 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             .collect();
         assert_eq!(
             raised,
-            if version >= 24 {
+            if version >= 25 {
                 vec![("Which cache?", Some("{}"), Some(first.clone()))]
             } else {
                 vec![]

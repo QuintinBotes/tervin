@@ -4083,6 +4083,7 @@ impl RoleHold {
             .map(|kind| kind.word())
             .collect::<Vec<_>>()
             .join(", ");
+        let held = if held.is_empty() { "none".into() } else { held };
         let (reason, detail) = match agent_runtime::runtime::tool_kind(runtime_id, tool_name) {
             Some(kind) if self.tools.contains(&kind) => return None,
             Some(kind) => (
