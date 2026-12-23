@@ -375,13 +375,17 @@ and sign-in prompts are refused, and nobody is asked.
 `a_local_window_loads_nothing_from_off_this_machine`,
 `a_local_page_cannot_reach_another_port_until_it_is_allowed`,
 `with_the_guard_gone_the_page_loads_nothing` and
-`a_page_asking_for_the_camera_or_a_file_is_refused_and_nobody_is_asked` watch a real window. Six
+`a_page_asking_for_the_camera_or_a_file_is_refused_and_nobody_is_asked` watch a real window. Seven
 limits. On macOS 13 and earlier there is no proxy to give a window, so a page may load from the
 internet there, and the window's title says so; from 14 on, a guard that cannot be put up is no
 window. What macOS sends round a proxy is Apple's choice and is written down nowhere; it was
 watched on macOS 27 only. The dev server itself can reach whatever it likes, and that includes
 telling the view, with `Alt-Svc`, to carry the page's own requests to it over HTTP/3 on another
-port, which no rule sees. A file the person pastes into the page reaches it. The rule list is seen
+port, which no rule sees. What the person pastes into the page reaches it, a file included; a
+page nobody has touched is refused the clipboard
+(`a_page_nobody_has_touched_reads_no_clipboard_and_works_no_menu_item`). In a preview typed at a
+prompt the page hears a ⌘ key before the menu does and can keep it, ⌘W and ⌘Q included; the red
+button and the menu still close the window. The rule list is seen
 compiled and handed to the view, and is not read back from WebKit's own processes; the tests above
 are what show it working. And a hole in WebKit is a hole in the preview.
 

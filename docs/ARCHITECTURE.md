@@ -3943,6 +3943,12 @@ defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/m
 the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
 preview's title and bar, so the preview turns that off again.
 
+Its menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
+Copy, Paste and Select All; Minimise and Close. They reach this process and the page and nothing of
+Tervin's, so Quit ends the preview alone. macOS adds items of its own to an Edit and a Window menu,
+among them an AutoFill that offers the page the person's passwords, contacts and cards, so the menu is
+an `NSMenu` whose `insertItem:atIndex:` takes only the items Tervin tagged (`OursOnly`).
+
 **A preview the window opens has a channel, and one typed at a prompt has none** (spec 044, step A
 of its tasks). The palette's Open preview calls `preview_open`, which `tervin-app/src/drive.rs` answers
 by starting `tervin preview open <address> --control-fd <n>` as the app's child, with one end of a

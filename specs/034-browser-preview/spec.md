@@ -102,7 +102,7 @@ Observed in the real binary against a hand-served page on a loopback port: the p
 
 Different from the stories: it is typed at a prompt, not opened from the palette (FR-006's `browser_open` would be a new IPC command and needs its plan and review). The bar is the window's title, which carries the address and never the page's title. A refused link is named in the title and on stderr; nothing offers the system browser. There is no cap on how many are open (FR-009).
 
-**Not built:** US3, every agent read; FR-005, so a page may still load from the internet and the title says so; FR-008's audit rows; the e2e tests the stories name. **Not seen:** the title bar itself, since this session may not read another process's windows. **Known gaps:** no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in the window (the red button closes it); macOS only.
+**Not built:** US3, every agent read; FR-005, so a page may still load from the internet and the title says so; FR-008's audit rows; the e2e tests the stories name. **Not seen:** the title bar itself, since this session may not read another process's windows. **Known gaps:** no menu, so ⌘C, ⌘V, ⌘W and ⌘Q do nothing in the window (the red button closes it) **(built since, 2026-12-23: `tasks.md`, T032)**; macOS only.
 
 ## Out of scope
 

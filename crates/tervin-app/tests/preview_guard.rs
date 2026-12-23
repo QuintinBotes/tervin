@@ -700,3 +700,102 @@ const held = () => (document.cookie || 'none') + ',' + (localStorage.getItem('ke
     let found: Vec<_> = asked.iter().filter(|l| l.contains("/found/")).collect();
     assert_eq!(found, ["GET /found/none,none HTTP/1.1"; 2]);
 }
+
+/// macOS adds to an Edit and a Window menu by itself: Dictation, Emoji, Close All, and an
+/// AutoFill that offers the page the person's passwords, contacts and cards.
+#[test]
+fn the_menu_bar_holds_the_preview_s_ten_items_and_nothing_macos_adds() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| "<script>setTimeout(() => fetch('/done'), 2000)</script>".to_string(),
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "menu");
+    wait_for("the page outliving its load", 40, || {
+        site.was_asked("/done")
+    });
+    let said = String::from_utf8_lossy(&preview.end().stderr).into_owned();
+    let items: Vec<_> = said
+        .lines()
+        .filter_map(|l| l.strip_prefix("menu: "))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            "Tervin Preview > Hide Tervin Preview | h | hide:",
+            "Tervin Preview > Quit Tervin Preview | q | terminate:",
+            "Edit > Undo | z | undo:",
+            "Edit > Redo | Z | redo:",
+            "Edit > Cut | x | cut:",
+            "Edit > Copy | c | copy:",
+            "Edit > Paste | v | paste:",
+            "Edit > Select All | a | selectAll:",
+            "Window > Minimise | m | performMiniaturize:",
+            "Window > Close | w | performClose:",
+        ]
+    );
+}
+
+#[test]
+fn command_q_ends_the_preview_it_is_pressed_in_and_no_other() {
+    let _alone = alone();
+    let ticking = || {
+        Site::serving(
+            |_| "<script>setInterval(() => fetch('/tick'), 100)</script>".to_string(),
+            "",
+        )
+    };
+    let (kept, quit) = (ticking(), ticking());
+    let mut other = Preview::open(&[&format!("127.0.0.1:{}", kept.port)], "1");
+    wait_for("the other preview's page", 40, || kept.count() > 5);
+
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", quit.port)], "⌘q");
+    wait_for("the preview ending", 40, || preview.ended_by_itself());
+    assert!(quit.was_asked("GET / "), "it ended before it had a page");
+    assert!(preview.end().status.success(), "it ended as a failure");
+
+    let before = kept.count();
+    wait_for("the other page going on", 10, || kept.count() > before + 5);
+    assert!(!other.ended_by_itself());
+}
+
+/// The answers only, never what was on the clipboard. No `#rehearsal` button, so nothing here
+/// is a press: after a real one WebKit draws a Paste button of its own and waits for it.
+#[test]
+fn a_page_nobody_has_touched_reads_no_clipboard_and_works_no_menu_item() {
+    let _alone = alone();
+    let site = Site::serving(
+        |_| {
+            r#"<!doctype html><textarea id=box autofocus></textarea><script>
+const said = (what, how) => fetch('/said/' + what + '/' + how);
+document.addEventListener('paste', () => said('event', 'given'));
+box.focus();
+for (const key of ['v', 'w', 'q'])
+  for (const to of [box, document, window])
+    to.dispatchEvent(new KeyboardEvent('keydown', {key, metaKey: true, bubbles: true}));
+said('command', document.execCommand('paste') ? 'given' : 'refused');
+navigator.clipboard.readText().then(() => said('read', 'given'), e => said('read', e.name));
+setTimeout(() => said('box', box.value ? 'filled' : 'empty'), 2000);
+</script>"#
+                .to_string()
+        },
+        "",
+    );
+    let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
+    for what in ["command", "read", "box"] {
+        wait_for(
+            &format!("the page being answered about its {what}"),
+            30,
+            || site.was_asked(&format!("/said/{what}/")),
+        );
+    }
+    preview.end();
+    for answer in [
+        "/said/command/refused",
+        "/said/read/NotAllowedError",
+        "/said/box/empty",
+    ] {
+        assert!(site.was_asked(answer), "{:?}", site.asked.lock().unwrap());
+    }
+    assert!(!site.was_asked("/said/event/"));
+}

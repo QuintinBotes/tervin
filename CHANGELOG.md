@@ -21,6 +21,11 @@ marked superseded. Each entry below says what a person who used one of them does
   yourself is affected. Tervin rates what it can read on the line; it is not a sandbox, and a program
   that writes from inside itself is not seen.
 
+### A menu in the browser preview
+
+- A preview's window has a menu bar: Hide and Quit, the Edit items from Undo to Select All, and
+  Minimise and Close, with their usual ⌘ keys. ⌘Q in a preview ends that preview and not Tervin.
+
 ### Test a connection to seven trackers
 
 - **Settings, Integrations, Board sync** has a row each for Jira, Linear, Asana, Monday, ClickUp,

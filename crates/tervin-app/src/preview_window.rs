@@ -23,11 +23,11 @@ use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{
     define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_app_kit::{NSEvent, NSEventType, NSImage};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSImage, NSMenu, NSMenuItem};
 use objc2_foundation::{
     ns_string, NSArray, NSData, NSDate, NSDictionary, NSError, NSNumber, NSPoint, NSProcessInfo,
     NSRect, NSRunLoop, NSSize, NSString, NSURLAuthenticationChallenge,
@@ -206,7 +206,10 @@ define_class!(
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) {
             #[cfg(debug_assertions)]
-            rehearsal::press(_view);
+            {
+                rehearsal::press(_view);
+                rehearsal::use_menu(_view);
+            }
         }
 
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
@@ -678,6 +681,7 @@ fn prepare(
             return Err("this macOS will not turn full screen off".to_string());
         }
     }
+    put_menu(mtm);
     let bar = with_bar.then(|| Bar::put(&window, &delegate)).transpose()?;
     Ok(Ready {
         window,
@@ -1281,6 +1285,97 @@ fn act(
         .map(refused)
 }
 
+/// An item's words, the system's own action for it, and its key with ⌘.
+type Item = (&'static str, Sel, &'static str);
+
+/// The menu bar, and with it every ⌘ key: macOS reads the keys off its items (034 T032).
+/// Each action goes to this process or to what has the focus in it. None is Tervin's code,
+/// and none loads anything.
+fn menus() -> [(&'static str, Vec<Item>); 3] {
+    [
+        (
+            "Tervin Preview",
+            vec![
+                ("Hide Tervin Preview", sel!(hide:), "h"),
+                ("Quit Tervin Preview", sel!(terminate:), "q"),
+            ],
+        ),
+        (
+            "Edit",
+            vec![
+                ("Undo", sel!(undo:), "z"),
+                // A capital is the key with Shift.
+                ("Redo", sel!(redo:), "Z"),
+                ("Cut", sel!(cut:), "x"),
+                ("Copy", sel!(copy:), "c"),
+                ("Paste", sel!(paste:), "v"),
+                ("Select All", sel!(selectAll:), "a"),
+            ],
+        ),
+        (
+            "Window",
+            vec![
+                ("Minimise", sel!(performMiniaturize:), "m"),
+                ("Close", sel!(performClose:), "w"),
+            ],
+        ),
+    ]
+}
+
+/// The tag on every item of Tervin's. What macOS adds has none, which is 0.
+const OURS: isize = 1;
+
+define_class!(
+    /// A menu that takes Tervin's items and no other. macOS adds its own to any Edit and
+    /// Window menu and documents no way to refuse them all; one, AutoFill, offers the page the
+    /// person's passwords, contacts and cards.
+    #[unsafe(super(NSMenu))]
+    #[thread_kind = MainThreadOnly]
+    struct OursOnly;
+
+    impl OursOnly {
+        #[unsafe(method(insertItem:atIndex:))]
+        fn insert(&self, item: &NSMenuItem, at: isize) {
+            if item.tag() == OURS {
+                let () = unsafe { msg_send![super(self), insertItem: item, atIndex: at] };
+            }
+        }
+    }
+);
+
+impl OursOnly {
+    fn titled(title: &str, mtm: MainThreadMarker) -> Retained<Self> {
+        let menu = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(menu), initWithTitle: &*NSString::from_str(title)] }
+    }
+
+    fn take(&self, title: &str, action: Option<Sel>, key: &str) -> Retained<NSMenuItem> {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(self.mtm()),
+                &NSString::from_str(title),
+                action,
+                &NSString::from_str(key),
+            )
+        };
+        item.setTag(OURS);
+        self.addItem(&item);
+        item
+    }
+}
+
+fn put_menu(mtm: MainThreadMarker) {
+    let whole = OursOnly::titled("", mtm);
+    for (title, items) in menus() {
+        let menu = OursOnly::titled(title, mtm);
+        for (title, action, key) in items {
+            menu.take(title, Some(action), key);
+        }
+        whole.take(title, None, "").setSubmenu(Some(&menu));
+    }
+    NSApplication::sharedApplication(mtm).setMainMenu(Some(&whole));
+}
+
 /// Open the page and stay until its window closes. `control` is the main app's channel,
 /// when the app opened it.
 pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
@@ -1509,6 +1604,47 @@ mod rehearsal {
                 };
                 let () = msg_send![preferences, _setEnabled: on, forFeature: &*feature];
             }
+        }
+    }
+
+    /// For `menu`, say what the menu bar holds once macOS has had its turn at it. For `⌘q`,
+    /// press that through the application, as a key from the keyboard goes.
+    pub fn use_menu(view: &WKWebView) {
+        let app = NSApplication::sharedApplication(view.mtm());
+        match named().as_deref() {
+            Some("menu") => {
+                for menu in app.mainMenu().iter().flat_map(|bar| bar.itemArray()) {
+                    for item in menu.submenu().iter().flat_map(|menu| menu.itemArray()) {
+                        let (within, title, key) =
+                            (menu.title(), item.title(), item.keyEquivalent());
+                        let action = item.action().map(|action| action.name().to_string_lossy());
+                        let action = action.unwrap_or_default();
+                        eprintln!("menu: {within} > {title} | {key} | {action}");
+                    }
+                }
+            }
+            Some("⌘q") => {
+                const COMMAND: usize = 1 << 20;
+                let key = ns_string!("q");
+                let event: Option<Retained<NSEvent>> = unsafe {
+                    msg_send![NSEvent::class(),
+                        keyEventWithType: NSEventType::KeyDown,
+                        location: NSPoint::new(0.0, 0.0),
+                        modifierFlags: COMMAND,
+                        timestamp: NSProcessInfo::processInfo().systemUptime(),
+                        windowNumber: window_number(view).unwrap_or_default(),
+                        context: None::<&AnyObject>,
+                        characters: key,
+                        charactersIgnoringModifiers: key,
+                        isARepeat: false,
+                        keyCode: 0u16
+                    ]
+                };
+                if let Some(event) = event {
+                    app.sendEvent(&event);
+                }
+            }
+            _ => {}
         }
     }
 
