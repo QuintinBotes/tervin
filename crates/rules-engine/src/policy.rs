@@ -467,6 +467,11 @@ pub struct ActionContext {
     /// about its shortened rendering (#598). `None` for anything that is not a file tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// Whether an agent asks, rather than a person at a prompt or something they wrote. Only
+    /// then does a write outside the project ask (#521). Absent from a context written before
+    /// this field, which is rated as it was then.
+    #[serde(default)]
+    pub by_agent: bool,
 }
 
 /// What an action is held to after the rules, which can only make the answer stricter (#100).
@@ -517,6 +522,7 @@ impl ActionContext {
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
             file: None,
+            by_agent: false,
         }
     }
 
@@ -538,6 +544,7 @@ impl ActionContext {
             ground: crate::blast::Ground::default(),
             terms,
             file: None,
+            by_agent: true,
         }
     }
 
@@ -574,6 +581,7 @@ impl ActionContext {
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
             file: None,
+            by_agent: false,
         }
     }
 
@@ -637,6 +645,7 @@ impl ActionContext {
             ground: crate::blast::Ground::default(),
             terms: Terms::default(),
             file: None,
+            by_agent: true,
         }
     }
 }
@@ -793,6 +802,34 @@ struct Pending {
     request: ApprovalRequest,
     place: Option<PathBuf>,
     file: File,
+}
+
+/// The check an agent's write outside the project asks under.
+pub const WRITE_OUTSIDE: &str = "write.outside_project";
+
+/// The write outside the project that an agent's action makes, as a sentence (#521).
+fn writes_outside(action: &str, kind: ActionKind, ctx: &ActionContext) -> Option<String> {
+    if !ctx.by_agent || ctx.terms.reads {
+        return None;
+    }
+    match &ctx.file {
+        _ if kind == ActionKind::Command => crate::writes::command_leaves(action, &ctx.ground),
+        Some(file) if !file.is_empty() => crate::writes::file_leaves(file, &ctx.ground),
+        _ => None,
+    }
+}
+
+/// `rated`, asking because of `reason` where it did not ask, and saying it beside its own
+/// reasons where it did.
+fn raised(mut rated: tervin_core::RiskAssessment, reason: &str) -> tervin_core::RiskAssessment {
+    if rated.requires_confirmation() {
+        rated.reasons.push(reason.to_string());
+        return rated;
+    }
+    rated.level = tervin_core::RiskLevel::High;
+    rated.reasons.insert(0, reason.to_string());
+    rated.matched_rule = Some(WRITE_OUTSIDE.to_string());
+    rated
 }
 
 /// Which file a request is about: `None` for one that names none, `Some(None)` for a file
@@ -1141,6 +1178,16 @@ impl RulesEngine {
         rate: impl Fn(&[&'static str]) -> tervin_core::RiskAssessment,
         before_held: Option<impl FnOnce(&mut ApprovalRequest)>,
     ) -> Preview {
+        // Outside `classify`, which also rates the lines a person types and knows no project.
+        // Looked for once and only when a rating is needed, since it reads the disk.
+        let leaves = std::cell::OnceCell::new();
+        let rate = |off: &[&'static str]| {
+            let rated = rate(off);
+            match leaves.get_or_init(|| writes_outside(action, kind, ctx)) {
+                Some(reason) => raised(rated, reason),
+                None => rated,
+            }
+        };
         let human_once = answering == tervin_core::Answering::HumanOnce;
         let decided = |decision: Decision| {
             let rule = match &decision {
@@ -2259,6 +2306,129 @@ mod tests {
         older.as_object_mut().unwrap().remove("once_only");
         let older: ApprovalRequest = serde_json::from_value(older).unwrap();
         assert!(!older.once_only);
+    }
+
+    /// The four who ask, standing in one project that is not on this disk (#521).
+    fn standing(ctx: ActionContext) -> ActionContext {
+        ctx.standing_in(None, Some("/Users/dev/p".into()), Some("/Users/dev".into()))
+    }
+
+    fn an_agent() -> ActionContext {
+        let terms = Terms::default();
+        standing(ActionContext::agent(
+            "codex",
+            "/Users/dev/p",
+            ThreadId::new(),
+            true,
+            terms,
+        ))
+    }
+
+    #[test]
+    fn an_agents_write_outside_the_project_asks_and_a_persons_does_not() {
+        let e = engine();
+        for line in ["echo x >> ~/.bashrc", "cp x /etc/passwd"] {
+            for ctx in [
+                an_agent(),
+                standing(ActionContext::external("a", "/Users/dev/p")),
+            ] {
+                let request = require(e.evaluate(line, ActionKind::Command, &ctx));
+                assert_eq!(request.risk.level, tervin_core::RiskLevel::High, "{line}");
+                let rule = request.risk.matched_rule.as_deref();
+                assert_eq!(rule, Some("write.outside_project"));
+                assert!(
+                    request.reason.contains("outside the open project"),
+                    "{request:?}"
+                );
+                let shown = e.preview(line, &ctx, tervin_core::Answering::Policy);
+                assert!(matches!(shown.decision, Decision::RequireApproval { .. }));
+            }
+            for ctx in [
+                standing(ActionContext::user("/Users/dev/p")),
+                standing(ActionContext::trigger("t", "/Users/dev/p")),
+            ] {
+                let decided = e.evaluate(line, ActionKind::Command, &ctx);
+                assert!(
+                    matches!(decided, Decision::Allow { .. }),
+                    "{line}: {decided:?}"
+                );
+            }
+        }
+        for line in ["echo x >> out.log", "touch /tmp/x", "echo x > \"$X\""] {
+            let decided = e.evaluate(line, ActionKind::Command, &an_agent());
+            assert!(
+                matches!(decided, Decision::Allow { .. }),
+                "{line}: {decided:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_tool_writing_outside_the_project_asks_and_one_reading_there_does_not() {
+        let e = engine();
+        let write = |path: &str| {
+            e.evaluate(
+                &format!("Write {path}"),
+                ActionKind::FileWrite,
+                &an_agent().naming_file(Some(path)),
+            )
+        };
+        for path in ["/Users/dev/.zshrc", "../q/a", "src/../../q/a"] {
+            assert_eq!(
+                require(write(path)).risk.level,
+                tervin_core::RiskLevel::High,
+                "{path}"
+            );
+        }
+        for path in ["src/a.rs", "/Users/dev/p/a", "/tmp/a"] {
+            assert!(matches!(write(path), Decision::Allow { .. }), "{path}");
+        }
+        let mut reading = an_agent().naming_file(Some("/Users/dev/notes"));
+        reading.terms.reads = true;
+        let read = e.evaluate("Read /Users/dev/notes", ActionKind::ToolCall, &reading);
+        assert!(matches!(read, Decision::Allow { .. }), "{read:?}");
+    }
+
+    /// What was asked about keeps its own rating, rule and first reason, and says the write too.
+    #[test]
+    fn a_write_outside_never_takes_the_place_of_what_already_asked() {
+        let line = "sudo cp x /etc/passwd";
+        let before = crate::classify::classify(line, "/Users/dev/p");
+        let now = require(engine().evaluate(line, ActionKind::Command, &an_agent())).risk;
+        assert_eq!(
+            (now.level, &now.matched_rule),
+            (before.level, &before.matched_rule)
+        );
+        assert_eq!(now.reasons[..before.reasons.len()], before.reasons[..]);
+        assert!(now
+            .reasons
+            .last()
+            .is_some_and(|r| r.contains("outside the open project")));
+    }
+
+    #[test]
+    fn a_yes_to_a_write_outside_can_stand_for_the_task_and_an_allow_rule_does_not_decide_it() {
+        let (e, ctx, line) = (engine(), an_agent(), "cp x ~/bin/x");
+        let mut rule = PolicyRule::new(
+            "cp",
+            Pattern::Program {
+                program: "cp".into(),
+            },
+            Effect::Allow,
+        );
+        rule.reason = "copies".into();
+        e.add_rule(rule);
+        let request = require(e.evaluate(line, ActionKind::Command, &ctx));
+        let scope = ApprovalScope::Task {
+            thread_id: ctx.thread_id.clone().expect("a Thread"),
+        };
+        assert!(request.available_scopes.contains(&scope));
+        e.resolve(&request.id, ApprovalOutcome::Approve { scope });
+        assert!(matches!(
+            e.evaluate(line, ActionKind::Command, &ctx),
+            Decision::Allow { .. }
+        ));
+        require(e.evaluate("cp x ~/bin/y", ActionKind::Command, &ctx));
     }
 
     #[test]

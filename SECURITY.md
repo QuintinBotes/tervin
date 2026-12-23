@@ -1195,6 +1195,19 @@ Tervin does not expand is rated High rather than guessed at. **Tervin does not p
 language.** A program that perl, PHP or awk builds in a variable before running it is High and not
 Critical, since what it will run is not on the line.
 
+**An agent's write outside the open project asks, where Tervin can read where it goes.** A shell
+redirection, `tee`, `cp`, `mv`, `ln`, `install`, `rsync`, `dd of=`, `sed -i`, `touch`, `mkdir`,
+`truncate`, `curl -o`, `wget -O`, awk's `print >` and an agent's own file-writing tools are placed
+against the open project, the Thread's own worktree and the system's temporary folders, with links
+followed (`every_writer_that_is_read_asks_about_a_file_outside_the_project`,
+`a_link_is_followed_to_where_it_leads`). It holds for a Thread's agent and for `tervin ctl`, and not
+for a line you type (`an_agents_write_outside_the_project_asks_and_a_persons_does_not`). **It is a
+rating and not a sandbox.** What a program writes from inside itself is not seen: a build, a script,
+`git clone ~/x`, `tar -C`, `scp`. A name only the shell knows, such as `> "$X"` or a glob, keeps the
+rating it had and is not called inside the project
+(`a_destination_only_the_shell_knows_keeps_its_rating`). A link changed between the answer and the
+write is not seen either.
+
 ## Why unsigned was a decision, and what changed
 
 **The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is

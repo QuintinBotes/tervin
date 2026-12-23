@@ -680,6 +680,8 @@ fn context(state: &AppState, name: &str, cwd: &Path) -> ActionContext {
     let cwd = cwd.display().to_string();
     let mut ctx = ActionContext::external(name, cwd.clone());
     ctx.actor = actor(name);
+    // The person configured this line; what a sidecar then asks for over the socket is its own.
+    ctx.by_agent = false;
     ctx.ground = state.ground_at(&cwd);
     ctx.ground.cwd = cwd;
     ctx

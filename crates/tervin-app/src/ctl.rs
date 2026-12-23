@@ -2311,6 +2311,10 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
         for field in ["expansion", "sentence", "risk"] {
             fields.remove(field);
         }
+        // Its own reason names the path the alias writes.
+        if fields["check"] == rules_engine::WRITE_OUTSIDE {
+            fields["reason"] = json!("Writes outside the open project.");
+        }
     }
     json!({
         "ok": true,
@@ -3742,6 +3746,28 @@ mod tests {
         let answer = try_command(&deps, "deploy", Some("p1"), "t");
         assert_eq!(answer["alias"], json!(true), "{answer}");
         assert!(!answer.to_string().contains("s3cret"), "{answer}");
+        // Nor the path one writes outside the project (#521).
+        deps.ground = Arc::new(|cwd| rules_engine::Ground {
+            cwd: cwd.to_string(),
+            project_root: Some("/tmp".to_string()),
+            ..Default::default()
+        });
+        deps.aliases = Arc::new(|| {
+            let mut aliases = ShellAliases::default();
+            let line = "cp a /etc/s3cret".to_string();
+            aliases.aliases.insert("deploy".to_string(), line);
+            aliases
+        });
+        let answer = try_command(&deps, "deploy", Some("p1"), "t");
+        assert_eq!(answer["preview"]["decision"], json!("ask"), "{answer}");
+        assert_eq!(answer["preview"]["check"], json!("write.outside_project"));
+        assert!(!answer.to_string().contains("s3cret"), "{answer}");
+        let answer = try_command(&deps, "cp a /etc/x", Some("p1"), "t");
+        assert_eq!(
+            answer["preview"]["risk"]["level"],
+            json!("high"),
+            "{answer}"
+        );
 
         let parsed = try_command_request(&["--".to_string(), "-x".to_string()]).unwrap();
         assert_eq!(parsed["command"], json!("-x"));

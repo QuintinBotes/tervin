@@ -4367,18 +4367,22 @@ pub fn preview_line(
         .as_ref()
         .map_or(line, |e| e.expanded.as_str());
     let preview = rules.preview(effective, ctx, tervin_core::Answering::Policy);
+    let mut risk = inspection.parse.line;
     let (decision, reason, check) = match preview.decision {
         Decision::Allow { reason, .. } => ("allow", reason, None),
         Decision::Deny { reason, .. } => ("deny", reason, None),
-        Decision::RequireApproval { request } => (
-            "ask",
-            request.reason,
-            preview
-                .rule
-                .is_none()
-                .then_some(request.risk.matched_rule)
-                .flatten(),
-        ),
+        Decision::RequireApproval { request } => {
+            let check = request.risk.matched_rule.clone();
+            // The strip's reading knows no project, so a write outside it is not in it (#521).
+            if request.risk.level > risk.level {
+                risk = request.risk;
+            }
+            (
+                "ask",
+                request.reason,
+                preview.rule.is_none().then_some(check).flatten(),
+            )
+        }
     };
     RulePreview {
         decision,
@@ -4386,7 +4390,7 @@ pub fn preview_line(
         rule: preview.rule,
         check,
         expansion: inspection.expansion.map(|e| e.expanded),
-        risk: inspection.parse.line,
+        risk,
         sentence: inspection.parse.explanation,
     }
 }

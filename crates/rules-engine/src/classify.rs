@@ -1200,7 +1200,7 @@ pub fn owes_a_command(line: &str) -> bool {
         return false;
     }
     let (mut owes, mut quote, mut escaped, mut before) = (false, None, false, ' ');
-    for c in taken_out(line, true, "<").chars() {
+    for c in taken_out(line, true, "<", None).chars() {
         match quote {
             // A backslash before a newline joins the two lines.
             _ if escaped => {
@@ -1236,7 +1236,7 @@ pub fn owes_a_command(line: &str) -> bool {
 /// else to run.
 fn feeds_a_shell(line: &str) -> bool {
     line.contains('<')
-        && split_line(&taken_out(line, true, " < "))
+        && split_line(&taken_out(line, true, " < ", None))
             .into_iter()
             .any(|mut seg| {
                 let words = seg.args.len();
@@ -1251,14 +1251,28 @@ fn feeds_a_shell(line: &str) -> bool {
 /// [`without_redirections`], and with `bash` too [`as_bash_reads`].
 fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
     if shell_argv {
-        taken_out(text, bash, " ")
+        taken_out(text, bash, " ", None)
     } else {
         Cow::Borrowed(text)
     }
 }
 
-/// [`words_of`], with `gap` where each redirection was.
-fn taken_out<'a>(text: &'a str, bash: bool, gap: &str) -> Cow<'a, str> {
+/// `text` with comments and here-documents out and each redirection that writes a file kept as
+/// one word, `>target`, and those targets as they were written. For [`crate::writes`].
+pub(crate) fn redirections_kept(text: &str) -> (Cow<'_, str>, Vec<String>) {
+    let mut targets = Vec::new();
+    let kept = taken_out(text, true, " ", Some(&mut targets));
+    (kept, targets)
+}
+
+/// [`words_of`], with `gap` where each redirection was. Given `written`, one that writes a file
+/// adds its target there and stays in the text ([`redirections_kept`]).
+fn taken_out<'a>(
+    text: &'a str,
+    bash: bool,
+    gap: &str,
+    mut written: Option<&mut Vec<String>>,
+) -> Cow<'a, str> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let byte = |k: usize| chars.get(k).map_or(text.len(), |&(i, _)| i);
     let char_at = |k: usize| chars.get(k).map(|&(_, c)| c);
@@ -1509,6 +1523,18 @@ fn taken_out<'a>(text: &'a str, bash: bool, gap: &str) -> Cow<'a, str> {
         // Digits a redirection before this one took as its target are not a descriptor.
         out.push_str(&text[copied..byte(start).max(copied)]);
         out.push_str(gap);
+        // `2>&1` and `>&-` name a descriptor, and `>(…)` is a command read as one.
+        let names_a_file = operator.contains('>')
+            && !target.starts_with(['<', '>'])
+            && !(operator == ">&"
+                && target
+                    .trim_end_matches('-')
+                    .chars()
+                    .all(|c| c.is_ascii_digit()));
+        if let Some(written) = written.as_mut().filter(|_| names_a_file) {
+            written.push(target.to_string());
+            out.push_str(&format!(">{target} "));
+        }
         copied = byte(t);
         k = t;
     }
@@ -2209,37 +2235,7 @@ fn expand_one(
             "Runs a `case` statement, whose arms Tervin does not read.".to_string(),
         ),
         "awk" | "gawk" | "mawk" | "nawk" => {
-            // Only the program is code: `-F` and `-v` take values that are often a `|`,
-            // and every operand after the program is a file, however it is named.
-            let mut code: Vec<&str> = Vec::new();
-            let mut from_file = false;
-            let mut i = 0;
-            while i < args.len() {
-                let a = args[i].as_str();
-                match a {
-                    "-F" | "-v" | "--field-separator" | "--assign" | "-l" | "--load" => i += 1,
-                    "-f" | "--file" | "-E" | "--exec" | "-i" | "--include" => {
-                        from_file = true;
-                        i += 1;
-                    }
-                    "-e" | "--source" => {
-                        code.extend(args.get(i + 1).map(String::as_str));
-                        i += 1;
-                    }
-                    _ if a.starts_with("--source=") => code.push(&a["--source=".len()..]),
-                    _ if a.starts_with("-f") || a.starts_with("--file=") => from_file = true,
-                    "--" => {
-                        i += 1;
-                        break;
-                    }
-                    _ if a.starts_with('-') && a.len() > 1 => {}
-                    _ => break,
-                }
-                i += 1;
-            }
-            if code.is_empty() && !from_file {
-                code.extend(args.get(i).map(String::as_str));
-            }
+            let code = awk_code(&args);
             if code.iter().any(|c| awk_starts_programs(c)) {
                 unread(
                     out,
@@ -2698,6 +2694,42 @@ fn brace_makes_an_option(word: &str) -> bool {
         }
 }
 
+/// The awk source an awk command holds in its own words.
+pub(crate) fn awk_code(args: &[String]) -> Vec<&str> {
+    // Only the program is code: `-F` and `-v` take values that are often a `|`,
+    // and every operand after the program is a file, however it is named.
+    let mut code: Vec<&str> = Vec::new();
+    let mut from_file = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        match a {
+            "-F" | "-v" | "--field-separator" | "--assign" | "-l" | "--load" => i += 1,
+            "-f" | "--file" | "-E" | "--exec" | "-i" | "--include" => {
+                from_file = true;
+                i += 1;
+            }
+            "-e" | "--source" => {
+                code.extend(args.get(i + 1).map(String::as_str));
+                i += 1;
+            }
+            _ if a.starts_with("--source=") => code.push(&a["--source=".len()..]),
+            _ if a.starts_with("-f") || a.starts_with("--file=") => from_file = true,
+            "--" => {
+                i += 1;
+                break;
+            }
+            _ if a.starts_with('-') && a.len() > 1 => {}
+            _ => break,
+        }
+        i += 1;
+    }
+    if code.is_empty() && !from_file {
+        code.extend(args.get(i).map(String::as_str));
+    }
+    code
+}
+
 /// Whether awk source starts another program, or cannot be shown not to: `system(…)`, or
 /// a `|`, which awk has only as a pipe to or from a command. Strings, regexes and
 /// comments are skipped, so the alternation in `/a|b/` and the `|` in `"a|b"` are not
@@ -2715,6 +2747,26 @@ fn awk_starts_programs(source: &str) -> bool {
     if !source.contains(['|', '@', '\\']) && !source.contains("system") {
         return false;
     }
+    read_awk(source, &mut Vec::new())
+}
+
+/// Every file `print` and `printf` write to in awk `source` (#676), as the text of the string
+/// after the `>` or `>>`, and whether that string is the whole name. A target that begins with
+/// anything else is left out.
+pub(crate) fn awk_writes(source: &str) -> Vec<(String, bool)> {
+    let mut written = Vec::new();
+    if source.contains('>') && read_awk(source, &mut written) {
+        // Not read to its end, so every string after a `>` counts, compared with or not.
+        let chars: Vec<char> = source.chars().collect();
+        let after = (0..chars.len()).filter(|&i| chars[i] == '>');
+        written.extend(after.filter_map(|i| awk_target(&chars[i + 1..])));
+    }
+    written
+}
+
+/// The scan behind both: whether `source` starts a program or was not read to its end, with
+/// what it was seen to write before that in `written`.
+fn read_awk(source: &str, written: &mut Vec<(String, bool)>) -> bool {
     if source.contains('/')
         && source
             .split("system")
@@ -2739,11 +2791,25 @@ fn awk_starts_programs(source: &str) -> bool {
     let mut last = Last::Operator;
     // For each `(` still open, whether a control word opened it.
     let mut groups: Vec<bool> = Vec::new();
+    // How many groups were open at the `print` being read: a `>` inside one more compares.
+    let mut printing: Option<usize> = None;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         i += 1;
+        // A statement goes on over a newline after a comma.
+        if matches!(c, ';' | '}')
+            || c == '\n' && chars[..i - 1].iter().rfind(|c| !c.is_whitespace()) != Some(&',')
+        {
+            printing = None;
+        }
         match c {
+            '>' if printing == Some(groups.len()) => {
+                printing = None;
+                last = Last::Operator;
+                i += usize::from(chars.get(i) == Some(&'>'));
+                written.extend(awk_target(&chars[i..]));
+            }
             // A newline ends a statement, so it is not skipped with the rest.
             ' ' | '\t' | '\r' => {}
             // A continued line. Anywhere else out here awks disagree about a backslash,
@@ -2832,6 +2898,9 @@ fn awk_starts_programs(source: &str) -> bool {
                 {
                     return true;
                 }
+                if matches!(name.as_str(), "print" | "printf") {
+                    printing = Some(groups.len());
+                }
                 last = match name.as_str() {
                     "if" | "while" | "for" => Last::Control,
                     // Keywords a term follows, so a `/` after one opens a regex.
@@ -2845,6 +2914,19 @@ fn awk_starts_programs(source: &str) -> bool {
         }
     }
     false
+}
+
+/// The string literal `after` begins with, and whether it is all of the target.
+fn awk_target(after: &[char]) -> Option<(String, bool)> {
+    let start = after.iter().position(|c| !matches!(c, ' ' | '\t'))?;
+    let body = after[start..].strip_prefix(&['"'])?;
+    let end = body.iter().position(|c| matches!(c, '"' | '\\'))?;
+    let whole = body[end] == '"'
+        && body[end + 1..]
+            .iter()
+            .find(|c| !matches!(c, ' ' | '\t'))
+            .is_none_or(|c| matches!(c, ';' | '}' | '\n' | '#'));
+    Some((body[..end].iter().collect(), whole))
 }
 
 /// Judge the shell commands that code in another language hands over as a string literal:

@@ -1338,7 +1338,19 @@ is a change. `RulesEngine::decide` applies the level after the deny rules and be
 allows, and an agent's `ActionContext` cannot be built without one, so the level can only make an
 answer stricter.
 
-`rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
+`rules-engine/src/writes.rs` says when an agent's action writes outside the open project (#521), which
+no level from `classify` can, because `classify` rates a line whoever typed it and knows no project.
+`RulesEngine::decide` asks it only where `ActionContext::by_agent` is true (a Thread's agent, or a
+caller on the control socket), and raises the rating to High as `write.outside_project`; it never
+lowers one, and a person's own line and a project's checks are not asked about. The project is the
+`Ground` the arbiter already gathers: the open project's root, the Thread's own worktree, and `.git`
+in the repository that worktree was cut from. The system's temporary folders are exempt. It reads the
+disk to follow links, on a thread given one second, after which the path's text decides. A
+destination only the shell knows (`> "$X"`, a glob) keeps the rating it had, unless what comes before
+the unknown part is already outside; `specs/writes-outside-521/plan.md` has the writers it reads and
+why an unknown one does not ask.
+
+`rules-engine/src/repository.rs` reads the disk too, and only a repository. For `git checkout
 <name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
 that name, by reading git's ref files the way git's files backend does: no process, since running git
 can run a repository's `core.fsmonitor`, opens that refuse a link or a FIFO, bounds on every read, and

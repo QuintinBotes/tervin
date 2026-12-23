@@ -4520,7 +4520,15 @@ impl TervinArbiter {
                     access: Some("write"),
                     path: Some(file),
                 })
-                .max_by_key(|subject| rules_engine::classify_subject(subject, &ground).level);
+                // At one level, one a link leads out of the project (#521).
+                .max_by_key(|subject| {
+                    let leaves = matches!(subject, Subject::File { path: Some(path), .. }
+                        if rules_engine::file_leaves(path, &ground).is_some());
+                    (
+                        rules_engine::classify_subject(subject, &ground).level,
+                        leaves,
+                    )
+                });
             // Never below what its input was rated: `{"path":"/p/.env"}` there is High, and
             // that is what asks for Touch ID.
             let rated =
@@ -7224,6 +7232,42 @@ mod tests {
             "{:?}",
             held.risk
         );
+    }
+
+    /// #521: the arbiter's own ground is what an agent's write is placed against.
+    #[tokio::test]
+    async fn an_agents_write_outside_the_project_is_held_and_one_inside_runs() {
+        use serde_json::json;
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        for (tool, input, expected) in [
+            ("Bash", json!({"command": "echo x >> ~/.bashrc"}), "held"),
+            ("Bash", json!({"command": "cat ~/.bashrc > a"}), "ran"),
+            ("Write", json!({"file_path": "/Users/nobody/a"}), "held"),
+            ("Edit", json!({"file_path": "/Users/nobody/a"}), "held"),
+            ("Write", json!({"file_path": "/tmp/a"}), "ran"),
+            ("Read", json!({"file_path": "/Users/nobody/a"}), "ran"),
+        ] {
+            let mut request = ask(&thread, tool, &input);
+            request.runtime_id = agent_runtime::claude::RUNTIME_ID;
+            assert_eq!(
+                answered(&arbiter, request).await,
+                expected,
+                "{tool} {input}"
+            );
+        }
+        // Of several files, the one a link leads out is the one asked about.
+        #[cfg(unix)]
+        {
+            let project = tempfile::tempdir_in("/tmp").unwrap();
+            let link = project.path().join("out");
+            std::os::unix::fs::symlink("/etc", &link).unwrap();
+            let files = ["/tmp/a".to_string(), link.join("x").display().to_string()];
+            let input = json!({});
+            let mut request = ask(&thread, "edit", &input);
+            request.files = &files;
+            assert_eq!(answered(&arbiter, request).await, "held");
+        }
     }
 
     #[tokio::test]

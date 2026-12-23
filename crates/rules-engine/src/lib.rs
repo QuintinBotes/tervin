@@ -39,9 +39,11 @@ pub mod explain;
 mod git;
 pub mod policy;
 mod reads;
-// The one module in this crate that reads the disk, and only what spec 054's FR-030 lists.
+// Reads the disk, and only what spec 054's FR-030 lists.
 // Private: `classify_in` is its one caller, and nothing else may reach the filesystem.
 mod repository;
+// Reads the disk too, to follow a destination through links (#521), and only `policy` asks it.
+mod writes;
 
 pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};
 pub use classify::{
@@ -53,5 +55,6 @@ pub use explain::explain;
 pub use policy::{
     default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
     ApprovalScope, Decision, Effect, LimitReached, Pattern, PolicyRule, ResolveResult,
-    RuleCategory, RuleSource, RulesEngine, Terms,
+    RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
 };
+pub use writes::file_leaves;
