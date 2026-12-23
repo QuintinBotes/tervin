@@ -11,7 +11,8 @@ setup:
   command: pnpm install --frozen-lockfile
   registries: [npm]
 commands:
-  vitest: pnpm exec vitest run --maxWorkers=4
+  # SCF gives its builder a tool that runs the tests only for a command named `test`.
+  test: pnpm exec vitest run --maxWorkers=4
   lint: pnpm lint
   typecheck: pnpm typecheck
 tests_command: pnpm exec vitest run --maxWorkers=4
