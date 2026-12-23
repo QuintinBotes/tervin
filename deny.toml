@@ -24,7 +24,13 @@ all-features = true
 # check is that it is allowed to go red for that reason. An entry added below must name
 # the advisory id, the crate, and what would let the entry be removed again — an ignore
 # with no exit condition is a permanent decision written as a temporary one.
-ignore = []
+ignore = [
+  # `tao` before 0.37.2, on Linux and the BSDs only: a null X11 display is dereferenced.
+  # macOS, the one platform Tervin supports, does not compile that code. Tauri 2.11 pins
+  # `tao` to 0.35, and a Tauri with the fix needs Rust 1.92, above this workspace's 1.89.
+  # Remove this when #880 updates Tauri. Added 2026-12-23.
+  "RUSTSEC-2026-0717",
+]
 
 # A yanked crate is one its author withdrew from crates.io, usually because it was
 # broken or because it was the version an advisory names. `Cargo.lock` still pins it, so
