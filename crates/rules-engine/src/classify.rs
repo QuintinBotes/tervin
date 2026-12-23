@@ -1257,6 +1257,32 @@ fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
     }
 }
 
+/// Stands where a shell of its own begins and ends in the text [`redirections_kept`] gives, as a
+/// command nobody can have typed: `( … )`, `$( … )` and a `-c` script share neither their
+/// folder nor their variables with what follows them.
+pub(crate) const SHELL_BEGINS: &str = "\u{E521}begins";
+pub(crate) const SHELL_ENDS: &str = "\u{E521}ends";
+
+/// Every command `command` runs, wrappers looked through, for [`crate::writes`]: each text read
+/// as shell with its redirections kept and the shells it starts marked.
+pub(crate) fn expand_writes(command: &str) -> Vec<Segment> {
+    let mut out = Expanded {
+        segments: Vec::new(),
+        opaque: Vec::new(),
+        skip: &[],
+    };
+    let verdict = LineVerdict {
+        shell_argv: true,
+        writes: true,
+        ..LineVerdict::PLAIN
+    };
+    let mut budget = MAX_EXPANSION_STEPS;
+    for seg in split_line(&redirections_kept(command).0) {
+        expand_one(seg, 0, &mut budget, &mut out, &verdict, &Lookup::NotAsked);
+    }
+    out.segments
+}
+
 /// `text` with comments and here-documents out and each redirection that writes a file kept as
 /// one word, `>target`, and those targets as they were written. For [`crate::writes`].
 pub(crate) fn redirections_kept(text: &str) -> (Cow<'_, str>, Vec<String>) {
@@ -1341,9 +1367,29 @@ fn taken_out<'a>(
     let mut whole_substitutions = bash;
     // How many `((` are open: arithmetic, `$((…))`, `((…))` and `for ((…))`.
     let mut arithmetic = 0usize;
+    let keeps = written.is_some();
+    // For each `(` still open, whether a shell of its own began there, and the double quote it
+    // stands in. Read only for `written`.
+    let mut shells: Vec<(bool, Option<char>)> = Vec::new();
+    let mut ticks: Option<char> = None;
+    let mut resume: Option<char> = None;
     let mut k = 0;
     while k < chars.len() {
         let c = chars[k].1;
+        // A substitution in double quotes is read as one outside them is.
+        if keeps
+            && quote == Some('"')
+            && !escaped
+            && (c == '`' || c == '$' && char_at(k + 1) == Some('(') && char_at(k + 2) != Some('('))
+        {
+            if c == '$' {
+                resume = quote.take();
+                k += 1;
+                continue;
+            }
+            quote = None;
+            ticks = Some('"');
+        }
         if escaped || quote.is_some() || matches!(c, '\\' | '\'' | '"') {
             match quote {
                 _ if escaped => {
@@ -1384,6 +1430,43 @@ fn taken_out<'a>(
         if arithmetic > 0 {
             k += 1;
             continue;
+        }
+        if keeps && c == '(' {
+            let own = substitutes || {
+                let head = &text[..byte(k)];
+                let word = |w: &&str| {
+                    head.trim_end().strip_suffix(*w).is_some_and(|before| {
+                        before.is_empty() || before.ends_with([' ', '\t', '\n', ';'])
+                    })
+                };
+                begins_a_command(head) || CONTROL_WORDS.iter().any(word)
+            };
+            shells.push((own, resume.take()));
+            if own {
+                out.push_str(&text[copied..byte(k + 1)]);
+                out.push_str(&format!("{SHELL_BEGINS}\n"));
+                copied = byte(k + 1);
+            }
+        } else if keeps && c == ')' {
+            let (own, inside) = shells.pop().unwrap_or_default();
+            if own {
+                out.push_str(&text[copied..byte(k)]);
+                out.push_str(&format!("\n{SHELL_ENDS}"));
+                copied = byte(k);
+            }
+            quote = inside;
+        } else if keeps && c == '`' {
+            let mark = if in_backticks {
+                format!("\n{SHELL_ENDS}`")
+            } else {
+                format!("`{SHELL_BEGINS}\n")
+            };
+            out.push_str(&text[copied..byte(k)]);
+            out.push_str(&mark);
+            copied = byte(k + 1);
+            if in_backticks {
+                quote = ticks.take();
+            }
         }
         match c {
             '(' => opened.push(substitutes),
@@ -1517,7 +1600,7 @@ fn taken_out<'a>(
         }
         if bash && target.starts_with(['<', '>']) {
             run.push(target);
-        } else if bash {
+        } else if bash && !keeps {
             run.extend(substitutions(target, true));
         }
         // Digits a redirection before this one took as its target are not a descriptor.
@@ -1533,7 +1616,7 @@ fn taken_out<'a>(
                     .all(|c| c.is_ascii_digit()));
         if let Some(written) = written.as_mut().filter(|_| names_a_file) {
             written.push(target.to_string());
-            out.push_str(&format!(">{target} "));
+            out.push_str(&format!(">{} ", kept_within(target)));
         }
         copied = byte(t);
         k = t;
@@ -1545,7 +1628,23 @@ fn taken_out<'a>(
     if run.is_empty() {
         return Cow::Owned(out);
     }
+    if keeps {
+        let run: Vec<_> = run.into_iter().map(kept_within).collect();
+        return Cow::Owned(format!(": {}\n{out}", run.join("\n: ")));
+    }
     Cow::Owned(format!(": {}\n{out}", run.join("\n: ")))
+}
+
+/// A redirection's target, or a here-document's substitution, read as the line around it is.
+///
+/// shortcut: one longer than this is left as written, because each level inside it is a stack
+/// frame; read it with a stack of its own if real lines ever hold one.
+fn kept_within(part: &str) -> Cow<'_, str> {
+    const MOST: usize = 512;
+    if part.len() > MOST || !part.contains(['(', '`']) {
+        return Cow::Borrowed(part);
+    }
+    redirections_kept(part).0
 }
 
 /// A text read as shell inside the line (a `-c` script, `env -S`, `eval`, a trap, a
@@ -1560,7 +1659,12 @@ fn expand_text(
 ) {
     // The shells' reading takes the redirections out of a script as out of the line (#272).
     let written = text;
-    let text = words_of(text, outer.shell_argv, outer.bash);
+    let text = if outer.writes {
+        let kept = redirections_kept(text).0;
+        Cow::Owned(format!("{SHELL_BEGINS}\n{kept}\n{SHELL_ENDS}"))
+    } else {
+        words_of(text, outer.shell_argv, outer.bash)
+    };
     let segments = split_nested(&text, 0);
     let verdict = LineVerdict::of(&text, false, &segments, *outer);
     for inner in segments {
@@ -2287,6 +2391,7 @@ fn expand_one(
                 let not_a_shell = LineVerdict {
                     shell_argv: false,
                     bash: false,
+                    writes: false,
                     ..*verdict
                 };
                 // A reading after the first spends none of the line's budget, so it cannot cost
@@ -2750,16 +2855,23 @@ fn awk_starts_programs(source: &str) -> bool {
     read_awk(source, &mut Vec::new())
 }
 
+/// The longest path a kernel Tervin runs on opens.
+pub(crate) const MOST_PATH: usize = 4096;
+
 /// Every file `print` and `printf` write to in awk `source` (#676), as the text of the string
 /// after the `>` or `>>`, and whether that string is the whole name. A target that begins with
 /// anything else is left out.
 pub(crate) fn awk_writes(source: &str) -> Vec<(String, bool)> {
     let mut written = Vec::new();
     if source.contains('>') && read_awk(source, &mut written) {
-        // Not read to its end, so every string after a `>` counts, compared with or not.
-        let chars: Vec<char> = source.chars().collect();
-        let after = (0..chars.len()).filter(|&i| chars[i] == '>');
-        written.extend(after.filter_map(|i| awk_target(&chars[i + 1..])));
+        // Not read to its end, so each statement that prints is looked through for a `>`.
+        for statement in source.split([';', '{', '}', '\n']) {
+            let printed = statement.split_once("print").map_or("", |(_, rest)| rest);
+            for (at, _) in printed.match_indices('>') {
+                let after: Vec<char> = printed[at + 1..].chars().take(MOST_PATH).collect();
+                written.extend(awk_target(&after));
+            }
+        }
     }
     written
 }
@@ -2791,8 +2903,10 @@ fn read_awk(source: &str, written: &mut Vec<(String, bool)>) -> bool {
     let mut last = Last::Operator;
     // For each `(` still open, whether a control word opened it.
     let mut groups: Vec<bool> = Vec::new();
-    // How many groups were open at the `print` being read: a `>` inside one more compares.
-    let mut printing: Option<usize> = None;
+    // How many groups and subscripts were open at the `print` being read: a `>` inside one more
+    // compares.
+    let mut printing: Option<(usize, usize)> = None;
+    let mut subscripts = 0usize;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -2804,7 +2918,12 @@ fn read_awk(source: &str, written: &mut Vec<(String, bool)>) -> bool {
             printing = None;
         }
         match c {
-            '>' if printing == Some(groups.len()) => {
+            '[' => subscripts += 1,
+            ']' => subscripts = subscripts.saturating_sub(1),
+            _ => {}
+        }
+        match c {
+            '>' if printing == Some((groups.len(), subscripts)) => {
                 printing = None;
                 last = Last::Operator;
                 i += usize::from(chars.get(i) == Some(&'>'));
@@ -2899,7 +3018,7 @@ fn read_awk(source: &str, written: &mut Vec<(String, bool)>) -> bool {
                     return true;
                 }
                 if matches!(name.as_str(), "print" | "printf") {
-                    printing = Some(groups.len());
+                    printing = Some((groups.len(), subscripts));
                 }
                 last = match name.as_str() {
                     "if" | "while" | "for" => Last::Control,

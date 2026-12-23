@@ -1276,7 +1276,8 @@ cannot disagree. It returns the rule that decided, an ask rule's included, which
 inspection, and both the Settings field (`rules_preview`, as the person, standing where
 `rules_evaluate` stands a line: a named pane's own directory and host, so a pane that ssh'd away is
 not met by this machine's project rules, #659) and `tervin ctl try-command` (as the context `send-text --submit` is decided
-under) answer through it, so an agent is told what the person is.
+under) answer through it, so an agent is told what the person is,
+except about a write outside the open project, which asks only for an agent (#521, below).
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
 (`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). The `.tervin/` panel lists

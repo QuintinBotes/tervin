@@ -814,19 +814,29 @@ fn writes_outside(action: &str, kind: ActionKind, ctx: &ActionContext) -> Option
     }
     match &ctx.file {
         _ if kind == ActionKind::Command => crate::writes::command_leaves(action, &ctx.ground),
-        Some(file) if !file.is_empty() => crate::writes::file_leaves(file, &ctx.ground),
+        Some(file) if !file.is_empty() => {
+            crate::writes::file_leaves(std::slice::from_ref(file), &ctx.ground).map(|(_, why)| why)
+        }
         _ => None,
     }
 }
 
 /// `rated`, asking because of `reason` where it did not ask, and saying it beside its own
 /// reasons where it did.
-fn raised(mut rated: tervin_core::RiskAssessment, reason: &str) -> tervin_core::RiskAssessment {
+fn raised(
+    mut rated: tervin_core::RiskAssessment,
+    reason: &str,
+    kind: ActionKind,
+) -> tervin_core::RiskAssessment {
     if rated.requires_confirmation() {
         rated.reasons.push(reason.to_string());
         return rated;
     }
     rated.level = tervin_core::RiskLevel::High;
+    // A file's own reason placed it by name, in the project it was just found to leave.
+    if kind != ActionKind::Command {
+        rated.reasons.clear();
+    }
     rated.reasons.insert(0, reason.to_string());
     rated.matched_rule = Some(WRITE_OUTSIDE.to_string());
     rated
@@ -1184,7 +1194,7 @@ impl RulesEngine {
         let rate = |off: &[&'static str]| {
             let rated = rate(off);
             match leaves.get_or_init(|| writes_outside(action, kind, ctx)) {
-                Some(reason) => raised(rated, reason),
+                Some(reason) => raised(rated, reason, kind),
                 None => rated,
             }
         };
@@ -1351,7 +1361,8 @@ impl RulesEngine {
             }
         }
 
-        // 5. Classify. Every rule the gate acts on is in `classify`, including the ones
+        // 5. Classify. Every rule about a line is in `classify`, and the one about who asks and
+        // where they stand is `rate`'s own above (#521). In `classify` are also the ones
         // that read a whole pipeline: a check applied here instead would be a rule the
         // surfaces that call `classify` directly — the strip above a prompt — cannot see,
         // and the strip would report `curl … | sh` as two ordinary commands.
@@ -2387,6 +2398,33 @@ mod tests {
         reading.terms.reads = true;
         let read = e.evaluate("Read /Users/dev/notes", ActionKind::ToolCall, &reading);
         assert!(matches!(read, Decision::Allow { .. }), "{read:?}");
+    }
+
+    /// By its name the file is in the project, and the reason must not say both.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_a_link_takes_out_of_the_project_is_not_also_said_to_be_in_it() {
+        let scratch = tempfile::tempdir().expect("a folder");
+        let root = scratch.path().display().to_string();
+        std::os::unix::fs::symlink("/etc", scratch.path().join("out")).expect("a link");
+        let mut ctx = an_agent().naming_file(Some("out/x"));
+        ctx.ground.cwd = root.clone();
+        ctx.ground.project_root = Some(root);
+        let subject = crate::classify::Subject::File {
+            kind: "file",
+            access: Some("write"),
+            path: Some("out/x"),
+        };
+        let asked = require(engine().evaluate_waiting(
+            "file write out/x",
+            ActionKind::FileWrite,
+            Some(&subject),
+            &ctx,
+            tervin_core::Answering::Policy,
+            |_| {},
+        ));
+        assert_eq!(asked.risk.reasons.len(), 1, "{:?}", asked.risk.reasons);
+        assert!(asked.risk.reasons[0].contains("outside the open project"));
     }
 
     /// What was asked about keeps its own rating, rule and first reason, and says the write too.

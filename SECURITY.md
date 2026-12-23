@@ -1204,9 +1204,12 @@ followed (`every_writer_that_is_read_asks_about_a_file_outside_the_project`,
 for a line you type (`an_agents_write_outside_the_project_asks_and_a_persons_does_not`). **It is a
 rating and not a sandbox.** What a program writes from inside itself is not seen: a build, a script,
 `git clone ~/x`, `tar -C`, `scp`. A name only the shell knows, such as `> "$X"` or a glob, keeps the
-rating it had and is not called inside the project
-(`a_destination_only_the_shell_knows_keeps_its_rating`). A link changed between the answer and the
-write is not seen either.
+rating it had and is not called inside the project, unless the part before it is already outside, as
+in `> /etc/$X` (`a_destination_only_the_shell_knows_keeps_its_rating`). A line that names more than
+1,024 destinations, or grows past what Tervin will fill in, asks without being read to the end
+(`a_line_that_names_more_than_is_read_asks`). A disk that does not answer within a second leaves the
+path's text to decide, and then a link out of the project is not seen. Nor is a link changed between
+the answer and the write.
 
 ## Why unsigned was a decision, and what changed
 

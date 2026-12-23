@@ -40,9 +40,9 @@ mod git;
 pub mod policy;
 mod reads;
 // Reads the disk, and only what spec 054's FR-030 lists.
-// Private: `classify_in` is its one caller, and nothing else may reach the filesystem.
+// Private: `classify_in` is its one caller.
 mod repository;
-// Reads the disk too, to follow a destination through links (#521), and only `policy` asks it.
+// Reads the disk too, to follow a destination through links (#521), for an agent's action only.
 mod writes;
 
 pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};

@@ -38,7 +38,7 @@ its rating stays as it is.
 ## Which writers are read
 
 The line is read as `sh` reads it, comments and here-document bodies out, by the reader the
-classifier already has (`taken_out`, `expand_line`), so wrappers, `sh -c`, `eval`, `find -exec` and
+classifier already has (`taken_out`, `expand_writes`), so wrappers, `sh -c`, `eval`, `find -exec` and
 substitutions are looked through as they are for every other rule.
 
 | Writer | Destination |
@@ -61,14 +61,20 @@ not writes and are left alone.
 
 1. `~`, `$HOME`, `$PWD`, `$TMPDIR` (and `${TMPDIR:-…}`), a variable the same line set to text, and a
    `for` variable over written words are filled in. A name set twice may hold either value.
-2. A relative path is taken from the request's folder, following `cd` and `pushd`. On a line with a
-   subshell, a substitution, `||` or `else`, a `cd` may not have applied, so both folders count.
+2. A relative path is taken from the request's folder, following `cd` and `pushd`; `cd -P` follows
+   links before `..`, as the shell does. A `( … )`, a `$( … )` and a `sh -c` script have a folder and
+   variables of their own, put back when they end; `eval` does not. On a line with `|| cd` or
+   `else`, a `cd` may not have applied, so both folders count. A `cd` after `&&` or `then` is taken
+   to have applied.
 3. The path is followed on disk, links and `..` included, as far as it exists, and a link the same
    line makes with `ln -s` is followed too. The project's folders and the temporary ones are
    compared by their real paths. So a link in the project that points out of it is outside, and
    `/tmp/../etc` is not a temporary folder.
 4. The disk is given one second, on a thread of its own, as a grant's file is. Past that, and for a
-   path that may not be read, the text of the path decides.
+   path that may not be read, the text of the path decides and the disk is not asked again. A
+   request that names several files is placed in one such second.
+5. One line is filled in to at most 4 MiB of text and 1,024 destinations, and one word to 4 KiB. Past
+   the first two the line asks, because what was not read may be outside; a longer word is unknown.
 
 Exempt: `/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`, and anything in `/tmp`,
 `/private/tmp`, `/var/tmp` and `$TMPDIR`'s real path.
@@ -86,17 +92,26 @@ project or a temporary folder. A question that is nearly always answered yes tea
 stop reading it. The cost is real and is written in SECURITY.md: a destination put together by the
 shell is not seen. This is a rating, not a sandbox.
 
+## Asks where it need not
+
+- A quoted `'$HOME/x'` or `'~/x'` is read as the folder it spells. The reader has the words with
+  their quotes already off, and telling them apart means a second reader of quoting. A file really
+  named `$HOME` is rare, and the mistake asks.
+- `ln -sf` and `mv` onto a link that points outside replace the link and are said to write there.
+
 ## Not read, and so not covered
 
 - What a program writes from inside itself: a build, a script, an editor, `git clone ~/x`, `tar -C`,
   `unzip -d`, `scp`, `patch`, `sort -o`, `sed`'s own `w`, `gawk -i inplace`, `awk -f`, an awk target
   that is not a string.
 - What `mv` takes away, and any deletion: `mv ~/x .` is judged by where it writes.
+- A `cd` in a pipeline or a background job is taken to move the shell that follows it.
 - GNU's shortened long options (`--target=` for `--target-directory=`).
 - A file tool that names no file Tervin reads.
 
 ## Checks
 
 Tests first, in `writes.rs`, `policy.rs` and the arbiter's in `state.rs`. The corpora in
-`crates/rules-engine/tests/fixtures` are run with and without the raise, and the everyday lines that
-change are a list a test holds.
+`crates/rules-engine/tests/fixtures` were run with and without the raise. Two tests hold the result:
+`no_everyday_line_begins_to_ask` (282's everyday lines) and `only_these_corpus_lines_begin_to_ask`
+(054's corpus, where the list is one line).

@@ -4511,6 +4511,11 @@ impl TervinArbiter {
             _ => None,
         };
         if subject.is_none() && command.is_none() && !files.is_empty() {
+            // Asked once for all of them, so a disk that does not answer costs one wait (#521).
+            let leaves = (files.len() > 1)
+                .then(|| rules_engine::file_leaves(files, &ground))
+                .flatten()
+                .map(|(at, _)| files[at].as_str());
             // The first file wins a tie, and `max_by_key` keeps the last (#513).
             let file = files
                 .iter()
@@ -4522,12 +4527,9 @@ impl TervinArbiter {
                 })
                 // At one level, one a link leads out of the project (#521).
                 .max_by_key(|subject| {
-                    let leaves = matches!(subject, Subject::File { path: Some(path), .. }
-                        if rules_engine::file_leaves(path, &ground).is_some());
-                    (
-                        rules_engine::classify_subject(subject, &ground).level,
-                        leaves,
-                    )
+                    let out = matches!(subject, Subject::File { path, .. }
+                        if path.is_some() && *path == leaves);
+                    (rules_engine::classify_subject(subject, &ground).level, out)
                 });
             // Never below what its input was rated: `{"path":"/p/.env"}` there is High, and
             // that is what asks for Touch ID.

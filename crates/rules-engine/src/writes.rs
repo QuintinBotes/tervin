@@ -1,8 +1,8 @@
 //! Where an agent's action writes, when that is outside the open project (#521, #676).
 //!
 //! Apart from [`crate::classify`], which rates a line whoever typed it: this needs the project,
-//! and only [`crate::policy`] asks it, about an agent's action, to raise a rating and never to
-//! lower one. `specs/writes-outside-521/plan.md` has the table of writers.
+//! and [`crate::policy`] asks it about an agent's action, to raise a rating and never to lower
+//! one. The arbiter asks it which of a tool's files to show. `specs/writes-outside-521/plan.md` has the table of writers.
 //!
 //! It answers with a destination it could place outside. Silence is not "inside": a name the
 //! shell puts together, or a write a program makes from within itself, is not seen here.
@@ -11,7 +11,10 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use crate::blast::{fold, Ground};
-use crate::classify::{awk_code, awk_writes, expand_line, redirections_kept, Segment};
+use crate::classify::{
+    awk_code, awk_writes, expand_writes, redirections_kept, Segment, MOST_PATH, SHELL_BEGINS,
+    SHELL_ENDS,
+};
 
 /// How many readings one word may have. A loop over a handful of names needs a handful, and a
 /// word built of several such names multiplies them.
@@ -21,6 +24,14 @@ const MOST_READINGS: usize = 64;
 /// [`leaves`] waits, and no line a person would read names this many.
 const MOST_WRITES: usize = 1024;
 
+/// How many bytes one line's words may be filled in to, all together. Each assignment can double
+/// what the last one held, so a count of readings alone bounds nothing.
+const MOST_WORK: usize = 4 * 1024 * 1024;
+
+/// What is said of a line past either bound, which asks: what was not looked at may be outside.
+const TOO_MANY: &str = "Names more places to write than Tervin reads, so one may be outside the \
+                        open project.";
+
 /// How many links one path may pass through, which is what the kernels allow.
 const MOST_LINKS: usize = 40;
 
@@ -29,6 +40,8 @@ type Reading = (String, bool);
 
 /// One path a line writes.
 struct Write {
+    /// Which of a tool's files it is; a line's are not told apart.
+    at: usize,
     /// The word as written, for the person.
     word: String,
     /// Absolute, `..` kept, because a link may stand before it.
@@ -39,40 +52,71 @@ struct Write {
 
 /// The first destination of `command` that is outside the project, as a sentence.
 pub(crate) fn command_leaves(command: &str, ground: &Ground) -> Option<String> {
+    if ground.project_root.is_none() && ground.worktree_root.is_none() {
+        return None;
+    }
     let mut line = Line::new(ground);
-    let (text, _) = redirections_kept(command);
-    line.branches = text.contains(['(', '`']) || text.contains("||") || text.contains("else");
-    for seg in expand_line(&text).segments {
+    line.branches = command.contains("else")
+        || command
+            .split("||")
+            .skip(1)
+            .filter_map(|after| after.split_whitespace().next())
+            .any(|word| word == "cd" || word == "pushd");
+    for seg in expand_writes(command) {
         line.read(&seg);
     }
+    // Known first, so that the path itself is named where one was found.
+    // A line that holds the mark itself could end a shell that is still open.
+    let over = line.writes.len() >= MOST_WRITES
+        || line.work.get() == 0
+        || command.contains(&SHELL_ENDS[..3]);
     leaves(line.writes, ground)
+        .map(|(_, reason)| reason)
+        .or_else(|| over.then(|| TOO_MANY.to_string()))
 }
 
-/// The same for the file a tool names. No shell reads it, so `~` and `$` in it are letters.
-pub fn file_leaves(path: &str, ground: &Ground) -> Option<String> {
-    let absolute = if path.starts_with('/') {
-        path.to_string()
-    } else {
-        format!("{}/{path}", ground.cwd)
-    };
-    let write = Write {
-        word: path.to_string(),
-        path: absolute,
-        link: None,
-    };
-    leaves(vec![write], ground)
+/// The same for the files a tool names, and which of them it is. No shell reads them, so `~` and
+/// `$` are letters. One that is relative to a folder nobody named cannot be placed.
+pub fn file_leaves(files: &[String], ground: &Ground) -> Option<(usize, String)> {
+    let writes = files
+        .iter()
+        .enumerate()
+        .filter(|(_, path)| path.starts_with('/') || ground.cwd.starts_with('/'))
+        .map(|(at, path)| Write {
+            at,
+            word: path.clone(),
+            path: match path.starts_with('/') {
+                true => path.clone(),
+                false => format!("{}/{path}", ground.cwd),
+            },
+            link: None,
+        })
+        .collect();
+    leaves(writes, ground)
 }
 
 // ------------------------------------------------------------------ reading the line
 
-/// What the line has set so far that decides where a later word points.
-struct Line<'a> {
-    home: Option<&'a str>,
-    /// The folders the shell may be in.
+/// What one shell has set so far that decides where a later word points.
+#[derive(Clone)]
+struct Shell {
+    /// The folders it may be in.
     dirs: Vec<Reading>,
     /// The folders before the last `cd`, for `cd -`.
     before: Vec<Reading>,
     names: HashMap<String, Vec<Reading>>,
+}
+
+struct Line<'a> {
+    home: Option<&'a str>,
+    shell: Shell,
+    /// The shells the one being read was started from, each as it was left. `None` for a text
+    /// `eval` read, which changes the shell it is in.
+    outer: Vec<Option<Shell>>,
+    /// Whether the command just read was an `eval`.
+    evals: bool,
+    /// What is left of [`MOST_WORK`].
+    work: std::cell::Cell<usize>,
     /// Whether a `cd` on this line may not have moved the shell that runs what follows it.
     branches: bool,
     writes: Vec<Write>,
@@ -89,15 +133,34 @@ impl<'a> Line<'a> {
         names.insert("TMPDIR".to_string(), vec![(temporary, true)]);
         Self {
             home: ground.home.as_deref(),
-            before: here.clone(),
-            dirs: here,
-            names,
+            shell: Shell {
+                before: here.clone(),
+                dirs: here,
+                names,
+            },
+            outer: Vec::new(),
+            evals: false,
+            work: std::cell::Cell::new(MOST_WORK),
             branches: false,
             writes: Vec::new(),
         }
     }
 
     fn read(&mut self, seg: &Segment) {
+        if seg.program == SHELL_BEGINS {
+            let own = (!std::mem::take(&mut self.evals)).then(|| self.shell.clone());
+            let held = self.shell.names.values().flatten();
+            self.spend(held.map(|(text, _)| text.len() + 1).sum());
+            self.outer.push(own);
+            return;
+        }
+        if seg.program == SHELL_ENDS {
+            if let Some(Some(shell)) = self.outer.pop() {
+                self.shell = shell;
+            }
+            return;
+        }
+        self.evals = seg.name == "eval";
         // `[[ a > b ]]` compares.
         if seg.name != "[[" {
             for target in redirections_kept(&seg.raw).1 {
@@ -136,7 +199,7 @@ impl<'a> Line<'a> {
     /// `name` may hold `value` from here on, beside anything the line gave it before.
     fn set(&mut self, name: &str, value: &str) {
         let readings = self.readings(value);
-        let held = self.names.entry(name.to_string()).or_default();
+        let held = self.shell.names.entry(name.to_string()).or_default();
         for reading in readings {
             // One more than a word may have, so that a longer list reads as unknown.
             if held.len() <= MOST_READINGS && !held.contains(&reading) {
@@ -147,15 +210,17 @@ impl<'a> Line<'a> {
 
     fn move_to(&mut self, name: &str, args: &[String]) {
         let to = args.iter().find(|a| !a.starts_with('-') || *a == "-");
+        let physical = args.iter().any(|a| a == "-P");
         let next: Vec<Reading> = match to.map(String::as_str) {
-            _ if name == "popd" => self.before.clone(),
-            Some("-") => self.before.clone(),
+            _ if name == "popd" => self.shell.before.clone(),
+            Some("-") => self.shell.before.clone(),
             Some(word) => self
                 .placed(word)
                 .into_iter()
                 .filter(|(path, _)| !path.is_empty())
                 // The shell folds `..` by name here, unlike the kernel in a path it opens.
                 .map(|(path, whole)| match whole {
+                    _ if physical => (path, whole),
                     true => (fold("/", None, &path), true),
                     false => (format!("{}/", fold("/", None, known_folder(&path))), false),
                 })
@@ -166,23 +231,35 @@ impl<'a> Line<'a> {
                 .into_iter()
                 .collect(),
         };
-        self.before = std::mem::replace(&mut self.dirs, next);
+        let shell = &mut self.shell;
+        shell.before = std::mem::replace(&mut shell.dirs, next);
         if self.branches {
-            let before = self.before.clone();
-            self.dirs.extend(before);
-            self.dirs.sort();
-            self.dirs.dedup();
+            shell.dirs.extend(shell.before.iter().cloned());
+            shell.dirs.sort();
+            shell.dirs.dedup();
         }
-        if self.dirs.len() > MOST_READINGS {
-            self.dirs = vec![(String::new(), false)];
+        if shell.dirs.len() > MOST_READINGS {
+            shell.dirs = vec![(String::new(), false)];
         }
     }
 
-    /// Every reading of `word`, its variables filled in, up to what only the shell knows.
+    /// Take `bytes` from what the line may still be filled in to; false once it is gone.
+    fn spend(&self, bytes: usize) -> bool {
+        self.work.set(self.work.get().saturating_sub(bytes));
+        self.work.get() > 0
+    }
+
+    /// Every reading of `word`, its variables filled in, up to what only the shell knows. One
+    /// longer than any path is as unknown.
     fn readings(&self, word: &str) -> Vec<Reading> {
         let mut out: Vec<Reading> = vec![(String::new(), true)];
         let mut rest = word;
         while let Some(c) = rest.chars().next() {
+            let longest = out.iter().map(|(text, _)| text.len()).max().unwrap_or(0);
+            let size = out.iter().map(|(text, _)| text.len() + 1).sum();
+            if longest > MOST_PATH || !self.spend(size) {
+                return vec![(String::new(), false)];
+            }
             let braces = c == '{' && rest.contains('}');
             if braces || matches!(c, '*' | '?' | '[' | '`') {
                 return cut(out);
@@ -191,6 +268,9 @@ impl<'a> Line<'a> {
                 let end = rest[c.len_utf8()..]
                     .find(['$', '*', '?', '[', '{', '`'])
                     .map_or(rest.len(), |i| i + c.len_utf8());
+                if end > MOST_PATH {
+                    return vec![(String::new(), false)];
+                }
                 for (text, _) in out.iter_mut().filter(|(_, whole)| *whole) {
                     text.push_str(&rest[..end]);
                 }
@@ -235,8 +315,8 @@ impl<'a> Line<'a> {
             after = rest;
         }
         let values = match name {
-            "PWD" => self.dirs.clone(),
-            _ => self.names.get(name)?.clone(),
+            "PWD" => self.shell.dirs.clone(),
+            _ => self.shell.names.get(name)?.clone(),
         };
         Some((values, after))
     }
@@ -259,7 +339,8 @@ impl<'a> Line<'a> {
             } else if text.starts_with('/') {
                 out.push((text, whole));
             } else {
-                for (dir, known) in &self.dirs {
+                self.spend(self.shell.dirs.len() * text.len());
+                for (dir, known) in &self.shell.dirs {
                     out.push(if *known {
                         (format!("{dir}/{text}"), whole)
                     } else {
@@ -297,6 +378,7 @@ impl<'a> Line<'a> {
                 path.push('/');
             }
             self.writes.push(Write {
+                at: 0,
                 word: word.to_string(),
                 path,
                 link: link.clone(),
@@ -318,7 +400,6 @@ impl<'a> Line<'a> {
                 self.write(word);
             }
         }
-        let into = !written.is_empty();
         match name {
             "tee" | "touch" | "mkdir" | "truncate" => {
                 for word in &found.operands {
@@ -348,7 +429,12 @@ impl<'a> Line<'a> {
                     return;
                 }
                 let soft = name == "ln" && (flag('s') || args.iter().any(|a| a == "--symbolic"));
-                self.write_link(&to, sources.first().map(String::as_str).filter(|_| soft));
+                if !soft {
+                    self.write(&to);
+                }
+                for source in sources.iter().filter(|_| soft) {
+                    self.write_link(&to, Some(source));
+                }
                 // Into a folder, `cp` writes through a link of the same name there.
                 for source in sources.iter().filter(|_| name == "cp") {
                     if let Some(file) = source.rsplit('/').find(|part| !part.is_empty()) {
@@ -362,24 +448,26 @@ impl<'a> Line<'a> {
                 }
             }
             "sed" if flag('i') || flag('I') => {
-                let mut files = found.operands;
-                // BSD's `-i` takes the next word: `-i ''`, `-i .bak`.
-                if files
+                // BSD's `-i` takes the next word, `-i ''` or `-i .bak`, and GNU's does not: the
+                // script is the word after it, or the first. With `-e` there is no such word,
+                // and a suffix read as a file is one in the current folder.
+                let suffix = found
+                    .operands
                     .first()
-                    .is_some_and(|f| f.is_empty() || f.starts_with('.'))
+                    .is_some_and(|f| f.is_empty() || f.starts_with('.') && !f.contains('/'))
                     && args
                         .iter()
-                        .any(|a| a.starts_with('-') && a.ends_with(['i', 'I']))
-                {
-                    files.remove(0);
-                }
-                let script = usize::from(!(flag('e') || flag('f')));
-                for word in files.iter().skip(script) {
+                        .any(|a| a.starts_with('-') && a.ends_with(['i', 'I']));
+                let script = match flag('e') || flag('f') {
+                    true => 0,
+                    false => 1 + usize::from(suffix),
+                };
+                for word in found.operands.iter().skip(script).filter(|f| !f.is_empty()) {
                     self.write(word);
                 }
             }
             "curl" if flag('O') => self.write("."),
-            "wget" if !into => self.write("."),
+            "wget" if !(flag('O') || flag('P')) => self.write("."),
             "awk" | "mawk" | "nawk" => {
                 for (file, whole) in awk_code(args).into_iter().flat_map(awk_writes) {
                     // The rest of a name awk puts together is as unknown as a variable.
@@ -541,7 +629,8 @@ impl Options {
                     "--in-place" => "i",
                     "--expression" => "e",
                     "--file" => "f",
-                    "--remote-name" | "--remote-name-all" => "O",
+                    "--remote-name" | "--remote-name-all" | "--output-document" => "O",
+                    "--directory-prefix" => "P",
                     _ => "",
                 });
                 if matches!(name, "--expression" | "--file") && !word.contains('=') {
@@ -583,7 +672,7 @@ impl Options {
 ///
 /// On a thread of its own and given a second, as a grant's file is: a share that stopped
 /// answering must not hold an agent's hook past its deadline. Past it, the text decides.
-fn leaves(writes: Vec<Write>, ground: &Ground) -> Option<String> {
+fn leaves(writes: Vec<Write>, ground: &Ground) -> Option<(usize, String)> {
     if writes.is_empty() || ground.project_root.is_none() && ground.worktree_root.is_none() {
         return None;
     }
@@ -593,23 +682,20 @@ fn leaves(writes: Vec<Write>, ground: &Ground) -> Option<String> {
     let asked = std::thread::Builder::new()
         .name("tervin-writes".into())
         .spawn(move || {
-            let _ = tx.send(first_outside(&on_disk, &there, |path, links| {
-                resolve(Path::new(path), links, 0)
-            }));
+            let _ = tx.send(first_outside(&on_disk, &there, true));
         });
     asked
         .ok()
         .and_then(|_| rx.recv_timeout(std::time::Duration::from_secs(1)).ok())
-        .unwrap_or_else(|| first_outside(&writes, ground, |_, _| None))
+        .unwrap_or_else(|| first_outside(&writes, ground, false))
 }
 
-/// `real` says where a path is on disk, given the links the line has made, or `None` where it
-/// cannot, when the path's own text stands.
-fn first_outside(
-    writes: &[Write],
-    ground: &Ground,
-    real: impl Fn(&str, &HashMap<PathBuf, PathBuf>) -> Option<PathBuf>,
-) -> Option<String> {
+/// With `disk` each path is followed there, given the links the line has made, and its own text
+/// stands only where the disk will not say. Without, the disk is not touched at all.
+fn first_outside(writes: &[Write], ground: &Ground, disk: bool) -> Option<(usize, String)> {
+    let real = |path: &str, links: &HashMap<PathBuf, PathBuf>| {
+        disk.then(|| resolve(Path::new(path), links, 0)).flatten()
+    };
     let mut links: HashMap<PathBuf, PathBuf> = HashMap::new();
     let by_text = |path: &str| PathBuf::from(fold("/", None, path));
     let repository = ground.repository.as_ref().map(|r| format!("{r}/.git"));
@@ -638,15 +724,14 @@ fn first_outside(
             } else {
                 format!(" (it leads to `{}`)", place.display())
             };
-            return Some(format!(
-                "Writes to `{word}`{leads}, which is outside the open project."
-            ));
+            let reason = format!("Writes to `{word}`{leads}, which is outside the open project.");
+            return Some((write.at, reason));
         }
         if let Some(target) = &write.link {
             let target = Path::new(target);
             // Named by what it points to when it is made inside a folder.
             let at = match target.file_name() {
-                Some(name) if place.is_dir() => place.join(name),
+                Some(name) if disk && place.is_dir() => place.join(name),
                 _ => place,
             };
             let to = at.parent().unwrap_or(Path::new("/")).join(target);
@@ -801,6 +886,25 @@ mod tests {
             "cd /etc; cd - ; cd ~; touch x",
             "cd /etc || cd src; touch x",
             "cd ~/other/$X && touch x",
+            // Another shell's folder and variables stay its own.
+            "sh -c 'cd src'; touch ../report",
+            "(cd src); touch ../report",
+            "echo $(cd src; pwd); touch ../report",
+            "echo \"$(cd src; pwd)\"; touch ../report",
+            "D=\"`cd src; pwd`\"; touch ../report",
+            "if (cd src); then touch ../report; fi",
+            "O=~/a; (O=b); echo x > $O",
+            "eval 'cd ..'; touch report",
+            "eval 'cd ..' && sh -c 'cd /tmp' && touch report",
+            "sh -c 'cp input ../report > log'",
+            "bash -lc \"cp input ../report 2>&1 | tail\"",
+            "echo \"$(cp input ../report > log)\"",
+            "echo x > \"$(cp a ../b)\"",
+            "cat <<EOF\n$(cp a ../b > log)\nEOF",
+            "gsed -i -e 's/a/b/' ../notes",
+            "sed -i -e 's/a/b/' .bak ../notes",
+            "cd .. && wget -o /tmp/download.log https://x.example/report",
+            "awk '{print a[1] > \"/etc/x\"}' f",
             "pushd ~/other && touch x",
             // Unknown at its end, and outside before that.
             "echo x > /etc/$X",
@@ -823,6 +927,14 @@ mod tests {
             "cd src && echo x > ../out",
             "cd src && make; cd ../docs && make > log",
             "(cd src && make) > log",
+            "(cd src && cp a ../b)",
+            "(cd ~/other && git log); touch a",
+            "(cd src && cp a ../b); (cd docs && cp a ../b)",
+            "bash -lc 'cd src && cp a ../b > ../log'",
+            "cd src || exit 1; cp a ../b",
+            "D=\"$(cd \"$(dirname \"$0\")\" && pwd)\"; touch \"$D/a\"",
+            "x=\"$(cat <<'EOF'\ncp a ~/b\n> /etc/x\nEOF\n)\"; echo $x > a",
+            "f() { cd src; }; a=(1 2); f; touch a",
             "cd ~/other && git log; cd ~/proj && touch x",
             "make > /dev/null 2>&1",
             "make &>/dev/null",
@@ -868,6 +980,7 @@ mod tests {
             "awk '$1 > 5' f",
             "awk '$1 > \"/etc/x\"' f",
             "awk '{print ($1 > \"/etc/x\")}' f",
+            "awk '{print a[$1 > \"/etc/x\"]}' f",
             "awk '{print; if ($1 > \"/a\") n++}' f",
             "awk 'BEGIN{while ((getline l < \"/etc/x\") > 0) print l}'",
             "awk '{print > \"out.txt\"}' f",
@@ -958,13 +1071,17 @@ mod tests {
             "cp hosts src",
             "ln -s /etc new && echo x > new/passwd",
             "ln -s ~root/x new; ln -s /etc src; touch src/etc/x",
+            "ln -s a /etc src; touch src/etc/x",
+            "cd -P out/.. && touch x",
             "echo x > /tmp/../etc/passwd",
             "echo x > out/../x",
         ] {
             let said = command_leaves(line, &ground);
             assert!(said.is_some(), "`{line}` does not ask");
         }
-        let said = file_leaves("out/passwd", &ground).unwrap_or_default();
+        let files = ["in/a".to_string(), "out/passwd".to_string()];
+        let (at, said) = file_leaves(&files, &ground).unwrap_or_default();
+        assert_eq!(at, 1);
         assert!(said.contains("`out/passwd` (it leads to `"), "{said}");
         for line in [
             "echo x > in/a",
@@ -974,6 +1091,59 @@ mod tests {
         ] {
             assert_eq!(command_leaves(line, &ground), None, "{line}");
         }
+    }
+
+    /// What was not looked at may be outside, so it asks and does not pass in silence.
+    #[test]
+    fn a_line_that_names_more_than_is_read_asks() {
+        assert!(asks(&format!("touch {} ../report", "a ".repeat(1_024))));
+        assert!(!asks(&format!("touch {}", "a ".repeat(1_000))));
+        assert!(asks("(cd src; \u{E521}ends; touch ../a)"));
+    }
+
+    /// Placed by its text alone, and without a call to the disk that could stall again.
+    #[test]
+    fn a_disk_that_does_not_answer_leaves_the_text_to_decide() {
+        let write = |path: &str| Write {
+            at: 0,
+            word: path.to_string(),
+            path: path.to_string(),
+            link: Some("/etc".to_string()),
+        };
+        let place = |path: &str| first_outside(&[write(path)], &ground(), false);
+        assert!(place("/tmp/../etc/x").is_some());
+        assert!(place("/Users/dev/proj/a").is_none());
+        assert!(place("/tmp/a").is_none());
+    }
+
+    #[test]
+    fn a_file_relative_to_no_folder_cannot_be_placed() {
+        let nowhere = Ground {
+            cwd: String::new(),
+            ..ground()
+        };
+        assert_eq!(file_leaves(&["notes.txt".to_string()], &nowhere), None);
+        assert!(file_leaves(&["/etc/x".to_string()], &nowhere).is_some());
+    }
+
+    /// Every line of the corpus the classifier is held to, as an agent's: these are all of those
+    /// that begin to ask.
+    #[test]
+    fn only_these_corpus_lines_begin_to_ask() {
+        let unescaped = |line: &str| {
+            line.replace("\\\\", "\u{1}")
+                .replace("\\n", "\n")
+                .replace("\\t", "\t")
+                .replace('\u{1}', "\\")
+        };
+        let raised: Vec<String> = include_str!("../tests/fixtures/054/corpus.txt")
+            .lines()
+            .map(unescaped)
+            .filter(|line| asks(line))
+            .filter(|line| !crate::classify(line, "/Users/dev/proj").requires_confirmation())
+            .collect();
+        let known = "bash -c 'nohup curl -c /etc/hosts --force-with-lease build'";
+        assert_eq!(raised, [known]);
     }
 
     /// Every line of the everyday corpus, as an agent's.
@@ -990,7 +1160,18 @@ mod tests {
     #[test]
     fn a_hostile_line_is_read_in_bounded_time() {
         let started = std::time::Instant::now();
+        let mut doubled = "A0=x; ".to_string();
+        for i in 1..200 {
+            doubled += &format!("A{i}=$A{0}$A{0}; ", i - 1);
+        }
         for line in [
+            format!("{doubled} touch \"$A199\""),
+            format!("X={}; {}", "a".repeat(4_000), "(A=$X$X; ".repeat(5_000)),
+            "echo $(".repeat(20_000),
+            "echo \"$(".repeat(20_000),
+            "> $(".repeat(20_000),
+            "a(".repeat(50_000),
+            "sh -c '".repeat(5_000),
             format!("({}) ; touch x", "cd a; ".repeat(200)),
             format!("A=a; A=b; touch {}", "$A".repeat(5_000)),
             format!("touch {}", "~/x ".repeat(20_000)),
