@@ -13,7 +13,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | # | Title | Labels | Spec |
 |---|---|---|---|
 | F1 | Browser preview: prove a page cannot reach the host by any transport (Channel fetch included), or move it out of process | enhancement, security | 034 FR-001 |
-| F2 | Browser preview: the window, loopback navigation, no persistence, no import **(built as `tervin preview open`, a separate process; F1 is met by construction; no palette entry, no menu)** | enhancement | 034 US1, US2 |
+| F2 | Browser preview: the window, loopback navigation, no persistence, no import **(built as `tervin preview open`, a separate process; F1 is met by construction; no palette entry; the menu came on 2026-12-23)** | enhancement | 034 US1, US2 |
 | F3 | #149 Browser preview: an agent's read is attached by the person, single-use and bound **(issue closed)** | enhancement, security | 034 US3 |
 | F4 | Quick terminal: a second window with its own entry point and capability, on its own chord **(built, never run in the real app)** | enhancement | 035 |
 | F5 | Quick terminal: `main`'s close decision by label, and "in front of you" means any Tervin window **(built)** | bug | 035 FR-006, FR-007 |

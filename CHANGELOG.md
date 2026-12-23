@@ -12,6 +12,11 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A menu in the browser preview
+
+- A preview's window has a menu bar: Hide and Quit, the Edit items from Undo to Select All, and
+  Minimise and Close, with their usual ⌘ keys. ⌘Q in a preview ends that preview and not Tervin.
+
 ### Test a connection to seven trackers
 
 - **Settings, Integrations, Board sync** has a row each for Jira, Linear, Asana, Monday, ClickUp,

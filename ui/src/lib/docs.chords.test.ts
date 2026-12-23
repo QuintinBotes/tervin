@@ -114,6 +114,10 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
       "readline's line-start. The entry names it as the reason the reorder chords " +
       "carry ⌥, which is the same reason `keymap.ts` gives for leaving it to the shell.",
     "⌘→": "readline's line-end, the other half of that sentence.",
+    "⌘Q": "Quit in the browser preview's own menu, a separate process macOS answers it in.",
+  },
+  "SECURITY.md": {
+    "⌘Q": "the preview's Quit again, in the sentence saying a page may keep the key.",
   },
 };
 
