@@ -149,3 +149,9 @@ version = 23
 file = "v23.sqlite3"
 commit = "fix-approve-queue"
 reason = "v22.sqlite3 opened by fix-approve-queue's own Store (the first tree stamping 23: the two base columns), then the queued approval and the recorded verdict each given a base by SQL, because Store::queue_merge needs a Task in Review and the fixture's is not; checkpointed, WAL as v22."
+
+[[fixture]]
+version = 24
+file = "v24.sqlite3"
+commit = "feat-grill-questions"
+reason = "v23.sqlite3 opened by feat-grill-questions' own Store (the first tree stamping 24: the three spec_questions columns), then one question a Grill of the first Task raised filed through Store::ask_questions; checkpointed, WAL as v23."

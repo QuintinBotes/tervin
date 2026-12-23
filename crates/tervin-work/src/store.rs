@@ -48,7 +48,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Twenty-three since #857's two `base` columns (twenty-two was spec 031's handoff arena,
+/// Twenty-four since #849's three `spec_questions` columns (twenty-three was #857's two `base`
+/// columns, twenty-two was spec 031's handoff arena,
 /// twenty-one spec 043's `findings`, twenty was spec 013's `merge_queue`, nineteen spec
 /// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
 /// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
@@ -70,7 +71,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 23;
+const SCHEMA_VERSION: i64 = 24;
 
 /// What one numbered step does.
 ///
@@ -510,6 +511,24 @@ fn decisions_step(conn: &Connection) -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+/// Issue #849: a question an agent's Grill raised is a row beside a Spec file's own. Every row
+/// written before it was read from a file, which is what the default says.
+fn grill_questions_step(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "spec_questions",
+        "source",
+        "TEXT NOT NULL DEFAULT 'tervin-spec'",
+    )?;
+    add_column_if_missing(conn, "spec_questions", "detail", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "spec_questions",
+        "task_id",
+        "TEXT REFERENCES tasks(id) ON DELETE SET NULL",
+    )
 }
 
 /// Spec 038 lets a Role name skills. Every Role written before it named none.
@@ -1593,6 +1612,7 @@ impl Store {
         merge_queue::step(&tx)?;
         findings::step(&tx)?;
         merge_queue::base_step(&tx)?;
+        grill_questions_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -1990,8 +2010,8 @@ impl Store {
         let tx = writing(&mut conn)?;
         tx.execute(
             "INSERT INTO spec_questions
-                (id, spec_id, text, resolution, created_at, resolved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                (id, spec_id, text, resolution, created_at, resolved_at, source, detail, task_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 spec_id = excluded.spec_id,
                 text = excluded.text,
@@ -2005,10 +2025,59 @@ impl Store {
                 question.resolution,
                 rfc3339(&question.created_at),
                 question.resolved_at.as_ref().map(rfc3339),
+                question.source.as_str(),
+                question.detail,
+                question.task_id.as_ref().map(TaskId::as_str),
             ],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// File the questions a Grill raised, and how many of them were new. One already filed is
+    /// left as it is, so reading a Grill twice neither doubles a question nor reopens one.
+    pub fn ask_questions(&self, questions: &[SpecQuestion]) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let mut filed = 0;
+        for question in questions {
+            filed += tx.execute(
+                "INSERT INTO spec_questions (id, spec_id, text, created_at, source, detail, task_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO NOTHING",
+                params![
+                    question.id,
+                    question.spec_id.as_str(),
+                    question.text,
+                    rfc3339(&question.created_at),
+                    question.source.as_str(),
+                    question.detail,
+                    question.task_id.as_ref().map(TaskId::as_str),
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(filed)
+    }
+
+    /// The Task each of a Spec's unanswered Grill questions was raised on, one entry a question.
+    /// Read from the board alone, so a Spec file that cannot be read hides none.
+    pub fn open_grill_questions(&self, spec: &SpecId) -> Result<Vec<Option<TaskId>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT q.task_id FROM spec_questions q JOIN specs s ON s.id = q.spec_id
+              WHERE q.spec_id = ?1 AND q.source = ?2 AND NOT EXISTS (
+                SELECT 1 FROM decisions d WHERE d.project_root = s.project_root
+                   AND d.source = q.source AND d.question_ref = q.id)",
+        )?;
+        let rows = stmt.query_map(
+            params![spec.as_str(), DecisionSource::Orbit.as_str()],
+            |row| row.get::<_, Option<String>>(0),
+        )?;
+        Ok(rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|id| id.map(TaskId::from_external))
+            .collect())
     }
 
     /// A Spec's questions in the order they were written.
@@ -2059,6 +2128,16 @@ impl Store {
     /// question of that Spec, checked here where it is written. A plain `INSERT`: the unique
     /// key on the question is what refuses a second answer, so two windows racing record one.
     pub fn record_decision(&self, decision: &Decision) -> Result<()> {
+        self.record_decision_proving(decision, None)
+    }
+
+    /// [`Self::record_decision`], and in the same write the criterion the answer asks its Task to
+    /// prove, which is how an answer that changes the proof is never recorded without it.
+    pub fn record_decision_proving(
+        &self,
+        decision: &Decision,
+        criterion: Option<&Criterion>,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         if decision.source == DecisionSource::TervinSpec {
@@ -2135,6 +2214,9 @@ impl Store {
             if changed == 0 {
                 return Err(WorkError::SpecNotFound(spec.clone()));
             }
+        }
+        if let Some(criterion) = criterion {
+            insert_criterion(&tx, &criterion.task_id, criterion)?;
         }
         tx.commit()?;
         Ok(())
@@ -6579,7 +6661,18 @@ fn decision_from_row(row: &Row<'_>) -> Result<Decision> {
 
 fn question_from_row(row: &Row<'_>) -> Result<SpecQuestion> {
     let id: String = row.get("id")?;
+    let word: String = row.get("source")?;
     Ok(SpecQuestion {
+        source: DecisionSource::from_word(&word).ok_or_else(|| WorkError::Unreadable {
+            table: "spec_questions",
+            column: "source",
+            id: id.clone(),
+            value: word,
+        })?,
+        detail: row.get("detail")?,
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(TaskId::from_external),
         spec_id: SpecId::from_external(row.get::<_, String>("spec_id")?),
         text: row.get("text")?,
         resolution: row.get("resolution")?,
@@ -10578,6 +10671,9 @@ mod tests {
                 resolution: None,
                 created_at: now,
                 resolved_at: None,
+                source: DecisionSource::TervinSpec,
+                detail: None,
+                task_id: None,
             })
             .expect("a question");
         let mut task = a_task("T-20", TaskStatus::Backlog);
@@ -11654,6 +11750,9 @@ mod tests {
                 resolution: None,
                 created_at: now,
                 resolved_at: None,
+                source: DecisionSource::TervinSpec,
+                detail: None,
+                task_id: None,
             })
             .expect("a question");
 
@@ -12676,6 +12775,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("a question");
         let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
@@ -12726,6 +12828,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("a question");
         let role = a_role("Reviewer");
@@ -13248,6 +13353,9 @@ mod tests {
             resolution: None,
             created_at: now,
             resolved_at: None,
+            source: DecisionSource::TervinSpec,
+            detail: None,
+            task_id: None,
         };
         store.save_question(&question).expect("asked");
         (spec, question.id)
@@ -13273,6 +13381,77 @@ mod tests {
             store.decisions_for_spec(&spec).expect("read"),
             vec![decision]
         );
+    }
+
+    #[test]
+    fn a_grills_question_is_filed_once_and_its_proof_is_written_with_the_answer_or_not_at_all() {
+        let (_dir, store) = store();
+        let (spec, _) = an_approved_spec_with_a_question(&store);
+        let mut task = a_task("T-9", TaskStatus::InProgress);
+        task.spec_id = Some(spec.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let raised = SpecQuestion {
+            id: "grill:one".to_string(),
+            spec_id: spec.clone(),
+            text: "Which proof?".to_string(),
+            resolution: None,
+            created_at: tervin_core::now(),
+            resolved_at: None,
+            source: DecisionSource::Orbit,
+            detail: Some("{}".to_string()),
+            task_id: Some(task.id.clone()),
+        };
+        assert_eq!(
+            store
+                .ask_questions(&[raised.clone(), raised.clone()])
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.question("grill:one").unwrap(), Some(raised.clone()));
+        // An agent's question takes no approval off.
+        assert_eq!(
+            store.spec(&spec).unwrap().unwrap().status,
+            SpecStatus::Approved
+        );
+        assert_eq!(
+            store.open_grill_questions(&spec).unwrap(),
+            [Some(task.id.clone())]
+        );
+
+        let mut answer = a_decision("grill:one", Some(&spec));
+        answer.source = DecisionSource::Orbit;
+        answer.task_id = Some(task.id.clone());
+        let proof = Criterion {
+            id: crate::mint_id("crit"),
+            task_id: task.id.clone(),
+            text: "A test on a real file".to_string(),
+            test_name: None,
+            met_at: None,
+            spec_criterion: None,
+        };
+        store
+            .record_decision_proving(&answer, Some(&proof))
+            .unwrap();
+        assert_eq!(
+            store.criteria(&task.id).unwrap(),
+            std::slice::from_ref(&proof)
+        );
+        assert!(store.open_grill_questions(&spec).unwrap().is_empty());
+        // Filed again after its answer, it is neither doubled nor open again.
+        assert_eq!(store.ask_questions(&[raised]).unwrap(), 0);
+        assert!(store.open_grill_questions(&spec).unwrap().is_empty());
+
+        // A second answer is refused, and its criterion with it.
+        let mut again = answer.clone();
+        again.id = crate::mint_id("dec");
+        let second = Criterion {
+            id: crate::mint_id("crit"),
+            ..proof
+        };
+        assert!(store
+            .record_decision_proving(&again, Some(&second))
+            .is_err());
+        assert_eq!(store.criteria(&task.id).unwrap().len(), 1);
     }
 
     #[test]

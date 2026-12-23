@@ -920,8 +920,13 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
 - [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
       shadowed profile row that never takes effect. done, 2026-11-19.
 
-## Specs 010 and 048: what is not built, and what nobody has seen (2026-12-22)
+## Specs 010, 018 and 048: what is not built, and what nobody has seen (2026-12-22)
 
+- [x] 018 US1: a Grill's questions, its Assumed list and Overturn, and a Codex Grill held read-only.
+  done 2026-12-23 (#849).
+- [ ] 018 T011: a Grill on Muse, an ACP agent or a routed host is still observed and read-only by prompt
+  only. open.
+- [ ] 018 US1: no real agent's Grill has been read, and Assumed has not been seen in the real window. open.
 - [ ] 010: the Graph surface and its preview under a screen reader. Nobody has listened. open.
 - [ ] 010: frame time on a real fleet. `tests/e2e/fleet-scale.e2e.ts` draws a synthetic one, fifty finished
       Threads and their tool calls, and has not been run (T050 needs an idle machine). open.

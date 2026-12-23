@@ -131,6 +131,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         .map(|question| {
             let id = feature.question_ref(question);
             SpecQuestionView {
+                asked: None,
                 decision: decided
                     .iter()
                     .find(|decision| decision.question_ref == id)

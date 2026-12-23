@@ -39,6 +39,7 @@ pub mod deletions;
 pub mod disclosure;
 pub mod drive;
 pub mod gates;
+pub mod grill;
 pub mod handoff_snapshots;
 pub mod host_plugins;
 pub mod hotkey;
@@ -1570,6 +1571,8 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_approve,
             work::question_resolve,
             work::spec_validate,
+            grill::spec_grills,
+            grill::grill_overturn,
             // the work model: a Task is a card on one project's board
             work::task_list,
             work::launch_preview,

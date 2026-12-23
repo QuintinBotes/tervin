@@ -491,7 +491,7 @@ static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::
 /// No file for a board in memory, which no other process can open.
 pub struct TaskHold {
     file: Option<PathBuf>,
-    task: TaskId,
+    pub(crate) task: TaskId,
 }
 
 impl Drop for TaskHold {
@@ -663,6 +663,18 @@ pub struct SpecQuestionView {
     pub source: DecisionSource,
     /// The answer a person gave here, where one was.
     pub decision: Option<DecisionView>,
+    /// What a Grill's agent wrote beside the question, on a row a Grill raised.
+    pub asked: Option<GrillAsk>,
+}
+
+/// A Grill's question as its agent asked it, and the Task it grilled. An agent's words: drawn,
+/// never acted on.
+#[derive(Debug, Clone, Serialize)]
+pub struct GrillAsk {
+    /// `None` where the Task was deleted since.
+    pub task_key: Option<String>,
+    /// `None` where the stored question is not one this build reads.
+    pub question: Option<orbit::InquisitorQuestion>,
 }
 
 /// A recorded answer, as a row draws it.
@@ -858,6 +870,8 @@ pub struct TaskCard {
     /// the Spec's file could not be read, which its Spec row says. An imported Task's Spec is
     /// the spec-kit feature it came from.
     pub open_questions: usize,
+    /// Whether an open one was raised by this Task's own Grill, which has the card In progress.
+    pub grill_open: bool,
     /// Its Spec's file name, or its feature's directory, for the card's "N open questions on <slug>".
     pub spec_slug: Option<String>,
     /// Its arena with every lane, open or closed (spec 031). What a lane's agent is doing is the
@@ -2387,7 +2401,10 @@ pub async fn question_resolve(
     app: tauri::AppHandle,
     answer: QuestionAnswer,
 ) -> Result<QuestionResolved> {
-    if answer.source == DecisionSource::Orbit {
+    // A Grill has no Orbit run to `decide`, so its question is answered as a Spec's own is.
+    if answer.source == DecisionSource::Orbit
+        && !answer.question_ref.starts_with(crate::grill::ID_PREFIX)
+    {
         answered(&answer)?;
         let host = orbit_for(&state, app).await?;
         let decision = orbit::decide(
@@ -5209,7 +5226,8 @@ fn adopt(project: &str, slug: &str, parsed: &block_engine::ParsedSpec, now: Time
     }
 }
 
-/// A Spec's questions: the file's, with the board's answers written over them.
+/// A Spec's questions: the file's, with the board's answers written over them, then those a Grill
+/// of one of its Tasks raised.
 ///
 /// The file decides which questions exist, because the file is the Spec. The board
 /// decides which are answered, because an answer is review state. A question in the
@@ -5240,7 +5258,10 @@ fn questions_of(
     let decided = board
         .decisions_for_spec(&spec.id)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let mut out = Vec::with_capacity(parsed.questions.len());
+    let (raised, stored): (Vec<_>, Vec<_>) = stored
+        .into_iter()
+        .partition(|row| row.source == DecisionSource::Orbit);
+    let mut out = Vec::with_capacity(parsed.questions.len() + raised.len());
     for question in &parsed.questions {
         let row = match stored.iter().find(|row| row.text == question.text) {
             Some(row) => row.clone(),
@@ -5251,6 +5272,9 @@ fn questions_of(
                 resolution: None,
                 created_at: now,
                 resolved_at: None,
+                source: DecisionSource::TervinSpec,
+                detail: None,
+                task_id: None,
             },
             None => {
                 // A question the board has never seen gets a row now, so
@@ -5264,6 +5288,9 @@ fn questions_of(
                     resolution: question.resolution.clone(),
                     created_at: now,
                     resolved_at: question.resolution.as_ref().map(|_| now),
+                    source: DecisionSource::TervinSpec,
+                    detail: None,
+                    task_id: None,
                 };
                 board
                     .save_question(&row)
@@ -5299,9 +5326,39 @@ fn questions_of(
             decision: decision.map(DecisionView::from),
             id: row.id,
             text: question.text.clone(),
+            asked: None,
+        });
+    }
+    // After the file's, which `differing_answers` pairs with the file by position.
+    for row in raised {
+        let decision = decided
+            .iter()
+            .find(|d| d.source == DecisionSource::Orbit && d.question_ref == row.id);
+        let task = match &row.task_id {
+            Some(task) => board
+                .task(task)
+                .map_err(|e| CommandError::new("board_unreadable", e))?,
+            None => None,
+        };
+        out.push(SpecQuestionView {
+            resolution: decision.map(|d| d.answer.clone()),
+            resolved_at: decision.map(|d| d.created_at),
+            source: DecisionSource::Orbit,
+            decision: decision.map(DecisionView::from),
+            asked: Some(GrillAsk {
+                task_key: task.map(|task| task.key),
+                question: grill_detail(&row),
+            }),
+            id: row.id,
+            text: row.text,
         });
     }
     Ok(out)
+}
+
+/// A Grill question as its agent asked it, where its row still reads as one.
+fn grill_detail(row: &SpecQuestion) -> Option<orbit::InquisitorQuestion> {
+    serde_json::from_str(row.detail.as_deref()?).ok()
 }
 
 /// The answers the board holds to a question in this file that no row drawn shows.
@@ -5321,7 +5378,10 @@ fn undrawn_answers(
         .into_iter()
         .filter_map(|row| {
             let answer = row.resolution.filter(|answer| !answer.trim().is_empty())?;
-            let mut asked = questions.iter().filter(|q| q.text == row.text).peekable();
+            let mut asked = questions
+                .iter()
+                .filter(|q| q.source == row.source && q.text == row.text)
+                .peekable();
             asked.peek()?;
             let drawn = asked.any(|q| q.id == row.id || q.resolution.as_ref() == Some(&answer));
             (!drawn).then(|| Finding {
@@ -6060,6 +6120,9 @@ pub fn resolve_question(
     match request.source {
         DecisionSource::TervinSpec => resolve_spec_question(board, root, request, answer),
         DecisionSource::SpeckitMarker => crate::speckit::resolve(board, root, request, answer),
+        DecisionSource::Orbit if request.question_ref.starts_with(crate::grill::ID_PREFIX) => {
+            resolve_grill_question(board, root, request, answer)
+        }
         other @ DecisionSource::Orbit => Err(CommandError::new(
             "source_not_built",
             format!(
@@ -6103,7 +6166,10 @@ fn resolve_spec_question(
     // A question the file asks, and not any it ever asked. Read without minting: a refusal
     // writes nothing.
     let asked = questions_of(board, &spec, &parsed, tervin_core::now(), false)?;
-    let Some(question) = asked.iter().find(|q| q.id == row_of.id) else {
+    let Some(question) = asked
+        .iter()
+        .find(|q| q.source == DecisionSource::TervinSpec && q.id == row_of.id)
+    else {
         return Err(not_this_spec());
     };
     // The owner's #250: two bullets of one text cannot be told apart, so neither is answered
@@ -6154,6 +6220,88 @@ fn resolve_spec_question(
         other => CommandError::new("board_unwritable", other),
     })?;
     let (spec, reread_problem) = match read_spec_locked(board, root, &id) {
+        Ok(detail) => (Some(detail), None),
+        Err(e) => (None, Some(e.message)),
+    };
+    Ok(QuestionResolved {
+        decision: DecisionView::from(&decision),
+        spec,
+        reread_problem,
+    })
+}
+
+/// Answer a question a Grill raised (spec 018 T009): one decision, on the Spec and on the Task,
+/// which the Task's next launch prompt carries. Where the question changes the proof, the answer
+/// is also an unmet criterion of the Task, written with it.
+///
+/// `shown_sha256` is not compared: the question is not read from the file, its row is never
+/// written again, and its id is the digest of its own words.
+fn resolve_grill_question(
+    board: &Board,
+    root: &Path,
+    request: &QuestionAnswer,
+    answer: &str,
+) -> Result<QuestionResolved> {
+    let _operation = spec_operation(board)?;
+    let asked = board
+        .question(&request.question_ref)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .filter(|asked| asked.source == DecisionSource::Orbit)
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_question",
+                "There is no such question of a Grill here. Read the Spec again.",
+            )
+        })?;
+    // The Spec of the open project, or a refusal.
+    let spec = row(board, root, &asked.spec_id)?;
+    let detail = grill_detail(&asked);
+    if let Some(chosen) = &request.chosen_option {
+        let offered = detail
+            .as_ref()
+            .is_some_and(|q| q.options.iter().any(|option| &option.label == chosen));
+        if !offered {
+            return Err(CommandError::new(
+                "no_such_option",
+                "That question does not offer this option. Read the Spec again.",
+            ));
+        }
+    }
+    let now = tervin_core::now();
+    let decision = Decision {
+        id: tervin_work::mint_id("dec"),
+        project_root: spec.project_root.clone(),
+        source: DecisionSource::Orbit,
+        question_ref: asked.id.clone(),
+        question_sha256: block_engine::run::spec_hash(&asked.text),
+        question: asked.text,
+        chosen_option: request.chosen_option.clone(),
+        answer: answer.to_string(),
+        spec_id: Some(spec.id.clone()),
+        task_id: asked.task_id.clone(),
+        unblocks: Vec::new(),
+        foreign_id: None,
+        written_to_file_at: None,
+        actor: MoveActor::Person,
+        created_at: now,
+    };
+    let proves = detail.is_some_and(|q| q.changes.iter().any(|change| change == "proof"));
+    let criterion = asked.task_id.filter(|_| proves).map(|task_id| Criterion {
+        id: tervin_work::mint_id("crit"),
+        task_id,
+        // One line: a prompt lists each criterion as one.
+        text: answer.split_whitespace().collect::<Vec<_>>().join(" "),
+        test_name: None,
+        met_at: None,
+        spec_criterion: None,
+    });
+    board
+        .record_decision_proving(&decision, criterion.as_ref())
+        .map_err(|e| match e {
+            tervin_work::WorkError::AlreadyDecided { at } => decided_at(at),
+            other => CommandError::new("board_unwritable", other),
+        })?;
+    let (spec, reread_problem) = match read_spec_locked(board, root, &spec.id) {
         Ok(detail) => (Some(detail), None),
         Err(e) => (None, Some(e.message)),
     };
@@ -6226,8 +6374,8 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
 /// How many of a Spec's questions are open, and its file name, read without writing.
 ///
 /// No Spec lock: a card's count is a reading, and a board listing that waited behind a slow
-/// Spec save would stall the surface the window opens on. A file that cannot be read counts
-/// none here, and the Spec's own row says why.
+/// Spec save would stall the surface the window opens on. A file that cannot be read counts only
+/// what the board itself holds, a Grill's questions, and the Spec's own row says why.
 fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option<String>)> {
     let Some(spec) = board
         .spec(spec_id)
@@ -6235,15 +6383,19 @@ fn spec_questions_open(board: &Board, spec_id: &SpecId) -> Result<(usize, Option
     else {
         return Ok((0, None));
     };
+    let raised = board
+        .open_grill_questions(spec_id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .len();
     let Ok(path) = spec_file(Path::new(&spec.project_root), &spec.slug) else {
-        return Ok((0, Some(spec.slug)));
+        return Ok((raised, Some(spec.slug)));
     };
     let Ok(dir) = held_specs(&spec.project_root) else {
-        return Ok((0, Some(spec.slug)));
+        return Ok((raised, Some(spec.slug)));
     };
     let snapshot = read_snapshot(dir.as_ref(), &path);
     if snapshot.problem.is_some() {
-        return Ok((0, Some(spec.slug)));
+        return Ok((raised, Some(spec.slug)));
     }
     let questions = questions_of(board, &spec, &snapshot.parsed(), tervin_core::now(), false)?;
     Ok((
@@ -6307,13 +6459,14 @@ fn feature_of_task(board: &Board, task: &Task) -> Result<Option<String>> {
         .map(|held| held.feature))
 }
 
-/// Why an imported Task may not start, where its spec-kit feature has a question open.
+/// Why a Task may not start, where its spec-kit feature has a question open, or a Grill raised one
+/// on its Spec.
 ///
-/// A `.tervin/specs` Spec needs no such check: one with a question open cannot be approved, and
-/// a launch under it needs the approval. A feature is approved by nobody here.
+/// A question of a `.tervin/specs` file needs no such check: with one open the Spec cannot be
+/// approved, and a launch under it needs the approval. A feature is approved by nobody here.
 pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
     if task.spec_id.is_some() {
-        return Ok(None);
+        return grill_questions_open(board, task);
     }
     let Some(feature) = feature_of_task(board, task)? else {
         return Ok(None);
@@ -6336,6 +6489,22 @@ pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Optio
     }))
 }
 
+/// The sentence the card's menu says too, in `useBoard.ts`.
+const QUESTIONS_OPEN: &str = "Resolve open questions in this spec first.";
+
+/// Why no Task under a Spec may start: a Grill raised a question on it that nobody has answered
+/// (spec 018 T009). A question of the Spec's own file needs no such check, for the reason
+/// [`feature_questions_open`] gives; this one was raised after the approval.
+fn grill_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
+    let Some(spec) = &task.spec_id else {
+        return Ok(None);
+    };
+    let open = board
+        .open_grill_questions(spec)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok((!open.is_empty()).then(|| QUESTIONS_OPEN.to_string()))
+}
+
 /// [`card`], with each Spec's count read once per listing rather than once per card.
 fn card_counting(board: &Board, task: Task, counts: &mut SpecCounts) -> Result<TaskCard> {
     let count = spec_count(board, &task, counts)?;
@@ -6355,7 +6524,15 @@ fn read_card(
     let gates = board.task_gates(&task.id)?;
     let issue = board.issue(&task.id)?;
     let arena = board.arena(&task.id)?;
+    let grill_open = match &task.spec_id {
+        Some(spec) if open_questions > 0 => {
+            let raised = board.open_grill_questions(spec)?;
+            raised.contains(&Some(task.id.clone()))
+        }
+        _ => false,
+    };
     Ok(TaskCard {
+        grill_open,
         remote: crate::remote::card(board, &task)?,
         handoff: None,
         arena,
@@ -7459,7 +7636,13 @@ fn findings_for(
     for question in questions.iter().filter(|q| is_open(q)) {
         out.push(Finding {
             kind: "question".to_string(),
-            message: format!("One open question has no resolution: {}", question.text),
+            // An agent's words are said to be its own (spec 032 FR-008).
+            message: match question.source {
+                DecisionSource::Orbit => {
+                    format!("A question a Grill asked has no answer: {}", question.text)
+                }
+                _ => format!("One open question has no resolution: {}", question.text),
+            },
             blocks_approval: true,
         });
     }
@@ -7806,18 +7989,58 @@ fn grill_prompt(task: &Task, criteria: &[Criterion], spec_path: &str, spec_text:
 }
 
 /// What a Grill on `runtime_id` is held by, said on the preview. Claude Code refuses its own
-/// tools by flag; on any other host nothing Tervin holds keeps the Thread read-only yet (T011).
+/// tools by flag and Codex runs in its read-only sandbox; on any other host nothing Tervin holds
+/// keeps the Thread read-only: what such an agent does without asking reaches no check (T011).
 fn grill_note(runtime_id: &str) -> String {
-    if runtime_id == agent_runtime::claude::RUNTIME_ID {
-        "Grill: Claude Code refuses its edit, shell and subagent tools for this Thread \
-         (--disallowed-tools). MCP tools are not refused, and the Thread is not resumed \
-         after Tervin restarts."
-            .into()
-    } else {
-        "Grill: observed, and read-only by prompt only. Tervin cannot refuse this host's \
-         write tools yet."
-            .into()
+    match runtime_id {
+        agent_runtime::claude::RUNTIME_ID => {
+            "Grill: Claude Code refuses its edit, shell and subagent tools for this Thread \
+             (--disallowed-tools). MCP tools are not refused, and the Thread is not resumed \
+             after Tervin restarts."
+        }
+        CODEX => {
+            "Grill: Codex runs in its read-only sandbox for this Thread, and Tervin refuses each \
+             command and file change it asks to make outside it. MCP tools are not held, and the \
+             Thread is not resumed after Tervin restarts. If the app-server cannot start, the \
+             Thread is not launched."
+        }
+        _ => {
+            "Grill: observed, and read-only by prompt only. Tervin cannot refuse this host's \
+             write tools yet."
+        }
     }
+    .into()
+}
+
+/// The Codex adapter's runtime id, which it exports no name for.
+const CODEX: &str = "codex";
+
+/// What a Grill on Codex may use: its Role's tools, or every kind, less the three that change
+/// something or start another agent. Edit and shell both gone is what keeps Codex in its
+/// read-only sandbox (`LaunchConfig::role_writes_nothing`).
+fn grill_tools(role: Option<&Role>) -> std::collections::BTreeSet<tervin_core::ToolKind> {
+    use tervin_core::ToolKind::{self, Edit, Shell, Subagent};
+    let mut tools = role.map_or_else(|| ToolKind::ALL.into_iter().collect(), |r| r.tools.clone());
+    tools.retain(|kind| !matches!(kind, Edit | Shell | Subagent));
+    tools
+}
+
+/// What the arbiter holds a launched Thread's calls to: its Role, and for a Grill on Codex the
+/// Grill's own narrower set.
+pub fn role_hold(prepared: &PreparedLaunch) -> Option<crate::state::RoleHold> {
+    let role = prepared.role.as_ref();
+    if prepared.grill_spec.is_some() && prepared.profile.runtime_id == CODEX {
+        return Some(crate::state::RoleHold {
+            id: "grill".into(),
+            name: "Grill".into(),
+            tools: grill_tools(role),
+        });
+    }
+    role.map(|role| crate::state::RoleHold {
+        id: role.id.as_str().to_string(),
+        name: role.name.clone(),
+        tools: role.tools.clone(),
+    })
 }
 
 /// Sanitized profile metadata: env and secret values never cross this command.
@@ -9082,6 +9305,9 @@ pub fn preview_launch(
         unmet = Some(why.clone());
     } else if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
+    } else if let Some(said) = grill_questions_open(board, &task)? {
+        // Before the claim: a grilled Task is still claimed, and this is what a person can do.
+        unmet = Some(said);
     } else if let Some(why) = handoff_unmet {
         unmet = Some(why);
     } else if !handing && task.thread_id.is_some() {
@@ -9123,6 +9349,15 @@ pub fn preview_launch(
         unmet = Some(
             "This Task has a token limit, and Tervin has no gate on Claude Code inside a \
              container to hold it there. Launch it in a worktree, or take the limit off."
+                .into(),
+        );
+    } else if grill.is_some()
+        && profile.runtime_id == CODEX
+        && profile.permission_mode.as_deref() == Some(agent_runtime::codex::runtime::EXEC_MODE)
+    {
+        unmet = Some(
+            "This profile runs codex exec, which asks Tervin nothing, so nothing would keep a \
+             Grill read-only there. Choose another profile."
                 .into(),
         );
     } else if !options.contains_key(&profile.runtime_id) {
@@ -9316,6 +9551,18 @@ pub fn preview_launch(
         None => None,
     };
     let mut tools = tool_line(launched, &profile);
+    if draft.purpose == LaunchPurpose::Grill && profile.runtime_id == CODEX {
+        let kinds: Vec<_> = grill_tools(launched).into_iter().collect();
+        let lacks: Vec<_> = tervin_core::ToolKind::ALL
+            .into_iter()
+            .filter(|kind| !kinds.contains(kind))
+            .collect();
+        let words = |set: &[tervin_core::ToolKind]| {
+            set.iter().map(|k| k.word()).collect::<Vec<_>>().join(", ")
+        };
+        let line = format!("Not in a Grill on Codex: {}.", words(&lacks));
+        tools = ToolLine { kinds, lacks, line };
+    }
     if let Some(role) = launched.filter(|_| host.is_some() && !tools.lacks.is_empty()) {
         // The refusal says why; the line for this machine names gates that are not there.
         let lacks: Vec<_> = tools.lacks.iter().map(|kind| kind.word()).collect();
@@ -9352,7 +9599,7 @@ pub fn preview_launch(
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
-        writes: if host.is_some() { Vec::new() } else { crate::knowledge::launch_writes(&notes_path, &notes) },
+        writes: if host.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { crate::knowledge::launch_writes(&notes_path, &notes) },
         mounts: if let Some(on) = &host {
             vec![format!("Worktree on {}: {}", on.alias, on.worktree), format!("Direct access on {}; no container.", on.alias)]
         } else if let Some(plan) = &plan {
@@ -10064,7 +10311,10 @@ pub fn attempt_launch<T>(
         worktree.cwd = cwd;
         run.cwd = worktree.cwd.display().to_string();
         run.worktree = Some(worktree.path.display().to_string());
-        crate::knowledge::write_notes(&worktree.cwd, &prepared.notes_path, &prepared.notes)?;
+        // A Grill's prompt names no notes file, and a Grill changes nothing (018 T008).
+        if prepared.grill_spec.is_none() {
+            crate::knowledge::write_notes(&worktree.cwd, &prepared.notes_path, &prepared.notes)?;
+        }
         let (port, newly_allocated) = if prepared.lane.is_some() {
             let range = crate::ports::TASK_PORT_RANGE;
             // A lane keeps its number whatever becomes of it, so there is none to release.
@@ -10123,7 +10373,7 @@ pub fn attempt_launch<T>(
             .as_ref()
             .map(|role| role.permission)
             .unwrap_or_default();
-        config.role_tools = prepared.role.as_ref().map(|role| role.tools.clone());
+        config.role_tools = role_hold(prepared).map(|role| role.tools);
         config.token_limited = board
             .token_use(&prepared.task.id)
             .map_err(|e| CommandError::new("board_unreadable", e))?
@@ -11185,11 +11435,7 @@ pub async fn launch_prepared(
             &docker,
             |config| {
                 // Before the agent exists, so there is no action it can ask about unheld.
-                let role = prepared.role.as_ref().map(|role| crate::state::RoleHold {
-                    id: role.id.as_str().to_string(),
-                    name: role.name.clone(),
-                    tools: role.tools.clone(),
-                });
+                let role = role_hold(&prepared);
                 host.hold_to(
                     &config.thread_id,
                     config.permission_level,

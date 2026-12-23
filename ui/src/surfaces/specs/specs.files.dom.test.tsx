@@ -1209,3 +1209,128 @@ describe("Plan from an Unknot campaign", () => {
     await waitFor(() => expect(gate.mock.calls).toEqual([["unknot:CMP-1", null, proposed]]));
   });
 });
+
+describe("what a Grill left on a Spec (spec 018)", () => {
+  const grill = (over: Partial<api.GrillView> = {}): api.GrillView => ({
+    task_id: "task_1",
+    task_key: "TERV-1",
+    assumed: [],
+    raw: [],
+    problem: null,
+    filed: 0,
+    ...over,
+  });
+  const LOGS = {
+    id: "grill:task_1:aa",
+    question: "Should the cache log its hits?",
+    option: "no",
+    reason: "logging can be added later",
+  };
+  const RAISED: api.SpecQuestion = {
+    id: "grill:task_1:bb",
+    text: "Which cache?",
+    resolution: null,
+    resolved_at: null,
+    source: "orbit",
+    decision: null,
+    asked: {
+      task_key: "TERV-1",
+      question: {
+        changes: ["proof"],
+        evidence: ["src/cache.rs:12"],
+        options: [
+          { label: "memory", description: "keep it in memory", consequences: "lost on restart" },
+          { label: "disk", description: "<b>write</b> it out", consequences: "survives" },
+        ],
+        recommendation: "disk",
+        recommendation_reason: "survives a restart",
+      },
+    },
+  };
+
+  it("the_assumed_section_lists_each_safe_default_with_its_reason_and_an_overturn_action", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 1, questions: [] }));
+    const grills = vi.spyOn(api, "specGrills").mockResolvedValue([grill({ assumed: [LOGS] })]);
+    const overturn = vi.spyOn(api, "grillOverturn").mockResolvedValue(undefined);
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    const row = await waitFor(() => {
+      const found = container.querySelector('[data-testid="spec-assumed-row"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(row.textContent).toContain(LOGS.question);
+    expect(row.textContent).toContain(`The Grill of TERV-1 answered this itself: no. ${LOGS.reason}`);
+
+    read.mockResolvedValue(detail({ task_count: 1, questions: [{ ...RAISED, text: LOGS.question }] }));
+    grills.mockResolvedValue([grill()]);
+    fireEvent.click(screen.getByRole("button", { name: `Overturn: ${LOGS.question}` }));
+    // An id and never the text: the host reads the item from the Grill's own message.
+    await waitFor(() => expect(overturn).toHaveBeenCalledWith("task_1", LOGS.id));
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-assumed"]')).toBeNull());
+    expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).not.toBeNull();
+  });
+
+  it("a_question_a_grill_raised_names_the_grill_and_an_option_fills_the_box_as_text", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 1, questions: [RAISED] }));
+    vi.spyOn(api, "specGrills").mockResolvedValue([]);
+    const resolve = vi.spyOn(api, "questionResolve").mockRejectedValue(new Error("stop here"));
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    const row = await waitFor(() => {
+      const found = container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    for (const said of ["orbit", "Asked by the Grill of TERV-1", "It recommends disk", "src/cache.rs:12", "unmet criterion"]) {
+      expect(row.textContent).toContain(said);
+    }
+    // The agent's markup is words.
+    expect(row.querySelector("b")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "disk" }));
+    const box = screen.getByLabelText("Resolution for: Which cache?") as HTMLInputElement;
+    expect(box.value).toBe("disk: <b>write</b> it out");
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await waitFor(() =>
+      expect(resolve).toHaveBeenLastCalledWith(
+        expect.objectContaining({ source: "orbit", questionRef: RAISED.id, chosenOption: "disk" }),
+      ),
+    );
+    // Written over, it is the person's own answer and no option of the agent's.
+    fireEvent.change(box, { target: { value: "neither" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    expect(resolve.mock.lastCall![0]).not.toHaveProperty("chosenOption");
+  });
+
+  it("draws_what_is_not_a_question_as_written_and_why_nothing_was_read", async () => {
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 2 }));
+    vi.spyOn(api, "specGrills").mockResolvedValue([
+      grill({ raw: [{ key: "", text: "It seems <i>fine</i>.", note: "not the JSON" }] }),
+      grill({ task_id: "task_2", task_key: "TERV-2", problem: "Its Grill has not finished an answer." }),
+    ]);
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() => expect(container.querySelectorAll('[data-testid="spec-grill-raw"]')).toHaveLength(2));
+    const [said, unread] = container.querySelectorAll('[data-testid="spec-grill-raw"]');
+    expect(said!.querySelector("pre")!.textContent).toBe("It seems <i>fine</i>.");
+    expect(unread!.textContent).toContain("has not finished an answer");
+  });
+
+  it("reads_the_spec_again_once_where_this_read_filed_a_question", async () => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 1, questions: [] }));
+    vi.spyOn(api, "specGrills")
+      .mockImplementationOnce(async () => {
+        read.mockResolvedValue(detail({ task_count: 1, questions: [RAISED] }));
+        return [grill({ filed: 1 })];
+      })
+      .mockResolvedValue([grill()]);
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() =>
+      expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).not.toBeNull(),
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});

@@ -210,6 +210,12 @@ pub struct SpecQuestion {
     pub resolution: Option<String>,
     pub created_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+    /// Who asked it: the Spec's file, or a Grill (`orbit`).
+    pub source: DecisionSource,
+    /// A Grill's question as its agent wrote it, as JSON: options, recommendation, `changes`.
+    pub detail: Option<String>,
+    /// The Task that was grilled.
+    pub task_id: Option<TaskId>,
 }
 
 /// A card on the board.

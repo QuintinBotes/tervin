@@ -45,6 +45,10 @@ use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 /// Longest text kept on a single event.
 const MAX_TEXT: usize = 16 * 1024;
 
+/// The summary of the `thread.completed` a turn a person interrupted ends with, which is all that
+/// tells it from a turn that finished.
+pub const INTERRUPTED: &str = "Turn interrupted";
+
 /// Hook runs kept for the session's metadata. A hook can fire on every tool call, so the
 /// list is bounded, and the newest are the ones a reader is looking at.
 const MAX_HOOK_RUNS: usize = 100;
@@ -581,7 +585,7 @@ impl CodexNormalizer {
                     }
                     _ => vec![self.event(
                         if status == Some("interrupted") {
-                            "Turn interrupted".to_string()
+                            INTERRUPTED.to_string()
                         } else {
                             "Turn finished".to_string()
                         },

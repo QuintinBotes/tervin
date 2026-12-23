@@ -24,6 +24,8 @@ import { useHostRead } from "../review/useHostRead";
 import { placementNote } from "../../lib/placement";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 
+const NO_GRILLS: api.GrillView[] = [];
+
 /** The word a `SpecStatus` is drawn as. A status is a word, never only a tint. */
 export const SPEC_STATUS_WORD: Record<api.SpecStatus, string> = {
   draft: "draft",
@@ -202,7 +204,13 @@ export interface SpecsView {
   edit: (text: string) => void;
   save: () => void;
   approve: () => void;
-  resolve: (question: api.SpecQuestion, resolution: string) => void;
+  /** `option` is the label picked, on a question that offers some. */
+  resolve: (question: api.SpecQuestion, resolution: string, option?: string) => void;
+  /** What the Grills of this Spec's Tasks assumed, and why it could not be read where it was not. */
+  grills: api.GrillView[];
+  grillsProblem: string | null;
+  /** File one assumed item as an open question. */
+  overturn: (taskId: string, questionId: string) => void;
   /** File a Task for each line of the selected spec-kit feature's `tasks.md`. */
   importTasks: () => void;
   /** Tick that file's lines for the Tasks that are done. */
@@ -586,7 +594,7 @@ export function useSpecs(): SpecsView {
   }, [adopt, currentProject, detail, failed, finished]);
 
   const resolve = useCallback(
-    (question: api.SpecQuestion, resolution: string) => {
+    (question: api.SpecQuestion, resolution: string, option?: string) => {
       if (!currentProject() || !detail) return;
       const mine = reading.current;
       // As the import sends it: a detail read after the host moved on names another project.
@@ -598,6 +606,7 @@ export function useSpecs(): SpecsView {
           questionRef: question.id,
           ...(question.source === "speckit-marker" && { expectedProject: listed?.project_root }),
           shownSha256: detail.summary.hash ?? "",
+          ...(option !== undefined && { chosenOption: option }),
           answer: resolution,
         })
         .then(({ spec, reread_problem }) => {
@@ -614,6 +623,39 @@ export function useSpecs(): SpecsView {
         .finally(finished);
     },
     [adopt, currentProject, detail, failed, finished, pushNotice, specs],
+  );
+
+  // Asked again whenever the Spec was read again: an answer or an overturned item changes both.
+  const readGrills = useMemo(() => {
+    if (!detail || detail.task_count === 0 || detail.summary.speckit) return null;
+    const { id } = detail.summary;
+    return () => api.specGrills(id);
+  }, [detail]);
+  const grills = useHostRead(readGrills);
+  // One finished while no Spec was open here was read just now, and the Spec before it.
+  const newlyAsked = grills.value?.some((grill) => grill.filed > 0) ?? false;
+  useEffect(() => {
+    if (newlyAsked) revalidate();
+    // Once an answer that says so, and not once a render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newlyAsked, grills.value]);
+
+  const overturn = useCallback(
+    (taskId: string, questionId: string) => {
+      if (!currentProject() || !detail) return;
+      const mine = reading.current;
+      setBusy(true);
+      void api
+        .grillOverturn(taskId, questionId)
+        .then(async () => {
+          if (!currentProject()) return;
+          pushNotice(t("grill.overturned"));
+          adopt(await api.specRead(detail.summary.id), null, mine);
+        })
+        .catch(failed)
+        .finally(finished);
+    },
+    [adopt, currentProject, detail, failed, finished, pushNotice],
   );
 
   /** Do something to the selected feature's files, say what it did, and read it again. */
@@ -724,6 +766,9 @@ export function useSpecs(): SpecsView {
     saveTicks,
     saveAnswers,
     revalidate,
+    grills: grills.value ?? NO_GRILLS,
+    grillsProblem: grills.problem,
+    overturn,
     fileProposedTasks,
     planWasFiled: (plan: ProposedPlan) =>
       detail !== null && filed.has(`${detail.summary.id}:${plan.id}`),

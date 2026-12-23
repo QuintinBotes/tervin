@@ -536,13 +536,18 @@ function SpecDetailPanel({
               // The second of two bullets with one text has the first one's id.
               key={`${question.id} ${open.slice(0, i).filter((q) => q.id === question.id).length}`}
               question={question}
-              doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
+              // Two bullets of one file. A Grill's row has an id of its own whatever the file says.
+              doubled={detail.questions.some(
+                (q) => q !== question && q.source === question.source && q.text === question.text,
+              )}
               busy={specs.busy}
-              onResolve={(resolution) => specs.resolve(question, resolution)}
+              onResolve={(resolution, option) => specs.resolve(question, resolution, option)}
             />
           ))}
         </div>
       )}
+
+      <Grills specs={specs} />
 
       <Decided detail={detail} />
 
@@ -715,6 +720,118 @@ function SpecDetailPanel({
   );
 }
 
+/**
+ * What the newest Grill of each Task answered for itself, and the rest of what it wrote.
+ *
+ * An agent's words, so every one is drawn as text and named as the Grill's. Overturn is the only
+ * control: it asks a person, and decides nothing.
+ */
+function Grills({ specs }: { specs: SpecsView }) {
+  const reasonId = useId();
+  const assumed = specs.grills.filter((grill) => grill.assumed.length > 0);
+  const said = specs.grills.filter((grill) => grill.raw.length > 0 || grill.problem !== null);
+  return (
+    <>
+      {specs.grillsProblem !== null && (
+        <p role="alert" className={`${NOTE} ${LINE_INSET}`}>{specs.grillsProblem}</p>
+      )}
+      {assumed.length > 0 && (
+        <div data-testid="spec-assumed" className="flex min-w-0 flex-col gap-2">
+          <div className={`${LABEL} ${LINE_INSET}`}>{t("grill.assumed")}</div>
+          {assumed.map((grill) =>
+            grill.assumed.map((item) => (
+              <div
+                key={item.id}
+                data-testid="spec-assumed-row"
+                className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="max-w-[76ch] select-text [overflow-wrap:anywhere]">{item.question}</span>
+                  <span className={`max-w-[76ch] select-text [overflow-wrap:anywhere] ${NOTE}`}>
+                    {t("grill.assumed.line", { task: grill.task_key, option: item.option, reason: item.reason })}
+                  </span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={`${t("grill.overturn")}: ${item.question}`}
+                  aria-describedby={reasonId}
+                  disabled={specs.busy}
+                  title={t(specs.busy ? "grill.busy" : "grill.overturn.why")}
+                  onClick={() => specs.overturn(grill.task_id, item.id)}
+                >
+                  {t("grill.overturn")}
+                </Button>
+              </div>
+            )),
+          )}
+          <span id={reasonId} className={`${NOTE} ${LINE_INSET}`}>
+            {t(specs.busy ? "grill.busy" : "grill.overturn.why")}
+          </span>
+        </div>
+      )}
+      {said.map((grill) => (
+        <div key={grill.task_id} data-testid="spec-grill-raw" className="flex min-w-0 flex-col gap-2">
+          <div className={`${LABEL} ${LINE_INSET}`}>{grill.task_key}</div>
+          {grill.problem !== null && <span className={`${NOTE} ${LINE_INSET}`}>{grill.problem}</span>}
+          {grill.raw.length > 0 && (
+            <details className={LINE_INSET}>
+              <summary className={NOTE}>{t("grill.raw")}</summary>
+              {grill.raw.map((row, i) => (
+                <div key={i} className="flex min-w-0 flex-col gap-1 pt-2">
+                  <span className={LABEL}>{row.key || t("grill.whole")}</span>
+                  {row.note !== null && <span className={NOTE}>{row.note}</span>}
+                  <pre className={DOCUMENT}>{row.text}</pre>
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** What a Grill's agent wrote beside its question, and its options, each of which fills the box. */
+function Asked({ asked, onPick }: { asked: api.GrillAsk; onPick: (option: { label: string; description: string }) => void }) {
+  const { task_key: task, question } = asked;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <Badge variant="outline">orbit</Badge>
+        <span className={NOTE}>{task === null ? t("grill.asked.gone") : t("grill.asked", { task })}</span>
+      </div>
+      {question === null ? (
+        <span className={NOTE}>{t("grill.unread")}</span>
+      ) : (
+        <>
+          {question.options.map((option, i) => (
+            <div key={i} className="flex min-w-0 items-start gap-2">
+              <Button variant="outline" size="sm" className="max-w-40 truncate" onClick={() => onPick(option)}>
+                {option.label}
+              </Button>
+              <span className={`min-w-0 select-text [overflow-wrap:anywhere] ${NOTE}`}>
+                {option.description}. {option.consequences}
+              </span>
+            </div>
+          ))}
+          {question.recommendation.trim() !== "" && (
+            <span className={`select-text [overflow-wrap:anywhere] ${NOTE}`}>
+              {t("grill.recommends", { option: question.recommendation, reason: question.recommendation_reason })}
+            </span>
+          )}
+          {question.evidence.length > 0 && (
+            <span className={`select-text [overflow-wrap:anywhere] ${NOTE}`}>
+              {t("grill.evidence", { evidence: question.evidence.join(", ") })}
+            </span>
+          )}
+          {task !== null && question.changes.includes("proof") && <span className={NOTE}>{t("grill.proof")}</span>}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The answers on record, with no control: changing one is asking it again in other words. */
 function Decided({ detail }: { detail: api.SpecDetail }) {
   if (detail.decided.length === 0) return null;
@@ -749,16 +866,27 @@ function Question({
   question: api.SpecQuestion;
   doubled: boolean;
   busy: boolean;
-  onResolve: (resolution: string) => void;
+  onResolve: (resolution: string, option?: string) => void;
 }) {
   const [answer, setAnswer] = useState("");
+  /** The option the box was filled from, until somebody writes in it. */
+  const [option, setOption] = useState<string | undefined>();
 
   return (
     <div
       data-testid={`spec-question-${question.id}`}
       className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}
     >
-      <span className="max-w-[76ch] select-text [text-wrap:pretty]">{question.text}</span>
+      <span className="max-w-[76ch] select-text [overflow-wrap:anywhere] [text-wrap:pretty]">{question.text}</span>
+      {question.asked && question.resolution === null && (
+        <Asked
+          asked={question.asked}
+          onPick={({ label, description }) => {
+            setAnswer(`${label}: ${description}`);
+            setOption(label);
+          }}
+        />
+      )}
       {unsavedAnswer(question) && question.decision ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Answered here at {clock(question.decision.decided_at)}: {question.decision.answer}. Still
@@ -777,7 +905,10 @@ function Question({
           <Input
             aria-label={`Resolution for: ${question.text}`}
             value={answer}
-            onChange={(e) => setAnswer(e.target.value)}
+            onChange={(e) => {
+              setAnswer(e.target.value);
+              setOption(undefined);
+            }}
             placeholder="How this was settled"
             className="min-w-0 flex-1 basis-60"
           />
@@ -792,7 +923,7 @@ function Question({
                   ? "Something else on this Spec is still running."
                   : null
             }
-            onClick={() => onResolve(answer)}
+            onClick={() => onResolve(answer, option)}
             title={
               answer.trim() === ""
                 ? undefined
