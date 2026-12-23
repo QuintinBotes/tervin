@@ -733,6 +733,62 @@ async fn a_failed_squash_commit_leaves_the_verdict_unanswered_and_the_checkout_p
     assert!(Path::new(task.worktree.as_ref().unwrap()).exists());
 }
 
+/// The gap the queue has too (#825), where the commit is made on the target itself.
+#[tokio::test]
+async fn a_hook_that_changes_the_files_of_an_approval_puts_the_target_back() {
+    let writes = "echo hooked > hooked && git add hooked";
+    let once = "[ -n \"$IN\" ] && exit; export IN=1";
+    let amend = "git commit -q --amend --no-edit";
+    // The last two can never pass: each does it again at every commit.
+    for (name, body, settles) in [
+        ("pre-commit", writes.to_string(), true),
+        ("post-merge", writes.to_string(), true),
+        ("post-commit", format!("{once}\n{writes} && {amend}"), true),
+        // The commit it is in fails, and the hook's own has been made.
+        ("pre-commit", format!("{once}\n{writes} && {amend}"), false),
+        // Nothing of it is in the last commit, and it would be on the target for good.
+        (
+            "post-commit",
+            format!(
+                "{once}\n{writes} && git commit -qm in && git rm -q hooked && git commit -qm out"
+            ),
+            false,
+        ),
+    ] {
+        let Some(f) = Fixture::new() else {
+            return;
+        };
+        let task = f.task(true);
+        let before = git(&f.root(), &["rev-parse", "HEAD"]);
+        hook(&f, name, &body);
+        let error = f.decide(&task, Verdict::Approve, None).await.unwrap_err();
+        for words in [
+            "commit hook changed hooked",
+            "Nothing was merged",
+            "approve it again",
+        ] {
+            assert!(error.message.contains(words), "{}", error.message);
+        }
+        for untrue in ["kept for repair", "reconcile"] {
+            assert!(!error.message.contains(untrue), "{}", error.message);
+        }
+        assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&f.root(), &["status", "--porcelain"]), "");
+        assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+
+        if !settles {
+            continue;
+        }
+        let worktree = PathBuf::from(task.worktree.as_ref().unwrap());
+        std::fs::write(worktree.join("hooked"), "hooked\n").unwrap();
+        git(&worktree, &["add", "hooked"]);
+        git(&worktree, &["commit", "-m", "What the hook wants"]);
+        let done = f.decide(&task, Verdict::Approve, None).await.unwrap();
+        assert_eq!(done.status, TaskStatus::Done, "{name}");
+        assert!(f.root().join("hooked").exists());
+    }
+}
+
 #[tokio::test]
 async fn a_branch_advanced_during_the_squash_keeps_its_new_tip_and_checkout() {
     let Some(f) = Fixture::new() else {

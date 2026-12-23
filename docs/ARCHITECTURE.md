@@ -1760,6 +1760,21 @@ moved to it by a fast-forward or not at all, only while the worktree is clean at
 target is where it was, the row is still that step's, and a pull request, Orbit, Unknot and a resumed
 Thread have each been asked again. A step that does not land puts the branch's own commits back.
 
+**A commit hook that changes the files stops the merge** (#825). The project's hooks run, and one can
+stage or amend what nobody was shown. So trees are compared, never messages: every commit of the
+squash with the tip it was made of (`GitService::commit_given`), and the rebase with the same commits
+replayed by `git merge-tree`, which runs no hook (`unhooked_rebase`), so a rebase alone never counts.
+Where they differ the branch goes back, and its files with it, the target has not moved, and the row
+names the files and the commit that holds what the hook wrote. Once the branch holds them, a hook that
+does the same again changes nothing; one that writes something new at every commit stops every try. An
+Approve that merges without the queue makes its commit on the target, so there the check comes after
+the commit and the target is put back.
+
+Not covered: hooks that run while a person settles a conflict, since that result is taken as theirs; a
+rebase where every file that differs has a merge driver of the project's own, or where either side
+changes a `.gitattributes`, since the replay can differ there with no hook; and what a `post-merge`
+hook does once the target has moved.
+
 The checks run without `AppState::verdicts`, so a person can answer meanwhile, and a Send back or a
 Reject withdraws a check that waits for a person. One file lock per repository, keyed on the git
 directory its worktrees share and let go by the system when a process ends, keeps two steps, or a
