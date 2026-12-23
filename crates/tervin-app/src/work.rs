@@ -352,6 +352,8 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 pub mod arena;
+pub mod evidence;
+pub mod judge;
 pub mod merge_queue;
 
 use crate::commands::{blocking, CommandError, Expected, Result};
@@ -2619,6 +2621,11 @@ fn newest_test_block(
     store: &block_engine::Store,
     thread: &ThreadId,
 ) -> Option<block_engine::BlockSummary> {
+    test_blocks(store, thread).into_iter().next()
+}
+
+/// All of them, newest first.
+fn test_blocks(store: &block_engine::Store, thread: &ThreadId) -> Vec<block_engine::BlockSummary> {
     store
         .query_blocks(&block_engine::BlockFilter {
             thread_id: Some(thread.clone()),
@@ -2627,7 +2634,8 @@ fn newest_test_block(
         })
         .unwrap_or_default()
         .into_iter()
-        .find(|block| block.tests.is_some())
+        .filter(|block| block.tests.is_some())
+        .collect()
 }
 
 /// Fill each row's Role, runtime and tests from the board, this window's Threads and the
@@ -6740,7 +6748,8 @@ pub fn delete_task(
     let _held = hold_task(board, &task_row(board, project, id)?.id)?;
     // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
-    crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
+    let claimed = task.thread_id.is_some() || arena::open_arena(board, &task.id)?.is_some();
+    crate::containers::quarantine(records, &task.id, claimed)?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
         return Err(CommandError::new(
             "thread_running",
@@ -10225,7 +10234,7 @@ pub fn attempt_launch<T>(
             let path = worktree.path.display().to_string();
             let role_id = view.role_id.as_ref();
             let finished = if prepared.lane.is_some() {
-                board.finish_arena_lane(&prepared.thread_id, &path, role_id)
+                board.finish_arena_lane(&prepared.thread_id, &path, role_id, tier)
             } else {
                 board.finish_task_launch(
                     &prepared.task.id,

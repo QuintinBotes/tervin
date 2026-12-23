@@ -10,7 +10,9 @@ use super::{
     parse_ts_opt, refuse_pending_verdict_departure, rfc3339, task_row, unwire, wire, writing,
     Result, Store, WorkError,
 };
-use crate::model::{mint_id, Arena, ArenaLane, Criterion, LaneOutcome, MoveActor, Role, Task};
+use crate::model::{
+    mint_id, Arena, ArenaLane, ArenaOpinion, Criterion, LaneOutcome, MoveActor, Role, Task,
+};
 use crate::status::{can_transition, TaskStatus};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::Path;
@@ -70,6 +72,52 @@ pub(super) fn maker_step(conn: &Connection) -> Result<()> {
         add_column_if_missing(conn, "arenas", column, "TEXT")?;
     }
     Ok(())
+}
+
+/// The schema step for a judge's opinions (spec 031 US4): one new table. A row is written once,
+/// when the judge ended, and nothing changes it after.
+pub(super) fn opinion_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS arena_opinions (
+            thread_id     TEXT PRIMARY KEY,
+            arena_id      TEXT NOT NULL REFERENCES arenas(id) ON DELETE CASCADE,
+            profile_name  TEXT NOT NULL,
+            runtime_id    TEXT NOT NULL,
+            model         TEXT,
+            -- JSON: each lane's letter and the commit its change was shown up to.
+            shown         TEXT NOT NULL,
+            prompt_sha256 TEXT NOT NULL,
+            -- Its last message as it wrote it, or why there is none.
+            answer        TEXT,
+            problem       TEXT,
+            at            TEXT NOT NULL
+        );
+        "#,
+    )?;
+    Ok(())
+}
+
+fn opinion_from_row(row: &Row<'_>) -> Result<ArenaOpinion> {
+    let thread: String = row.get("thread_id")?;
+    Ok(ArenaOpinion {
+        profile_name: row.get("profile_name")?,
+        runtime_id: row.get("runtime_id")?,
+        model: row.get("model")?,
+        shown: serde_json::from_str(&row.get::<_, String>("shown")?).map_err(|e| {
+            WorkError::Invalid(format!("A judge's opinion {thread} is unreadable: {e}"))
+        })?,
+        prompt_sha256: row.get("prompt_sha256")?,
+        answer: row.get("answer")?,
+        problem: row.get("problem")?,
+        at: parse_ts(
+            "arena_opinions",
+            "at",
+            &thread,
+            &row.get::<_, String>("at")?,
+        )?,
+        thread_id: ThreadId::from_external(thread),
+    })
 }
 
 fn read(conn: &Connection, task: &TaskId) -> Result<Option<Arena>> {
@@ -196,6 +244,52 @@ impl Store {
     /// A Task's arena with its lanes, open or closed.
     pub fn arena(&self, task: &TaskId) -> Result<Option<Arena>> {
         read(&self.conn.lock(), task)
+    }
+
+    /// Keep what a judge of this Task's arena answered. Once: a second row for one Thread is
+    /// refused rather than written over the first.
+    pub fn add_arena_opinion(&self, task: &TaskId, said: &ArenaOpinion) -> Result<()> {
+        let shown = serde_json::to_string(&said.shown)
+            .map_err(|e| WorkError::Invalid(format!("What the judge was shown: {e}")))?;
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let written = tx.execute(
+            "INSERT INTO arena_opinions (thread_id, arena_id, profile_name, runtime_id, model,
+                 shown, prompt_sha256, answer, problem, at)
+             SELECT ?1, id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 FROM arenas WHERE task_id = ?2",
+            params![
+                said.thread_id.as_str(),
+                task.as_str(),
+                said.profile_name,
+                said.runtime_id,
+                said.model,
+                shown,
+                said.prompt_sha256,
+                said.answer,
+                said.problem,
+                rfc3339(&said.at),
+            ],
+        )?;
+        if written == 0 {
+            return Err(WorkError::Invalid(
+                "The Task of this arena was deleted.".into(),
+            ));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every judge's opinion of a Task's arena, newest first.
+    pub fn arena_opinions(&self, task: &TaskId) -> Result<Vec<ArenaOpinion>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT arena_opinions.* FROM arena_opinions JOIN arenas ON arenas.id = arena_id
+              WHERE task_id = ?1 ORDER BY at DESC, arena_opinions.rowid DESC",
+        )?;
+        let rows = stmt.query_map([task.as_str()], |row| Ok(opinion_from_row(row)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
     }
 
     /// The Task and letter of the arena lane a Thread or a checkout belongs to.
@@ -367,6 +461,7 @@ impl Store {
         thread: &ThreadId,
         worktree: &str,
         role: Option<&RoleId>,
+        tier: Isolation,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -396,7 +491,7 @@ impl Store {
                     task.id.as_str(),
                     TaskStatus::InProgress.as_str(),
                     rfc3339(&at),
-                    wire(Isolation::Worktree)?,
+                    wire(tier)?,
                     role.map(RoleId::as_str),
                     task.project_root
                 ],

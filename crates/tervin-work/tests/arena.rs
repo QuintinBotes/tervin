@@ -2,7 +2,8 @@
 
 use tervin_core::{now, GateKind, ThreadId, Verdict};
 use tervin_work::{
-    ArenaLane, Filing, Isolation, LaneOutcome, MoveActor, NewCard, Store, Task, TaskStatus,
+    ArenaLane, ArenaOpinion, Filing, Isolation, LaneOutcome, MoveActor, NewCard, ShownLane, Store,
+    Task, TaskStatus,
 };
 
 const PORTS: std::ops::RangeInclusive<u16> = 50000..=50009;
@@ -65,7 +66,7 @@ fn in_review(board: &Store, of: usize) -> (Task, Vec<ArenaLane>) {
             .allocate_arena_lane_port(&lane.thread_id, PORTS)
             .unwrap();
         board
-            .finish_arena_lane(&lane.thread_id, &lane.worktree, None)
+            .finish_arena_lane(&lane.thread_id, &lane.worktree, None, Isolation::Worktree)
             .unwrap();
     }
     let task = board
@@ -159,7 +160,7 @@ fn the_first_lane_moves_the_task_once_and_a_late_one_leaves_it_where_a_person_pu
     reserve(&board, &task, &lanes).unwrap();
     for lane in &lanes[..2] {
         let moved = board
-            .finish_arena_lane(&lane.thread_id, &lane.worktree, None)
+            .finish_arena_lane(&lane.thread_id, &lane.worktree, None, Isolation::Worktree)
             .unwrap();
         assert_eq!(moved.status, TaskStatus::InProgress);
         assert_eq!(moved.thread_id, None, "a lane became the Task's Thread");
@@ -181,7 +182,7 @@ fn the_first_lane_moves_the_task_once_and_a_late_one_leaves_it_where_a_person_pu
             }
         }
         let late = board
-            .finish_arena_lane(&lane.thread_id, &lane.worktree, None)
+            .finish_arena_lane(&lane.thread_id, &lane.worktree, None, Isolation::Worktree)
             .unwrap();
         assert_eq!(late.status, status);
     }
@@ -239,7 +240,12 @@ fn a_pick_is_refused_before_review_and_of_a_lane_that_never_started() {
     reserve(&board, &task, &lanes).unwrap();
     board.fail_arena_lane(&lanes[0].thread_id, "no").unwrap();
     board
-        .finish_arena_lane(&lanes[1].thread_id, "/worktrees/b", None)
+        .finish_arena_lane(
+            &lanes[1].thread_id,
+            "/worktrees/b",
+            None,
+            Isolation::Worktree,
+        )
         .unwrap();
     assert!(board.pick_arena_lane(&task.id, "b", now()).is_err());
     board
@@ -327,7 +333,12 @@ fn a_lane_does_not_start_once_a_verdict_closed_its_arena() {
     let lanes = lanes(2);
     reserve(&board, &task, &lanes).unwrap();
     board
-        .finish_arena_lane(&lanes[0].thread_id, "/worktrees/a", None)
+        .finish_arena_lane(
+            &lanes[0].thread_id,
+            "/worktrees/a",
+            None,
+            Isolation::Worktree,
+        )
         .unwrap();
     let task = board
         .move_task(
@@ -520,4 +531,40 @@ fn a_lane_picked_before_it_started_never_keeps_the_task_from_its_maker() {
         ),
         (Some(maker), Some("task/made"), Some("/w/made"))
     );
+}
+
+#[test]
+fn a_judges_opinion_is_kept_once_and_changes_neither_the_pick_nor_the_verdict() {
+    let board = Store::open_in_memory().unwrap();
+    let (task, _) = in_review(&board, 2);
+    let mut opinion = ArenaOpinion {
+        thread_id: ThreadId::new(),
+        profile_name: "Claude".into(),
+        runtime_id: "claude-code".into(),
+        model: None,
+        shown: vec![ShownLane {
+            letter: "a".into(),
+            tip: "1".repeat(40),
+        }],
+        prompt_sha256: "0".repeat(64),
+        answer: Some("Approve lane a".into()),
+        problem: None,
+        at: now(),
+    };
+    let before = board.arena(&task.id).unwrap();
+    board.add_arena_opinion(&task.id, &opinion).unwrap();
+    assert_eq!(board.arena(&task.id).unwrap(), before);
+    assert!(decide(&board, &task, Verdict::Approve).is_err());
+    let kept = opinion.clone();
+    opinion.answer = Some("Approve lane b".into());
+    assert!(board.add_arena_opinion(&task.id, &opinion).is_err());
+    assert_eq!(board.arena_opinions(&task.id).unwrap(), [kept]);
+
+    let other = card(&board);
+    assert!(
+        board.add_arena_opinion(&other.id, &opinion).is_err(),
+        "a Task with no arena took one"
+    );
+    board.delete_task(&task.id).unwrap();
+    assert!(board.arena_opinions(&task.id).unwrap().is_empty());
 }

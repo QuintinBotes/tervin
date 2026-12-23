@@ -4,6 +4,7 @@ import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { announceVerdictRequest } from "../../lib/toastverbs";
 import { laneViews, type LaneView } from "../board/lanes";
+import { criterionLine, useJudge } from "./useJudge";
 import { short, usePullRequest } from "./usePullRequest";
 import type { Carried } from "./useComments";
 
@@ -34,6 +35,7 @@ function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
     lane.tests && lane.tests_command
       ? `Tests reported in the output of ${lane.tests_command}: ${lane.tests.passed} passed, ${lane.tests.failed} failed`
       : "No test run observed",
+    ...lane.criteria.map(criterionLine),
   ];
 }
 
@@ -255,6 +257,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   const arena = chosen?.arena ?? null;
   const unpicked = arena !== null && arena.arena.picked === null;
+  const judge = useJudge({
+    task: chosen?.task.id ?? null, review: arena, open: unpicked, here,
+    reread: () => { if (sameProject() && !writing.current) void read(); },
+  });
   /** The commit of the picked lane that was read here, which an Approve is of. */
   const reviewed = arena?.lanes.find((lane) => lane.letter === arena.arena.picked)?.tip ?? undefined;
   /** GitHub merged it: the commit is the pull request's to name, and its branch may be gone. */
@@ -427,6 +433,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection, candidate, base: github.base,
     arena: arena && {
+      judge,
       converged: arena.converged ? "The lanes converged: every one that ran committed the same content" : null,
       lanes: laneViews(arena.arena, threads, pending).map((view, at) => {
         const lane = arena.arena.lanes[at]!;

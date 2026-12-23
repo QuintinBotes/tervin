@@ -727,6 +727,33 @@ pub struct ArenaLane {
     pub note: Option<String>,
 }
 
+/// What an agent asked to compare an arena's lanes answered (spec 031 US4): an opinion, drawn
+/// with its author and what it was shown. No verdict and no pick reads one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaOpinion {
+    pub thread_id: ThreadId,
+    /// The profile's name as it was at launch.
+    pub profile_name: String,
+    pub runtime_id: String,
+    /// `None` is the runtime's own default.
+    pub model: Option<String>,
+    pub shown: Vec<ShownLane>,
+    /// Lowercase hex over the bytes sent.
+    pub prompt_sha256: String,
+    /// Its last message as it wrote it.
+    pub answer: Option<String>,
+    /// Why there is none.
+    pub problem: Option<String>,
+    pub at: Timestamp,
+}
+
+/// A lane as a judge was shown it: its committed change up to this commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShownLane {
+    pub letter: String,
+    pub tip: String,
+}
+
 /// What the host has seen of a lane's process. Whether a running agent is still working is the
 /// window's observation and is never stored here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

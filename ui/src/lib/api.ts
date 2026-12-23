@@ -6815,15 +6815,64 @@ export interface ArenaReview {
     uncommitted: number | null;
     tests: TestSummary | null;
     tests_command: string | null;
+    /** What was seen of the test each criterion names. Never whether the criterion is met. */
+    criteria: CriterionSeen[];
   }[];
   /** Every lane that ran committed the same content, and it is not the base's. */
   converged: boolean;
+  /** What judges answered, newest first. No pick and no verdict reads one. */
+  opinions: ArenaOpinion[];
+  /** Whether a judge of this Task is running. */
+  judging: boolean;
+}
+
+/** Mirrors `CriterionSeen` in `crates/tervin-app/src/work/evidence.rs`. */
+export interface CriterionSeen {
+  text: string;
+  test_name: string | null;
+  seen: { kind: "passed" | "failed"; command: string; at: string } | { kind: "not_seen" } | { kind: "no_test" };
+}
+
+/** Mirrors `ArenaOpinion` in `crates/tervin-work/src/model.rs`: one judge's own words. */
+export interface ArenaOpinion {
+  thread_id: string;
+  profile_name: string;
+  runtime_id: string;
+  model: string | null;
+  /** The lanes it was sent, each at the commit it was sent. */
+  shown: { letter: string; tip: string }[];
+  prompt_sha256: string;
+  answer: string | null;
+  /** Why there is no answer. */
+  problem: string | null;
+  at: string;
+}
+
+/** Mirrors `JudgeSheet` in `crates/tervin-app/src/work/judge.rs`: `prompt` is every byte Tervin sends. */
+export interface JudgeSheet {
+  id: string;
+  task_id: string;
+  profile_id: string;
+  profile: string;
+  model: string | null;
+  profiles: { id: string; name: string; unmet: string | null }[];
+  lanes: { letter: string; files: string[]; left_out: string | null; uncommitted: number | null }[];
+  prompt: string;
 }
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
 
 /** Make one lane of an open arena the Task's own work, for the verdict to be about. */
 export const arenaPick = (taskId: string, lane: string) => invoke<Task>("arena_pick", { taskId, lane });
+
+/** What a judge would be sent, and the profile it would run under. Starts nothing. */
+export const arenaJudgeSheet = (taskId: string, profileId?: string) =>
+  invoke<JudgeSheet>("arena_judge_sheet", { taskId, profileId });
+/** Start the judge a sheet showed: a paid agent run. */
+export const arenaJudgeRun = (id: string) => invoke<string>("arena_judge_run", { id });
+/** `problem` is why its answer could not be kept. */
+export const onArenaJudged = (handler: (ended: { task_id: string; problem: string | null }) => void): Promise<UnlistenFn> =>
+  listen<{ task_id: string; problem: string | null }>("arena://judged", (event) => handler(event.payload));
 
 /** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
 export type PrDestination =
@@ -8700,6 +8749,8 @@ export interface ArenaDraft {
   roleId?: string;
   baseBranch?: string;
   previewId?: string;
+  /** One tier, for every lane. */
+  isolation?: Isolation;
   /** Take the Task from the Thread that holds it, whose packet every lane is sent. */
   handoff?: boolean;
 }

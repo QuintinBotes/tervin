@@ -273,7 +273,9 @@ None. `pstack:arena` is read, not modified; Cursor's `/best-of-n` is a reference
 
 ## Taken out by the plan after design review round 1 (2026-11-17)
 
-Each is in plan.md, "Deferred", with the review finding that took it out. Nothing below claims them.
+Each is in plan.md, "Deferred", with the review finding that took it out. **D1, D2 and D5 were built on
+2026-12-23 (#850)**, in the smaller form `specs/feat-arena-judge/plan.md` describes: no state is stored
+for a criterion, a judge has no tools, and one tier holds every lane. D3 and D4 stand.
 
 - Per-lane criterion states, `observed passing` and `reported` (US3, FR-007), and the
   `arena_lane_criteria` table of FR-002: D1. Review draws each lane without a criterion state.

@@ -1016,9 +1016,10 @@ async fn a_role_whose_permission_changed_between_two_lanes_previews_launches_nei
     assert!(f.board.arena(&task.id).unwrap().is_none());
 }
 
-/// Worktree lanes under a project that launches in containers would be a downgrade nobody chose.
+/// The project's own setting decides where a lane runs, as it does for one launch: no lane is
+/// quietly put in a worktree on the host instead.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_that_launches_in_a_container_is_refused_an_arena() {
+async fn a_project_that_launches_in_a_container_has_every_lane_in_one_or_is_refused() {
     let Some(mut f) = Fixture::new() else { return };
     f.saved = tervin_app::isolation_defaults::Saved::Read {
         defaults: tervin_app::isolation_defaults::ProjectIsolation {
@@ -1030,9 +1031,49 @@ async fn a_project_that_launches_in_a_container_is_refused_an_arena() {
             extra_mounts: Vec::new(),
         },
     };
-    let prepared = f.preview(&f.draft(&f.task(), 2)).unwrap();
-    let why = prepared.view.launch_unmet.expect("a refusal");
-    assert!(why.contains("worktrees only"), "{why}");
+    let task = f.task();
+    let prepared = f.preview(&f.draft(&task, 2)).unwrap();
+    for lane in &prepared.view.lanes {
+        assert_eq!(lane.preview.isolation, tervin_core::Isolation::Container);
+    }
+    // No docker was read in this fixture.
+    assert!(prepared.view.launch_unmet.is_some());
+    assert!(f.launch(prepared, &[]).await.is_err());
+    assert!(f.board.arena(&task.id).unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lane_whose_container_was_not_seen_gone_stays_claimed_and_its_task_is_not_given_back() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task();
+    let prepared = f.preview(&f.draft(&task, 2)).unwrap();
+    let (_held, lanes) = arena::reserve(&f.board, &f.git, &Default::default(), prepared).unwrap();
+    let refused = arena::launch_lanes(
+        &f.board,
+        &f.serial,
+        lanes,
+        |_| false,
+        |lane| async move {
+            let code = match lane.view.branch.ends_with("-a") {
+                true => "container_unconfirmed",
+                false => "launch",
+            };
+            Err(CommandError {
+                code: code.into(),
+                message: "said".into(),
+            })
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.message.contains("one may be"), "{refused:?}");
+    let arena = f.arena(&task);
+    assert_eq!(arena.lanes[0].outcome, LaneOutcome::Claimed);
+    assert_eq!(arena.lanes[1].outcome, LaneOutcome::Failed);
+    assert_eq!(
+        arena.closed_at, None,
+        "the Task could be launched beside it"
+    );
 }
 
 /// The open project can be one directory of a repository, and a lane can commit beside it.
@@ -1232,4 +1273,82 @@ async fn a_task_whose_agent_another_tervin_runs_is_not_deleted_judged_or_retired
     assert!(!Path::new(raced.worktree.as_ref().unwrap()).exists());
     delete(&raced).unwrap();
     assert!(f.board.task(&raced.id).unwrap().is_none());
+}
+
+/// A command `lane` ran, as its Block is kept.
+fn ran(f: &Fixture, lane: &ThreadId, command: &str, output: &str) {
+    let mut block = block_engine::Block::new(
+        tervin_core::PaneId::new(),
+        tervin_core::SessionId::new(),
+        command,
+        "/tmp",
+        "local",
+    );
+    block.thread_id = Some(lane.clone());
+    block.status = block_engine::BlockStatus::Succeeded;
+    block.output.inline = output.as_bytes().to_vec();
+    block.parsed = block_engine::parse::extract(output, "/");
+    assert!(block.parsed.tests.is_some(), "no summary was read");
+    f.ledger.upsert_block(&block).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_criterion_is_seen_only_where_that_lane_ran_the_test_it_names() {
+    use tervin_app::work::evidence::Seen;
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    let criterion = |text: &str, test_name: Option<&str>| work::CriterionDraft {
+        text: text.into(),
+        test_name: test_name.map(String::from),
+        ..serde_json::from_value(serde_json::json!({ "text": "" })).unwrap()
+    };
+    let drafts = [
+        criterion("Two add up", Some("adds")),
+        criterion("It reads well", None),
+    ];
+    work::set_task_criteria(&f.board, &f.project(), &task.id, &drafts).unwrap();
+    let seen = |lane: usize| {
+        let mut rows =
+            work::list_review_gates(&f.board, &f.git, &f.root(), &HashSet::new()).unwrap();
+        arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
+        let lanes = &rows[0].arena.as_ref().unwrap().lanes;
+        let seen = |at: usize| lanes[lane].criteria[at].seen.clone();
+        assert_eq!(seen(1), Seen::NoTest);
+        seen(0)
+    };
+    let lanes = f.arena(&task).lanes;
+    let log = |line: &str| format!("{line}\ntest result: ok. 1 passed; 0 failed; 0 ignored\n");
+    assert_eq!(seen(0), Seen::NotSeen);
+    // It names the test and passes, and ran something else; then a saved log is printed.
+    ran(
+        &f,
+        &lanes[0].thread_id,
+        "cargo test adds",
+        &log("test a::other ... ok"),
+    );
+    ran(
+        &f,
+        &lanes[0].thread_id,
+        "cat cargo test.log",
+        &log("test a::adds ... ok"),
+    );
+    assert_eq!(seen(0), Seen::NotSeen);
+    ran(
+        &f,
+        &lanes[0].thread_id,
+        "cargo test",
+        &log("test a::adds ... ok"),
+    );
+    assert!(matches!(seen(0), Seen::Passed { command, .. } if command == "cargo test"));
+    assert_eq!(
+        seen(1),
+        Seen::NotSeen,
+        "another lane's run was taken for it"
+    );
+    // The newest run decides, and one failure of that name in it is a failure.
+    let both = log("test a::adds ... ok\ntest b::adds ... FAILED");
+    ran(&f, &lanes[0].thread_id, "cargo test", &both);
+    assert!(matches!(seen(0), Seen::Failed { .. }));
+    let met = f.board.criteria(&task.id).unwrap();
+    assert!(met.iter().all(|c| c.met_at.is_none()), "one was marked met");
 }

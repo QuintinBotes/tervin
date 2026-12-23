@@ -1654,7 +1654,7 @@ where the label read back equals the digest consented to, never "built from".
 ### An arena is several launches and one ordinary Task
 
 `tervin-app/src/work/arena.rs` gives one Task to two, three or four agents at once (spec 031). Each
-lane goes through the launch every Task gets, in a worktree on `task/<key>-<letter>`, and the
+lane goes through the launch every Task gets, in a checkout on `task/<key>-<letter>`, and the
 verdict is the one every Task gets. What an arena adds is what happens between those two.
 
 **A lane carries its own claim.** `tasks.thread_id` names one Thread, so while nobody has picked it
@@ -1694,8 +1694,33 @@ registration, and a verdict holds it throughout, so a verdict finds every starte
 and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
 window holds first, and refuses when a stop cannot be confirmed.
 
-`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents, and
-`handoff_launch.rs` beside it drives the handoff.
+**A lane in a container keeps the container's own rules.** One tier is chosen for all lanes and each
+is contained by the launch a single Task gets, so each has a record and a mark of its own, named by
+its lane's Thread. The reaper ends a failed lane on the arena's row before it takes the record away,
+and never touches the Task's claim, which is not that lane's. A lane whose container was not seen to
+end stays claimed, cannot be picked, and holds every verdict, a Send back to a live agent included:
+the arena such a verdict closes is the last thing that names it.
+
+**What was seen of a criterion's test is computed, not kept.** `tervin-app/src/work/evidence.rs`
+reads the lane's own Blocks each time Review does. It looks for the runner's result line for the one
+test a criterion names, in the output of a command that ran that runner: a command that only names
+the test, a saved log printed again and a passing summary are none of them that. The answers are
+seen to pass, seen to fail, not seen, and names no test, and nothing says a criterion is met. A
+stored answer would outlive the criterion, which a save writes again, and the Block, which is pruned.
+
+**A judge is an agent held to nothing at all, whose words decide nothing.** `tervin-app/src/work/judge.rs`
+starts one from Review while no lane is picked. A diff is text an agent wrote, so a judge that could
+read files could be talked into reading one nobody attached; it gets no tool rather than a read-only
+set. Only Claude Code can be held to that before a call runs, so any other profile is refused, and so
+is a Claude Code whose hook could not fail closed. The host composes the message, the sheet shows all
+of it, and Send starts that ticket or nothing: a lane that moved since makes it stale. Every line of
+a diff carries its lane's letter, so none can pass for Tervin's, and `@` is written as `＠`, so
+Claude Code attaches no file of that name. The answer is one row of `arena_opinions`, written once
+with its author and the commits it was sent, and neither the pick nor a verdict reads that table.
+
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents,
+`handoff_launch.rs` beside it drives the handoff, `container_records.rs` a container lane's record,
+and `arena_judge.rs` a judge, with a stand-in `claude` over real pipes.
 
 ### An approval waits as a row, and is not a verdict until it lands
 

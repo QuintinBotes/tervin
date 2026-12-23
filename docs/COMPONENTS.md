@@ -141,7 +141,12 @@ durations.
 **`Lanes.tsx`: an arena's lanes, one row each (spec 031).** The Board's card and Review draw the
 same rows: the letter, who runs it, its state as a glyph and a word, its cost and port, and what
 became of it. A lane this window holds no Thread for draws no state. Review adds what git reports
-of each lane, its committed diff and the pick.
+of each lane, what was seen of each criterion's test, its committed diff and the pick.
+
+**`Judge.tsx`: an arena's judge (spec 031 US4).** Below the lanes in Review: the ask, the sheet with
+the whole message and the profile it goes to, and each opinion under its author with the commits it
+was sent. The answer is drawn as text and nothing on it can be pressed. Its words are
+`useJudge()`'s; `surfaces/review/review.verdict.dom.test.tsx` holds it.
 
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added
