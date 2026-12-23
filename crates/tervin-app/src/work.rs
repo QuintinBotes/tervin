@@ -571,7 +571,7 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
 }
 
 /// [`hold_task`] where nothing holds the Task, this process included, which that never says no to.
-pub(super) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
+pub(crate) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
     let hold = hold_task(board, task).ok()?;
     let path = hold.file.as_ref()?;
     // Asked of the file again: a file system with no flock lets `hold_task` through, and there
@@ -10859,6 +10859,7 @@ pub(crate) fn prepare_beside(
     beside: Option<crate::commands::TaskPacket>,
 ) -> Result<PreparedLaunch> {
     arena::settle_abandoned(&state.work);
+    crate::remote::settle_cut_short(&state.work, &state.store);
     // A host's disconnect setting is the person's, from the store, never the draft's.
     let mut draft = draft.clone();
     if let Some(host) = draft.host.as_mut() {

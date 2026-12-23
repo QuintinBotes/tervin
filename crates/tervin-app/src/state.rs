@@ -1571,6 +1571,7 @@ impl AppState {
         ));
         crate::containers::start(containers.clone());
         crate::work::arena::settle_abandoned(&work);
+        crate::remote::settle_cut_short(&work, &store);
         let state = Arc::new(Self {
             holds: Arc::default(),
             thread_forms: Arc::default(),

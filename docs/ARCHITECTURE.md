@@ -773,7 +773,7 @@ six nullable `tasks` columns for a Task run on another host: `host_alias`, `remo
 `remote_worktree`, `supervisor_session`, `host_key_fingerprint` and `last_seen_at`, all empty on a
 local Task. The alias is the only name of the host stored, because the person's `ssh` resolves
 host name, user and port each time. They are read by `Store::remote_run` and written only by
-`set_task_remote` and `set_task_last_seen`, never by a whole-row save. Schema 15 is spec 002's
+`set_task_remote`, `set_task_last_seen` and a launch's own begin, refusal and finish, never by a whole-row save. Schema 15 is spec 002's
 `routes`: one row per launch a route decided, from the launch window or `tervin route run`, naming
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
@@ -2367,6 +2367,20 @@ it unchanged; the script answers with one `tervin: ` line, so "not installed" is
 check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
 The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
 empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
+
+A launch is a claim, a send and a finish, and Tervin can die between any two. So a `kv` row,
+`remote.sending:<thread>`, is written before the claim and goes once the launch is finished or its
+claim released. `remote::settle_cut_short` reads those rows at startup and at each launch preview,
+under a hold no live launch has, as `arena::settle_abandoned` does. A launch names its branch and
+host on the board (`begin_host_launch`) before it sends anything, and each of its writes is made only
+while its own claim holds. So where the board does not name that launch's session, nothing was sent
+and the claim is released. Where it does, an agent may be running there: the claim stays, and a Task
+nobody has moved since goes to In progress, its transition and its card saying that Tervin could not
+confirm that the agent started. No host is contacted, and the claim is never released on a guess.
+
+A session's name ends in its launch's Thread id, so a run is the claim's only where the two agree.
+While a Task is launched again the board names the earlier run for a moment under the new claim, and
+Resume and Fetch refuse that run (#863).
 
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one

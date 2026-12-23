@@ -2505,10 +2505,13 @@ fn what_this_tervin_heard_is_not_said_of_a_run_another_tervin_launched_since() {
     let run = board.board.remote_run(&board.task).unwrap().unwrap();
     // The board as the other window's launch leaves it. This process hears nothing of it.
     let next = tervin_work::RemoteRun {
-        session: "tervin-next".into(),
+        session: "tervin-next-0123abcd".into(),
         ..run
     };
     board.board.set_task_remote(&board.task, &next).unwrap();
+    let mut task = card_task(&board);
+    task.thread_id = Some(tervin_core::ThreadId::from_external("thr_0123abcd"));
+    board.board.update_task(&task).unwrap();
     let card = card_of(&board);
     assert_eq!((card.heard, card.resume), (None, None));
     let trees = tempfile::tempdir().unwrap();
@@ -2851,4 +2854,277 @@ fn a_launch_names_its_host_and_session_on_the_board_before_the_host_starts_anyth
         recorded
     });
     assert_eq!(recorded.map(|run| run.session), Some(session));
+}
+
+// ------------------------------------------------------------------ The leftovers of #863
+
+#[test]
+fn an_earlier_run_is_neither_resumed_nor_fetched_while_the_task_is_launched_again() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let earlier = board.board.remote_run(&board.task).unwrap().unwrap();
+    board
+        .board
+        .decide_verdict(
+            &card_task(&board),
+            None,
+            tervin_core::Verdict::SendBack,
+            Some("Again"),
+            false,
+            tervin_core::now(),
+            |_| Ok(()),
+        )
+        .unwrap();
+    clear(&host, &board);
+    let prepared = host.preview(&board).unwrap();
+    let conn = host.conn();
+    let trees = tempfile::tempdir().unwrap();
+    let mut tried = None;
+    remote::launch(&board.board, &board.ledger, &prepared, &conn, || {
+        // The claim is the new launch's, and the board still names the earlier run.
+        let named = board.board.remote_run(&board.task).unwrap().unwrap();
+        assert_eq!(named.session, earlier.session);
+        tried = Some((
+            card_of(&board).resume.expect("an offer with its reason"),
+            remote::resume(&board.board, &board.ledger, &board.task, &conn),
+            fetched(&host, &board, trees.path()),
+        ));
+    })
+    .unwrap();
+    let (offer, resumed, fetched) = tried.unwrap();
+    let e = resumed.expect_err("the earlier run was resumed");
+    assert_eq!(e.code, "resume_refused", "{}", e.message);
+    assert!(e.message.contains("launched again"), "{}", e.message);
+    assert!(!offer.available, "{offer:?}");
+    let e = fetched.expect_err("the earlier run was fetched");
+    assert!(e.contains("launched again"), "{e}");
+}
+
+/// `board` as a Tervin killed at this moment leaves it: the files on the disk, read by another
+/// process, which has none of this one's holds.
+fn killed_now(board: &Board, dir: &Path) -> (Board, tempfile::TempDir) {
+    let left = tempfile::tempdir().unwrap();
+    for file in std::fs::read_dir(dir).unwrap() {
+        let file = file.unwrap();
+        if file.file_type().unwrap().is_file() {
+            std::fs::copy(file.path(), left.path().join(file.file_name())).unwrap();
+        }
+    }
+    let board = Board {
+        board: Arc::new(tervin_work::Store::open(&left.path().join("board.sqlite3")).unwrap()),
+        ledger: block_engine::Store::open(&left.path().join("ledger.sqlite3")).unwrap(),
+        task: board.task.clone(),
+        args: Vec::new(),
+        ..*board
+    };
+    (board, left)
+}
+
+/// `board`'s Task in Blocked, as a person puts it there.
+fn block(board: &Board) {
+    let to = tervin_work::status::TaskStatus::Blocked;
+    let (who, now) = (tervin_work::MoveActor::Person, tervin_core::now());
+    board
+        .board
+        .move_task(&board.task, to, &who, None, now)
+        .unwrap();
+}
+
+/// [`Host::board`] in files under `dir`.
+fn board_in(host: &Host, dir: &Path) -> Board {
+    Board {
+        ledger: block_engine::Store::open(&dir.join("ledger.sqlite3")).unwrap(),
+        runtime: "claude-code",
+        ..host.board_on(
+            tervin_work::Store::open(&dir.join("board.sqlite3")).unwrap(),
+            "",
+        )
+    }
+}
+
+#[test]
+fn a_launch_its_tervin_died_sending_is_in_progress_unheard_and_reconnect_finds_its_agent() {
+    use tervin_work::status::TaskStatus;
+    let host = host_or_return!(Options::default());
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.tmux.display()
+        ),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let board = board_in(&host, dir.path());
+    let prepared = host.preview(&board).unwrap();
+    let from = prepared.task().status;
+    // Shown before the launch below took the Task, and pressed after its Tervin died.
+    let other = host.preview(&board).unwrap();
+    let ((left, _files), (moved, _more)) = std::thread::scope(|scope| {
+        let launching = scope.spawn(|| {
+            remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).is_ok()
+        });
+        wait_for("the launch to reach tmux", || reached.exists());
+        let left = (
+            killed_now(&board, dir.path()),
+            killed_now(&board, dir.path()),
+        );
+        std::fs::write(&go, "").unwrap();
+        assert!(launching.join().unwrap());
+        left
+    });
+    // Moved by a person before it is settled: it stays there, with all that finds the run.
+    block(&moved);
+    remote::settle_cut_short(&moved.board, &moved.ledger);
+    let task = card_task(&moved);
+    assert_eq!(task.status, TaskStatus::Blocked);
+    assert_eq!(task.thread_id, Some(prepared.thread_id.clone()));
+    assert_eq!(task.branch, Some(prepared.view.branch.clone()));
+    assert!(moved.board.remote_run(&moved.task).unwrap().is_some());
+
+    let left = Arc::new(left);
+    assert_eq!(card_task(&left).status, from, "what the death leaves");
+    let over = remote::launch(&left.board, &left.ledger, &other, &host.conn(), || ());
+    assert!(over.is_err(), "a second launch took the claim");
+
+    remote::settle_cut_short(&left.board, &left.ledger);
+    let task = card_task(&left);
+    assert_eq!(task.status, TaskStatus::InProgress);
+    assert_eq!(task.thread_id, Some(prepared.thread_id.clone()), "released");
+    assert_eq!(task.branch, Some(prepared.view.branch.clone()));
+    let session = prepared.view.host.as_ref().unwrap().session.clone();
+    let run = left.board.remote_run(&left.task).unwrap().expect("a host");
+    assert_eq!((run.session, run.last_seen_at), (session, None));
+    let moves = left.board.transitions(&left.task).unwrap();
+    let why = moves.last().unwrap().note.clone().unwrap();
+    assert!(why.contains("cut short"), "{why}");
+    let reach = reach(&left);
+    assert!(
+        reach.contains("could not confirm that the agent started"),
+        "{reach}"
+    );
+    claims_no_process_state(&reach);
+    // No second agent beside one that may be there, and Reconnect finds that it is.
+    assert!(host.preview(&left).unwrap().view.launch_unmet.is_some());
+    let back = reconnect(&host, &left, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live);
+
+    // Settled once: where a person puts the card next is where it stays.
+    left.board
+        .move_task(
+            &left.task,
+            from,
+            &tervin_work::MoveActor::Person,
+            None,
+            tervin_core::now(),
+        )
+        .unwrap();
+    remote::settle_cut_short(&left.board, &left.ledger);
+    assert_eq!(card_task(&left).status, from);
+}
+
+#[test]
+fn a_launch_its_tervin_died_in_before_the_send_gives_the_task_back() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = board_in(&host, dir.path());
+    let prepared = host.preview(&board).unwrap();
+    let mut left = None;
+    remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || {
+        // This process is still launching it, and asks itself as another preview would.
+        remote::settle_cut_short(&board.board, &board.ledger);
+        assert!(card_task(&board).thread_id.is_some(), "its own launch");
+        left = Some((
+            killed_now(&board, dir.path()),
+            killed_now(&board, dir.path()),
+        ));
+    })
+    .unwrap();
+    let ((left, _files), (moved, _more)) = left.unwrap();
+    block(&moved);
+    remote::settle_cut_short(&moved.board, &moved.ledger);
+    assert_eq!(card_task(&moved).thread_id, None, "a claim nothing holds");
+    assert!(
+        card_task(&left).thread_id.is_some(),
+        "what the death leaves"
+    );
+    remote::settle_cut_short(&left.board, &left.ledger);
+    let task = card_task(&left);
+    assert_eq!(
+        (task.thread_id, task.status),
+        (None, prepared.task().status)
+    );
+    assert_eq!(left.board.remote_run(&left.task).unwrap(), None);
+    assert_eq!(host.preview(&left).unwrap().view.launch_unmet, None);
+}
+
+#[test]
+fn a_refusal_that_arrives_after_another_launch_took_the_task_leaves_that_launch_alone() {
+    let host = host_or_return!(Options::default());
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "git",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexit 1\n",
+            reached.display(),
+            go.display()
+        ),
+    );
+    let board = Arc::new(host.board());
+    let prepared = host.preview(&board).unwrap();
+    let next = tervin_work::RemoteRun {
+        alias: ALIAS.into(),
+        repo: "/next".into(),
+        worktree: "/next/tree".into(),
+        session: "tervin-next-0123abcd".into(),
+        host_key_fingerprint: None,
+        last_seen_at: None,
+    };
+    let thread = tervin_core::ThreadId::from_external("thr_0123abcd");
+    std::thread::scope(|scope| {
+        let launching = scope.spawn(|| {
+            remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).is_ok()
+        });
+        wait_for("the launch to reach git", || reached.exists());
+        let mut task = card_task(&board);
+        task.thread_id = Some(thread.clone());
+        board.board.update_task(&task).unwrap();
+        board
+            .board
+            .begin_host_launch(&board.task, &thread, "task/next", &next)
+            .unwrap();
+        std::fs::write(&go, "").unwrap();
+        assert!(!launching.join().unwrap(), "git there refused it");
+    });
+    let task = card_task(&board);
+    assert_eq!(task.thread_id, Some(thread));
+    assert_eq!(task.branch.as_deref(), Some("task/next"));
+    assert_eq!(board.board.remote_run(&board.task).unwrap(), Some(next));
+}
+
+#[test]
+fn a_reconnect_that_finds_no_session_of_a_launch_never_heard_does_not_say_it_was_there() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    let unheard = tervin_work::RemoteRun {
+        last_seen_at: None,
+        ..run
+    };
+    board.board.set_task_remote(&board.task, &unheard).unwrap();
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Missing);
+    assert!(
+        back.report
+            .contains("could not confirm that the agent started")
+            && !back.report.contains("no longer"),
+        "{}",
+        back.report
+    );
 }

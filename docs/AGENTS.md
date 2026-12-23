@@ -603,6 +603,9 @@ why, where it is at a commit the merge does not hold or has an uncommitted file.
 only which command it started there. A branch is fetched once, so Resume is refused after Fetch branch, and after
 Send back, when the run no longer holds the Task.
 
+If Tervin ends while it is sending a launch, the next Tervin keeps the Task claimed, moves it to In progress
+unless you moved it first, and says it could not confirm that the agent started. Press Reconnect to ask the host.
+
 What needs a Thread on this Mac is not offered on a host: a Grill, a handoff to or from such a run,
 an arena, and a Task made from an Unknot slice, whose confinement is a Claude Code hook here. Approve
 asks for the branch to be fetched first; the project's checks and the merge queue then read the
