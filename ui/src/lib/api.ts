@@ -635,6 +635,8 @@ export interface AuditRecord {
   detail: string | null;
   /** Why the host could not save this row, on one it could not. */
   unrecorded?: string | null;
+  /** On a `decided` row, when its one request was written; absent where it cannot be paired. */
+  asked_at?: string | null;
 }
 
 export type CapabilityLevel =
@@ -3587,6 +3589,18 @@ export const TOUCH_ID_CONFIRMED = "Confirmed with Touch ID before it was put thr
 export function touchIdConfirmed(row: AuditRecord): boolean {
   return row.phase === "decided" && row.decision === "approved" && row.authority === "tervin"
     && row.detail === TOUCH_ID_CONFIRMED;
+}
+
+/**
+ * How long a person took to answer: an approved or denied `decided` row's time minus its
+ * request's (spec 016 T025). The host pairs them by Thread and call id, and only where one
+ * request has that call; otherwise `null`.
+ */
+export function answeredInMs(row: AuditRecord): number | null {
+  if (row.phase !== "decided" || (row.decision !== "approved" && row.decision !== "denied")) return null;
+  if (!row.asked_at) return null;
+  const ms = Date.parse(row.ts) - Date.parse(row.asked_at);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
 export const auditRecent = (limit: number) =>
