@@ -600,7 +600,8 @@ the committed work back as a local worktree for Review and names the files on th
 holds; an approve removes the host's worktree after the merge, never with `--force`, and keeps it, saying
 why, where it is at a commit the merge does not hold or has an uncommitted file. Where the CLI can resume
 (Claude Code, Codex), *Resume on `<alias>`* starts its own resume in the same worktree, and the card says
-only which command it started there. A branch is fetched once, so Resume is refused after Fetch branch.
+only which command it started there. A branch is fetched once, so Resume is refused after Fetch branch, and after
+Send back, when the run no longer holds the Task.
 
 What needs a Thread on this Mac is not offered on a host: a Grill, a handoff to or from such a run,
 an arena, and a Task made from an Unknot slice, whose confinement is a Claude Code hook here. Approve

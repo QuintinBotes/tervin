@@ -1455,7 +1455,17 @@ impl GitService {
                 stdout: String::new(),
             });
         }
-        self.resolve_commit(root, "FETCH_HEAD")
+        // The line for this branch: a fetch that ran beside this one can have written the file since.
+        let at = self.run(root, &["rev-parse", "--git-path", "FETCH_HEAD"])?;
+        let text = std::fs::read_to_string(root.join(at.trim())).unwrap_or_default();
+        match fetched_commit(&text, branch) {
+            Some(commit) => self.resolve_commit(root, commit),
+            None => Err(GitError::CommandFailed {
+                args: args.iter().map(|s| s.to_string()).collect(),
+                stderr: "another fetch in this repository ran at the same moment; try again".into(),
+                stdout: String::new(),
+            }),
+        }
     }
 
     /// Fetch configured remotes, or explain that the repository has none.
@@ -1959,6 +1969,16 @@ fn normalise_remote_url(url: &str) -> Option<String> {
         return Some(url.to_string());
     }
     None
+}
+
+/// The commit a `FETCH_HEAD` names for `branch`.
+fn fetched_commit<'a>(fetch_head: &'a str, branch: &str) -> Option<&'a str> {
+    let named = format!("branch '{branch}' of ");
+    fetch_head.lines().find_map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        let commit = fields.next()?;
+        fields.nth(1)?.starts_with(&named).then_some(commit)
+    })
 }
 
 #[cfg(test)]
@@ -3506,6 +3526,32 @@ mod tests {
             !path.exists(),
             "an empty orphan was handed out for a named base"
         );
+    }
+
+    #[test]
+    fn the_fetched_commit_is_the_branch_asked_for_and_not_whatever_a_fetch_beside_it_wrote() {
+        if !have_git() {
+            return;
+        }
+        let there = TempRepo::new();
+        there.git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        there.git(&["branch", "task/one"]);
+        there.git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        there.git(&["branch", "task/two"]);
+        let here = TempRepo::new();
+        let from = there.path().display().to_string();
+        let head = || std::fs::read_to_string(here.path().join(".git/FETCH_HEAD")).unwrap();
+        here.git(&[
+            "fetch",
+            "-q",
+            &from,
+            "refs/heads/task/two",
+            "refs/heads/task/one",
+        ]);
+        let one = there.read_git(&["rev-parse", "task/one"]);
+        assert_eq!(fetched_commit(&head(), "task/one"), Some(one.trim()));
+        here.git(&["fetch", "-q", &from, "refs/heads/task/two"]);
+        assert_eq!(fetched_commit(&head(), "task/one"), None);
     }
 
     #[test]

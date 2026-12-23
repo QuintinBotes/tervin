@@ -1747,6 +1747,31 @@ async fn an_approve_of_work_still_on_its_host_says_to_fetch_it_and_changes_nothi
 }
 
 #[tokio::test]
+async fn what_github_merged_is_approved_without_fetching_it_from_the_host() {
+    let Some(f) = Fixture::new() else { return };
+    let mut task = f.task("First", "one", "ONE");
+    task.worktree = None;
+    f.board.update_task(&task).unwrap();
+    on_a_host(&f, &task);
+    let pull = tervin_work::TaskPullRequest {
+        number: 7,
+        url: "https://github.com/owner/repo/pull/7".into(),
+        state: tervin_work::PullRequestState::Merged,
+    };
+    f.board.note_pull_request(&task.id, Some(&pull)).unwrap();
+    let shown = work::Shown::Merged { number: 7 };
+    let approve = Verdict::Approve;
+    let answer =
+        work::give_verdict_on(f.host(), &task.id, None, approve, None, None, Some(&shown)).await;
+    // No such host answers here, so its worktree is kept and that is said.
+    if let Err(e) = answer {
+        assert_eq!(e.code, "verdict_cleanup", "{}", e.message);
+        assert!(e.message.contains("build-box"), "{}", e.message);
+    }
+    assert_eq!(f.status(&task), TaskStatus::Done);
+}
+
+#[tokio::test]
 async fn a_send_back_or_reject_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
     let Some(f) = Fixture::new() else { return };
     for (name, verdict) in [("one", Verdict::SendBack), ("two", Verdict::Reject)] {
