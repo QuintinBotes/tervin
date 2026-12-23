@@ -97,10 +97,12 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
 }) {
   const profile = preview.profiles.find((entry) => entry.id === (draft.profileId ?? preview.profile_id));
   const model = draft.model ?? preview.model;
+  // An adapter's "Profile default" row names no model, and the host launches no Task without one.
+  const models = (profile?.models ?? []).filter((entry) => entry.value.trim() !== "");
   const efforts = effortsFor(profile, model);
   // Which list applies cannot be known before a model is named, and only then is there a
   // sentence to say; a runtime with no levels anywhere draws no row at all.
-  const perModelEfforts = (profile?.models ?? []).some((entry) => (entry.efforts?.length ?? 0) > 0);
+  const perModelEfforts = models.some((entry) => (entry.efforts?.length ?? 0) > 0);
   return <>
     <Choice caption="Agent profile">
       <Picker label={`Agent profile${lane}`} placeholder="Select an agent profile" value={draft.profileId ?? preview.profile_id}
@@ -114,7 +116,7 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
         onChange={(profileId) => onChange({ profileId, model: undefined, effort: undefined })} />
     </Choice>
     <Choice caption="Model">
-      {(profile?.models ?? []).length === 0 ? (
+      {models.length === 0 ? (
         // An empty picker is a silent disabled control: it opens onto nothing and
         // says nothing. Where a runtime publishes no list, its own sentence goes where
         // the picker would be; the profile's note is a PATH or lifecycle sentence and
@@ -122,7 +124,7 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
         <p className="text-xs text-muted-foreground">{profile?.models_absent ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
       ) : (
         <Picker label={`Model${lane}`} placeholder="Select a model" value={model} searchable
-          groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
+          groups={[{ label: profile?.name ?? "Models", rows: models.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
           onChange={(next) => onChange(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
             ? { model: next, effort: undefined } : { model: next })} />
       )}

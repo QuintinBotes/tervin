@@ -236,7 +236,7 @@ pub(super) fn run_client(request: &Value) -> i32 {
             return crate::cli::EXIT_FAILED;
         }
         Err(e) => {
-            eprintln!("tervin: no answer arrived: {e}");
+            eprintln!("tervin: {}", super::unanswered(&e, super::REPLY_TIMEOUT));
             return crate::cli::EXIT_FAILED;
         }
         Ok(_) => {}

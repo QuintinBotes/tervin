@@ -532,6 +532,55 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_names_when_it_was_asked_only_where_one_request_has_its_call() {
+        // How long a person took to answer (spec 016 T025): the decided row's time minus its
+        // request's, and nothing where the request cannot be told apart.
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let write = |thread: Option<&tervin_core::ThreadId>, phase, call| {
+            store
+                .append_call_audit(
+                    thread,
+                    "agent",
+                    "ls",
+                    phase,
+                    (phase == "decided").then_some("approved"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    call,
+                )
+                .unwrap()
+        };
+        let asked = write(Some(&thread), "requested", Some("once"));
+        write(Some(&thread), "decided", Some("once"));
+        // Asked again with the same call, as a raised token limit does.
+        write(Some(&thread), "requested", Some("twice"));
+        write(Some(&thread), "requested", Some("twice"));
+        write(Some(&thread), "decided", Some("twice"));
+        // No Thread, or no call id: nothing to pair by.
+        write(None, "requested", Some("loose"));
+        write(None, "decided", Some("loose"));
+        write(Some(&thread), "requested", None);
+        write(Some(&thread), "decided", None);
+
+        let records = store.recent_audit(20).unwrap();
+        let asked_ts = records.iter().find(|r| r.id == asked).unwrap().ts.clone();
+        let answers: Vec<_> = records
+            .iter()
+            .filter(|r| r.phase == "decided")
+            .map(|r| r.asked_at.clone())
+            .collect();
+        assert_eq!(answers, vec![None, None, None, Some(asked_ts)]);
+        assert!(records
+            .iter()
+            .filter(|r| r.phase == "requested")
+            .all(|r| r.asked_at.is_none()));
+    }
+
+    #[test]
     fn a_clock_set_back_does_not_list_a_decision_below_the_one_it_followed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("workspace.sqlite3");

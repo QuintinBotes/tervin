@@ -1696,9 +1696,9 @@ profile with real shells and stand-in agents. Each line below is a screenshot so
 - **Dark and light:** paste history, command history, saved commands, Connections, the keys reference, search
   everywhere, describe a command, the profile switcher, New Thread, Workflows, Notebooks, Explorer, the Threads
   column, the graph dock, the key hint bar, the inspector, the repository beside Review, the project directory,
-  the tab menu, the pane menu.
-- **Dark only:** the workflow run and its consent list, completion, hint mode, the multi-line paste, the launch
-  dialog, a second window.
+  the tab menu, the pane menu. Seen in light on 2026-12-23, in the e2e build's own window with WebDriver input: the
+  workflow run and its consent list, completion, hint mode, the multi-line paste, the launch dialog, a second
+  window. The paste went to the prompt as a bracketed paste, so the "Paste N lines?" question was not drawn.
 - **Not opened:** the quick terminal, Sleepy Mode, Open a different project, the native paste question.
 
 ### What was seen wrong and left
