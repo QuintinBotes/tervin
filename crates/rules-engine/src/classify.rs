@@ -4997,7 +4997,7 @@ mod subject_tests {
             worktree_root: Some("/p/.worktrees/t1".into()),
             project_root: Some("/p".into()),
             home: Some("/Users/dev".into()),
-            repository: None,
+            ..Default::default()
         }
     }
 

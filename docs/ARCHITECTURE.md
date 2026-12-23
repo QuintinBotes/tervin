@@ -1345,7 +1345,10 @@ no level from `classify` can, because `classify` rates a line whoever typed it a
 caller on the control socket), and raises the rating to High as `write.outside_project`; it never
 lowers one, and a person's own line and a project's checks are not asked about. The project is the
 `Ground` the arbiter already gathers: the open project's root, the Thread's own worktree, and `.git`
-in the repository that worktree was cut from. The system's temporary folders are exempt. It reads the
+in the repository that worktree was cut from. The system's temporary folders are exempt, and so are two
+places of a Claude Code Thread's own, its plans and its memory of this project: the adapter tells the
+arbiter which config folder the launch uses (`PermissionArbiter::keeps_notes_in`), and the arbiter puts
+the two on the `Ground` for that runtime alone (`specs/writes-claude-notes-521/plan.md`). It reads the
 disk to follow links, on a thread given one second, after which the path's text decides. A
 destination only the shell knows (`> "$X"`, a glob) keeps the rating it had, unless what comes before
 the unknown part is already outside; `specs/writes-outside-521/plan.md` has the writers it reads and

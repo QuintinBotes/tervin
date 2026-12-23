@@ -618,7 +618,7 @@ impl ActionContext {
             worktree_root,
             project_root,
             home,
-            repository: None,
+            ..Default::default()
         };
         self
     }

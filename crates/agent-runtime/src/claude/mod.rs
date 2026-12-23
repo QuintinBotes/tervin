@@ -813,6 +813,11 @@ impl ClaudeCodeRuntime {
         // read, and the hook is host paths the image does not hold: registering it
         // would hand Claude a gate that can only fail.
         let contained = config.isolation != tervin_core::Isolation::Worktree;
+        if let Some(arbiter) = &self.arbiter {
+            // A container's folders are not this machine's.
+            let folder = config_dir(&config).filter(|dir| !contained && dir.is_absolute());
+            arbiter.keeps_notes_in(&config.thread_id, folder);
+        }
         let version = if contained {
             None
         } else {
@@ -1918,16 +1923,47 @@ fn account_hint(config: &LaunchConfig) -> Option<String> {
 /// only its credentials. `None` when no home directory can be found, which leaves the
 /// recognition off rather than guessing at a path and quietly matching nothing.
 fn plans_dir(config: &LaunchConfig) -> Option<String> {
-    let configured = config
-        .env
-        .iter()
-        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
-        .map(|(_, v)| std::path::PathBuf::from(v));
-    let base = match configured {
-        Some(dir) => dir,
-        None => dirs::home_dir()?.join(".claude"),
+    let plans = config_dir(config)?.join("plans");
+    Some(plans.to_string_lossy().into_owned())
+}
+
+/// The config directory of the process this launch starts, from what [`apply_env`] will give it:
+/// the launch's own variables, an empty one removed, over the ones Tervin was started with.
+///
+/// [`apply_env`]: crate::runtime::apply_env
+fn config_dir(config: &LaunchConfig) -> Option<std::path::PathBuf> {
+    let given = |name: &str| {
+        let set = config.env.iter().rev().find(|(k, _)| k == name);
+        set.map(|(_, v)| v.clone())
     };
-    Some(base.join("plans").to_string_lossy().into_owned())
+    let configured = given("CLAUDE_CONFIG_DIR").or_else(|| std::env::var("CLAUDE_CONFIG_DIR").ok());
+    if let Some(dir) = configured.filter(|dir| !dir.is_empty()) {
+        return Some(dir.into());
+    }
+    let home = match given("HOME") {
+        // Removed, and then the runtime works one out by itself.
+        Some(home) if home.is_empty() => return None,
+        Some(home) => home.into(),
+        None => dirs::home_dir()?,
+    };
+    Some(home.join(".claude"))
+}
+
+/// The longest folder name [`project_folder`] was compared with, and so the longest it gives.
+const LONGEST_PROJECT_FOLDER: usize = 180;
+
+/// The name Claude Code gives a project's folder under `<config dir>/projects`: its path with
+/// everything but ASCII letters and digits written as `-`.
+///
+/// Read from the names of folders Claude Code 2.1.357 and earlier made
+/// (`specs/writes-claude-notes-521/plan.md`), which hold `/`, `.`, `_` and `-` and no other such
+/// character. `None` for any other, and for a longer path: how those are written was not seen.
+pub fn project_folder(project: &str) -> Option<String> {
+    let seen = |c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
+    let known = project.starts_with('/')
+        && project.len() <= LONGEST_PROJECT_FOLDER
+        && project.chars().all(seen);
+    known.then(|| project.replace(['/', '.', '_'], "-"))
 }
 
 /// Whether `path`, read as text, names a file under `dir`.
@@ -2036,6 +2072,43 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Yes));
         assert!(rt.executable.is_some());
         rt
+    }
+
+    /// Before the agent can ask anything, and never a folder this launch does not use (#521).
+    #[tokio::test]
+    async fn a_launch_tells_the_arbiter_which_config_folder_its_process_uses() {
+        type Told = Arc<Mutex<Vec<Option<std::path::PathBuf>>>>;
+        struct Hears(Told);
+        #[async_trait]
+        impl PermissionArbiter for Hears {
+            fn keeps_notes_in(&self, _: &ThreadId, folder: Option<std::path::PathBuf>) {
+                self.0.lock().push(folder);
+            }
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        use tervin_core::Isolation::{Container, Worktree};
+        for (isolation, set, expected) in [
+            (Worktree, "/accounts/b", Some("/accounts/b")),
+            (Worktree, "accounts/b", None),
+            (Container, "/accounts/b", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut config, _log) = wrapped_launch(dir.path(), false);
+            config.isolation = isolation;
+            config.env.push(("CLAUDE_CONFIG_DIR".into(), set.into()));
+            let told = Told::default();
+            let mut runtime = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Hears(told.clone())));
+            runtime.executable = None;
+            let launched = runtime.launch(config).await.unwrap();
+            assert_eq!(
+                *told.lock(),
+                [expected.map(Into::into)],
+                "{isolation:?} {set}"
+            );
+            launched.session.shutdown().await.unwrap();
+        }
     }
 
     #[tokio::test]
@@ -3175,6 +3248,40 @@ HELP",
                 .into_owned()
         });
         assert_eq!(plans_dir(&blank), default);
+
+        // With no choice of a config directory, the home the process is given decides.
+        blank.env.push(("HOME".to_string(), "/other".to_string()));
+        assert_eq!(plans_dir(&blank).as_deref(), Some("/other/.claude/plans"));
+        blank.env.push(("HOME".to_string(), String::new()));
+        assert_eq!(plans_dir(&blank), None);
+    }
+
+    /// The paths are ones whose folders were seen on disk, by name (#521).
+    #[test]
+    fn a_projects_folder_is_named_as_claude_code_names_it_or_not_at_all() {
+        for (project, folder) in [
+            (
+                "/Users/dev/projects/review-voice",
+                "-Users-dev-projects-review-voice",
+            ),
+            (
+                "/Users/dev/scf/.claude/worktrees/a1",
+                "-Users-dev-scf--claude-worktrees-a1",
+            ),
+            ("/private/var/T/tmpf_avh4ww", "-private-var-T-tmpf-avh4ww"),
+        ] {
+            assert_eq!(project_folder(project).as_deref(), Some(folder));
+        }
+        let long = format!("/{}", "a".repeat(LONGEST_PROJECT_FOLDER));
+        for project in [
+            "/Users/dev/my project",
+            "/Users/dev/caf\u{e9}",
+            "dev",
+            "",
+            &long,
+        ] {
+            assert_eq!(project_folder(project), None, "{project}");
+        }
     }
 
     #[test]

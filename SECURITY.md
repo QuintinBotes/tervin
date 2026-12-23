@@ -1201,7 +1201,14 @@ redirection, `tee`, `cp`, `mv`, `ln`, `install`, `rsync`, `dd of=`, `sed -i`, `t
 against the open project, the Thread's own worktree and the system's temporary folders, with links
 followed (`every_writer_that_is_read_asks_about_a_file_outside_the_project`,
 `a_link_is_followed_to_where_it_leads`). It holds for a Thread's agent and for `tervin ctl`, and not
-for a line you type (`an_agents_write_outside_the_project_asks_and_a_persons_does_not`). **It is a
+for a line you type (`an_agents_write_outside_the_project_asks_and_a_persons_does_not`).
+**Claude Code's own plans and its memory notes on this project do not ask**
+(`claude_code_saves_its_plan_and_its_note_on_this_project_without_asking`): files inside `plans/` and
+inside this project's `memory/` folder, under the config folder that Thread was launched with. Its
+settings, `CLAUDE.md`, hooks, skills, agents, commands, plugins, transcripts and other projects' memory
+do. Later Claude sessions read a memory note, so an agent that writes one can influence them and nobody
+is asked. The Thread's timeline and the audit log show the write afterwards; Review does not, and the
+Ledger does only for a shell command. **It is a
 rating and not a sandbox.** What a program writes from inside itself is not seen: a build, a script,
 `git clone ~/x`, `tar -C`, `scp`. A name only the shell knows, such as `> "$X"` or a glob, keeps the
 rating it had and is not called inside the project, unless the part before it is already outside, as

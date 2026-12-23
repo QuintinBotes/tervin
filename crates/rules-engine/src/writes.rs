@@ -711,13 +711,31 @@ fn first_outside(writes: &[Write], ground: &Ground, disk: bool) -> Option<(usize
         // `/` as a project would make everywhere inside it, as `place_of` has it.
         .filter(|root| root.parent().is_some())
         .collect();
+    let notes: Vec<PathBuf> = ground
+        .notes
+        .iter()
+        .flat_map(|(folder, under)| {
+            [Some(by_text(folder)), real(folder, &links)]
+                .into_iter()
+                .flatten()
+                .map(move |folder| folder.join(under))
+        })
+        .collect();
+    // Inside one, and not the folder itself, which could be made a link to anywhere. A path that
+    // ends in `/` may be one only the shell knows the rest of, and that rest may climb out.
+    let is_a_note = |write: &Write, place: &Path| {
+        !write.path.ends_with('/')
+            && notes
+                .iter()
+                .any(|folder| place != folder && place.starts_with(folder))
+    };
     for write in writes {
         let named = by_text(&write.path);
         if is_a_stream(&named) {
             continue;
         }
         let place = real(&write.path, &links).unwrap_or_else(|| named.clone());
-        if !open.iter().any(|root| place.starts_with(root)) {
+        if !open.iter().any(|root| place.starts_with(root)) && !is_a_note(write, &place) {
             let word = &write.word;
             let leads = if place == named {
                 String::new()
@@ -801,7 +819,7 @@ mod tests {
             worktree_root: None,
             project_root: Some("/Users/dev/proj".into()),
             home: Some("/Users/dev".into()),
-            repository: None,
+            ..Default::default()
         }
     }
 
@@ -1093,6 +1111,112 @@ mod tests {
         }
     }
 
+    const MEMORY: &str = "projects/-Users-dev-proj/memory";
+
+    /// The same project, asked about by a Claude Code Thread that keeps its files in `folder`.
+    fn with_notes(folder: &str) -> Ground {
+        Ground {
+            notes: ["plans", MEMORY]
+                .map(|under| (folder.to_string(), under.to_string()))
+                .to_vec(),
+            ..ground()
+        }
+    }
+
+    #[test]
+    fn a_plan_and_a_note_on_this_project_go_through_where_the_agent_keeps_them() {
+        for line in [
+            "echo x > ~/.claude/plans/a.md",
+            "echo x > ~/.claude/plans/a/../b.md",
+            "cd ~/.claude/plans && cat a > b.md",
+            "cp a ~/.claude/plans/a.md",
+            "sed -i '' 's/a/b/' ~/.claude/plans/a.md",
+            "echo x >> ~/.claude/projects/-Users-dev-proj/memory/MEMORY.md",
+        ] {
+            let ground = with_notes("/Users/dev/.claude");
+            assert_eq!(command_leaves(line, &ground), None, "{line}");
+            assert!(asks(line), "`{line}` with no such folder");
+        }
+        let files = ["/Users/dev/.claude/plans/a.md".to_string()];
+        assert_eq!(file_leaves(&files, &with_notes("/Users/dev/.claude")), None);
+        assert!(file_leaves(&files, &with_notes("/Users/dev/.other")).is_some());
+    }
+
+    #[test]
+    fn everything_else_in_the_agents_own_folder_asks() {
+        let ground = with_notes("/Users/dev/.claude");
+        for path in [
+            "settings.json",
+            "settings.local.json",
+            "CLAUDE.md",
+            "hooks/a.sh",
+            "skills/a/SKILL.md",
+            "agents/a.md",
+            "commands/a.md",
+            "plugins/a.json",
+            "plans.md",
+            "plans-archive/a.md",
+            "projects/-Users-dev-proj/session.jsonl",
+            "projects/-Users-dev-proj/memory.md",
+            "projects/-Users-dev-other/memory/MEMORY.md",
+            "projects/-Users-dev-proj-other/memory/MEMORY.md",
+            "plans/../settings.json",
+            "plans/a/../../settings.json",
+            "projects/-Users-dev-proj/memory/../../-Users-dev-other/memory/a.md",
+        ] {
+            let path = format!("/Users/dev/.claude/{path}");
+            let line = format!("echo x > {path}");
+            assert!(command_leaves(&line, &ground).is_some(), "{line}");
+            assert!(file_leaves(&[path.clone()], &ground).is_some(), "{path}");
+        }
+        for line in [
+            // The folder itself could be made a link to anywhere.
+            "ln -s ~/.ssh ~/.claude/plans",
+            "ln -s ~/.ssh ~/.claude/projects/-Users-dev-proj/memory",
+            // A link this line makes in it is followed out again.
+            "ln -s /etc ~/.claude/plans/a; echo x > ~/.claude/plans/a/passwd",
+            // What only the shell knows may climb out.
+            "echo x > ~/.claude/plans/$X",
+            "echo x > ~/.claude/plans/a/$X",
+            "cd ~/.claude/plans/a/$X && touch a",
+            "echo x > ~/.claude/plans/a.md; touch ~/.claude/settings.json",
+        ] {
+            assert!(command_leaves(line, &ground).is_some(), "{line}");
+        }
+    }
+
+    /// Beside the test's own program, because the temporary folders are exempt already.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_among_the_agents_notes_asks_and_a_linked_config_folder_does_not() {
+        use std::os::unix::fs::symlink;
+        let program = std::env::current_exe().expect("a test program");
+        let scratch = tempfile::tempdir_in(program.parent().expect("a folder")).expect("a folder");
+        let at = |path: &str| scratch.path().join(path);
+        std::fs::create_dir_all(at("real/plans")).expect("a config folder");
+        std::fs::create_dir_all(at("real").join(MEMORY)).expect("a config folder");
+        std::fs::create_dir_all(at("moved")).expect("a config folder");
+        std::fs::write(at("real/settings.json"), "").expect("a file");
+        symlink("real", at("config")).expect("a link");
+        symlink("../settings.json", at("real/plans/file")).expect("a link");
+        symlink(at("real"), at("real").join(MEMORY).join("folder")).expect("a link");
+        symlink(at("real"), at("moved/plans")).expect("a link");
+        let leaves = |folder: &str, path: &str| {
+            let folder = at(folder).display().to_string();
+            let file = format!("{folder}/{path}");
+            file_leaves(&[file], &with_notes(&folder)).is_some()
+        };
+        for folder in ["real", "config"] {
+            assert!(!leaves(folder, "plans/a.md"), "{folder}");
+            assert!(!leaves(folder, &format!("{MEMORY}/a.md")), "{folder}");
+            assert!(leaves(folder, "plans/file"), "{folder}");
+            assert!(leaves(folder, &format!("{MEMORY}/folder/a")), "{folder}");
+            assert!(leaves(folder, "settings.json"), "{folder}");
+        }
+        // Not followed: nobody said the plans are kept where it leads.
+        assert!(leaves("moved", "plans/settings.json"));
+    }
+
     /// What was not looked at may be outside, so it asks and does not pass in silence.
     #[test]
     fn a_line_that_names_more_than_is_read_asks() {
@@ -1114,6 +1238,13 @@ mod tests {
         assert!(place("/tmp/../etc/x").is_some());
         assert!(place("/Users/dev/proj/a").is_none());
         assert!(place("/tmp/a").is_none());
+        let noted = |path: &str| {
+            let path = format!("/Users/dev/.claude/{path}");
+            first_outside(&[write(&path)], &with_notes("/Users/dev/.claude"), false)
+        };
+        assert!(noted("plans/a.md").is_none());
+        assert!(noted("plans/../settings.json").is_some());
+        assert!(noted("projects/-Users-dev-other/memory/a.md").is_some());
     }
 
     #[test]
