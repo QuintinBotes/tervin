@@ -2742,26 +2742,30 @@ describe("the project's committed .tervin/ directory", () => {
     expect(notices[0]).toContain("Nothing in it is enabled, and nothing has run");
   });
 
-  it("says_on_the_rail_how_many_deny_or_ask_rules_are_already_in_force", async () => {
+  it("says_on_the_rail_how_many_deny_or_ask_rules_do_not_wait_for_an_answer", async () => {
     const read = vi.spyOn(api, "workspaceDir");
     const stale: api.WorkspaceConsent = { state: "stale", at: "2026-08-01T09:00:00Z" };
     for (const consent of [{ state: "unasked" } as const, stale]) {
       read.mockResolvedValue(listing({ consent, policy: { rules: 3, allows: 1, problem: null } }));
       await useWorkspace.getState().refreshWorkspaceDir();
       const several = useWorkspace.getState().notices[0] ?? "";
-      expect(several).toContain("2 rules that deny or ask, and they are already in force");
+      expect(several).toContain("2 rules that deny or ask, which do not wait for this directory to be enabled");
       expect(several).toContain("The rest of the directory is not enabled");
       expect(several).not.toMatch(/Nothing (in|from) it is enabled/);
 
       read.mockResolvedValue(listing({ consent, policy: { rules: 1, allows: 0, problem: null } }));
       await useWorkspace.getState().refreshWorkspaceDir();
       const one = useWorkspace.getState().notices[0] ?? "";
-      expect(one).toContain("1 rule that denies or asks, and it is already in force");
+      expect(one).toContain("1 rule that denies or asks, which does not wait for this directory to be enabled");
+      // The listing reads the file; only Settings knows what was put in force.
+      expect(several).toContain("Settings, Approvals says which are in force");
+      expect(one).toContain("Settings, Approvals says whether it is in force");
+      expect(several + one).not.toContain("already in force");
       expect(one).not.toMatch(/Nothing (in|from) it is enabled/);
     }
   });
 
-  it("says_nothing_is_enabled_where_no_deny_or_ask_rule_is_in_force", async () => {
+  it("says_nothing_is_enabled_where_the_file_has_no_deny_or_ask_rule", async () => {
     const read = vi.spyOn(api, "workspaceDir");
     const problem = ".tervin/policy.yaml cannot be used: unknown field `enabled`.";
     const open = "Open “Project directory” in the command palette to read it.";
@@ -2786,7 +2790,7 @@ describe("the project's committed .tervin/ directory", () => {
     }
   });
 
-  it("says_on_the_rail_that_rules_and_triggers_are_both_already_at_work", async () => {
+  it("says_on_the_rail_that_neither_rules_nor_triggers_wait_for_an_answer", async () => {
     const read = vi.spyOn(api, "workspaceDir");
     const stale: api.WorkspaceConsent = { state: "stale", at: "2026-08-01T09:00:00Z" };
     for (const consent of [{ state: "unasked" } as const, stale]) {
@@ -2800,7 +2804,7 @@ describe("the project's committed .tervin/ directory", () => {
       );
       await useWorkspace.getState().refreshWorkspaceDir();
       const said = useWorkspace.getState().notices[0] ?? "";
-      expect(said).toContain("2 rules that deny or ask, and they are already in force");
+      expect(said).toContain("2 rules that deny or ask, which do not wait for this directory to be enabled");
       expect(said).toContain("Its 2 triggers are already matching");
     }
   });
