@@ -48,7 +48,8 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Twenty-one since spec 043's `findings` (twenty was spec 013's `merge_queue`, nineteen spec
+/// Twenty-three since #857's two `base` columns (twenty-two was spec 031's handoff arena,
+/// twenty-one spec 043's `findings`, twenty was spec 013's `merge_queue`, nineteen spec
 /// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
 /// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
 /// 002's `routes`, thirteen spec 023's `task_criteria.spec_criterion`, twelve spec 015's
@@ -69,7 +70,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 22;
+const SCHEMA_VERSION: i64 = 23;
 
 /// What one numbered step does.
 ///
@@ -1591,6 +1592,7 @@ impl Store {
         routines_step(&tx)?;
         merge_queue::step(&tx)?;
         findings::step(&tx)?;
+        merge_queue::base_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -4660,8 +4662,8 @@ impl Store {
         let tx = writing(&mut conn)?;
         tx.execute(
             "INSERT INTO verdicts
-                (id, task_id, verdict, note, actor_kind, actor_name, created_at, head)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                (id, task_id, verdict, note, actor_kind, actor_name, created_at, head, base)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 verdict.id,
                 verdict.task_id.as_str(),
@@ -4671,6 +4673,7 @@ impl Store {
                 verdict.actor.name(),
                 rfc3339(&verdict.created_at),
                 verdict.head,
+                verdict.base,
             ],
         )?;
         tx.commit()?;
@@ -6908,6 +6911,7 @@ fn verdict_from_row(row: &Row<'_>) -> Result<VerdictRecord> {
         )?,
         note: row.get("note")?,
         head: row.get("head")?,
+        base: row.get("base")?,
         actor: MoveActor::from_columns(
             &row.get::<_, String>("actor_kind")?,
             &row.get::<_, String>("actor_name")?,
@@ -10378,6 +10382,7 @@ mod tests {
                 verdict: Verdict::Approve,
                 note: None,
                 head: Some("a".repeat(40)),
+                base: Some("main".into()),
                 actor: MoveActor::Person,
                 created_at: tervin_core::now(),
             })
@@ -10419,6 +10424,7 @@ mod tests {
                 verdict: Verdict::SendBack,
                 note: Some("The migration needs a test against a real file".to_string()),
                 head: None,
+                base: None,
                 actor: MoveActor::Person,
                 created_at: now,
             })
@@ -11820,6 +11826,7 @@ mod tests {
                 verdict,
                 note: Some("a reason".to_string()),
                 head: None,
+                base: None,
                 actor: MoveActor::Person,
                 created_at: at,
             })
@@ -12874,6 +12881,7 @@ mod tests {
                 verdict: Verdict::Approve,
                 note: None,
                 head: None,
+                base: None,
                 actor: MoveActor::Person,
                 created_at: now,
             }),

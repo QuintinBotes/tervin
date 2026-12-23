@@ -543,9 +543,21 @@ fn merge_refusal(
     if pr.is_draft {
         return Some("It is a draft on GitHub.".into());
     }
-    match approved.map(|a| (a.verdict, a.head.as_deref())) {
-        Some((Verdict::Approve, Some(head))) if head == pr.head_ref_oid => {}
-        Some((Verdict::Approve, Some(head))) => {
+    match approved.map(|a| (a.verdict, a.head.as_deref(), a.base.as_deref())) {
+        Some((Verdict::Approve, Some(head), Some(base)))
+            if head == pr.head_ref_oid && base == pr.base_ref_name => {}
+        Some((Verdict::Approve, Some(head), Some(base))) if head == pr.head_ref_oid => {
+            return Some(format!(
+                "Approve was given to merge it into {base}, and the pull request is into {} now. Read it in Review and approve it again.",
+                pr.base_ref_name
+            ))
+        }
+        Some((Verdict::Approve, Some(head), None)) if head == pr.head_ref_oid => {
+            return Some(
+                "Approve was given in an older Tervin, which kept no record of the branch it was to merge into. Read it in Review and approve it again.".into(),
+            )
+        }
+        Some((Verdict::Approve, Some(head), _)) => {
             return Some(format!(
             "Approve was given on {}, and the pull request is at {}. Approve that commit first.",
             short(head),
@@ -607,6 +619,8 @@ fn merge_refusal(
 struct Approval {
     verdict: Verdict,
     head: Option<String>,
+    /// The branch it was approved to merge into.
+    base: Option<String>,
 }
 
 // -------------------------------------------------------------------- the host
@@ -715,6 +729,7 @@ impl PullRequests {
                 .map(|v| Approval {
                     verdict: v.verdict,
                     head: v.head,
+                    base: v.base,
                 });
             let repo_root = git.repo_root(&root).unwrap_or_else(|| root.clone());
             let place = match (&task.branch, pr_destination(git.remote_url(&repo_root).as_deref())) {
@@ -1234,6 +1249,12 @@ impl PullRequests {
         let (_, unrecorded) = self.write(&command, b"", intent, &branch, gate).await?;
         // A success can mean "queued" where the branch has a merge queue, so it is asked again.
         match self.listed(&repo, &branch).await.and_then(|pr| match pr {
+            // `gh` can be held to a commit and not to a branch, so one pointed elsewhere as it
+            // merged is seen here, and is not what was approved.
+            Some(pr) if pr.number == number && pr.base_ref_name != shown.base => Err(format!(
+                "It is into {} now, and was approved into {}. Refresh Review to see where it is.",
+                pr.base_ref_name, shown.base
+            )),
             Some(pr) if pr.number == number => pr.noted(),
             _ => Err("GitHub no longer lists it.".into()),
         }) {
@@ -1252,7 +1273,7 @@ impl PullRequests {
             Err(why) => Ok(Merged {
                 merged: false,
                 problem: Some(format!(
-                    "gh reported success, and the pull request could not be read again: {why}"
+                    "gh reported success, and the Task was not finished: {why}"
                 )),
             }),
         }
