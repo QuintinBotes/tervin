@@ -136,6 +136,91 @@ async fn claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_write
     waits_for_a_stubborn_protocol_child(true).await;
 }
 
+/// An agent whose start fails and which goes on writing after its stdin closed: `acp` refuses the
+/// session, and the others stop reading once they have answered the first request.
+async fn a_failed_start_leaves_nothing_running(adapter: &str) {
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (script, protocol) = (dir.path().join("agent"), dir.path().join("agent.py"));
+    let source = r#"import json,os,sys,time
+open('agent.pid','w').write(str(os.getpid()))
+def say(message): print(json.dumps(message),flush=True)
+first=json.loads(sys.stdin.readline())
+if ADAPTER=='acp':
+ say({'jsonrpc':'2.0','id':first['id'],'result':{'protocolVersion':1,'agentCapabilities':{}}})
+ second=json.loads(sys.stdin.readline())
+ say({'jsonrpc':'2.0','id':second['id'],'error':{'code':-32000,'message':'no session here'}})
+else:
+ os.close(0)
+ if ADAPTER=='claude':
+  say({'type':'control_response','response':{'subtype':'success','request_id':first['request_id'],'response':{}}})
+ else:
+  say({'jsonrpc':'2.0','id':first['id'],'result':{}})
+while True: time.sleep(1)
+"#;
+    std::fs::write(
+        &protocol,
+        source.replace("ADAPTER", &format!("'{adapter}'")),
+    )
+    .unwrap();
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nexec {} {} \"$@\"\n",
+            shell_words::quote(python.to_str().unwrap()),
+            shell_words::quote(protocol.to_str().unwrap())
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string());
+    config.binary = Some(script.display().to_string());
+    config.prompt = Some("go".into());
+    let runtime: Box<dyn AgentRuntime> = match adapter {
+        "claude" => Box::new(agent_runtime::claude::ClaudeCodeRuntime::new()),
+        "codex" => Box::new(agent_runtime::codex::CodexRuntime::new()),
+        _ => Box::new(agent_runtime::acp::AcpRuntime::custom(
+            "shutdown-fixture",
+            "Shutdown fixture",
+            script.display().to_string(),
+            Vec::new(),
+        )),
+    };
+    let failed = tokio::time::timeout(Duration::from_secs(20), runtime.launch(config))
+        .await
+        .expect("the launch did not answer");
+    let pid = std::fs::read_to_string(dir.path().join("agent.pid")).expect("the agent never ran");
+    let still_running = process_exists(&pid);
+    if still_running {
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+    }
+    assert!(failed.is_err(), "{adapter}: the start was meant to fail");
+    assert!(
+        !still_running,
+        "{adapter}: the launch was reported failed while its process ran on"
+    );
+}
+
+#[tokio::test]
+async fn an_acp_launch_is_not_reported_failed_while_its_process_runs() {
+    a_failed_start_leaves_nothing_running("acp").await;
+}
+
+#[tokio::test]
+async fn a_claude_launch_is_not_reported_failed_while_its_process_runs() {
+    a_failed_start_leaves_nothing_running("claude").await;
+}
+
+#[tokio::test]
+async fn a_codex_launch_is_not_reported_failed_while_its_process_runs() {
+    a_failed_start_leaves_nothing_running("codex").await;
+}
+
 struct DelayedPermission {
     requested: tokio::sync::Notify,
     released: tokio::sync::Notify,

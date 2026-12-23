@@ -1658,24 +1658,7 @@ impl Store {
             )?;
         }
 
-        tx.execute(
-            r#"INSERT OR REPLACE INTO events
-               (id, thread_id, ts, kind, runtime_id, summary, project, cwd, payload, links, raw_pointer)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
-            params![
-                event.id.as_str(),
-                event.thread_id.as_ref().map(|t| t.as_str()),
-                rfc3339(&event.ts),
-                event.kind(),
-                event.agent.runtime_id,
-                event.summary,
-                event.project,
-                event.cwd,
-                serde_json::to_string(&event.payload)?,
-                serde_json::to_string(&event.links)?,
-                event.raw.as_ref().map(|r| r.pointer.clone()),
-            ],
-        )?;
+        insert_event(&tx, event)?;
 
         // Index what was actually said, so it can be found later.
         if let Some(text) = searchable_text(&event.payload) {
@@ -2857,6 +2840,79 @@ impl Store {
         )?)
     }
 
+    /// Write what `receipt` makes of every handoff in the ledger whose receiving Thread has no
+    /// receipt for it, oldest first, and say how many. One write, so no other Tervin forgets or
+    /// prunes the Thread, or writes the receipt itself, in between.
+    ///
+    /// Only the row the host writes for a person's press, with no Block: a command's Run holds its
+    /// command line, which anyone can type to read like one. Only one that matches its own seal.
+    /// And not where the Thread's events begin after the handoff: retention that removed those
+    /// before it removed the receipt too.
+    pub fn restore_receipts(
+        &self,
+        receipt: impl Fn(
+            &crate::run::Run,
+            tervin_core::thread::Thread,
+        ) -> Option<tervin_core::TervinEvent>,
+    ) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let missing: Vec<(crate::run::SealedRun, bool)> = tx
+            .prepare(&format!(
+                "{RUN_COLUMNS}
+                  WHERE block_id IS NULL AND actor_kind = 'human'
+                    AND thread_id IN (SELECT id FROM threads)
+                    AND CASE WHEN json_valid(intent)
+                          THEN json_extract(intent, '$.kind') = 'handoff'
+                           AND json_extract(intent, '$.to_thread') = thread_id END
+                    AND COALESCE((SELECT MIN(ts) FROM events
+                                   WHERE events.thread_id = runs.thread_id) <= runs.ended_at, 1)
+                    AND NOT EXISTS (SELECT 1 FROM events
+                                     WHERE events.thread_id = runs.thread_id
+                                       AND kind = 'handoff.received'
+                                       AND json_extract(payload, '$.prompt_event_id')
+                                         = json_extract(runs.intent, '$.prompt_event_id'))
+                  ORDER BY seq"
+            ))?
+            .query_map([], |r| {
+                let sealed = run_from_row(r)?;
+                let unlike = stored_unlike_decoded(r, &sealed.run)?.is_some();
+                Ok((sealed, unlike))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut written = 0;
+        for (sealed, unlike) in missing {
+            if unlike || !sealed.keeps_its_seal() {
+                tracing::warn!(
+                    "a handoff's Run does not match its seal, so no receipt is made of it"
+                );
+                continue;
+            }
+            let to: Option<String> = tx
+                .query_row(
+                    "SELECT json FROM threads WHERE id = ?1",
+                    params![sealed.run.thread_id.as_ref().map(|t| t.as_str())],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let to = to.and_then(|json| serde_json::from_str(&json).ok());
+            if let Some(event) = to.and_then(|to| receipt(&sealed.run, to)) {
+                insert_event(&tx, &event)?;
+                written += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(written)
+    }
+
+    /// Whether any stored Thread's agent was started for this Task.
+    pub fn ran_for(&self, task: &tervin_core::TaskId) -> Result<bool> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT 1 FROM threads WHERE json_extract(json, '$.launch.task_id') = ?1")?;
+        Ok(stmt.exists(params![task.as_str()])?)
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();
@@ -3806,6 +3862,29 @@ fn gate_recorded_as(decision: &str) -> Option<crate::run::Gate> {
 /// only a database edited by hand names (#505): nothing is older than that.
 fn days_ago(days: u32) -> Option<Timestamp> {
     tervin_core::now().checked_sub(SignedDuration::from_hours(i64::from(days) * 24))
+}
+
+/// One event's own row.
+fn insert_event(tx: &rusqlite::Transaction<'_>, event: &tervin_core::TervinEvent) -> Result<()> {
+    tx.execute(
+        r#"INSERT OR REPLACE INTO events
+           (id, thread_id, ts, kind, runtime_id, summary, project, cwd, payload, links, raw_pointer)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+        params![
+            event.id.as_str(),
+            event.thread_id.as_ref().map(|t| t.as_str()),
+            rfc3339(&event.ts),
+            event.kind(),
+            event.agent.runtime_id,
+            event.summary,
+            event.project,
+            event.cwd,
+            serde_json::to_string(&event.payload)?,
+            serde_json::to_string(&event.links)?,
+            event.raw.as_ref().map(|r| r.pointer.clone()),
+        ],
+    )?;
+    Ok(())
 }
 
 fn rfc3339(ts: &Timestamp) -> String {
@@ -8318,6 +8397,7 @@ mod migration_tests {
             tier: tervin_core::Isolation::Worktree,
             task_id: None,
             port: None,
+            continues: None,
         });
         store.upsert_thread(&thread).unwrap();
         store.set_thread_resume_id(&thread.id, "sess-1").unwrap();

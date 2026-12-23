@@ -784,7 +784,18 @@ impl AcpRuntime {
                 })
             }
             Err(error) => {
+                // As a shutdown: the agent's own commands end with it, and it is asked to finish
+                // before it is killed.
+                conn.stop("the session did not start").await;
                 let error = armed.fail(error).await;
+                let terminals = shared.terminal_processes.lock().clone();
+                let mut ended = Ok(());
+                for terminal in terminals {
+                    let end = crate::runtime::wait_for_reaped(&terminal);
+                    ended = ended
+                        .and(crate::runtime::ended_within(crate::runtime::END_WITHIN, end).await);
+                }
+                let error = error.once_ended(ended);
                 if config.container.is_none() {
                     return Err(error);
                 }

@@ -1216,6 +1216,10 @@ pub struct AppState {
     /// Where a Thread still being launched starts, one with no worktree included, so what it asks
     /// first is held to the circuit-breaker session it starts in (spec 022).
     pub starting: RwLock<HashMap<ThreadId, PathBuf>>,
+    /// The hold on each Task whose session was started again and could not be confirmed ended when
+    /// that failed. No Thread is registered for it, so this is what keeps the Task from another
+    /// agent, here and in every other Tervin, until this one quits (#844).
+    pub unseen: Mutex<Vec<crate::work::TaskHold>>,
     /// The files the file panel currently has open, and what is known about each.
     ///
     /// Deliberately narrow, and the narrowness is the decision: see
@@ -1436,6 +1440,16 @@ impl AppState {
             }
         }
 
+        // After retention, so it never writes back what that removed.
+        match crate::commands::restore_handoff_receipts(&store) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
+            Err(e) => tracing::warn!(
+                "handoff receipts could not be checked against the ledger: {}",
+                e.message
+            ),
+        }
+
         let (profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);
@@ -1608,6 +1622,7 @@ impl AppState {
             worktrees: RwLock::new(HashMap::new()),
             placing: RwLock::new(HashMap::new()),
             starting: RwLock::default(),
+            unseen: Mutex::default(),
             open_files: crate::open_files::OpenFiles::new(),
             spill_dir,
             project_root: Mutex::new(project_root),

@@ -232,6 +232,11 @@ pub struct LaunchRecord {
     /// The Task a board launch started this Thread for.
     pub task_id: Option<crate::TaskId>,
     pub port: Option<u16>,
+    /// The Thread that Task named when this one was started to go on with its session. A runtime
+    /// may give the session a new id then, and this is what still leads from it to the Thread the
+    /// Task is held under. `None` for any other launch, and on a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

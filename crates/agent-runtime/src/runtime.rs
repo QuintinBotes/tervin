@@ -62,6 +62,11 @@ pub enum RuntimeError {
         cause: String,
         removal: String,
     },
+    /// A launch failed for `cause`, and the process it started was not observed ending, for `why`.
+    /// Every other launch failure comes after that process is gone, or before there was one, so
+    /// what the launch held may be given to another (#844).
+    #[error("{cause}. Its process could not be confirmed ended: {why}")]
+    ProcessUnconfirmed { cause: String, why: String },
 }
 
 /// How far a failed send got.
@@ -97,6 +102,17 @@ impl RuntimeError {
         Self::Dispatch {
             reached: Reached::PossiblySent,
             cause: Box::new(cause),
+        }
+    }
+
+    /// This launch failure once `ended` says what became of the process it started.
+    pub(crate) fn once_ended(self, ended: Result<()>) -> Self {
+        match ended {
+            Ok(()) => self,
+            Err(why) => Self::ProcessUnconfirmed {
+                cause: self.to_string(),
+                why: why.to_string(),
+            },
         }
     }
 
@@ -149,6 +165,23 @@ pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
             )
         })?;
     }
+}
+
+/// How long a failed launch waits to see its process end: past the 3s each adapter gives one before
+/// it kills it, and long enough for a loaded machine to report a killed one. After it the launch says
+/// that it could not confirm the end, rather than hold its caller for ever.
+pub(crate) const END_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) async fn ended_within(
+    wait: std::time::Duration,
+    end: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    tokio::time::timeout(wait, end).await.unwrap_or_else(|_| {
+        let waited = wait.as_secs();
+        Err(RuntimeError::Protocol(format!(
+            "it was still there after {waited} s"
+        )))
+    })
 }
 
 /// What `discover()` found about a runtime on this machine.

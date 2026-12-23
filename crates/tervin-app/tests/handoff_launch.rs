@@ -677,6 +677,313 @@ fn a_task_leaves_its_maker_only_once_every_process_in_the_checkout_is_confirmed_
     );
 }
 
+#[test]
+fn a_task_is_not_handed_on_while_its_makers_session_goes_on_in_another_worktree() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+    let continued = f.goes_on_beside(&task);
+    assert_eq!(f.refused(&task), ANOTHER_RUNS);
+    f.stop(&continued);
+    assert_eq!(f.handoff(&task).view.launch_unmet, None);
+
+    // Its stream closed and its process still there: the press sees it end first, or refuses.
+    let confirm = || {
+        let prepared = f.handoff(&task);
+        f.agents
+            .block_on(work::confirm_maker_ended(&f.state, &prepared))
+    };
+    f.register(&continued, closed(false), f.root());
+    f.on_task(&continued, &task);
+    let refused = confirm().unwrap_err();
+    assert!(
+        refused.message.contains("still there"),
+        "{}",
+        refused.message
+    );
+    f.register(&continued, closed(true), f.root());
+    f.on_task(&continued, &task);
+    confirm().unwrap();
+    assert!(!f.state.threads.read().contains_key(&continued));
+}
+
+const ANOTHER_RUNS: &str =
+    "Another Thread is still running on this Task. Stop it or wait for it to end.";
+
+fn closed(exited: bool) -> Arc<Closed> {
+    Arc::new(Closed {
+        exited,
+        asked: Default::default(),
+    })
+}
+
+impl Fixture {
+    /// Hold `task` under a registered Thread, as registration holds a session it continued to the
+    /// Task that session was launched for.
+    fn on_task(&self, thread: &ThreadId, task: &Task) {
+        let hold = work::hold_task(&self.state.work, &task.id).unwrap();
+        let mut threads = self.state.threads.write();
+        threads.get_mut(thread).unwrap().task_hold = Some(hold);
+    }
+
+    /// A live session of `task` gone on with as a new Thread, in a directory of its own.
+    fn goes_on_beside(&self, task: &Task) -> ThreadId {
+        let runtime = self.state.agents.read().get("test-acp").unwrap();
+        let id = ThreadId::new();
+        let config = agent_runtime::runtime::LaunchConfig::new(id.clone(), "/tmp".to_string());
+        let live = self.agents.block_on(runtime.launch(config)).unwrap();
+        self.register(&id, live.session.into(), self.root());
+        self.on_task(&id, task);
+        id
+    }
+
+    fn sends_back(&self, task: &Task) -> Result<Task, CommandError> {
+        let project = project_key(&self.root());
+        if self.stored(task).status != TaskStatus::InReview {
+            let review = TaskStatus::InReview;
+            work::move_task(&self.state.work, &project, &task.id, review, None).unwrap();
+        }
+        let host = work::VerdictHost {
+            board: self.state.work.clone(),
+            git: self.state.git.clone(),
+            root: self.root(),
+            threads: &self.state.threads,
+            worktrees: &self.state.worktrees,
+            serial: &self.state.verdicts,
+            containers: &self.state.containers,
+            orbit: self.root().join("orbit"),
+        };
+        let back = tervin_core::Verdict::SendBack;
+        self.agents.block_on(work::give_verdict(
+            host,
+            &task.id,
+            None,
+            back,
+            Some("Again."),
+        ))
+    }
+}
+
+#[test]
+fn a_task_sent_back_is_not_launched_beside_a_session_of_it_that_went_on() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let went_on = ThreadId::new();
+    f.register(&went_on, closed(false), f.root());
+    f.on_task(&went_on, &task);
+    let refused = f.sends_back(&task).unwrap_err();
+    assert_eq!(refused.code, "verdict_stop", "{}", refused.message);
+    assert_eq!(f.stored(&task).thread_id.as_ref(), Some(&maker));
+    f.register(&went_on, closed(true), f.root());
+    f.on_task(&went_on, &task);
+    f.sends_back(&task).unwrap();
+    assert!(!f.state.threads.read().contains_key(&went_on));
+    let freed = f.stored(&task);
+    assert_eq!(freed.thread_id, None);
+
+    // Nobody holds it now, so a session of it may go on, and then no other is started beside it.
+    let next = f.preview(&freed, LaunchPurpose::Work).unwrap();
+    assert_eq!(next.view.launch_unmet, None);
+    let went_on = f.goes_on_beside(&freed);
+    assert_eq!(f.launch(next).unwrap_err().message, ANOTHER_RUNS);
+    let next = f.preview(&freed, LaunchPurpose::Work).unwrap();
+    assert_eq!(next.view.launch_unmet.as_deref(), Some(ANOTHER_RUNS));
+    f.stop(&went_on);
+    let next = f.preview(&freed, LaunchPurpose::Work).unwrap();
+    f.launch(next).unwrap();
+}
+
+/// A runtime's answer to a launch that failed and whose process it did not see end.
+fn unseen() -> CommandError {
+    launch_error(agent_runtime::runtime::RuntimeError::ProcessUnconfirmed {
+        cause: "the agent did not answer".into(),
+        why: "its supervisor ended".into(),
+    })
+}
+
+#[test]
+fn a_launch_whose_process_cannot_be_seen_to_end_keeps_the_task() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let prepared = f.handoff(&task);
+    let (receiver, at) = (prepared.thread_id.clone(), prepared.view.worktree.clone());
+    let branch = prepared.view.branch.clone();
+    let refused = f.launch_with(prepared, |_| Err(unseen())).unwrap_err();
+    assert_eq!(refused.code, work::PROCESS_UNCONFIRMED);
+    for said in ["could not be confirmed ended", &at, "send it back"] {
+        assert!(refused.message.contains(said), "{}", refused.message);
+    }
+    // It may still be writing there, so the Task is not its maker's and nothing is taken away.
+    let after = f.stored(&task);
+    assert_eq!(after.thread_id.as_ref(), Some(&receiver));
+    assert_eq!(after.worktree.as_ref(), Some(&at));
+    assert!(Path::new(&at).is_dir(), "its worktree was removed");
+    git(&f.root(), &["rev-parse", "--verify", &branch]);
+
+    // The way out the sentence names.
+    f.sends_back(&task).unwrap();
+    let freed = f.stored(&task);
+    let next = ThreadId::new();
+    f.state
+        .work
+        .claim_task_launch(&freed, &[], None, &next, None)
+        .expect("the Task takes a launch again");
+}
+
+#[test]
+fn a_lane_whose_process_cannot_be_seen_to_end_keeps_the_task_from_its_maker() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (held, lanes) = f.reserve(f.arena(&task));
+    let first = lanes[0].thread_id.clone();
+    let refused = f
+        .agents
+        .block_on(arena::launch_lanes(
+            &f.state.work,
+            &f.state.verdicts,
+            lanes,
+            |_| false,
+            |lane| {
+                let mut failed = unseen();
+                if lane.thread_id != first {
+                    failed.code = "launch".into();
+                }
+                let failed = f.launch_with(lane, |_| Err(failed)).unwrap_err();
+                async { Err(failed) }
+            },
+        ))
+        .unwrap_err();
+    assert!(
+        refused.message.contains("could not be confirmed ended"),
+        "{}",
+        refused.message
+    );
+    assert!(!refused.message.contains("No lane started"));
+    assert!(refused.message.contains("pick another lane or reject it"));
+    // Nor by what settles an arena its Tervin did not live to answer.
+    drop(held);
+    arena::settle_abandoned(&f.state.work);
+    assert_eq!(f.stored(&task).thread_id, None, "given back to its maker");
+    let arena = f.state.work.arena(&task.id).unwrap().unwrap();
+    assert_eq!(arena.closed_at, None);
+    assert_eq!(
+        arena.lanes.iter().map(|l| l.outcome).collect::<Vec<_>>(),
+        [
+            tervin_work::LaneOutcome::Claimed,
+            tervin_work::LaneOutcome::Failed
+        ]
+    );
+}
+
+#[test]
+fn a_handoff_in_the_ledger_with_no_receipt_gets_it_at_the_next_start() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    let (receiver, _, _) = f.launch(f.handoff(&task)).unwrap();
+    f.stop(&receiver);
+    let receipts = |state: &AppState| -> Vec<TervinEvent> {
+        let events = state.store.thread_events(&receiver, 50).unwrap();
+        let received = |e: &TervinEvent| matches!(e.payload, EventPayload::HandoffReceived { .. });
+        events.into_iter().filter(received).collect()
+    };
+    let payload = |e: &TervinEvent| serde_json::to_value(&e.payload).unwrap();
+    let written = receipts(&f.state);
+    assert_eq!(written.len(), 1);
+
+    // A Tervin that ended between the two writes left the Run and no receipt.
+    let database = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    let lose = || {
+        let id = written[0].id.as_str();
+        assert_eq!(
+            database
+                .execute("DELETE FROM events WHERE id = ?1", [id])
+                .unwrap(),
+            1
+        );
+    };
+    lose();
+    // What a command printed or was typed as is not the host's word for a handoff.
+    let runs = f.state.store.recent_runs(50).unwrap();
+    let mut typed = runs
+        .iter()
+        .find(|r| r.run.intent.contains(r#""kind":"handoff""#))
+        .expect("the handoff's Run")
+        .run
+        .clone();
+    let mut other: serde_json::Value = serde_json::from_str(&typed.intent).unwrap();
+    other["prompt_event_id"] = "evt_typed".into();
+    typed.id = tervin_core::RunId::new();
+    typed.intent = other.to_string();
+    typed.block_id = Some(tervin_core::BlockId::new());
+    f.state.store.append_run(&typed).unwrap();
+
+    for start in ["the next start", "the one after it"] {
+        let state = AppState::new().expect("the state");
+        let restored = receipts(&state);
+        assert_eq!(restored.len(), 1, "{start}");
+        assert_eq!(restored[0].id, written[0].id, "{start}");
+        assert_eq!(payload(&restored[0]), payload(&written[0]), "{start}");
+        assert_eq!(restored[0].agent, written[0].agent, "{start}");
+        let ledger = f.state.store.verify_ledger().unwrap();
+        assert!(
+            matches!(ledger, block_engine::run::Verification::Intact { .. }),
+            "{start}: {ledger:?}"
+        );
+    }
+
+    // A Run changed since it was sealed is not the host's word either.
+    lose();
+    database
+        .execute_batch("DROP TRIGGER runs_refuse_update")
+        .unwrap();
+    let edited = |from: &str, to: &str| {
+        let changed = database.execute(
+            "UPDATE runs SET intent = replace(intent, ?1, ?2) WHERE block_id IS NULL
+              AND json_extract(intent, '$.kind') = 'handoff'",
+            [from, to],
+        );
+        assert_eq!(changed.unwrap(), 1);
+    };
+    let (sent, claimed) = (r#""edited":false"#, r#""edited":true"#);
+    edited(sent, claimed);
+    let restore = || commands::restore_handoff_receipts(&f.state.store).unwrap();
+    assert_eq!(restore(), 0, "a changed Run was believed");
+    edited(claimed, sent);
+    assert_eq!(restore(), 1);
+
+    // Where retention took the Thread's record from then, what is left begins after the handoff.
+    lose();
+    f.record(
+        &receiver,
+        EventPayload::UserPrompted {
+            text: "later".into(),
+        },
+    );
+    database
+        .execute(
+            "DELETE FROM events WHERE thread_id = ?1 AND ts <= ?2",
+            [receiver.as_str(), &written[0].ts.to_rfc3339()],
+        )
+        .unwrap();
+    assert_eq!(restore(), 0);
+    // And a forgotten Thread is not brought back.
+    f.state
+        .handoff_snapshots
+        .forget_thread(&f.state.store, &receiver)
+        .unwrap();
+    assert_eq!(restore(), 0);
+}
+
 /// Two lanes of the one agent here, taking `task` from its maker.
 fn arena_draft(task: &Task) -> arena::ArenaDraft {
     arena::ArenaDraft {
