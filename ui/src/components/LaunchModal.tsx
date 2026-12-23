@@ -40,6 +40,9 @@ interface LaunchModalProps {
 
 const row = (id: string, label: string): PickerRow => ({ id, label });
 
+/** The "Where it runs" row for this machine: an id no ssh alias can take (it has a space). */
+const HERE = "this machine";
+
 /** A Role's default mode as the picker names it (the Roles editor's two words). */
 const MODE_WORD: Record<api.ExecutionMode, string> = {
   single_agent: "single agent",
@@ -203,6 +206,9 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   // A handoff is to one agent until the person adds another.
   const seated = (): api.LaneDraft[] => (purpose === "handoff" ? [] : [{}]);
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  // Read from the person's ssh config, which contacts no host; a pattern stanza names none.
+  const sshHosts = useWorkspace((s) => s.connections?.ssh_hosts);
+  const hostAliases = (sshHosts ?? []).filter((entry) => !entry.is_pattern).map((entry) => entry.alias);
   const switches = useWorkspace((s) => s.projectSwitches);
   const scope = `${switches}\u0000${project ?? ""}`;
   const [openedAt, setOpenedAt] = useState({ taskId, purpose, scope });
@@ -298,6 +304,10 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
     }, PREVIEW_DELAY_MS);
     return () => { clearTimeout(timer); generation.current += 1; };
   }, [active, arena, asked, draft, key, retry, scope]);
+
+  useEffect(() => {
+    if (active && !useWorkspace.getState().connections) void useWorkspace.getState().refreshConnections();
+  }, [active]);
 
   // Docker is read when the modal opens, which starts no container, so the tiers say what
   // docker answers now rather than what it answered when Settings last asked. The preview
@@ -477,6 +487,16 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         </div>
         {!arena && <>
         <TextField label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
+        {/* A Grill and a handoff are this Mac's only, so neither offers a host to be refused. */}
+        {!purpose && <Choice caption="Where it runs">
+          <Picker label="Where it runs" placeholder="This machine" value={draft.host?.alias ?? HERE}
+            groups={[{ label: "This machine", rows: [row(HERE, "This machine")] },
+              { label: "Hosts in your ssh config", rows: hostAliases.map((alias) => row(alias, alias)) }]}
+            onChange={(alias) => change({ host: alias === HERE ? undefined : { alias, repo: draft.host?.repo ?? "" } })} />
+          {draft.host && <TextField label={`Repository path on ${draft.host.alias}`} value={draft.host.repo}
+            placeholder="/home/you/project" onChange={(repo) => change({ host: { alias: draft.host!.alias, repo } })} />}
+          {draft.host && <p className="text-xs text-muted-foreground">Nothing is sent to {draft.host.alias} until you press Launch agent.</p>}
+        </Choice>}
         <Choice caption="Isolation">
           <ToggleGroup aria-label="Isolation" value={[draft.isolation ?? preview.isolation]} spacing={0}
             className="rounded-lg border bg-muted p-0.5"
@@ -547,6 +567,19 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}
             <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>
+          {preview.host && <div data-testid="launch-host" className="flex flex-col gap-2">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
+              <dt>Host</dt><dd>{preview.host.alias}</dd><dt>Repository there</dt><dd>{preview.host.repo}</dd>
+              <dt>tmux session</dt><dd>{preview.host.session}</dd><dt>Command line</dt><dd className="font-mono">{preview.host.command_line}</dd>
+            </dl>
+            <ul className="flex flex-col gap-1 text-muted-foreground">
+              {preview.host.crosses.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+            {preview.host.capability.level === "partial" && <p className="text-muted-foreground">Launch on a host: {preview.host.capability.note}</p>}
+            {/* Never collapsible: these are the bytes Launch sends, the prompt among them. */}
+            <p className="text-muted-foreground">Script sent to sh on {preview.host.alias}</p>
+            <pre className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.host.stdin}</pre>
+          </div>}
           {/* Never collapsible: the text Launch sends is the text on screen. */}
           <p className="text-muted-foreground">{arena ? "Prompt sent to every lane" : "Prompt sent to the agent"}</p>
           <pre ref={promptView} className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.prompt}</pre>

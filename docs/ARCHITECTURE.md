@@ -2301,6 +2301,61 @@ adds no `-A`, and the child's environment is cleared to what ssh needs, so `Send
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
 
+`tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
+host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
+is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
+reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
+`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
+worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
+exit status is tmux's record. The preview composes that script byte for byte and the launch sends
+it unchanged; the script answers with one `tervin: ` line, so "not installed" is only said when the
+check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
+The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
+empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
+
+Nothing contacts that host again until the person presses Reconnect on the card, one press for one
+host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
+recorded at launch and refuses a different one before anything is sent, checks the worktree with
+`test -d` (a missing one is named and never recreated), then attaches the session through
+`TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
+alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
+in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
+`TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
+`history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
+Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
+the Task's `last_seen_at` if the run was heard live.
+
+Fetch branch is offered only once this process heard the run end or its session missing.
+`remote::fetch` runs `GitService::fetch_from_host`, a `git fetch ssh://<alias><worktree>` of the
+Task's one branch with git's environment cleared to the six names `ssh` needs, and adds the
+fetched commit as a local worktree, so Review reads it like any other change set. After an approve
+lands the merge, `remote::remove_after_merge` leaves the worktree while any pane of the session
+is alive, and names any uncommitted or ignored file `git status --porcelain --ignored` lists; a
+clean one goes with `git worktree remove`, never `--force`. Reconnect, fetch, resume and removal
+each compare the host key with the one recorded at launch before they connect, and a launch
+that cannot read one is refused.
+
+What a run does while no one is attached is the person's choice per alias, a `kv` row
+`remote.disconnect:<alias>` that `prepare_launch` reads into the draft (the window's draft never
+carries it). "Wait" is the absence of a row and sets nothing on the host. "Pause the run" adds a
+`client-detached` and a `client-attached` hook to the session the launch creates, so they go with
+it; the first stops the pane's process group with SIGSTOP once `session_attached` is 0, the second
+sends SIGCONT. The pane's own `sh` is left out of both, because tmux continues a pane process it
+sees stop, which is why the agent runs as that `sh`'s child rather than through `exec`. The
+standing deny-only policy is drawn as an absence and refused if sent.
+
+A launch also keeps which runtime and CLI it ran, a `kv` row `remote.launched:<task>`, so a
+Reconnect that hears the run ended or gone can offer "Resume on `<alias>`" from the runtime's
+declared `resume`: working where it is `Supported` and Tervin knows that CLI's own words
+(`claude --continue`, `codex resume --last`), and otherwise the capability's note with no
+control. `remote::resume` opens a new window in the run's session, or the session again where tmux
+no longer lists it, in the same worktree, records one Run observed and not gated, and the card
+says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
+does not say what the CLI resumed. A session made again gets this host's pause hooks.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

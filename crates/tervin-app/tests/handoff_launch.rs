@@ -797,6 +797,41 @@ fn a_task_sent_back_is_not_launched_beside_a_session_of_it_that_went_on() {
     f.launch(next).unwrap();
 }
 
+#[test]
+fn a_task_is_not_launched_on_a_host_beside_a_session_of_it_that_went_on() {
+    let _lock = one_at_a_time();
+    let Some(f) = Fixture::new() else { return };
+    let (maker, task, _) = f.made();
+    f.stop(&maker);
+    f.sends_back(&task).unwrap();
+    let freed = f.stored(&task);
+    let on_host = || {
+        let mut next = f.preview(&freed, LaunchPurpose::Work).unwrap();
+        next.view.launch_unmet = None;
+        // An alias no ssh config names, so a launch past the check stops at the missing host key.
+        next.view.host = Some(tervin_app::remote::HostPreview {
+            alias: "tervin-no-such-host".into(),
+            repo: "/srv/repo".into(),
+            worktree: "/srv/repo/.git/tervin-worktrees/t".into(),
+            session: "tervin-t".into(),
+            command_line: String::new(),
+            stdin: String::new(),
+            crosses: Vec::new(),
+            capability: tervin_core::CapabilityLevel::Supported,
+        });
+        let ssh = tervin_app::remote::Ssh {
+            config: Some("/dev/null".into()),
+        };
+        f.agents
+            .block_on(work::launch_on_host(f.state.clone(), next, ssh))
+            .unwrap_err()
+    };
+    let went_on = f.goes_on_beside(&freed);
+    assert_eq!(on_host().message, ANOTHER_RUNS);
+    f.stop(&went_on);
+    assert_eq!(on_host().code, "host_key_unread");
+}
+
 /// A runtime's answer to a launch that failed and whose process it did not see end.
 fn unseen() -> CommandError {
     launch_error(agent_runtime::runtime::RuntimeError::ProcessUnconfirmed {

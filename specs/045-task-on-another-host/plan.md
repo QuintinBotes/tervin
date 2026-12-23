@@ -18,7 +18,9 @@ The owner decided on 2026-11-14 and 2026-11-15 what happens with Tervin disconne
 configures it per host, from "wait", "pause the run" and "standing deny-only policy", and the default
 is "wait". This plan builds "wait" as the only option that is buildable without a second evaluator:
 the host CLI's own permission prompt holds in the pane until the person re-attaches, and a launch
-with a flag that turns those prompts off is refused (FR-008). "Pause the run" is built with a tmux
+with a flag that turns those prompts off, or can (`--settings`, `--allowedTools`), is refused (FR-008).
+Tervin does not read the CLI's own settings on the host, which can turn them off too, and the preview,
+Settings and `SECURITY.md` say so. "Pause the run" is built with a tmux
 hook on the session. "Standing deny-only policy" is drawn as an absence, unselectable, because it
 needs its own plan and review (it is the evaluator on a machine Tervin does not control). A Tervin
 gate on the host (a hook client reaching Tervin over a forwarded socket) is not built and is an owner
@@ -52,7 +54,10 @@ only behind `TERVIN_LIVE_CLAUDE=1`. Every test returns early, naming what was ab
 `tmux`, `sshd` or `git`.
 
 **Constraints**: no host contacted at startup or on a timer; one press is one host; a connection
-gives up after 10 s (`ConnectTimeout=10`); no `-A`, no key forwarded, no push for the person; a card
+gives up after 10 s (`ConnectTimeout=10`) and is refused where the server's key is not one this
+machine knows (`StrictHostKeyChecking=yes`), and a run's host is the same one while any key recorded at
+launch is still held here; a run is fetched once and not resumed after; its worktree there is removed
+only at a commit the merge holds; no `-A`, no key forwarded, no push for the person; a card
 out of reach contains none of "exited", "exit status", "finished" or "running"; "live" only after the
 host's tmux listed the session in this connection; replayed bytes never reach a `BlockBuilder`.
 

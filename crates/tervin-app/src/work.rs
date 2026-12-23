@@ -68,6 +68,13 @@
 //! [`stack_status`] and [`stack_doctor`] take nothing; they run `stack-graph status` on that
 //! root and `stack-doctor` on the Claude config directory of Tervin's own environment.
 //!
+//! [`remote_reconnect`], [`remote_fetch`] and [`remote_resume`] (spec 045) take a Task id of
+//! the open project's board, never a path or a host: the alias, the host's repository,
+//! worktree and session are the ones the launch recorded on that Task, and the local
+//! worktree [`remote_fetch`] cuts goes under `worktrees_dir()`. [`remote_disconnect_settings`]
+//! takes nothing, and [`remote_disconnect_setting_save`] an alias `ssh` would accept and one
+//! of the two choices that are built.
+//!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts`, `gate_requests` and `task_transitions`, scoped to the open project's key
 //! as the `task_*` commands are; it returns no text read from a row. [`verdict_recent`] takes
@@ -843,6 +850,8 @@ pub struct TaskCard {
     pub gates_running: bool,
     /// The GitHub issue it was filed as, as GitHub was last read.
     pub issue: Option<tervin_work::TaskIssue>,
+    /// Where it runs when that is a host from the person's ssh config (spec 045).
+    pub remote: Option<crate::remote::RemoteCard>,
     /// How many of its Spec's questions are open, by [`is_open`]; 0 with no Spec, and where
     /// the Spec's file could not be read, which its Spec row says. An imported Task's Spec is
     /// the spec-kit feature it came from.
@@ -2502,13 +2511,19 @@ pub async fn task_move(
 
 /// Take a card off the board, keeping everything it recorded.
 #[tauri::command]
-pub async fn task_archive(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskCard> {
-    archive_with_cleanup(verdict_host(&state), &TaskId::from_external(task_id)).await
+pub async fn task_archive(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<Answered<TaskCard>> {
+    archive_answer(verdict_host(&state), &TaskId::from_external(task_id)).await
 }
 
 /// Remove a card and everything that hangs off it.
 #[tauri::command]
-pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Result<()> {
+pub async fn task_delete(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> Result<Option<String>> {
     let board = state.work.clone();
     let project = project_key(&state.project_root());
     let id = TaskId::from_external(task_id);
@@ -2804,7 +2819,8 @@ pub async fn task_verdict(
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
     shown: Option<Shown>,
-) -> Result<Task> {
+) -> Result<Answered<Task>> {
+    let approved = verdict == Verdict::Approve;
     let decided = decide_verdict(
         verdict_host(&state),
         &TaskId::from_external(task_id),
@@ -2819,7 +2835,7 @@ pub async fn task_verdict(
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
-    Ok(decided)
+    Ok(verdict_answer(&state.work, decided, approved).await)
 }
 
 #[tauri::command]
@@ -2838,7 +2854,8 @@ pub async fn gate_answer(
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
     shown: Option<Shown>,
-) -> Result<Task> {
+) -> Result<Answered<Task>> {
+    let approved = outcome.verdict() == Some(Verdict::Approve);
     let decided = decide_gate(
         verdict_host(&state),
         &id,
@@ -2852,7 +2869,63 @@ pub async fn gate_answer(
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
-    Ok(decided)
+    Ok(verdict_answer(&state.work, decided, approved).await)
+}
+
+/// An answer that lets go of a Task, and what to say about its run on a host.
+#[derive(Debug, Serialize)]
+pub struct Answered<T> {
+    #[serde(flatten)]
+    pub answer: T,
+    /// That the host's run was not stopped, and how to stop it ([`crate::remote::not_stopped`]).
+    pub host_run: Option<String>,
+}
+
+/// `decided` with what Send back or Reject leaves running on a host.
+pub async fn verdict_answer(board: &Arc<Board>, decided: Task, approved: bool) -> Answered<Task> {
+    // Fetching asks for a run that ended, so an Approve has none to name.
+    let host_run = if approved {
+        None
+    } else {
+        left_on_host(board, &decided.id).await
+    };
+    Answered {
+        answer: decided,
+        host_run,
+    }
+}
+
+/// [`crate::remote::not_stopped`] for an answer already recorded, so a read that fails is said
+/// beside it and is not its failure.
+async fn left_on_host(board: &Arc<Board>, id: &TaskId) -> Option<String> {
+    let (board, id) = (Arc::clone(board), id.clone());
+    blocking(move || crate::remote::not_stopped(&board, &id))
+        .await
+        .unwrap_or_else(|e| {
+            Some(format!(
+                "Tervin could not read whether a run on a host was left: {}",
+                e.message
+            ))
+        })
+}
+
+/// [`archive_with_cleanup`], with what it leaves running on a host.
+pub async fn archive_answer(host: VerdictHost<'_>, id: &TaskId) -> Result<Answered<TaskCard>> {
+    let board = host.board.clone();
+    match archive_with_cleanup(host, id).await {
+        Ok(answer) => Ok(Answered {
+            answer,
+            host_run: left_on_host(&board, id).await,
+        }),
+        // Archived all the same, with a checkout kept.
+        Err(mut e) if e.code == "archive_cleanup" => {
+            if let Some(left) = left_on_host(&board, id).await {
+                e.message = format!("{} {left}", e.message);
+            }
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// A comment's text is cut off nowhere: past this it is refused, and the person shortens it.
@@ -3671,6 +3744,18 @@ pub async fn decide_verdict(
     } else {
         false
     };
+    if verdict == Verdict::Approve && cut.is_none() && !merged_on_github {
+        let (board, of) = (host.board.clone(), task.clone());
+        if let Some(alias) = blocking(move || crate::remote::unfetched(&board, &of)).await? {
+            return Err(CommandError::new(
+                "verdict_checkout",
+                format!(
+                    "This Task's work is still on {alias}, so there is nothing here to merge. \
+                     Press Fetch branch on its card, read it in Review, then approve."
+                ),
+            ));
+        }
+    }
     // Before anything is stopped or removed, and until the answer is given. An Approve recorded on
     // an open pull request has returned above: it touches neither.
     let (board, held) = (host.board.clone(), task.id.clone());
@@ -3750,8 +3835,16 @@ pub async fn decide_verdict(
             }
             Ok(())
         }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        // What landed, or the branch GitHub merged.
+        let tip = merged.as_ref().map(|merged| merged.source_tip.clone())
+            .or_else(|| git.resolve_commit(&root, expected.branch.as_deref()?).ok());
         if let Some(merged) = merged {
             cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
+        }
+        // A run on a host leaves its worktree there until the merge has landed here (spec 045).
+        if verdict == Verdict::Approve {
+            crate::remote::after_merge(&board, &expected.id, &crate::remote::Ssh::default(), |commit| tip.as_ref().is_some_and(|tip| git.contains(&root, tip, commit)))
+                .map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {}", e.message)))?;
         }
         Ok(result)
     }).await;
@@ -6226,6 +6319,7 @@ fn read_card(
     let issue = board.issue(&task.id)?;
     let arena = board.arena(&task.id)?;
     Ok(TaskCard {
+        remote: crate::remote::card(board, &task)?,
         handoff: None,
         arena,
         issue,
@@ -6627,14 +6721,15 @@ pub fn archive_task(board: &Board, project: &str, id: &TaskId) -> Result<TaskCar
 /// it, and [`hold_task`] refuses that one.
 ///
 /// Nothing outside the database is removed either way. A worktree the Task launched is on
-/// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed.
+/// disk and is the launch flow's to clean up, and the Ledger rows it caused are sealed. A run
+/// on a host is not stopped either, which is what the sentence returned says.
 pub fn delete_task(
     board: &Board,
     project: &str,
     id: &TaskId,
     live: &HashSet<ThreadId>,
     records: &Path,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let _held = hold_task(board, &task_row(board, project, id)?.id)?;
     // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
@@ -6650,9 +6745,12 @@ pub fn delete_task(
         ));
     }
     arena::refuse_a_live_lane(board, &task, live)?;
+    // Read first: where the run is goes with the Task.
+    let host_run = crate::remote::not_stopped(board, &task.id)?;
     board
         .delete_task(&task.id)
-        .map_err(|e| CommandError::new("board_unwritable", e))
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    Ok(host_run)
 }
 
 /// Replace a card's acceptance criteria with the list given.
@@ -7615,6 +7713,9 @@ pub struct LaunchDraft {
     /// Whether the person turned on Proofmesh's row (#339). Off unless they did.
     #[serde(default)]
     pub proofmesh: bool,
+    /// A host from the person's ssh config to run on instead of this machine (spec 045).
+    #[serde(default)]
+    pub host: Option<crate::remote::HostDraft>,
     /// What the launch is for (spec 018 FR-004). Absent is a work launch.
     #[serde(default)]
     pub purpose: LaunchPurpose,
@@ -7955,6 +8056,8 @@ pub struct LaunchPreview {
     pub proofmesh: ProofmeshRow,
     /// Each skill the launched Role names, in its order, and whether the prompt names it.
     pub skills: Vec<LaunchSkill>,
+    /// What a launch on a host sends, byte for byte; `None` for this machine (spec 045).
+    pub host: Option<crate::remote::HostPreview>,
     /// Which agent and why (spec 002): drawn under the runtime line, never chosen from.
     pub route: Option<agent_runtime::routing::RouteDecision>,
     /// A Grill's hold on this host, in a sentence; `None` for a work launch.
@@ -8313,9 +8416,9 @@ pub struct PreparedLaunch {
     taken_branches: HashSet<String>,
     pub profile: agent_runtime::profile::AgentProfile,
     draft: LaunchDraft,
-    task: Task,
-    criteria: Vec<Criterion>,
-    approved_hash: Option<String>,
+    pub(crate) task: Task,
+    pub(crate) criteria: Vec<Criterion>,
+    pub(crate) approved_hash: Option<String>,
     spec_path: Option<String>,
     notes_path: String,
     /// The approved notes the preview counted, which the launch renders or refuses.
@@ -8327,7 +8430,7 @@ pub struct PreparedLaunch {
     /// sent is the prompt shown (spec 032).
     decisions: Vec<(String, String)>,
     /// The Role the preview resolved, as it read it; `None` where the launch has none.
-    role: Option<Role>,
+    pub(crate) role: Option<Role>,
     /// The Role's skills as the preview resolved them.
     skills: SkillsSeen,
     repo: PathBuf,
@@ -8422,7 +8525,7 @@ impl PreparedLaunch {
     }
 
     /// Who the card's move into In progress is recorded as.
-    fn mover(&self) -> MoveActor {
+    pub(crate) fn mover(&self) -> MoveActor {
         match (&self.routine, &self.launched_by) {
             (Some(routine), _) => MoveActor::Automation {
                 rule_id: routine.id.clone(),
@@ -8519,6 +8622,11 @@ impl Launches {
             })?;
         let mut asked = draft.clone();
         asked.preview_id = None;
+        // The disconnect setting is the app's, put into the held draft from the store; the
+        // window's never carries it.
+        if let (Some(asked), Some(held)) = (asked.host.as_mut(), held[at].draft.host.as_ref()) {
+            asked.disconnect = held.disconnect;
+        }
         if held[at].draft != asked || held[at].task.project_root != project_key(root) {
             return Err(CommandError::new(
                 "stale_preview",
@@ -8601,6 +8709,20 @@ pub fn preview_launch(
         })?
         .to_path_buf();
     let handing = draft.purpose == LaunchPurpose::Handoff;
+    if handing {
+        // Its maker is no Thread of this window: Tervin has no record of what it did to pass on,
+        // and cannot see it stop.
+        if let Some(on) = board.remote_run(&task.id)? {
+            return Err(CommandError::new(
+                "no_handoff",
+                format!(
+                    "This Task's agent ran on {}, and only a Thread on this Mac is handed on. \
+                     Fetch its branch and decide it in Review.",
+                    on.alias
+                ),
+            ));
+        }
+    }
     let mut branches = git.branches(root)?;
     let branch_names: HashSet<String> = branches.iter().map(|b| b.name.clone()).collect();
     if handing {
@@ -8875,7 +8997,8 @@ pub fn preview_launch(
     let strict = launched.is_some_and(|role| role.permission != PermissionLevel::AsRules);
     let permission_note = options
         .get(&profile.runtime_id)
-        .filter(|_| strict)
+        // A host launch under one is refused below: none of these gates is there.
+        .filter(|_| strict && draft.host.is_none())
         .and_then(|o| o.permission_level.note().map(str::to_string));
     let ungated_claude =
         isolation != Isolation::Worktree && profile.runtime_id == agent_runtime::claude::RUNTIME_ID;
@@ -8885,7 +9008,7 @@ pub fn preview_launch(
         .is_some_and(|tokens| tokens.limit.is_some());
     let limit_note = match options.get(&profile.runtime_id) {
         // Refused below, which says why.
-        Some(_) if limited && ungated_claude => None,
+        Some(_) if limited && (ungated_claude || draft.host.is_some()) => None,
         Some(o) if limited => o
             .token_limit
             .note()
@@ -8971,11 +9094,13 @@ pub fn preview_launch(
         );
     } else if selected.lifecycle_unmet.is_some() {
         unmet = selected.lifecycle_unmet.clone();
-    } else if selected
-        .located
-        .as_ref()
-        .is_some_and(|l| l.path().is_none())
+    } else if draft.host.is_none()
+        && selected
+            .located
+            .as_ref()
+            .is_some_and(|l| l.path().is_none())
     {
+        // On a host the binary is the host's, which the launch checks there.
         unmet = selected.note.clone();
     } else if model.is_none() {
         unmet = Some("Pick a model to launch.".into());
@@ -9058,11 +9183,19 @@ pub fn preview_launch(
             &task,
             &criteria,
             spec_path.as_deref(),
-            &crate::knowledge::prompt_line(&notes_path, notes.len()),
+            // On a host no notes file is written and no port is allocated, so the prompt names
+            // neither.
+            &if draft.host.is_some() {
+                String::new()
+            } else {
+                crate::knowledge::prompt_line(&notes_path, notes.len())
+            },
             &branch,
-            &task
-                .port
-                .map_or_else(|| PORT_LATER.into(), |port| port.to_string()),
+            &match (&draft.host, task.port) {
+                (Some(_), _) => "none".into(),
+                (None, Some(port)) => port.to_string(),
+                (None, None) => PORT_LATER.into(),
+            },
             review_note.as_deref(),
             handoff
                 .as_ref()
@@ -9079,6 +9212,82 @@ pub fn preview_launch(
         grill.is_some().then(|| grill_note(&profile.runtime_id))
     };
     let grill_spec = grill.and_then(|read| read.ok());
+    let host = match &draft.host {
+        Some(on) => {
+            let effort_words = effort.as_deref().map_or(Ok(Vec::new()), |effort| {
+                crate::remote::effort_words(&profile.runtime_id, effort)
+            });
+            let mode_words =
+                crate::remote::mode_words(&profile.runtime_id, profile.permission_mode.as_deref());
+            if let Some(why) =
+                crate::remote::unprompted(&profile.args, profile.permission_mode.as_deref())
+            {
+                unmet = Some(why);
+            } else if agent_runtime::known_acp_agents()
+                .iter()
+                .any(|acp| acp.runtime_id == profile.runtime_id)
+            {
+                unmet = Some(
+                    "This profile speaks ACP over its standard input, which a pane on a host does \
+                     not carry; a Task on a host runs a CLI with a terminal interface of its own."
+                        .into(),
+                );
+            } else if let Some(why) = match draft.purpose {
+                LaunchPurpose::Grill => Some("A Grill is a Thread on this Mac whose write tools Tervin refuses, and on a host Tervin refuses none. Launch the Grill on this machine."),
+                LaunchPurpose::Handoff => Some("A handoff goes from one Thread on this Mac to another. Launch it on this machine."),
+                LaunchPurpose::Work => None,
+            } {
+                unmet = Some(why.into());
+            } else if slice {
+                unmet = Some(format!(
+                    "{SLICE_HOST} Tervin runs none on a host, so nothing would hold the agent to \
+                     this Task's slice there. Launch it on this machine."
+                ));
+            } else if let Some(why) = crate::remote::unheld(launched, limited) {
+                unmet = Some(why.into());
+            } else if let Err(why) = &mode_words {
+                unmet = Some(why.clone());
+            } else if let Err(why) = &effort_words {
+                unmet = Some(why.clone());
+            } else if isolation != Isolation::Worktree && unmet.is_none() {
+                unmet = Some(
+                    "A Task on a host runs in a worktree there; a container is not offered on a host."
+                        .into(),
+                );
+            }
+            let shown = crate::remote::preview(
+                on,
+                &task.key,
+                &thread_id,
+                &branch,
+                &base_sha,
+                &profile.binary,
+                &profile.args,
+                model.as_deref(),
+                &[
+                    mode_words.unwrap_or_default(),
+                    effort_words.unwrap_or_default(),
+                ]
+                .concat(),
+                &prompt,
+            )?;
+            if let Some(why) = crate::remote::unsendable(&shown) {
+                unmet = Some(why.into());
+            }
+            Some(shown)
+        }
+        None => None,
+    };
+    let mut tools = tool_line(launched, &profile);
+    if let Some(role) = launched.filter(|_| host.is_some() && !tools.lacks.is_empty()) {
+        // The refusal says why; the line for this machine names gates that are not there.
+        let lacks: Vec<_> = tools.lacks.iter().map(|kind| kind.word()).collect();
+        tools.line = format!(
+            "Not in the {} role: {}. Nothing on a host holds the agent to that.",
+            role.name,
+            lacks.join(", ")
+        );
+    }
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
@@ -9106,8 +9315,10 @@ pub fn preview_launch(
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
-        writes: crate::knowledge::launch_writes(&notes_path, &notes),
-        mounts: if let Some(plan) = &plan {
+        writes: if host.is_some() { Vec::new() } else { crate::knowledge::launch_writes(&notes_path, &notes) },
+        mounts: if let Some(on) = &host {
+            vec![format!("Worktree on {}: {}", on.alias, on.worktree), format!("Direct access on {}; no container.", on.alias)]
+        } else if let Some(plan) = &plan {
             plan.mounts
                 .iter()
                 .map(|m| {
@@ -9133,9 +9344,10 @@ pub fn preview_launch(
             } else {
                 vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
             }
-        }, isolation_detail, isolation_note: decided.line, worktree,
+        }, isolation_detail, isolation_note: decided.line,
+        worktree: host.as_ref().map_or(worktree, |on| on.worktree.clone()), host,
         cost_basis:COST_BASIS.into(), isolation_options,
-        tools: tool_line(launched, &profile), pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
+        tools, pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
 }
@@ -9444,6 +9656,22 @@ fn fetch_and_check_base(git: &git_service::GitService, prepared: &PreparedLaunch
     Ok(())
 }
 
+/// Refuse a launch whose questions were reopened, or whose answers are no longer the ones its
+/// prompt was shown with.
+pub(crate) fn answers_still_shown(board: &Board, prepared: &PreparedLaunch) -> Result<()> {
+    // Asked of the file again: a preview can stand open while its spec.md is edited.
+    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    if launch_decisions(board, &prepared.task)? != prepared.decisions {
+        return Err(CommandError::new(
+            "stale_preview",
+            "The answers this launch would send changed since the preview. Preview again.",
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a handoff its maker still works on, or whose last commit is not all of its work, and any
 /// launch beside an agent that went on with an earlier session of the Task.
 fn refuse_handoff(
@@ -9541,16 +9769,7 @@ pub fn attempt_launch<T>(
             ));
         }
     }
-    // Asked of the file again: a preview can stand open while its spec.md is edited.
-    if let Some(reason) = feature_questions_open(board, &prepared.task)? {
-        return Err(CommandError::new("launch_unmet", reason));
-    }
-    if launch_decisions(board, &prepared.task)? != prepared.decisions {
-        return Err(CommandError::new(
-            "stale_preview",
-            "The answers this launch would send changed since the preview. Preview again.",
-        ));
-    }
+    answers_still_shown(board, prepared)?;
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
         return Err(CommandError::new(
             "stale_preview",
@@ -10270,6 +10489,12 @@ pub(crate) fn prepare_beside(
     beside: Option<crate::commands::TaskPacket>,
 ) -> Result<PreparedLaunch> {
     arena::settle_abandoned(&state.work);
+    // A host's disconnect setting is the person's, from the store, never the draft's.
+    let mut draft = draft.clone();
+    if let Some(host) = draft.host.as_mut() {
+        host.disconnect = crate::remote::disconnect(&state.store, host.alias.trim());
+    }
+    let draft = &draft;
     {
         // One read, so the profiles, the rules and the default all come from the same file.
         let config = state.profiles.read().clone();
@@ -10696,6 +10921,138 @@ pub async fn isolation_defaults_save(
     blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
 }
 
+/// What each host's run does while no one is attached, for the hosts with a saved choice;
+/// every other host waits (spec 045, `remote.rs`).
+#[tauri::command]
+pub async fn remote_disconnect_settings(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+) -> Result<std::collections::BTreeMap<String, crate::remote::Disconnect>> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::remote::disconnect_settings(&state.store))).await
+}
+
+/// Save what `alias`'s runs do while no one is attached. Deny-only is refused with its reason;
+/// a launch already on the host keeps the setting it was launched with.
+#[tauri::command]
+pub async fn remote_disconnect_setting_save(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    alias: String,
+    setting: crate::remote::Disconnect,
+) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || crate::remote::save_disconnect(&state.store, &alias, setting)).await
+}
+
+/// Fetch a run's branch from its host into a worktree here (spec 045, `remote.rs`), and list
+/// that worktree as Review lists a local launch's.
+#[tauri::command]
+pub async fn remote_fetch(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    task_id: String,
+) -> Result<crate::remote::Fetched> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let root = state.project_root();
+        let task = task_row(
+            &state.work,
+            &project_key(&root),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        let fetched = crate::remote::fetch(
+            &state.work,
+            &state.git,
+            &root,
+            &tervin_core::paths::worktrees_dir(),
+            &task.id,
+            &crate::remote::Ssh::default(),
+        )?;
+        if let (Some(thread), Some(path), Some(branch), Some(repo)) = (
+            &fetched.task.thread_id,
+            &fetched.task.worktree,
+            &fetched.task.branch,
+            state.git.repo_root(&root),
+        ) {
+            state.worktrees.write().insert(
+                thread.clone(),
+                crate::state::ThreadWorktree {
+                    path: PathBuf::from(path),
+                    cwd: PathBuf::from(path),
+                    repo,
+                    branch: branch.clone(),
+                },
+            );
+        }
+        Ok(fetched)
+    })
+    .await
+}
+
+/// Reconnect one card's run on its host (spec 045, `remote.rs`), and draw its session as
+/// tabs where tmux listed one.
+#[tauri::command]
+pub async fn remote_reconnect(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    app: tauri::AppHandle,
+    task_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    use tauri::Emitter as _;
+    let state = state.inner().clone();
+    blocking(move || {
+        // A card of the open project's board, as every Task command reads one.
+        let task = task_row(
+            &state.work,
+            &project_key(&state.project_root()),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
+            let _ = app.emit("tmuxcc://event", &event);
+        });
+        let back = crate::remote::reconnect(
+            &state.work,
+            &state.tmux_cc,
+            &task.id,
+            &crate::remote::Ssh::default(),
+            cols,
+            rows,
+            events,
+        )?;
+        crate::remote::offer_resume(&state.store, &task.id, |runtime| {
+            state
+                .agents
+                .read()
+                .get(runtime)
+                .map(|r| r.capabilities().resume)
+        });
+        Ok(back)
+    })
+    .await
+}
+
+/// Start the host CLI's own resume of a run tmux listed as ended or gone (spec 045 US5).
+#[tauri::command]
+pub async fn remote_resume(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+    task_id: String,
+) -> Result<Task> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let task = task_row(
+            &state.work,
+            &project_key(&state.project_root()),
+            &tervin_core::TaskId::from_external(&task_id),
+        )?;
+        crate::remote::resume(
+            &state.work,
+            &state.store,
+            &task.id,
+            &crate::remote::Ssh::default(),
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn task_launch(
     state: State<'_, Arc<AppState>>,
@@ -10705,6 +11062,24 @@ pub async fn task_launch(
     let state = state.inner().clone();
     let prepared = state.launches.take(&draft, &state.project_root())?;
     launch_prepared(state, app, prepared).await
+}
+
+/// [`launch_prepared`] for a launch on a host. Not a child of this window: the host's tmux holds it,
+/// and no Thread is registered.
+pub async fn launch_on_host(
+    state: Arc<AppState>,
+    prepared: PreparedLaunch,
+    ssh: crate::remote::Ssh,
+) -> Result<Task> {
+    // As for a launch here: a session of this Task that went on in this window holds no claim, so
+    // the board alone would start a second agent beside it (#844).
+    let mut _ordered = None;
+    if state.store.ran_for(&prepared.task.id)? {
+        _ordered = Some(state.verdicts.lock().await);
+    }
+    refuse_beside(&state, &prepared.task.id, &[]).await?;
+    let host = state.clone();
+    blocking(move || crate::remote::launch(&host.work, &host.store, &prepared, &ssh)).await
 }
 
 /// Launch what [`prepare_launch`] composed: the one launch path, for the person's submit and for
@@ -10721,6 +11096,9 @@ pub async fn launch_prepared(
             "stale_preview",
             "The open project changed after this launch was prepared. Nothing was launched.",
         ));
+    }
+    if prepared.view.host.is_some() {
+        return launch_on_host(state, prepared, crate::remote::Ssh::default()).await;
     }
     crate::commands::refuse_another_program_on_a_built_in(&prepared.profile)?;
     let runtime = prepared.runtime.clone().ok_or_else(|| {
@@ -11615,13 +11993,14 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            68,
+            73,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, three \
              verdict commands, three Role commands, two board rule commands, four Run read \
              commands, insights_series, verdict_recent, pr_compose, four pull request commands, the nine \
-             Orbit commands and the six partner and stack commands"
+             Orbit commands, the six partner and stack commands and the five remote \
+             commands"
         );
 
         let missing: Vec<&String> = commands

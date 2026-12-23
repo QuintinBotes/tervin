@@ -2772,10 +2772,15 @@ impl Store {
         // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
         // Role deleted a moment later, rather than a foreign key refusing the finish under an
         // agent that is already running (#255; spec 005's plan, B2 and N2).
+        // Where the earlier attempt ran is not where this one does: a launch on a host records its
+        // own after this (`set_task_remote`), and it has no worktree here, which is no path at all
+        // and never an empty one, since every path starts with an empty one.
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
                 role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
-                isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
+                isolation = ?5, status = ?6, updated_at = ?7, host_alias = NULL, remote_repo = NULL,
+                remote_worktree = NULL, supervisor_session = NULL, host_key_fingerprint = NULL,
+                last_seen_at = NULL WHERE id = ?1",
+            params![id.as_str(), branch, Some(worktree).filter(|path| !path.is_empty()), role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -2892,6 +2897,34 @@ impl Store {
         Ok(())
     }
 
+    /// Write only the worktree a run's branch was fetched to, for the launch `thread` claims, as
+    /// [`Store::set_task_branch`] writes the branch.
+    pub fn set_fetched_worktree(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        worktree: &str,
+        at: Timestamp,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET worktree = ?3, updated_at = ?4
+              WHERE id = ?1 AND thread_id = ?2 AND worktree IS NULL AND host_alias IS NOT NULL",
+            params![id.as_str(), thread.as_str(), worktree, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(format!(
+                "The Task changed while its branch was fetched, so {worktree} was not recorded on it."
+            )));
+        }
+        let task = tx.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+            Ok(task_from_row(row))
+        })??;
+        tx.commit()?;
+        Ok(task)
+    }
+
     /// Record that a Task runs on a host. Its own writer, as [`Store::set_task_branch`] is,
     /// so a whole-row [`Store::update_task`] from the window never erases it.
     pub fn set_task_remote(&self, id: &TaskId, run: &RemoteRun) -> Result<()> {
@@ -2914,6 +2947,20 @@ impl Store {
         if changed == 0 {
             return Err(WorkError::TaskNotFound(id.clone()));
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take a Task's host fields off: a launch there that the host refused made no run.
+    pub fn clear_task_remote(&self, id: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE tasks SET host_alias = NULL, remote_repo = NULL, remote_worktree = NULL,
+                    supervisor_session = NULL, host_key_fingerprint = NULL, last_seen_at = NULL
+              WHERE id = ?1",
+            [id.as_str()],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -2997,10 +3044,27 @@ impl Store {
             .optional()?)
     }
 
-    /// Set a Task's token limit, or take it off.
+    /// Set a Task's token limit, or take it off. Refused for a Task whose run is on a host,
+    /// where nothing would hold the agent to it.
     pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        if limit.is_some() {
+            let alias: Option<String> = tx
+                .query_row(
+                    "SELECT host_alias FROM tasks WHERE id = ?1",
+                    [id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(alias) = alias {
+                return Err(WorkError::Invalid(format!(
+                    "This Task's run is on {alias}, and nothing there enforces a token limit, so \
+                     none was set. A limit can be set once the Task is launched on this machine."
+                )));
+            }
+        }
         let changed = tx.execute(
             "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
             params![id.as_str(), limit.map(stored_count)],
@@ -7137,6 +7201,53 @@ mod tests {
             store.set_task_last_seen(&local.id, seen),
             Err(WorkError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_task_launched_again_here_is_no_longer_on_its_host_and_no_path_is_never_an_empty_one() {
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::ReadyForAgent);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launch = |worktree: &str| {
+            let current = store.task(&task.id).expect("read").expect("a Task");
+            let thread = ThreadId::new();
+            store
+                .claim_task_launch(&current, &[], None, &thread, None)
+                .expect("claimed");
+            store
+                .finish_task_launch(
+                    &task.id,
+                    &thread,
+                    "task/terv-1",
+                    worktree,
+                    None,
+                    Isolation::Worktree,
+                    &MoveActor::Person,
+                )
+                .expect("finished")
+        };
+        assert_eq!(launch("").worktree, None);
+        store
+            .set_task_remote(&task.id, &a_remote_run())
+            .expect("recorded");
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::ReadyForAgent,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("moved back");
+        let held = store.task(&task.id).expect("read").expect("a Task");
+        store
+            .update_task(&Task {
+                thread_id: None,
+                ..held
+            })
+            .expect("let go");
+        assert_eq!(launch("/here").worktree.as_deref(), Some("/here"));
+        assert_eq!(store.remote_run(&task.id).expect("read"), None);
     }
 
     #[test]

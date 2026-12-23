@@ -70,6 +70,7 @@ pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
 pub mod recorder;
+pub mod remote;
 pub mod review_git;
 pub mod review_voice;
 pub mod review_voice_run;
@@ -1573,6 +1574,11 @@ pub fn run() -> anyhow::Result<()> {
             work::task_list,
             work::launch_preview,
             work::task_launch,
+            work::remote_reconnect,
+            work::remote_fetch,
+            work::remote_resume,
+            work::remote_disconnect_settings,
+            work::remote_disconnect_setting_save,
             work::arena::arena_preview,
             work::arena::arena_launch,
             work::arena::arena_pick,

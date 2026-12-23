@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HostDisconnectSection } from "./hostdisconnect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,7 +128,12 @@ function GroupBody({ id }: { id: string }) {
     case "hosts":
       // **The overlay is the switcher and the tab is the editor**, the same sentence
       // `ConnectionsPanel.tsx` opens with.
-      return <ConnectionsPanel editing />;
+      return (
+        <>
+          <ConnectionsPanel editing />
+          <HostDisconnectSection />
+        </>
+      );
     case "ledger":
       return <LedgerSection />;
     case "sidecars":

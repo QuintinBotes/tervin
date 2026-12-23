@@ -365,7 +365,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
             ? "Sent back to In progress with the note as the next prompt."
             : "Sent back to Ready for agent with the note attached. No Thread to prompt in this window.";
       const others = arena && verdict !== "send_back" ? " Its card says what became of the other lanes." : "";
-      pushNotice(`${result.key}: ${ending}${others}`);
+      const hostRun = result.host_run ? ` ${result.host_run}` : "";
+      pushNotice(`${result.key}: ${ending}${others}${hostRun}`);
       clearSelection();
       chooseRoot("");
       writing.current = false;

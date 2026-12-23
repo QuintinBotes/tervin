@@ -57,6 +57,8 @@ import { arenaLine, boardGlyph, laneViews, type LaneView } from "./lanes";
 export type BoardAgent =
   | { kind: "none" }
   | { kind: "unseen" }
+  /** On a host (spec 045): the card's remote lines say where and how it stands. */
+  | { kind: "remote" }
   | {
       kind: "thread";
       name: string;
@@ -120,6 +122,19 @@ export interface BoardCardView {
   issue: string | null;
   /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
   port: string | null;
+  /**
+   * A Task on a host (spec 045), in the host's words: "on <alias>", "not gated by Tervin",
+   * and its reach or the supervisor's report. Null for a Task on this machine.
+   */
+  remote: {
+    lines: string[];
+    /** Reconnect to its host: one press, one host. */
+    reconnect: () => void;
+    /** Fetch its branch, offered only once tmux said the run ended or its session is gone. */
+    fetch: (() => void) | null;
+    /** "Resume on <alias>": a press where the CLI can resume, its note where it cannot. */
+    resume: { label: string; press: (() => void) | null; note: string | null } | null;
+  } | null;
   /**
    * What this card shares with another, one sentence each: files another live checkout also
    * changed per git, a port two Tasks are recorded on, a port another live Task's
@@ -676,6 +691,40 @@ export function useBoard(): BoardView {
     if (sameProject()) await read();
   }
 
+  /** One press, one host: what its tmux says, and its session as tabs where it listed one. */
+  async function reconnectCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      // tmux's own size when no client states one; the panes resize once drawn.
+      const back = await api.remoteReconnect(id, 80, 24);
+      if (back.attached && sameProject()) useWorkspace.getState().attachTmuxAsTabs(back.attached);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
+  async function resumeCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.remoteResume(id);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
+  async function fetchCard(id: string) {
+    if (!stillThisProject()) return;
+    try {
+      const { left } = await api.remoteFetch(id);
+      if (left) pushNotice(left);
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    if (sameProject()) await read();
+  }
+
   const launchCard: BoardView["launchCard"] = (id, source) => {
     if (!stillThisProject()) return;
     if (cards.find((entry) => entry.task.id === id)?.task.status === "in_review") {
@@ -749,18 +798,20 @@ export function useBoard(): BoardView {
    */
   const removeThen = async (
     id: string,
-    write: () => Promise<unknown>,
+    write: () => Promise<string | null | undefined>,
     said: string,
   ): Promise<void> => {
     if (!stillThisProject()) return;
     const landing = neighbourOf(id);
+    let hostRun: string | null | undefined;
     try {
-      await write();
+      hostRun = await write();
     } catch (e: unknown) {
       pushNotice(describeError(e));
       return;
     }
-    pushNotice(said);
+    // Each write answers with a sentence where a run on a host was left going.
+    pushNotice([said, hostRun].filter(Boolean).join(" "));
     await read();
     // Asked again after the await rather than trusted from before it, and silently: the
     // removal succeeded against the project that was open when it started, so there is no
@@ -843,7 +894,7 @@ export function useBoard(): BoardView {
         onSelect: () => {
           void removeThen(
             task.id,
-            () => api.taskArchive(task.id),
+            async () => (await api.taskArchive(task.id)).host_run,
             `${task.key} is archived. Everything it recorded is kept.`,
           );
         },
@@ -935,9 +986,9 @@ export function useBoard(): BoardView {
         return;
       }
       if (status === "in_progress") await api.taskMove(id, "in_review");
-      await api.taskVerdict(id, "send_back", note);
+      const { host_run } = await api.taskVerdict(id, "send_back", note);
       setSendingBack(null);
-      pushNotice(`${key} is sent back.`);
+      pushNotice([`${key} is sent back.`, host_run].filter(Boolean).join(" "));
     } catch (e: unknown) {
       pushNotice(describeError(e));
     }
@@ -1032,10 +1083,24 @@ export function useBoard(): BoardView {
         ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
         : null,
       port: task.port === null ? null : `Port ${task.port}`,
+      remote: entry.remote ? {
+        lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach],
+        reconnect: () => void reconnectCard(task.id),
+        fetch: entry.remote.heard === "ended" || entry.remote.heard === "missing" ? () => void fetchCard(task.id) : null,
+        resume: entry.remote.resume
+          ? {
+              label: entry.remote.resume.label,
+              press: entry.remote.resume.available ? () => void resumeCard(task.id) : null,
+              note: entry.remote.resume.note,
+            }
+          : null,
+      } : null,
       shared: shared[task.id] ?? [],
       checks: checksOf(entry),
       agent:
-        task.thread_id === null
+        entry.remote
+          ? { kind: "remote" }
+          : task.thread_id === null
           ? { kind: "none" }
           : thread === undefined
             ? { kind: "unseen" }
@@ -1066,8 +1131,9 @@ export function useBoard(): BoardView {
               if (stillThisProject()) useWorkspace.getState().setSurface("review");
             }
           : null,
+      // A Task on a host has no worktree on this machine: its own is empty.
       openTerminal:
-        task.worktree === null
+        !task.worktree
           ? null
           : () => void useWorkspace.getState().openTaskTab({ title: task.title, worktree: task.worktree! }),
       // Only a Thread this window holds: one it does not would open an empty column.
