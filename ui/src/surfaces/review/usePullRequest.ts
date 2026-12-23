@@ -201,7 +201,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
         if (sameProject()) onMerged(taskId, mergedLine(task.key, pr.number));
       }
       return {
-        said: done.merged ? null : "GitHub took the merge and does not report it merged yet. Refresh reads it again.",
+        said: done.merged || done.problem ? null : "GitHub took the merge and does not report it merged yet. Refresh reads it again.",
         problem: done.problem,
       };
     });

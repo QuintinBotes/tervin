@@ -600,14 +600,15 @@ sibling checkout's built bin), and the Settings row `warden_probe` answers, whic
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
-branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch
+branch's tip in `verdicts.head`, with the branch it merges into in `verdicts.base`, and changes nothing else, so the Task stays in Review and its branch
 and worktree stay put. An Approve that names no commit, or one that is not the tip, is refused, so a
 window that has not read GitHub yet cannot squash a branch that is under review there. Merge is
-offered when the newest verdict is an Approve of the pull request's own commit, and every check
+offered when the newest verdict is an Approve of the pull request's own commit into the branch it
+merges into now, and every check
 GitHub lists passed or was skipped, and the base has no merge queue, which could merge a later
 commit; `--match-head-commit` then has GitHub refuse any other. All of it is read again after Rules
 has answered, and what is left after that read only GitHub's own required checks hold. Once GitHub
-reports it merged at the approved commit, at the press or on a later read, the Task is Done with its
+reports it merged at the approved commit into the approved branch, at the press or on a later read, the Task is Done with its
 worktree and branch kept; merged at any other commit, it is finished by an Approve that merges
 nothing here. A create
 and a merge hold the lock verdicts take. With no open pull
@@ -764,7 +765,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -991,7 +992,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 22 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 23 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1701,8 +1702,9 @@ window holds first, and refuses when a stop cannot be confirmed.
 
 `tervin-app/src/work/merge_queue.rs` merges approved Tasks one at a time (spec 013 US2). Approve and
 merge squashes at once where nothing is ahead of the Task and its branch already holds the target's
-newest commit. Any other approval is a row of `merge_queue`, with the commit and the target branch
-it was given for. **No verdict is recorded and the Pr gate stays open until the merge lands**, so
+newest commit. Any other approval is a row of `merge_queue`, with the commit, the target branch
+and the merge base it was given for. A step whose target leaves the branch at another commit, as one
+moved back does, stops the row and says so (#857). **No verdict is recorded and the Pr gate stays open until the merge lands**, so
 nothing that moves a card can finish a queued Task, a Task with no gate is refused a move by its row,
 and a Send back or a Reject takes the row out in that verdict's own transaction.
 
@@ -1935,6 +1937,12 @@ what admits it, never the place or the name, because an agent can make both.
 `crates/tervin-app/tests/restored_worktrees.rs` holds each refusal. Where a Task's change still
 cannot be read, Review does not offer Approve and says why
 (`approve_is_not_offered_for_work_review_could_not_read_and_says_why`).
+
+A checkout Tervin did not cut, as the stack's partner's is, is read by `commands::review_read_root`
+(#857) and by nothing that writes: a Task of this project has to record that exact path, and git's
+worktree list for the project's repository has to name it on the Task's branch. A separate clone is
+not one, and the refusal says how to bring its branch in.
+`crates/tervin-app/tests/review_outside_checkout.rs` holds each case.
 
 ### One function removes a Thread's worktree
 
