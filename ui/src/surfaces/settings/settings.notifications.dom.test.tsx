@@ -39,6 +39,9 @@ function slackRow(set: boolean): api.IntegrationRow {
   return {
     kind: "slack",
     display: "Slack",
+    tracker: false,
+    host: null,
+    host_example: null,
     hosts: ["hooks.slack.com"],
     sends: ["the event", "the Thread's title", "the Task's key", "what the request waits on", "the time"],
     variable: "SLACK_WEBHOOK_URL",
@@ -64,6 +67,12 @@ async function open(
 }
 
 describe("the Slack column", () => {
+  it("the_matrix_asks_for_slack_alone", async () => {
+    // Any other connector's variable could wait on a login shell of its own.
+    await open();
+    expect(vi.mocked(api.integrationList).mock.calls).toEqual([["slack"]]);
+  });
+
   it("draws_six_event_rows_and_reads_each_channels_word_from_what_the_host_said", async () => {
     await open({ settings: settings({ gateRefused: true }) });
     const rows = screen.getAllByTestId(/^matrix-row-/).map((r) => r.getAttribute("data-testid"));

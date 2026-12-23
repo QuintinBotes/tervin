@@ -255,7 +255,8 @@ struct Site {
 /// only to the embedder a person chose for that project, and to one off this machine only
 /// after they saw the folders it would be sent.
 ///
-/// The eighteenth is spec 015's connectors: one client for GitHub's test and Slack's post,
+/// The eighteenth is spec 015's connectors: one client for GitHub's test, the seven
+/// trackers' and Slack's post,
 /// each sent only from a press or a notification cell the person switched on.
 /// The nineteenth is spec 018's Orbit. A worker runs outside Tervin's hooks, so
 /// consent covers the goal and repository before the CLI starts the run.
@@ -291,13 +292,23 @@ const OUTBOUND: &[Site] = &[
                   github.com `origin`, when the person presses Test connection on the GitHub \
                   row; and an `https://hooks.slack.com/` webhook URL read from the variable the \
                   person named, when they press Test connection on the Slack row or an event \
-                  whose Slack cell they switched on happens. No redirect is followed and no \
+                  whose Slack cell they switched on happens. And, when the person presses Test \
+                  connection on one tracker's row under Board sync, one read of who the \
+                  credential belongs to: `GET /rest/api/3/myself` at the Jira site they named, \
+                  `POST /graphql` at api.linear.app, `GET /api/1.0/users/me` at app.asana.com, \
+                  `POST /v2` at api.monday.com, `GET /api/v2/user` at api.clickup.com, `GET \
+                  /1/members/me` at api.trello.com, or `GET /api/v4/user` at the GitLab host \
+                  they named. A named host is HTTPS only, checked when saved and at each \
+                  press, and a tracker nobody saved a variable for is never called. No redirect is followed and no \
                   proxy is used, so the request goes to the host the row named.",
         carries: "To GitHub: the token from the named variable as a bearer, `User-Agent: \
                   Tervin`, two fixed `Accept` and version headers, and the repository in the \
                   path; no body. To Slack: `{\"text\": ...}` holding the event, the Thread's \
                   title, the Task's key, what it waits on and the time, and the command text \
-                  only with its own switch on. A token or webhook URL is read for one request \
+                  only with its own switch on. To a tracker: the credential from the named \
+                  variable in one header (`PRIVATE-TOKEN` for GitLab, `Authorization` for the \
+                  rest), `User-Agent: Tervin`, a fixed `Accept`, and for Linear and Monday a \
+                  fixed query for the account's name. No project, Task or file. A token or webhook URL is read for one request \
                   and never written down.",
     },
     Site {
@@ -1090,6 +1101,31 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         rows.len(),
         OUTBOUND.len()
     );
+}
+
+/// A connector's host is a row's word for where a press goes, so each one is in both lists.
+#[test]
+fn every_connectors_host_is_named_in_the_evidence_and_the_document() {
+    let path = "crates/tervin-connect/src/http.rs";
+    let site = OUTBOUND.iter().find(|site| site.path == path);
+    let site = site.expect("the connectors' site");
+    let document = fs::read_to_string(workspace_root().join("SECURITY.md")).expect("SECURITY.md");
+    let row = document
+        .lines()
+        .find(|line| line.starts_with("| `tervin-connect/src/http.rs`"))
+        .expect("the connectors' row");
+    for connector in tervin_connect::registry() {
+        let named_by_the_person = format!("the {}", connector.display);
+        let places = if connector.hosts.is_empty() {
+            vec![named_by_the_person.as_str()]
+        } else {
+            connector.hosts.to_vec()
+        };
+        for place in places {
+            assert!(site.reaches.contains(place), "OUTBOUND lacks {place}");
+            assert!(row.contains(place), "SECURITY.md lacks {place}");
+        }
+    }
 }
 
 // -------------------------------------------------- the fixture's one word: dev-only

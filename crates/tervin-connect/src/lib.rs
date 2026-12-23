@@ -35,6 +35,7 @@ use tervin_core::{CapabilityLevel, Timestamp};
 pub mod github;
 mod http;
 pub mod slack;
+pub mod trackers;
 
 /// How long a test waits for an answer.
 ///
@@ -49,8 +50,10 @@ pub struct Connector {
     /// The `kind` an `integrations` row and an IPC call name it by.
     pub id: &'static str,
     pub display: &'static str,
-    /// Every host a request from it goes to.
+    /// Every host a request from it goes to. Empty when the person names the host.
     pub hosts: &'static [&'static str],
+    /// An example of the host the person names, for a service each account reaches at its own.
+    pub host_example: Option<&'static str>,
     /// What a request carries, field by field, as the row lists it before a press.
     pub sends: &'static [&'static str],
     /// The variable its secret is read from when the person has named none.
@@ -61,7 +64,18 @@ pub struct Connector {
 
 /// The one list of connectors this build can test.
 pub fn registry() -> &'static [Connector] {
-    &[github::CONNECTOR, slack::CONNECTOR]
+    const ALL: &[Connector] = &[
+        github::CONNECTOR,
+        slack::CONNECTOR,
+        trackers::TABLE[0].connector,
+        trackers::TABLE[1].connector,
+        trackers::TABLE[2].connector,
+        trackers::TABLE[3].connector,
+        trackers::TABLE[4].connector,
+        trackers::TABLE[5].connector,
+        trackers::TABLE[6].connector,
+    ];
+    ALL
 }
 
 /// What a test observed, in the words the row draws, and when.
@@ -203,10 +217,16 @@ mod tests {
     #[test]
     fn the_registry_is_the_one_list_of_connectors() {
         let ids: Vec<&str> = registry().iter().map(|c| c.id).collect();
-        assert_eq!(ids, ["github", "slack"]);
+        assert_eq!(
+            ids,
+            [
+                "github", "slack", "jira", "linear", "asana", "monday", "clickup", "trello",
+                "gitlab"
+            ]
+        );
         for connector in registry() {
             assert!(
-                !connector.hosts.is_empty(),
+                !connector.hosts.is_empty() || connector.host_example.is_some(),
                 "{} reaches no host",
                 connector.id
             );

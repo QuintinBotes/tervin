@@ -412,7 +412,9 @@ fn memory_notes_step(conn: &Connection) -> Result<()> {
 /// at a merge moves one line.
 ///
 /// Neither has a column that can hold a secret. `variable` is a name, checked as one before
-/// it is written ([`Store::save_integration_variable`]); the words are the connector's own
+/// it is written ([`Store::save_integration`]), with `@host` after it for a tracker whose host
+/// the person names (#842). One cell, so the pair is saved, compared and replaced as one and a
+/// test's answer is never kept against half of it; no name holds an `@`. The words are the connector's own
 /// sentence about an answer, which never quotes a token or a webhook URL.
 fn connect_step(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -4348,6 +4350,17 @@ impl Store {
     /// token carries lower-case letters, while the names of secrets are written in capitals
     /// by convention.
     pub fn save_integration_variable(&self, kind: &str, variable: &str) -> Result<Integration> {
+        self.save_integration(kind, variable, None)
+    }
+
+    /// [`Self::save_integration_variable`] with the host the secret is sent to, for a service
+    /// the person reaches at a host of their own. Another host drops the old observation too.
+    pub fn save_integration(
+        &self,
+        kind: &str,
+        variable: &str,
+        host: Option<&str>,
+    ) -> Result<Integration> {
         let mut chars = variable.chars();
         let named = chars
             .next()
@@ -4359,6 +4372,12 @@ impl Store {
                 "That is not a variable's name. Name the variable that holds the secret in capitals, such as GITHUB_TOKEN, and never the secret itself.".into(),
             ));
         }
+        // The connector checks a host in full; this keeps an address or a credential out of
+        // the file whatever the caller did.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
+        if host.is_some_and(|h| h.is_empty() || h.len() > 260 || !h.chars().all(plain)) {
+            return Err(WorkError::Invalid("That is not a host.".into()));
+        }
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         refuse_a_later_stamp(&tx)?;
@@ -4369,7 +4388,7 @@ impl Store {
                 last_test_at = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_at END,
                 last_test_words = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_words END,
                 last_test_ok = CASE WHEN integrations.variable = excluded.variable THEN integrations.last_test_ok END",
-            params![kind, variable],
+            params![kind, asked(variable, host)],
         )?;
         let row = tx.query_row(
             "SELECT * FROM integrations WHERE kind = ?1",
@@ -4380,8 +4399,8 @@ impl Store {
         Ok(row)
     }
 
-    /// Record what a test of `kind` observed, against the variable it read. Refused when
-    /// another variable was saved while the test was out: its answer is not that one's.
+    /// Record what a test of `kind` observed, against the variable it read and the host it
+    /// asked. Refused when another of either was saved while the test was out: its answer is not that one's.
     pub fn record_integration_test(
         &self,
         kind: &str,
@@ -4389,6 +4408,7 @@ impl Store {
         words: &str,
         ok: bool,
         variable: &str,
+        host: Option<&str>,
     ) -> Result<Integration> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
@@ -4396,11 +4416,12 @@ impl Store {
         let changed = tx.execute(
             "UPDATE integrations SET last_test_at = ?2, last_test_words = ?3, last_test_ok = ?4
               WHERE kind = ?1 AND variable = ?5",
-            params![kind, at.to_rfc3339(), words, ok, variable],
+            params![kind, at.to_rfc3339(), words, ok, asked(variable, host)],
         )?;
         if changed == 0 {
             return Err(WorkError::Invalid(format!(
-                "{kind}'s variable is no longer {variable}, so this test's answer is not recorded."
+                "{kind} is no longer saved as {}, so this test's answer is not recorded.",
+                asked(variable, host)
             )));
         }
         let row = tx.query_row(
@@ -6535,6 +6556,11 @@ fn rfc3339(ts: &Timestamp) -> String {
 /// transition's costs a Task history that says a move happened just now. Neither is
 /// reachable by anything this build writes, so the cost of refusing is nothing and the
 /// cost of guessing is a record that reads as true.
+/// The `variable` cell: a variable's name, and `@host` after it where the person named one.
+fn asked(variable: &str, host: Option<&str>) -> String {
+    host.map_or(variable.to_string(), |host| format!("{variable}@{host}"))
+}
+
 fn integration_from_row(row: &Row<'_>) -> Result<Integration> {
     let kind: String = row.get("kind")?;
     let at: Option<String> = row.get("last_test_at")?;
@@ -6548,8 +6574,14 @@ fn integration_from_row(row: &Row<'_>) -> Result<Integration> {
         }),
         None => None,
     };
+    let cell: String = row.get("variable")?;
+    let (variable, host) = match cell.split_once('@') {
+        Some((variable, host)) => (variable.to_string(), Some(host.to_string())),
+        None => (cell, None),
+    };
     Ok(Integration {
-        variable: row.get("variable")?,
+        variable,
+        host,
         kind,
         last_test,
     })
@@ -13261,6 +13293,7 @@ mod tests {
                 "Reached o/r with MY_GITHUB_TOKEN.",
                 true,
                 "MY_GITHUB_TOKEN",
+                None,
             )
             .expect("a test");
         assert_eq!(tested.variable, "MY_GITHUB_TOKEN");
@@ -13280,12 +13313,54 @@ mod tests {
         store
             .save_integration_variable("slack", "HOOK_B")
             .expect("B");
-        let late =
-            store.record_integration_test("slack", tervin_core::now(), "answered", true, "HOOK_A");
+        let late = store.record_integration_test(
+            "slack",
+            tervin_core::now(),
+            "answered",
+            true,
+            "HOOK_A",
+            None,
+        );
         assert!(late.is_err(), "A's answer was stored against B");
         let row = store.integrations().expect("the rows").remove(0);
         assert_eq!(row.variable, "HOOK_B");
         assert_eq!(row.last_test, None);
+    }
+
+    #[test]
+    fn an_answer_is_kept_only_for_the_host_it_came_from_whichever_process_saved_it() {
+        // #842's review: two processes share the file, so the comparison is the write's own.
+        let (dir, store) = store();
+        let other = Store::open(&dir.path().join("work.sqlite3")).expect("a second process");
+        let tested = |store: &Store, host| {
+            let at = tervin_core::now();
+            store.record_integration_test("gitlab", at, "answered", true, "GITLAB_TOKEN", host)
+        };
+        let (old, new) = (Some("gitlab.com"), Some("gitlab.example.com:8443"));
+        store
+            .save_integration("gitlab", "GITLAB_TOKEN", old)
+            .expect("saved");
+        let row = tested(&store, old).expect("recorded");
+        assert_eq!(row.host.as_deref(), old);
+        assert_eq!(row.variable, "GITLAB_TOKEN");
+        let moved = other
+            .save_integration("gitlab", "GITLAB_TOKEN", new)
+            .expect("moved");
+        assert_eq!(moved.host.as_deref(), new);
+        assert_eq!(moved.last_test, None, "the old host's answer was kept");
+        assert!(tested(&store, old).is_err(), "a late answer was recorded");
+        assert_eq!(store.integrations().expect("the rows"), vec![moved]);
+
+        // A refused save keeps the whole pair that was there.
+        for host in ["", "a@b", "https://gitlab.com", "gitlab.com/x", "a b"] {
+            let refused = store.save_integration("gitlab", "NEW_TOKEN", Some(host));
+            assert!(refused.is_err(), "{host:?} was stored as a host");
+        }
+        let kept = store.integrations().expect("the rows").remove(0);
+        assert_eq!(
+            (kept.variable.as_str(), kept.host.as_deref()),
+            ("GITLAB_TOKEN", new)
+        );
     }
 
     #[test]

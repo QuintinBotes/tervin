@@ -12,6 +12,7 @@ pub const CONNECTOR: Connector = Connector {
     id: "github",
     display: "GitHub",
     hosts: &[HOST],
+    host_example: None,
     sends: &[
         "Authorization: the token's value",
         "User-Agent: Tervin",

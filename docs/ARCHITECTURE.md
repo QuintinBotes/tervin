@@ -66,7 +66,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
-  ├── tervin-connect      connectors to outside services: GitHub, Slack, their tests and observations
+  ├── tervin-connect      connectors to outside services: GitHub, Slack, seven trackers, their tests and observations
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -86,12 +86,14 @@ build.
 ## Connectors reach outside only from a press, and say what they observed
 
 `crates/tervin-connect` (spec 015) holds every outside service Tervin may reach for a person:
-GitHub through a token and Slack through an incoming webhook. It depends on `tervin-core` alone.
+GitHub through a token, Slack through an incoming webhook, and seven trackers. It depends on `tervin-core` alone.
 `lib.rs` holds the one list, `registry()`, and the rule every row is drawn by: a connector is
 `Partial` with its note until a test answered, and `Supported` only while an answer that
 succeeded is held. `github.rs` is one `GET /repos/{owner}/{repo}`; `slack.rs` is one post of
-`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `http.rs` is the one
-client both send through, which follows no redirect and uses no proxy, so a request goes to the
+`{"text": ...}` to a `https://hooks.slack.com/` URL and nothing else; `trackers.rs` is the one
+table of Jira, Linear, Asana, Monday, ClickUp, Trello and GitLab, each a single read of who its
+credential belongs to, with no issue listed and nothing written; `http.rs` is the one
+client they all send through, which follows no redirect and uses no proxy, so a request goes to the
 host its row named. A secret is a variable's name: its value is read through the login shell
 (`binaries::login_env_var`) for one request and dropped, and no type holding one derives
 `Debug`, `Clone` or `Serialize`.
@@ -99,7 +101,9 @@ host its row named. A secret is a variable's name: its value is read through the
 What it observed is stored in the board's `integrations` and `notifications` tables
 (`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
 is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
-host and the path and never the token.
+host and the path and never the token. A Jira site and a GitLab host are the person's to name,
+HTTPS only, checked when saved and at every use. The host is kept in the `variable` cell as
+`NAME@host`, so the pair changes as one and an answer is never drawn for another host.
 
 ## The event vocabulary is the product
 
