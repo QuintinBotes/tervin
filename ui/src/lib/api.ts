@@ -7113,6 +7113,8 @@ export type Shown =
 export interface TaskChange {
   shown: Shown;
   files: FileDiff[];
+  /** Tervin did not cut the checkout: Review reads it, and the host refuses to accept or reject in it. */
+  outside: boolean;
 }
 /** `pullRequest` is the branch an open pull request of the Task merges into. */
 export const taskChange = (taskId: string, pullRequest?: string) =>

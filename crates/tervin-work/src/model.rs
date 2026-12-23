@@ -617,6 +617,9 @@ pub struct VerdictRecord {
     /// The commit an Approve on an open pull request was given on. `None` on every other
     /// verdict, and on one from before the column: neither is an approval of any commit.
     pub head: Option<String>,
+    /// The branch that pull request merged into when it was approved. `None` beside a `head` is an
+    /// approval from before the column, which does not say.
+    pub base: Option<String>,
     pub actor: MoveActor,
     pub created_at: Timestamp,
 }
@@ -782,6 +785,9 @@ pub struct QueuedMerge {
     pub target: String,
     /// The commit approved, or that commit as a step last rebased it.
     pub tip: String,
+    /// Where `tip` leaves the target: the merge base Review showed, or the commit a step has since
+    /// put the branch on. `None` is an approval from a build that did not keep it.
+    pub base: Option<String>,
     /// The target's commit the branch was put on, or was being put on when it stopped.
     pub onto: Option<String>,
     /// The one commit a step made of the branch to land.

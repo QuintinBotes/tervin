@@ -253,7 +253,9 @@ export function useVerdict(chooseRoot: (path: string) => void,
     setProblem(null);
     chooseRoot(row.task.worktree ?? "");
   }
-  const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
+  // What GitHub merged needs nothing of the host's here, so it is approved without a fetch.
+  const unfetched = github.onGithub === "merged" ? null : chosen?.on_host ?? null;
+  const incompleteLaunch = chosen !== null && !chosen.on_host && !(chosen.task.branch && chosen.task.worktree) &&
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   const arena = chosen?.arena ?? null;
   const unpicked = arena !== null && arena.arena.picked === null;
@@ -309,8 +311,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
     }
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
-        ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && chosen.on_host
-        ? t("verdict.on_host", { host: chosen.on_host }) : verdict === "approve" && !cut && incompleteLaunch
+        ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && unfetched
+        ? t("verdict.on_host", { host: unfetched }) : verdict === "approve" && !cut && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && unreadWork
         ? unreadWork : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
         ? t("mergeQueue.approve.waits") : verdict !== "approve" && !note.trim()
@@ -415,7 +417,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
       ...(cut.delivered ? [t("orbit.cut.delivered", { branch: cut.delivered })] : []),
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
-    ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [chosen.on_host ? t("verdict.on_host", { host: chosen.on_host }) : incompleteLaunch
+    ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [unfetched ? t("verdict.on_host", { host: unfetched }) : incompleteLaunch
       ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
       : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
       : chosen.task.worktree

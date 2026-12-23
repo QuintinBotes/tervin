@@ -19,7 +19,7 @@ beforeEach(() => {
   useWorkspace.setState({ environment: { project_root: "/repo" } as api.ShellEnvironment,
     projectSwitches: 0, reviewFile: null, notices: [], dismissedNotices: [] });
   vi.spyOn(api, "gitDiff").mockResolvedValue([file("b.ts"), file("c.ts")]);
-  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [] });
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [], outside: false });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: time, rows: [], unread: [] });

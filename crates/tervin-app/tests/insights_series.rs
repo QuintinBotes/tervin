@@ -90,6 +90,7 @@ impl Fixture {
                 verdict,
                 note: Some(note.to_string()),
                 head: None,
+                base: None,
                 actor: MoveActor::Person,
                 created_at: at,
             })

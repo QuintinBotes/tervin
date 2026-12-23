@@ -51,7 +51,7 @@ beforeEach(() => {
     return () => { handlers.delete(handler as (payload: never) => void); };
   });
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
-  vi.spyOn(api, "taskChange").mockImplementation(async (id) => ({ files: [], shown: { kind: "checkout",
+  vi.spyOn(api, "taskChange").mockImplementation(async (id) => ({ files: [], outside: false, shown: { kind: "checkout",
     path: `/repo/${id}`, branch: id, base: "b", head: "h", into: "main", pull_request: null, work: "w" } }));
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);

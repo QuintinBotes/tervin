@@ -247,7 +247,7 @@ fn queue_candidate(
         remove_merge_checkout(git, repo, records, at).map_err(|e| {
             CommandError::new(
                 "verdict_checkout",
-                format!("{e} Nothing was approved. Where it holds a conflict you settled, Merge next goes on from it."),
+                format!("{e} Nothing was approved. Where it holds a conflict you settled, press Merge next, which goes on from it or says why it cannot."),
             )
         })?;
     }
@@ -296,16 +296,16 @@ pub(super) async fn admit(
         }) {
             return Err(CommandError::new(
                 "verdict_checkout",
-                format!("{operation} in this Task's checkout. Finish it under Conflicts first."),
+                format!("{operation} in this Task's checkout. Finish it under Conflicts, or with git in {}, first.", path.as_deref().unwrap_or_default()),
             ));
         }
-        let tip = match (&cut, &path, &task.branch) {
-            (Some(cut), ..) => cut.candidate.clone(),
+        let (tip, base) = match (&cut, &path, &task.branch) {
+            (Some(cut), ..) => (cut.candidate.clone(), cut.base.clone()),
             (None, Some(_), Some(_)) => {
                 still_shown(&git, &repo, &task, shown.as_ref())?;
                 // The commit that was shown and not another reading of the branch.
                 match &shown {
-                    Some(Shown::Checkout { head, .. }) => head.clone(),
+                    Some(Shown::Checkout { head, base, .. }) => (head.clone(), base.clone()),
                     _ => return now(None, None),
                 }
             }
@@ -363,6 +363,7 @@ pub(super) async fn admit(
                     runtime: &runtime,
                     target: &into,
                     tip: &tip,
+                    base: &base,
                 },
                 matches!(held, Held::Here(_)),
                 tervin_core::now(),
@@ -933,6 +934,37 @@ fn approved_at(
     Ok((row.landing.as_deref() == Some(head)).then(|| head.to_string()))
 }
 
+/// Refuse to merge more, or other, than Review showed: `tip` has to leave the target where the
+/// approval says it did. A target moved back below that point would take the commits in between too.
+fn same_base(
+    git: &GitService,
+    repo: &Path,
+    row: &QueuedMerge,
+    tip: &str,
+    onto: &str,
+) -> Stepped<String> {
+    let Some(shown) = &row.base else {
+        return Err("It was approved in an older Tervin, which kept no record of what Review compared its branch with. Read it in Review and approve it again.".into());
+    };
+    // A commit the row does not name yet is one `approved_at` took for what was made on `onto`.
+    let expected = match &row.onto {
+        Some(put_on) if tip != row.tip => put_on,
+        _ => shown,
+    };
+    let base = git.merge_base(repo, onto, tip).map_err(stop)?;
+    if base == *expected {
+        return Ok(base);
+    }
+    let short = |commit: &str| commit.chars().take(8).collect::<String>();
+    Err(format!(
+        "{} has moved since it was approved: its branch left it at {} then, and at {} now, so what would be merged is not what Review showed. Read it in Review and approve it again.",
+        row.target,
+        short(expected),
+        short(&base)
+    )
+    .into())
+}
+
 /// A row whose approval still stands, before git is written for it.
 struct Approved {
     path: String,
@@ -941,6 +973,8 @@ struct Approved {
     onto: String,
     /// The commit the approval is of.
     tip: String,
+    /// Where it leaves the target.
+    base: String,
     candidate: Option<String>,
 }
 
@@ -983,7 +1017,7 @@ fn approved(
     let status = git.status(worktree).map_err(stop)?;
     if let Some(operation) = status.operation_in_progress {
         return Err(format!(
-            "{operation} in its worktree. Finish it under Conflicts, then press Merge next."
+            "{operation} in its worktree. Finish it under Conflicts, or with git in {path}, then press Merge next."
         )
         .into());
     }
@@ -1001,6 +1035,7 @@ fn approved(
                 .into(),
         );
     };
+    let base = same_base(git, repo, row, &tip, &onto)?;
     clean(
         git,
         worktree,
@@ -1012,6 +1047,7 @@ fn approved(
         target,
         onto,
         tip,
+        base,
         candidate: own.candidate.clone(),
     })
 }
@@ -1032,6 +1068,7 @@ fn prepare(
         target,
         onto,
         tip,
+        base,
         candidate,
     } = found;
     let worktree = Path::new(&path);
@@ -1039,14 +1076,18 @@ fn prepare(
         Some(id) => board.spec(id).map_err(stop)?.map(|spec| spec.slug),
         None => None,
     };
-    board.note_merge(step, &tip, &onto, None).map_err(stop)?;
+    board
+        .note_merge(step, &tip, &base, &onto, None)
+        .map_err(stop)?;
     let tip = match git.contains(repo, &tip, &onto) {
         true => tip,
         false => {
             let approved = tip;
             let tip = rebase(git, worktree, &approved, &onto, &target)?;
             orbit::made_from(worktree, &approved, &tip);
-            board.note_merge(step, &tip, &onto, None).map_err(stop)?;
+            board
+                .note_merge(step, &tip, &onto, &onto, None)
+                .map_err(stop)?;
             tip
         }
     };
@@ -1081,7 +1122,13 @@ fn prepare(
         candidate,
         landed: false,
     };
-    if let Err(e) = board.note_merge(step, &ready.tip, &ready.onto, Some(ready.commit())) {
+    if let Err(e) = board.note_merge(
+        step,
+        &ready.tip,
+        &ready.onto,
+        &ready.onto,
+        Some(ready.commit()),
+    ) {
         put_back(git, &ready);
         return Err(stop(e));
     }
@@ -1137,7 +1184,7 @@ fn rebase(
         .map_err(stop)?;
     if let Some(words) = rebased.stopped {
         return Err(Stopped {
-            why: format!("Its rebase onto {target} stopped. Settle it under Conflicts, then press Merge next. Git said:\n{words}"),
+            why: format!("Its rebase onto {target} stopped. Settle it under Conflicts, or with git in {}, then press Merge next. Git said:\n{words}", worktree.display()),
             settling: Some((onto.to_string(), picks.len())),
             landed: false,
         });

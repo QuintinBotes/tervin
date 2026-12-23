@@ -4,7 +4,10 @@
 //! squash lands, so whatever keeps a Task in Review keeps a queued one there. Landing it, or any
 //! other verdict, removes the row in that verdict's own transaction.
 
-use super::{parse_ts, rfc3339, task_row, unwire, wire, writing, Result, Store, WorkError};
+use super::{
+    add_column_if_missing, parse_ts, rfc3339, task_row, unwire, wire, writing, Result, Store,
+    WorkError,
+};
 use crate::model::{MergeState, QueuedMerge, Task};
 use crate::status::TaskStatus;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -47,6 +50,14 @@ pub(super) fn step(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The schema step for #857: what Review showed an approval against. `merge_queue.base` is a merge
+/// base and `verdicts.base` the branch a pull request merged into; NULL in both is a row from a
+/// build that kept neither, and nothing is merged on one.
+pub(super) fn base_step(conn: &Connection) -> Result<()> {
+    add_column_if_missing(conn, "merge_queue", "base", "TEXT")?;
+    add_column_if_missing(conn, "verdicts", "base", "TEXT")
+}
+
 fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
     let task_id: String = row.get("task_id")?;
     let at = |column: &'static str| -> Result<Option<Timestamp>> {
@@ -66,6 +77,7 @@ fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
         runtime: row.get("runtime")?,
         target: row.get("target")?,
         tip: row.get("tip")?,
+        base: row.get("base")?,
         onto: row.get("onto")?,
         landing: row.get("landing")?,
         settling: row.get("settling")?,
@@ -126,6 +138,8 @@ pub struct Approval<'a> {
     pub runtime: &'a str,
     pub target: &'a str,
     pub tip: &'a str,
+    /// The merge base Review showed `tip` against.
+    pub base: &'a str,
 }
 
 impl Store {
@@ -167,9 +181,10 @@ impl Store {
             )));
         }
         tx.execute(
-            "INSERT INTO merge_queue (task_id, state, note, runtime, tip, approved_at, target)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8)
+            "INSERT INTO merge_queue (task_id, state, note, runtime, tip, approved_at, target, base)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8, ?9)
              ON CONFLICT(task_id) DO UPDATE SET state = ?2, note = ?3, tip = ?5, target = ?8,
+                base = ?9,
                 onto = NULL, landing = NULL, settling = NULL, step = NULL, reason = NULL,
                 approved_at = ?6, started_at = NULL, stopped_at = NULL,
                 -- An approval given again is given with no Thread left to name.
@@ -183,6 +198,7 @@ impl Store {
                 rfc3339(&at),
                 UNKNOWN_RUNTIME,
                 approval.target,
+                approval.base,
             ],
         )?;
         tx.commit()?;
@@ -229,20 +245,22 @@ impl Store {
     }
 
     /// Record where `step` put the branch, and the one commit it made of it once it has, so a step
-    /// that ends with its process can be told from one whose commit landed.
+    /// that ends with its process can be told from one whose commit landed. `base` is where `tip`
+    /// leaves the target; `onto` can be a commit the branch is only about to be put on.
     pub fn note_merge(
         &self,
         step: &str,
         tip: &str,
+        base: &str,
         onto: &str,
         landing: Option<&str>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let changed = tx.execute(
-            "UPDATE merge_queue SET tip = ?2, onto = ?3, landing = ?4, settling = NULL
+            "UPDATE merge_queue SET tip = ?2, onto = ?3, landing = ?4, base = ?5, settling = NULL
               WHERE step = ?1",
-            params![step, tip, onto, landing],
+            params![step, tip, onto, landing, base],
         )?;
         if changed != 1 {
             return Err(gone());
@@ -380,6 +398,7 @@ mod tests {
             runtime,
             target: "main",
             tip,
+            base: "0",
         }
     }
 
@@ -402,6 +421,33 @@ mod tests {
     }
 
     #[test]
+    fn an_approval_from_before_the_base_step_has_none_until_it_is_given_again() {
+        let (dir, store) = board();
+        let path = dir.path().join("board.sqlite3");
+        let a = task(&store, "A");
+        let now = tervin_core::now();
+        let queue = |store: &Store| {
+            store
+                .queue_merge(&a, &at(None, "x", "1"), false, now)
+                .unwrap()
+        };
+        queue(&store);
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE merge_queue DROP COLUMN base; ALTER TABLE verdicts DROP COLUMN base;
+             PRAGMA user_version = 22;",
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open(&path).unwrap();
+        let base = |store: &Store| store.merge_queue("/p").unwrap().remove(0).base;
+        assert_eq!(base(&store), None);
+        queue(&store);
+        assert_eq!(base(&store).as_deref(), Some("0"));
+    }
+
+    #[test]
     fn the_queue_is_in_approval_order_and_an_approval_given_again_keeps_its_place() {
         let (_dir, store) = board();
         let (a, b) = (task(&store, "A"), task(&store, "B"));
@@ -412,7 +458,7 @@ mod tests {
                 .unwrap();
         }
         store.begin_merge("/p", "one", now).unwrap().unwrap();
-        store.note_merge("one", "1b", "0", Some("1c")).unwrap();
+        store.note_merge("one", "1b", "0", "0", Some("1c")).unwrap();
         store.stop_merge("one", "why", None, now).unwrap();
         store
             .queue_merge(&a, &at(Some("read"), UNKNOWN_RUNTIME, "2"), false, now)
@@ -443,7 +489,7 @@ mod tests {
             .queue_merge(&a, &at(None, "x", "2"), true, now)
             .unwrap();
         // The step that was given the row before no longer holds it.
-        assert!(store.note_merge("one", "3", "0", None).is_err());
+        assert!(store.note_merge("one", "3", "0", "0", None).is_err());
     }
 
     #[test]
@@ -512,7 +558,7 @@ mod tests {
         assert_eq!(row.stopped_at, Some(now));
         store.begin_merge("/p", "three", now).unwrap().unwrap();
         assert_eq!(head(&store).stopped_at, None);
-        store.note_merge("three", "2", "0", None).unwrap();
+        store.note_merge("three", "2", "0", "0", None).unwrap();
         assert_eq!(head(&store).settling, None);
     }
 
