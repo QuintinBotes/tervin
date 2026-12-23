@@ -46,9 +46,9 @@ export type CommentTarget =
 /** What Send back carries of a change set's comments, and what to do once it has. */
 export interface Carried { text: string; count: number; done: () => void }
 
-const PREFIX: Record<api.DiffLineKind, string> = { added: "+", removed: "-", context: " ", no_newline: "\\ " };
+const PREFIX: Record<api.DiffLineKind, string> = { added: "+", removed: "-", context: " ", no_newline: "\\" };
 
-/** One hunk as unified diff text, the way git wrote it. */
+/** One hunk as unified diff text, the way git wrote it. The host leaves the space after `\` in the content. */
 export function hunkPatch(hunk: api.Hunk): string {
   return [hunkHeader(hunk), ...hunk.lines.map((line) => `${PREFIX[line.kind]}${line.content}`)].join("\n");
 }

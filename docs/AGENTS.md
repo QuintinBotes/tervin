@@ -1758,7 +1758,8 @@ tervin ctl read-form <form-id>
 `contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
 from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
 id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
-claim, a candidate until you verify or drop it. It stays after the sidecar exits, one you dropped does not
+claim, a candidate until you verify or drop it. It is also written on its hunk while that hunk is drawn, and the
+sidecar's own Run names it once the sidecar has exited. It stays after that, one you dropped does not
 come back in the same words about the same line, and a sidecar has at most 100 you have not dropped on a Task:
 
 ```sh

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import type { LedgerVerification, RunFilter, SealedRun, ThreadCheckpoints, Trace, TraceBlock, TervinEvent } from "../../lib/api";
+import type { KeptFinding, LedgerVerification, RunFilter, SealedRun, ThreadCheckpoints, Trace, TraceBlock, TervinEvent } from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import * as pasteboard from "../../lib/pasteboard";
 import { RunsSurface } from "./RunsSurface";
@@ -135,6 +135,22 @@ describe("an Orbit run's trace (spec 018)", () => {
 });
 
 describe("Runs and the observed trace", () => {
+  it("a_sidecars_run_names_the_findings_it_left_and_what_became_of_each", async () => {
+    const kept = (id: string, state: KeptFinding["state"]): KeptFinding => ({
+      id, task_id: "tsk_1", run_id: "alpha", reviewer: "sidecar “lint”", head: null, patch: null, diff_mark: "", not_drawn: 0,
+      finding: { id: null, path: "a.txt", line: 1, end_line: null, side: "new", severity: "minor", text: `Text of ${id}.`,
+        failing_case: null, evidence: null, cut: [] },
+      state, judged_by: null, judged_at: null, created_at: "2026-12-22T09:41:00Z",
+    });
+    traces.alpha = { ...trace("alpha", 2), findings: [kept("one", "candidate"), kept("two", "dropped")] };
+    const view = await show();
+    await select(view);
+    const said = view.getByTestId("run-findings").textContent;
+    expect(said).toContain("a.txt:1 (new), minor: Text of one. candidate, on Task tsk_1.");
+    expect(said).toContain("Text of two. dropped, on Task tsk_1.");
+    expect(said).toContain("The seal does not cover them.");
+  });
+
   it("shows_the_recorded_task_on_the_run_list_that_can_be_filtered_by_it", async () => {
     listing = () => [{ ...run("alpha", 2), task_id: "task-alpha" }, run("beta", 1)];
     const view = await show();

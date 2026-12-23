@@ -87,6 +87,24 @@ fn insert(conn: &Connection, f: &KeptFinding) -> Result<()> {
     Ok(())
 }
 
+/// [`Store::findings`], for a caller already inside a transaction.
+pub(super) fn of(conn: &Connection, task: &TaskId) -> Result<Vec<KeptFinding>> {
+    let mut stmt =
+        conn.prepare("SELECT * FROM findings WHERE task_id = ?1 AND state <> ?2 ORDER BY rowid")?;
+    let rows = stmt.query_map(
+        params![task.as_str(), wire(FindingState::Dropped)?],
+        |row| Ok(row_of(row)),
+    )?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect()
+}
+
+/// The most findings of one run that are read at once. A sidecar may leave a hundred on each of any
+/// number of Tasks, each with a hunk of up to 64 KiB: two full Tasks is past what anyone reads
+/// under one Run, and is a trace the window can still hold.
+const RUN_FINDINGS: u32 = 200;
+
 impl Store {
     /// Keep a run's findings, all of them or none.
     pub fn save_findings(&self, findings: &[KeptFinding]) -> Result<()> {
@@ -139,13 +157,18 @@ impl Store {
 
     /// A Task's findings that nobody dropped, in the order they were kept.
     pub fn findings(&self, task: &TaskId) -> Result<Vec<KeptFinding>> {
+        of(&self.conn.lock(), task)
+    }
+
+    /// What `reviewer` said in its run `run`, on every Task, dropped ones too: the first
+    /// [`RUN_FINDINGS`]. Both, because a reviewer may choose its own run's id and Tervin gives it
+    /// its name.
+    pub fn findings_of_run(&self, reviewer: &str, run: &str) -> Result<Vec<KeptFinding>> {
         let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare("SELECT * FROM findings WHERE task_id = ?1 AND state <> ?2 ORDER BY rowid")?;
-        let rows = stmt.query_map(
-            params![task.as_str(), wire(FindingState::Dropped)?],
-            |row| Ok(row_of(row)),
+        let mut stmt = conn.prepare(
+            "SELECT * FROM findings WHERE reviewer = ?1 AND run_id = ?2 ORDER BY rowid LIMIT ?3",
         )?;
+        let rows = stmt.query_map(params![reviewer, run, RUN_FINDINGS], |row| Ok(row_of(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()

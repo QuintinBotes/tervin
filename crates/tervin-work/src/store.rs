@@ -4505,7 +4505,7 @@ impl Store {
             at,
             true,
             None,
-            before_commit,
+            |_, task| before_commit(task),
         )
     }
 
@@ -4521,7 +4521,7 @@ impl Store {
             at,
             false,
             None,
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
     }
 
@@ -4541,7 +4541,7 @@ impl Store {
         at: Timestamp,
         record: bool,
         queued: Option<&str>,
-        before_commit: impl FnOnce(&Task) -> Result<()>,
+        before_commit: impl FnOnce(&Connection, &Task) -> Result<()>,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -4673,7 +4673,7 @@ impl Store {
             forget_task_gates(&tx, &current.id)?;
         }
         let decided = task_row(&tx, &current.id)?;
-        before_commit(&current)?;
+        before_commit(&tx, &current)?;
         tx.commit().map_err(|error| WorkError::Invalid(format!(
             "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
         )))?;
