@@ -24,13 +24,7 @@ all-features = true
 # check is that it is allowed to go red for that reason. An entry added below must name
 # the advisory id, the crate, and what would let the entry be removed again — an ignore
 # with no exit condition is a permanent decision written as a temporary one.
-ignore = [
-  # `tao` before 0.37.2, on Linux and the BSDs only: a null X11 display is dereferenced.
-  # macOS, the one platform Tervin supports, does not compile that code. Tauri 2.11 pins
-  # `tao` to 0.35, and a Tauri with the fix needs Rust 1.92, above this workspace's 1.89.
-  # Remove this when #880 updates Tauri. Added 2026-12-23.
-  "RUSTSEC-2026-0717",
-]
+ignore = []
 
 # A yanked crate is one its author withdrew from crates.io, usually because it was
 # broken or because it was the version an advisory names. `Cargo.lock` still pins it, so
@@ -44,18 +38,16 @@ yanked = "deny"
 # itself — one this repository chose and can change — and does not fail on one that
 # arrives eight levels down.
 #
-# The graph today is why. Sixteen crates carry an unmaintained advisory: ten gtk-rs GTK3
-# bindings plus `proc-macro-error` beneath them, all of which are Tauri's Linux backend and
-# compile on no platform Tervin builds for, and five `unic-*` crates under `urlpattern`
-# under `tauri-utils`. Not one is reachable from a manifest in this repository, every one
-# says "no safe upgrade is available", and each closes when Tauri releases against
-# something newer. `all` would therefore mean sixteen ignore entries that all say the same
-# thing and that nobody would notice going stale — an ignore list is a permanent decision
-# written as a temporary one.
+# The graph today is why. Four crates in it carry an unmaintained advisory:
+# `proc-macro-error`, under Tauri's GTK3 backend for Linux, and `zvariant`,
+# `zvariant_derive` and `zbus_names`, the D-Bus crates `tauri-plugin-opener` uses there.
+# Not one is named in a manifest in this repository or built on macOS. `all` would
+# therefore mean four ignore entries that all say the same thing and that nobody would
+# notice going stale — an ignore list is a permanent decision written as a temporary one.
 #
-# They are not thereby unreported. `cargo audit` runs in the same job, prints all sixteen
-# as warnings, and docs/TESTING.md names them, which is the honest place for a fact nobody
-# here can act on: visible, and not pretending to be a gate.
+# They are not thereby unreported. `cargo audit` runs in the same job and prints them as
+# warnings, which is the honest place for a fact nobody here can act on: visible, and not
+# pretending to be a gate.
 unmaintained = "workspace"
 
 [licenses]
@@ -101,7 +93,7 @@ crate = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
 [bans]
-# Warn rather than deny, and the number is the argument: 43 crate names appear at more
+# Warn rather than deny, and the number is the argument: 71 crate names appear at more
 # than one version in this graph, `windows-sys` at five of them. Every one is transitive,
 # most arrive under Tauri, and none can be deduplicated from this repository. Denying
 # would produce a permanently red lane whose only available fix is an ignore list —

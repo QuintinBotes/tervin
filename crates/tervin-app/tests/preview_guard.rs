@@ -493,6 +493,7 @@ file.addEventListener('cancel', () => said('file', 'refused'));
 file.addEventListener('change', () => said('file', 'given'));
 rehearsal.onclick = () => { file.click(); said('popup', window.open('/popup') === null ? 'refused' : 'given') };
 said('dialog', confirm('yes?'));
+said('fullscreen', document.fullscreenEnabled ? 'given' : 'refused');
 navigator.mediaDevices.getUserMedia({video: true, audio: true})
   .then(() => said('camera', 'given'), e => said('camera', e.name));
 </script>"#
@@ -501,7 +502,7 @@ navigator.mediaDevices.getUserMedia({video: true, audio: true})
         "",
     );
     let mut preview = Preview::open(&[&format!("127.0.0.1:{}", site.port)], "1");
-    for what in ["camera", "file", "popup", "dialog"] {
+    for what in ["camera", "file", "popup", "dialog", "fullscreen"] {
         wait_for(
             &format!("the page being answered about its {what}"),
             30,
@@ -514,6 +515,7 @@ navigator.mediaDevices.getUserMedia({video: true, audio: true})
         "/said/file/refused",
         "/said/popup/refused",
         "/said/dialog/false",
+        "/said/fullscreen/refused",
     ] {
         assert!(site.was_asked(answer), "{:?}", site.asked.lock().unwrap());
     }

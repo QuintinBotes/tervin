@@ -329,7 +329,7 @@ pub fn card(
     let mut report = heard_of(&task.id, &run);
     if let (Some(offer), Some(why)) = (
         report.as_mut().and_then(|report| report.resume.as_mut()),
-        resume_refusal(task, &run.alias),
+        resume_refusal(task, &run),
     ) {
         offer.available = false;
         offer.note = Some(why);
@@ -343,6 +343,11 @@ pub fn card(
                     .sentence(&run.alias)
                     .unwrap_or_default()
             }
+            // A launch whose answer never came: only one the host answered has a time.
+            None if task.status == tervin_work::status::TaskStatus::InProgress => format!(
+                "Tervin could not confirm that the agent started on {}; press Reconnect to ask it",
+                run.alias
+            ),
             _ => format!("Tervin is not connected to {}", run.alias),
         },
     };
@@ -357,8 +362,25 @@ pub fn card(
     }))
 }
 
-/// Why a Task's earlier run on `alias` is not resumed, or `None`.
-fn resume_refusal(task: &Task, alias: &str) -> Option<String> {
+/// Why `run` is not the run of the launch that holds `task`, or `None`. A launch claims the Task
+/// before it replaces the run the board names, and one that is refused puts that run back before it
+/// lets the claim go.
+fn replaced(task: &Task, run: &RemoteRun) -> Option<String> {
+    let thread = task.thread_id.as_ref()?;
+    (!run.session.ends_with(&session_tail(thread))).then(|| {
+        format!(
+            "This Task was launched again, so its run on {} no longer holds it.",
+            run.alias
+        )
+    })
+}
+
+/// Why a Task's earlier `run` is not resumed, or `None`.
+fn resume_refusal(task: &Task, run: &RemoteRun) -> Option<String> {
+    let alias = &run.alias;
+    if let Some(why) = replaced(task, run) {
+        return Some(why);
+    }
     if let Some(local) = &task.worktree {
         return Some(fetched_already(alias, local));
     }
@@ -443,6 +465,13 @@ pub fn fetch(
     let current = board
         .task(task)?
         .ok_or_else(|| CommandError::new("task_not_found", "The Task is gone."))?;
+    let thread = current
+        .thread_id
+        .clone()
+        .ok_or_else(|| CommandError::new("no_claim", "This Task holds no launch claim."))?;
+    if let Some(why) = replaced(&current, &run) {
+        return Err(CommandError::new("run_replaced", why));
+    }
     if let Some(local) = current.worktree.as_deref().filter(|w| !w.is_empty()) {
         return Err(CommandError::new(
             "fetched",
@@ -476,10 +505,6 @@ pub fn fetch(
                 format!("The branch {branch} could not be fetched from {alias}: {e}"),
             )
         })?;
-    let thread = current
-        .thread_id
-        .clone()
-        .ok_or_else(|| CommandError::new("no_claim", "This Task holds no launch claim."))?;
     let checkout = git
         .add_worktree_from(&repo, &worktrees.join(thread.as_str()), &branch, &sha)
         .map_err(|e| CommandError::new("git", e))?;
@@ -817,9 +842,13 @@ pub fn reconnect(
                 ));
             }
             let sentence = [
-                Some(format!(
-                    "the session is no longer on {alias}; no exit was observed"
-                )),
+                Some(match run.last_seen_at {
+                    Some(_) => format!("the session is no longer on {alias}; no exit was observed"),
+                    None => format!(
+                        "tmux on {alias} does not list the session, and Tervin could not confirm \
+                         that the agent started there; no exit was observed"
+                    ),
+                }),
                 missing_tree,
             ]
             .into_iter()
@@ -1116,18 +1145,24 @@ pub fn unheld(role: Option<&tervin_work::Role>, limited: bool) -> Option<&'stati
     }
 }
 
+/// A name's letters, digits and `-`, in lower case.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// What a session's name ends in, which says whose launch made it.
+fn session_tail(thread: &ThreadId) -> String {
+    let thread = plain(thread.as_str());
+    format!("-{}", &thread[thread.len().saturating_sub(8)..])
+}
+
 /// The tmux session name for a launch: letters, digits and `-` only, so it means the same
 /// to tmux, to `sh` and to a login shell, and never contains tmux's `.` or `:`.
 fn session_name(task_key: &str, thread: &ThreadId) -> String {
-    let clean = |text: &str| -> String {
-        text.chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .collect::<String>()
-            .to_lowercase()
-    };
-    let thread = clean(thread.as_str());
-    let tail = &thread[thread.len().saturating_sub(8)..];
-    format!("tervin-{}-{tail}", clean(task_key))
+    format!("tervin-{}{}", plain(task_key), session_tail(thread))
 }
 
 /// Why what a launch would send may not be: `sh` drops a NUL as it reads, so a line that is not
@@ -1193,7 +1228,7 @@ pub fn resume(
     let alias = &run.alias;
     if let Some(why) = board
         .task(task)?
-        .and_then(|task| resume_refusal(&task, alias))
+        .and_then(|task| resume_refusal(&task, &run))
     {
         return Err(CommandError::new("resume_refused", why));
     }
@@ -1625,14 +1660,6 @@ pub fn launch(
     // Before the claim, as a launch on this machine holds it (#786). Only until this returns: the
     // run is the host's tmux's, and any Tervin may reconnect to it.
     let _held = crate::work::hold_task(board, &prepared.task.id)?;
-    board.claim_task_launch(
-        &prepared.task,
-        &prepared.criteria,
-        prepared.approved_hash.as_deref(),
-        &prepared.thread_id,
-        prepared.role.as_ref(),
-    )?;
-    claimed();
     // Where the run will be, before anything can start there: a Tervin that dies while the host
     // answers leaves a claim that names the host and its session.
     let mut recorded = RemoteRun {
@@ -1643,6 +1670,36 @@ pub fn launch(
         host_key_fingerprint: Some(key),
         last_seen_at: None,
     };
+    let sending = Sending {
+        task: prepared.task.id.clone(),
+        thread: prepared.thread_id.clone(),
+        at: now,
+        branch: view.branch.clone(),
+        role: view.role_id.clone(),
+        mover: prepared.mover(),
+        run: recorded.clone(),
+        launched: Launched {
+            runtime_id: prepared.profile.runtime_id.clone(),
+            cli: cli_name(&prepared.profile.binary)?.to_string(),
+            alias: alias.clone(),
+        },
+    };
+    // By Thread: one that was cut short still has its row when another launch is tried over it.
+    let sending_key = format!("{SENDING_KEY}{}", prepared.thread_id);
+    let raw = serde_json::to_string(&sending).map_err(|e| CommandError::new("launch_record", e))?;
+    // Before the claim, so no claim of a launch that was cut short is without it.
+    ledger.kv_set(&sending_key, &raw)?;
+    if let Err(e) = board.claim_task_launch(
+        &prepared.task,
+        &prepared.criteria,
+        prepared.approved_hash.as_deref(),
+        &prepared.thread_id,
+        prepared.role.as_ref(),
+    ) {
+        forget_sending(ledger, &sending_key);
+        return Err(e.into());
+    }
+    claimed();
     let earlier = board.remote_run(&prepared.task.id);
     let sent = (|| {
         if let Err(e) = &earlier {
@@ -1650,7 +1707,12 @@ pub fn launch(
         }
         let refused = |e: tervin_work::WorkError| Unsent::Refused(e.into());
         board
-            .set_task_remote(&prepared.task.id, &recorded)
+            .begin_host_launch(
+                &prepared.task.id,
+                &prepared.thread_id,
+                &view.branch,
+                &recorded,
+            )
             .map_err(refused)?;
         // Set since the preview. The board refuses one from the line above on, and the claim asked
         // the same of a Role made stricter.
@@ -1674,18 +1736,18 @@ pub fn launch(
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
             }
             // The card goes back to the earlier run, where there was one.
-            let restored = match &earlier {
-                Ok(Some(earlier)) => board.set_task_remote(&prepared.task.id, earlier),
-                Ok(None) => board.clear_task_remote(&prepared.task.id),
-                Err(_) => Ok(()),
+            let released = match &earlier {
+                Ok(earlier) => {
+                    board.refuse_host_launch(&prepared.task, &prepared.thread_id, earlier.as_ref())
+                }
+                // Nothing was written over it.
+                Err(_) => {
+                    board.release_task_launch(&prepared.task.id, &prepared.thread_id, None, None)
+                }
             };
-            if let Err(e) = restored {
-                message.push_str(&format!(" The host fields could not be put back: {e}"));
-            }
-            if let Err(e) =
-                board.release_task_launch(&prepared.task.id, &prepared.thread_id, None, None)
-            {
-                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            match released {
+                Ok(()) => forget_sending(ledger, &sending_key),
+                Err(e) => message.push_str(&format!(" Launch claim could not be released: {e}")),
             }
             return Err(CommandError::new(&error.code, message));
         }
@@ -1701,36 +1763,30 @@ pub fn launch(
     if let Err(e) = ledger.append_run(&run) {
         problems.push(format!("the launch ledger row could not be written: {e}"));
     }
-    let finished = board.finish_task_launch(
+    // Before the finish, after which a death would leave the earlier run's CLI to resume this one.
+    if let Err(e) = remember_launched(ledger, &prepared.task.id, &sending.launched) {
+        problems.push(format!(
+            "which CLI ran could not be recorded: {}",
+            e.message
+        ));
+    }
+    let finished = board.finish_host_launch(
         &prepared.task.id,
         &prepared.thread_id,
         &view.branch,
-        "",
         view.role_id.as_ref(),
-        tervin_core::Isolation::Worktree,
-        &prepared.mover(),
+        &sending.mover,
+        &recorded,
+        unsure
+            .as_deref()
+            .unwrap_or("Agent launch returned successfully."),
     );
-    if let Err(e) = board.set_task_remote(&prepared.task.id, &recorded) {
-        problems.push(format!("the host fields could not be recorded: {e}"));
+    if finished.is_ok() {
+        forget_sending(ledger, &sending_key);
     }
     // What was heard was about the Task's earlier run, which this one replaces on the card.
     // After the fields, which [`hear`] compares: a report still on its way is dropped there.
     HEARD.lock().remove(&prepared.task.id);
-    let launched = Launched {
-        runtime_id: prepared.profile.runtime_id.clone(),
-        cli: cli_name(&prepared.profile.binary)?.to_string(),
-        alias: alias.clone(),
-    };
-    if let Err(e) = serde_json::to_string(&launched)
-        .map_err(|e| e.to_string())
-        .and_then(|raw| {
-            ledger
-                .kv_set(&format!("{LAUNCHED_KEY}{}", prepared.task.id), &raw)
-                .map_err(|e| e.to_string())
-        })
-    {
-        problems.push(format!("which CLI ran could not be recorded: {e}"));
-    }
     let finished = finished.map_err(|e| {
         problems.push(format!("the Task could not be moved: {e}"));
     });
@@ -1761,6 +1817,105 @@ pub fn launch(
             ),
         )),
     }
+}
+
+/// A launch on its way to a host, kept from before its claim until it is finished or refused.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Sending {
+    task: tervin_core::TaskId,
+    thread: ThreadId,
+    /// Before the claim: a move since is the launch's own finish or a person's.
+    at: tervin_core::Timestamp,
+    branch: String,
+    role: Option<tervin_core::RoleId>,
+    mover: tervin_work::MoveActor,
+    run: RemoteRun,
+    launched: Launched,
+}
+
+const SENDING_KEY: &str = "remote.sending:";
+
+/// A row that stays is read again, and changes nothing once the Task has moved on.
+fn forget_sending(ledger: &block_engine::Store, key: &str) {
+    if let Err(e) = ledger.kv_delete(key) {
+        tracing::warn!("a launch on a host that is over is still recorded as being sent: {e}");
+    }
+}
+
+fn remember_launched(
+    ledger: &block_engine::Store,
+    task: &tervin_core::TaskId,
+    launched: &Launched,
+) -> Result<()> {
+    let raw = serde_json::to_string(launched).map_err(|e| CommandError::new("launch_record", e))?;
+    Ok(ledger.kv_set(&format!("{LAUNCHED_KEY}{task}"), &raw)?)
+}
+
+/// Finish what a Tervin that died while launching on a host left, as
+/// [`crate::work::arena::settle_abandoned`] does for a handoff. Contacts no host.
+///
+/// A failure is logged and tried again at the next preview: it is not a reason to refuse one.
+pub fn settle_cut_short(board: &Board, ledger: &block_engine::Store) {
+    let rows = ledger.kv_under(SENDING_KEY).unwrap_or_else(|e| {
+        tracing::warn!("launches on a host that were cut short could not be read: {e}");
+        Vec::new()
+    });
+    for (key, raw) in rows.into_iter().flatten() {
+        if let Err(e) = settle_one(board, ledger, &key, &raw) {
+            tracing::warn!("{key}: a launch cut short was not settled: {}", e.message);
+        }
+    }
+}
+
+fn settle_one(board: &Board, ledger: &block_engine::Store, key: &str, raw: &str) -> Result<()> {
+    let sending: Sending =
+        serde_json::from_str(raw).map_err(|e| CommandError::new("launch_record", e))?;
+    let id = &sending.task;
+    // One that is still launching holds the Task, and is left alone.
+    let Some(_alone) = crate::work::hold_if_free(board, id) else {
+        return Ok(());
+    };
+    // Asked under the hold: the launch may have ended since the rows were listed.
+    if ledger.kv_get(key)?.is_none() {
+        return Ok(());
+    }
+    let ours = board
+        .task(id)?
+        .filter(|task| task.thread_id.as_ref() == Some(&sending.thread));
+    if let Some(task) = ours {
+        match board.remote_run(id)? {
+            Some(run) if run.session == sending.run.session => {
+                remember_launched(ledger, id, &sending.launched)?;
+                let moved = board
+                    .transitions(id)?
+                    .last()
+                    .is_some_and(|last| last.at >= sending.at);
+                // Its run is on the board already, so a card that finished, or that a person put
+                // somewhere since, stays where it is.
+                if !moved && task.worktree.is_none() {
+                    // What the host did with it is not known, so an agent may be there.
+                    board.finish_host_launch(
+                        id,
+                        &sending.thread,
+                        &sending.branch,
+                        sending.role.as_ref(),
+                        &sending.mover,
+                        &run,
+                        &format!(
+                            "This launch on {} was cut short before Tervin could confirm that the \
+                             agent started there. Press Reconnect to ask it.",
+                            run.alias
+                        ),
+                    )?;
+                }
+            }
+            // Only this launch, under its claim, could have named its host, and it does so before
+            // it sends anything.
+            _ => board.release_task_launch(id, &sending.thread, None, None)?,
+        }
+    }
+    ledger.kv_delete(key)?;
+    Ok(())
 }
 
 /// The script's line between what only reads the host and what makes something there.

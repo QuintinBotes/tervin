@@ -967,7 +967,7 @@ impl TaskEdit {
 
 /// Where a Task runs on a host the person brings (spec 045). The alias is from their own
 /// `~/.ssh/config`; the paths and the tmux session are on that host.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RemoteRun {
     pub alias: String,
     pub repo: String,
@@ -2816,6 +2816,66 @@ impl Store {
         isolation: Isolation,
         actor: &MoveActor,
     ) -> Result<Task> {
+        self.finish(
+            id,
+            thread,
+            branch,
+            worktree,
+            role,
+            isolation,
+            actor,
+            None,
+            "Agent launch returned successfully.",
+        )
+    }
+
+    /// [`Self::finish_task_launch`] for a launch on a host, with where it runs in the same write:
+    /// a death between the two would lose the host of a run that may be going on there. `note` is
+    /// what was heard of it, which is not always that it started.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is a column of the one write, and its callers have them apart"
+    )]
+    pub fn finish_host_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        branch: &str,
+        role: Option<&RoleId>,
+        actor: &MoveActor,
+        run: &RemoteRun,
+        note: &str,
+    ) -> Result<Task> {
+        let isolation = Isolation::Worktree;
+        self.finish(
+            id,
+            thread,
+            branch,
+            "",
+            role,
+            isolation,
+            actor,
+            Some(run),
+            note,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the one write behind the two above"
+    )]
+    fn finish(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        branch: &str,
+        worktree: &str,
+        role: Option<&RoleId>,
+        isolation: Isolation,
+        actor: &MoveActor,
+        remote: Option<&RemoteRun>,
+        note: &str,
+    ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let current = tx
@@ -2845,14 +2905,17 @@ impl Store {
         // Role deleted a moment later, rather than a foreign key refusing the finish under an
         // agent that is already running (#255; spec 005's plan, B2 and N2).
         // Where the earlier attempt ran is not where this one does: a launch on a host records its
-        // own after this (`set_task_remote`), and it has no worktree here, which is no path at all
-        // and never an empty one, since every path starts with an empty one.
+        // own below, and it has no worktree here, which is no path at all and never an empty one,
+        // since every path starts with an empty one.
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
                 role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
                 isolation = ?5, status = ?6, updated_at = ?7, host_alias = NULL, remote_repo = NULL,
                 remote_worktree = NULL, supervisor_session = NULL, host_key_fingerprint = NULL,
                 last_seen_at = NULL WHERE id = ?1",
             params![id.as_str(), branch, Some(worktree).filter(|path| !path.is_empty()), role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
+        if let Some(run) = remote {
+            put_remote(&tx, id, Some(run))?;
+        }
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -2860,7 +2923,7 @@ impl Store {
                 Some(current.status),
                 TaskStatus::InProgress,
                 actor,
-                Some("Agent launch returned successfully."),
+                Some(note),
                 at,
             )?;
         }
@@ -3002,37 +3065,61 @@ impl Store {
     pub fn set_task_remote(&self, id: &TaskId, run: &RemoteRun) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let changed = tx.execute(
-            "UPDATE tasks SET host_alias = ?2, remote_repo = ?3, remote_worktree = ?4,
-                    supervisor_session = ?5, host_key_fingerprint = ?6, last_seen_at = ?7
-              WHERE id = ?1",
-            params![
-                id.as_str(),
-                run.alias,
-                run.repo,
-                run.worktree,
-                run.session,
-                run.host_key_fingerprint,
-                run.last_seen_at.as_ref().map(rfc3339),
-            ],
-        )?;
-        if changed == 0 {
-            return Err(WorkError::TaskNotFound(id.clone()));
-        }
+        put_remote(&tx, id, Some(run))?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Take a Task's host fields off: a launch there that the host refused made no run.
-    pub fn clear_task_remote(&self, id: &TaskId) -> Result<()> {
+    /// Record where a launch on a host is about to run, for the claim `thread` and no other: its
+    /// branch and its host, and no checkout here. Before anything is sent, so whatever becomes of
+    /// this process the run can be found and fetched.
+    pub fn begin_host_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        branch: &str,
+        run: &RemoteRun,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        tx.execute(
-            "UPDATE tasks SET host_alias = NULL, remote_repo = NULL, remote_worktree = NULL,
-                    supervisor_session = NULL, host_key_fingerprint = NULL, last_seen_at = NULL
-              WHERE id = ?1",
-            [id.as_str()],
+        let changed = tx.execute(
+            "UPDATE tasks SET branch = ?3, worktree = NULL WHERE id = ?1 AND thread_id = ?2",
+            params![id.as_str(), thread.as_str(), branch],
         )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(
+                "The launch claim changed before anything was sent.".into(),
+            ));
+        }
+        put_remote(&tx, id, Some(run))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Let go of the claim `thread` of a launch the host refused, and put back what
+    /// [`Self::begin_host_launch`] replaced: the checkout `before` had, and its `earlier` run. One
+    /// write, and none where another launch holds the Task by now.
+    pub fn refuse_host_launch(
+        &self,
+        before: &Task,
+        thread: &ThreadId,
+        earlier: Option<&RemoteRun>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET thread_id = NULL, branch = ?3, worktree = ?4
+              WHERE id = ?1 AND thread_id = ?2",
+            params![
+                before.id.as_str(),
+                thread.as_str(),
+                before.branch,
+                before.worktree
+            ],
+        )?;
+        if changed == 1 {
+            put_remote(&tx, &before.id, earlier)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -5706,6 +5793,28 @@ fn open_grill_questions(conn: &Connection, spec: &SpecId) -> Result<Vec<Option<T
         .into_iter()
         .map(|id| id.map(TaskId::from_external))
         .collect())
+}
+
+/// Write where a Task runs on a host, or that it runs on none.
+fn put_remote(tx: &Connection, id: &TaskId, run: Option<&RemoteRun>) -> Result<()> {
+    let changed = tx.execute(
+        "UPDATE tasks SET host_alias = ?2, remote_repo = ?3, remote_worktree = ?4,
+                supervisor_session = ?5, host_key_fingerprint = ?6, last_seen_at = ?7
+          WHERE id = ?1",
+        params![
+            id.as_str(),
+            run.map(|run| &run.alias),
+            run.map(|run| &run.repo),
+            run.map(|run| &run.worktree),
+            run.map(|run| &run.session),
+            run.and_then(|run| run.host_key_fingerprint.as_ref()),
+            run.and_then(|run| run.last_seen_at.as_ref()).map(rfc3339),
+        ],
+    )?;
+    if changed == 0 {
+        return Err(WorkError::TaskNotFound(id.clone()));
+    }
+    Ok(())
 }
 
 /// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview

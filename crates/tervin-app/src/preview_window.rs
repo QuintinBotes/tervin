@@ -643,8 +643,12 @@ fn prepare(
     );
     let web_view = view.webview();
     unsafe {
-        // Even with no handler, wry adds a window.ipc stub. This is our own controller,
-        // with no other scripts yet. Removing scripts leaves the content rules in place.
+        // wry turns this on for every view it makes, and a page that fills the screen covers
+        // the title and the bar that say what it is. By the older name, which every macOS has.
+        let preferences = web_view.configuration().preferences();
+        let () = msg_send![&*preferences, _setFullScreenEnabled: false];
+        // wry adds no script to a view with no handler. Cleared all the same, so that a wry
+        // that starts to gives the page nothing. The content rules stay in place.
         let controller = web_view.configuration().userContentController();
         controller.removeAllUserScripts();
         if with_bar {
@@ -668,6 +672,10 @@ fn prepare(
             || web_view.allowsLinkPreview()
         {
             return Err("the view would not take the preview's delegates".to_string());
+        }
+        let fills_the_screen: bool = msg_send![&*preferences, _fullScreenEnabled];
+        if fills_the_screen {
+            return Err("this macOS will not turn full screen off".to_string());
         }
     }
     let bar = with_bar.then(|| Bar::put(&window, &delegate)).transpose()?;

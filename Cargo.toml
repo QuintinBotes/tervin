@@ -18,12 +18,13 @@ members = [
 [workspace.package]
 version = "2.2.0"
 edition = "2021"
-# The highest `rust-version` in the locked graph: `rusqlite` 0.41.1 declares 1.89, and it is
-# the oldest rusqlite on a `libsqlite3-sys` past RUSTSEC-2026-0459, so the advisory raised the
-# floor from 1.88 on 2026-12-09. The workspace was checked on 1.89 with `cargo +1.89 check
-# --workspace --all-targets` that day. Every crate inherits it, which until 2026-11-20 none
-# did: cargo applied no MSRV at all and warned that the field was unused.
-rust-version = "1.89"
+# The highest `rust-version` in the locked graph: Tauri 2.12 declares 1.90, and it is the
+# oldest Tauri on a `tao` past RUSTSEC-2026-0717, so the advisory raised the floor from 1.89
+# on 2026-12-23. Tauri 2.13 has the same fix and declares 1.92. The workspace was checked on
+# 1.90 with `cargo +1.90 check --workspace --all-targets` that day. Every crate inherits it,
+# which until 2026-11-20 none did: cargo applied no MSRV at all and warned that the field was
+# unused.
+rust-version = "1.90"
 license = "MIT"
 
 [workspace.dependencies]

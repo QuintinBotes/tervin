@@ -773,7 +773,7 @@ six nullable `tasks` columns for a Task run on another host: `host_alias`, `remo
 `remote_worktree`, `supervisor_session`, `host_key_fingerprint` and `last_seen_at`, all empty on a
 local Task. The alias is the only name of the host stored, because the person's `ssh` resolves
 host name, user and port each time. They are read by `Store::remote_run` and written only by
-`set_task_remote` and `set_task_last_seen`, never by a whole-row save. Schema 15 is spec 002's
+`set_task_remote`, `set_task_last_seen` and a launch's own begin, refusal and finish, never by a whole-row save. Schema 15 is spec 002's
 `routes`: one row per launch a route decided, from the launch window or `tervin route run`, naming
 the rule, the runtime, the profile, the directory and when, and no word of the Task, its prompt or
 a keyword that matched; a rating is that row's alone and no rule reads it. Only a shell run, which
@@ -2368,6 +2368,20 @@ check ran, and a connection that ended says "could not check". Tervin never push
 The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
 empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
 
+A launch is a claim, a send and a finish, and Tervin can die between any two. So a `kv` row,
+`remote.sending:<thread>`, is written before the claim and goes once the launch is finished or its
+claim released. `remote::settle_cut_short` reads those rows at startup and at each launch preview,
+under a hold no live launch has, as `arena::settle_abandoned` does. A launch names its branch and
+host on the board (`begin_host_launch`) before it sends anything, and each of its writes is made only
+while its own claim holds. So where the board does not name that launch's session, nothing was sent
+and the claim is released. Where it does, an agent may be running there: the claim stays, and a Task
+nobody has moved since goes to In progress, its transition and its card saying that Tervin could not
+confirm that the agent started. No host is contacted, and the claim is never released on a guess.
+
+A session's name ends in its launch's Thread id, so a run is the claim's only where the two agree.
+While a Task is launched again the board names the earlier run for a moment under the new claim, and
+Resume and Fetch refuse that run (#863).
+
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
@@ -3870,8 +3884,9 @@ downloads, uploads, the camera, the microphone and sign-in prompts refused; a ti
 words and the address, never the page's own title. Observed on
 2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
 undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
-defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
-it (`wry-0.55.1/src/wkwebview/mod.rs:553`).
+defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/mod.rs:692`), and
+the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
+preview's title and bar, so the preview turns that off again.
 
 **A preview the window opens has a channel, and one typed at a prompt has none** (spec 044, step A
 of its tasks). The palette's Open preview calls `preview_open`, which `tervin-app/src/drive.rs` answers
@@ -4894,9 +4909,9 @@ wry installs the platform's drag destination on the webview and it sees a drag b
 page does: `dragstart` fires, `dragover` never does, and every HTML5 drag inside the window
 silently does nothing — which is why **reordering tabs** and **reordering the steps of a
 plan** had never worked despite both being written correctly. That much was right, and it
-is still true. The mechanism is `wry-0.55.1/src/wkwebview/drag_drop.rs`, and it is not
+is still true. The mechanism is `wry-0.57.4/src/wkwebview/drag_drop.rs`, and it is not
 unconditional *there* — wry falls through to WebKit when the listener returns false — but
-`tauri-runtime-wry-2.11.4/src/lib.rs:4897` ends its listener in a hardcoded `true`, so
+`tauri-runtime-wry-2.12.5/src/lib.rs:4819` ends its listener in a hardcoded `true`, so
 there is no arrangement of this setting under which both the OS handler and an in-page
 drag work. One or the other.
 
