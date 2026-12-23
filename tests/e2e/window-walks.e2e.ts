@@ -27,10 +27,32 @@ const press = (key: string, code: string, shift = false) =>
     shift,
   );
 
+/** Close every pane but one: the specs share one window, and count its panes. */
+async function onePane(): Promise<void> {
+  for (let open = await paneIds(); open.length > 1; ) {
+    await press("w", "KeyW");
+    const had = open.length;
+    await browser.waitUntil(async () => {
+      // Asked first when something still runs in the pane, such as the stand-in agent's sleep.
+      const sure = $('[data-testid="close-confirm"]');
+      if (await sure.isExisting()) await sure.click();
+      return (open = await paneIds()).length < had;
+    }, {
+      timeoutMsg: `⌘W closed none of ${had} panes`,
+    });
+  }
+}
+
 describe("what the window draws, measured", () => {
   before(async () => {
     await waitForWorkspace();
     await openTerminalSurface();
+    await onePane();
+  });
+
+  after(async () => {
+    await press("1", "Digit1");
+    await onePane();
   });
 
   it("a_full_screen_programs_last_row_is_above_the_bars", async function () {
