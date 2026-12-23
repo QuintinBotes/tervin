@@ -275,6 +275,16 @@ it("approve_of_what_github_merged_names_that_pull_request_and_no_checkout", asyn
     undefined, undefined, undefined, undefined, { kind: "merged", number: 7 }));
 });
 
+it("what_github_merged_is_approved_while_the_work_is_still_on_its_host", async () => {
+  const [row] = await api.gateList();
+  vi.mocked(api.gateList).mockResolvedValue([{ ...row!, on_host: "build-box", task: { ...row!.task, worktree: null } }]);
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ state: "merged" })));
+  const { view } = await choose();
+  await waitFor(() =>
+    expect((view.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement).disabled).toBe(false));
+  expect(view.getByRole("region", { name: "Task verdict" }).textContent).not.toContain("still on build-box");
+});
+
 it("approve_waits_for_the_first_read_because_it_decides_which_approve_it_is", async () => {
   vi.mocked(api.prStatus).mockReturnValue(new Promise(() => {}));
   const view = render(<ReviewSurface />);
