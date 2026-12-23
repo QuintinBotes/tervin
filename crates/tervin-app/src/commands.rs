@@ -65,6 +65,8 @@
 //!   only way the surface says anything true while isolated worktrees are the default.
 //!   Git bounds a path to the repository, which can enclose the project. Review
 //!   also checks each `path` against the confined directory before asking for a diff.
+//!   `git_diff` and `review_attribution`, which only read, also take a checkout Tervin did
+//!   not cut where a Task and git's own worktree list both name it ([`review_read_root`]).
 //!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
@@ -2517,6 +2519,62 @@ pub(crate) fn review_root(
     )
 }
 
+/// [`review_root`] for what only reads, which may also read a checkout the stack's partner cut
+/// (#857). It is one only where a Task of this project records that exact path, and git lists it as
+/// a worktree of the project's own repository on the branch the Task records, so it holds no
+/// objects the project does not. Nothing that writes to a checkout asks this.
+pub fn review_read_root(
+    git: &git_service::GitService,
+    board: &tervin_work::Store,
+    requested: Option<String>,
+    project: &Path,
+    threads: &[ThreadWorktree],
+) -> Result<PathBuf> {
+    let refused = match review_root(requested.clone(), project, threads) {
+        Err(e) if e.code == "outside_project" => e,
+        answer => return answer,
+    };
+    let Some(path) = requested else {
+        return Err(refused);
+    };
+    let key = crate::work::project_key(project);
+    let Some(branch) = crate::work::task_holding(board, &key, &path)?.and_then(|task| task.branch)
+    else {
+        return Err(refused);
+    };
+    let Some(repo) = git
+        .repo_root(project)
+        .filter(|repo| relative_within(project, repo).is_some())
+    else {
+        return Err(refused);
+    };
+    let listed = git
+        .worktrees(&repo)
+        .map_err(CommandError::from)?
+        .into_iter()
+        .any(|w| w.path == path && w.branch.as_deref() == Some(&*branch) && !w.is_current);
+    // The list says where a worktree was put; this, that it is still the one there.
+    if !listed || !git.is_checkout_of(Path::new(&path), &repo) {
+        use block_engine::sidecar_file::quote;
+        return Err(CommandError::new(
+            "outside_project",
+            format!(
+                "{path} is outside the open project, and git does not list it as a worktree of this project's repository on branch {branch}, so Review does not read it. If it is on another branch, switch it back. If it is a separate clone, run git fetch {at} {both} in the project, move the clone away, and run git worktree add {at} {one}. Then refresh Review.",
+                at = quote(&path),
+                both = quote(&format!("{branch}:{branch}")),
+                one = quote(&branch),
+            ),
+        ));
+    }
+    let cut = ThreadWorktree {
+        cwd: path.clone().into(),
+        path: path.clone().into(),
+        repo,
+        branch,
+    };
+    review_root(Some(path), project, &[cut])
+}
+
 /// Review names files from the repository top even when the project starts below it.
 fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
@@ -2574,11 +2632,11 @@ pub async fn git_diff(
     path: Option<String>,
     root: Option<String>,
 ) -> Result<Vec<FileDiff>> {
-    let git = state.git.clone();
+    let (git, board) = (state.git.clone(), state.work.clone());
     let project = state.project_root();
     let threads = state.thread_worktrees();
     blocking(move || {
-        let dir = review_root(root, &project, &threads)?;
+        let dir = review_read_root(&git, &board, root, &project, &threads)?;
         review_diff(&git, &dir, mode, path)
     })
     .await
@@ -2833,14 +2891,15 @@ pub async fn review_attribution(
     let board = state.work.clone();
     let git = state.git.clone();
     let project = state.project_root();
-    let worktrees = state.worktree_roots();
+    let threads = state.thread_worktrees();
     // Resolved before the hop onto the blocking pool: the registry is a lock in this
     // process, and holding it across a thread boundary would put every Thread launch
     // behind a Review refresh.
     let names = runtime_display_names(&state.agents.read());
     let running = crate::work::running_names(&state.threads);
     blocking(move || {
-        let dir = confined_to_project(root, &project, &worktrees)?;
+        // Every tree Review draws, so a partner's is told from one no agent changed.
+        let dir = review_read_root(&git, &board, root, &project, &threads)?;
         // Review shows one working tree, so a repository is what makes any of these
         // claims addressable. Without one there is no diff to attribute.
         let Some(repo) = git.repo_root(&dir) else {

@@ -1901,6 +1901,8 @@ export const STRINGS = {
   "review.accepted": "Every change to this file is staged.",
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
+  "review.cannot.outside":
+    "Tervin did not make this copy of the repo, so it reads it and changes nothing in it. Stage or discard with git in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
   "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
@@ -3893,6 +3895,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "review.reject.all.confirm",
   "review.changedSince",
   "review.cannot.untracked",
+  "review.cannot.outside",
   "review.cannot.binary",
   "review.cannot.unmerged",
   "review.empty.worktree",

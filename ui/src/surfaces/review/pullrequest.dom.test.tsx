@@ -60,7 +60,7 @@ beforeEach(() => {
     threads: { thr: { id: "thr", profileId: "p", runtimeId: "codex", title: "t", state: "awaiting_input", events: [],
       capabilities: null, permissions: null, paneId: null, info: null } } });
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
-  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: SHOWN, files: [] });
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: SHOWN, files: [], outside: false });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);

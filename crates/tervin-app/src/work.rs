@@ -87,7 +87,8 @@
 //! `project_key` of the root `AppState` holds, never one the webview names.
 //!
 //! [`gate_list`] reads this project's review Tasks and their Pr gates, and [`task_change`] what one
-//! of them would merge, from the checkout that Task records. [`gate_answer`]
+//! of them would merge, from the checkout that Task records, where
+//! `crate::commands::review_read_root` lets Review read it. [`gate_answer`]
 //! and [`task_verdict`] scope that same identity before deciding anything. An approval
 //! squashes into the project's current checkout, validates the stored worktree against
 //! Git's own listing, and cleans up only after the merge and decision have landed.
@@ -2044,11 +2045,11 @@ pub async fn read_pull_request(
     id: &TaskId,
 ) -> Result<PullRequestView> {
     let mut view = requests.status(id).await?;
-    let Some(head) = view
+    let Some((head, base)) = view
         .pull_request
         .as_ref()
         .filter(|pr| pr.state == PullRequestState::Merged)
-        .map(|pr| pr.head.clone())
+        .map(|pr| (pr.head.clone(), pr.base.clone()))
     else {
         return Ok(view);
     };
@@ -2062,7 +2063,9 @@ pub async fn read_pull_request(
             .pop();
         Ok(task.status == TaskStatus::InReview
             && task.archived_at.is_none()
-            && newest.is_some_and(|v| v.verdict == Verdict::Approve && v.head == Some(head)))
+            && newest.is_some_and(|v| {
+                v.verdict == Verdict::Approve && v.head == Some(head) && v.base == Some(base)
+            }))
     })
     .await?;
     if approved {
@@ -4073,6 +4076,8 @@ pub struct TaskChange {
     /// What the Task's branch committed since `base`, over the whole repository: a squash takes
     /// what is outside the open project's directory too.
     pub files: Vec<git_service::FileDiff>,
+    /// Its checkout is one Tervin did not cut, which Review reads and changes nothing in.
+    pub outside: bool,
 }
 
 /// What an Approve of a Task's own work would merge, here or into `pull_request`, the branch an
@@ -4087,13 +4092,30 @@ pub async fn task_change(
     let threads = state.thread_worktrees();
     blocking(move || {
         let id = TaskId::from_external(task_id);
-        let task = task_row(&board, &project_key(&root), &id)?;
-        if task.worktree.is_some() {
-            crate::commands::review_root(task.worktree.clone(), &root, &threads)?;
-        }
-        read_change(&git, &root, &task, pull_request.as_deref())
+        change_of(&git, &board, &root, &threads, &id, pull_request.as_deref())
     })
     .await
+}
+
+/// All of [`task_change`] but the state lookup, with the confinement a test has to reach.
+pub fn change_of(
+    git: &git_service::GitService,
+    board: &Board,
+    root: &Path,
+    threads: &[crate::state::ThreadWorktree],
+    id: &TaskId,
+    pull_request: Option<&str>,
+) -> Result<TaskChange> {
+    let task = task_row(board, &project_key(root), id)?;
+    let mut outside = false;
+    if let Some(path) = &task.worktree {
+        crate::commands::review_read_root(git, board, Some(path.clone()), root, threads)?;
+        outside = crate::commands::review_root(Some(path.clone()), root, threads).is_err();
+    }
+    Ok(TaskChange {
+        outside,
+        ..read_change(git, root, &task, pull_request)?
+    })
 }
 
 /// The body of [`task_change`], for a checkout Review may read.
@@ -4115,7 +4137,11 @@ pub fn read_change(
         }
         _ => Vec::new(),
     };
-    Ok(TaskChange { shown, files })
+    Ok(TaskChange {
+        shown,
+        files,
+        outside: false,
+    })
 }
 
 /// What Review would show of `task`'s own work now. With `pull_request` it is compared with that
@@ -4335,6 +4361,10 @@ async fn approve_commit(
                     verdict: Verdict::Approve,
                     note,
                     head,
+                    base: match shown {
+                        Some(Shown::Checkout { pull_request, .. }) => pull_request,
+                        _ => None,
+                    },
                     actor: MoveActor::Person,
                     created_at: tervin_core::now(),
                 })

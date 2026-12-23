@@ -352,8 +352,9 @@ export function useChanges() {
   const paths = useMemo(() => tree?.whole.map((file) => file.path) ?? [], [tree]);
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;
   // A file drawn as binary has no hunk on screen, whatever its unstaged part is (#589).
+  const outside = selectedKey !== null && selectedKey === taskTree && change?.of === taskHeld && change?.change?.outside;
   const cannot = (whole: api.FileDiff, pending: api.FileDiff) =>
-    cannotApply(pending) ?? (whole.binary ? t("review.cannot.binary") : null);
+    outside ? t("review.cannot.outside") : cannotApply(pending) ?? (whole.binary ? t("review.cannot.binary") : null);
   const actionable = files.flatMap((d) => {
     const pending = pendingOf(d.path);
     return pending && cannot(d, pending) === null ? [pending] : [];

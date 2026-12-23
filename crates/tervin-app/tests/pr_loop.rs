@@ -878,6 +878,59 @@ async fn a_read_that_finds_the_approved_commit_merged_finishes_the_task_and_no_o
     assert!(!f.status().await.finished, "and only once");
 }
 
+/// #857. The commit is the approved one in every step here, and only the branch it goes into moves.
+#[tokio::test]
+async fn an_approve_does_not_stand_for_a_pull_request_pointed_at_another_branch() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    let kept = f.board.verdicts(&f.task.id).unwrap().remove(0);
+    assert_eq!(kept.base.as_deref(), Some("main"));
+    let into_release = |state| f.listed(state, &f.head).replace("main", "release");
+
+    f.answer("pr-list", &into_release("OPEN"));
+    let why = refusal(&f.status().await);
+    assert!(
+        why.contains("merge it into main") && why.contains("into release now"),
+        "{why}"
+    );
+    // The window drew the new branch, so only the recorded Approve can say no.
+    let refused = f
+        .merge_shown(MergeShown {
+            base: "release".into(),
+            ..f.shown()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "merge_refused");
+    assert!(f.ran(["pr", "merge"]).is_empty());
+
+    f.answer("pr-list", &into_release("MERGED"));
+    assert!(!f.status().await.finished, "merged where nobody approved");
+    assert_eq!(f.task_now().status, TaskStatus::InReview);
+
+    f.open();
+    assert!(f.merge().await.unwrap().merged);
+}
+
+#[tokio::test]
+async fn an_approve_an_older_tervin_recorded_does_not_merge_until_it_is_given_again() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    rusqlite::Connection::open(f.dir.path().join("board.sqlite3"))
+        .unwrap()
+        .execute_batch("UPDATE verdicts SET base = NULL")
+        .unwrap();
+    assert!(refusal(&f.status().await).contains("older Tervin"));
+    assert_eq!(f.merge().await.unwrap_err().code, "merge_refused");
+    assert!(f.ran(["pr", "merge"]).is_empty());
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    assert!(f.merge().await.unwrap().merged);
+}
+
 #[tokio::test]
 async fn a_merge_github_queued_leaves_the_task_in_review() {
     let Some(f) = Fixture::new() else { return };

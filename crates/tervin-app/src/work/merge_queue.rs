@@ -247,7 +247,7 @@ fn queue_candidate(
         remove_merge_checkout(git, repo, records, at).map_err(|e| {
             CommandError::new(
                 "verdict_checkout",
-                format!("{e} Nothing was approved. Where it holds a conflict you settled, Merge next goes on from it."),
+                format!("{e} Nothing was approved. Where it holds a conflict you settled, press Merge next, which goes on from it or says why it cannot."),
             )
         })?;
     }
@@ -299,13 +299,13 @@ pub(super) async fn admit(
                 format!("{operation} in this Task's checkout. Finish it under Conflicts first."),
             ));
         }
-        let tip = match (&cut, &path, &task.branch) {
-            (Some(cut), ..) => cut.candidate.clone(),
+        let (tip, base) = match (&cut, &path, &task.branch) {
+            (Some(cut), ..) => (cut.candidate.clone(), cut.base.clone()),
             (None, Some(_), Some(_)) => {
                 still_shown(&git, &repo, &task, shown.as_ref())?;
                 // The commit that was shown and not another reading of the branch.
                 match &shown {
-                    Some(Shown::Checkout { head, .. }) => head.clone(),
+                    Some(Shown::Checkout { head, base, .. }) => (head.clone(), base.clone()),
                     _ => return now(None, None),
                 }
             }
@@ -363,6 +363,7 @@ pub(super) async fn admit(
                     runtime: &runtime,
                     target: &into,
                     tip: &tip,
+                    base: &base,
                 },
                 matches!(held, Held::Here(_)),
                 tervin_core::now(),
@@ -933,6 +934,35 @@ fn approved_at(
     Ok((row.landing.as_deref() == Some(head)).then(|| head.to_string()))
 }
 
+/// Refuse to merge more, or other, than Review showed: `tip` has to leave the target where the
+/// approval says it did. A target moved back below that point would take the commits in between too.
+fn same_base(
+    git: &GitService,
+    repo: &Path,
+    row: &QueuedMerge,
+    tip: &str,
+    onto: &str,
+) -> Stepped<()> {
+    let Some(shown) = &row.base else {
+        return Err("It was approved in an older Tervin, which kept no record of what Review compared its branch with. Read it in Review and approve it again.".into());
+    };
+    // A branch that holds the commit an earlier step put it on has only the approved work above it.
+    let put_on = row.onto.as_ref().filter(|at| git.contains(repo, tip, at));
+    let expected = put_on.unwrap_or(shown);
+    let base = git.merge_base(repo, onto, tip).map_err(stop)?;
+    if base == *expected {
+        return Ok(());
+    }
+    let short = |commit: &str| commit.chars().take(8).collect::<String>();
+    Err(format!(
+        "{} has moved since it was approved: its branch left it at {} then, and at {} now, so what would be merged is not what Review showed. Read it in Review and approve it again.",
+        row.target,
+        short(expected),
+        short(&base)
+    )
+    .into())
+}
+
 /// A row whose approval still stands, before git is written for it.
 struct Approved {
     path: String,
@@ -1001,6 +1031,7 @@ fn approved(
                 .into(),
         );
     };
+    same_base(git, repo, row, &tip, &onto)?;
     clean(
         git,
         worktree,

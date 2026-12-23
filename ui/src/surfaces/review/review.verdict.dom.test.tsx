@@ -47,6 +47,7 @@ async function choose(view: ReturnType<typeof render>, id = "task_a") {
   fireEvent.click(await view.findByRole("option", { name: `${id}: Review ${id}` }));
 }
 const committedTo = (head: string, path: string, branch: string): api.TaskChange => ({
+  outside: false,
   shown: { kind: "checkout", path, branch, base: "c".repeat(40), head: head.repeat(40), into: "main", pull_request: null, work: `work-${head}` },
   files: [{ path: `src/${head}.rs`, old_path: null, kind: "modified", binary: false, hunks: [], added_lines: 1, removed_lines: 0, raw_header: [] }],
 });
@@ -61,7 +62,7 @@ beforeEach(() => {
   useWorkspace.setState({ environment: { project_root: "/repo" } as api.ShellEnvironment,
     projectSwitches: 0, reviewFile: null, notices: [], dismissedNotices: [] });
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
-  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [] });
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [], outside: false });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "circuitBreakerSession").mockResolvedValue({ kind: "none" });
@@ -172,6 +173,25 @@ it("approve_is_not_offered_for_work_review_could_not_read_and_says_why", async (
   expect(approve().disabled).toBe(true);
   await act(async () => { answer([]); });
   await waitFor(() => expect(approve().disabled).toBe(false));
+});
+
+it("a_checkout_tervin_did_not_cut_can_be_approved_and_offers_no_accept_or_reject", async () => {
+  const theirs = "/state/worktrees/repo-tsk-1";
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: theirs, branch: "partner/codex/tsk-1" }))]);
+  const left: api.FileDiff = { path: "src/left.rs", old_path: null, kind: "modified", binary: false, added_lines: 1, removed_lines: 0, raw_header: [],
+    hunks: [{ old_start: 1, old_lines: 1, new_start: 1, new_lines: 2, digest: "d1", section: "", lines: [] }] };
+  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => (root === theirs ? [left] : []));
+  for (const outside of [false, true]) {
+    vi.mocked(api.taskChange).mockResolvedValue({ ...committedTo("1", theirs, "partner/codex/tsk-1"), outside });
+    const view = render(<ReviewSurface />);
+    await choose(view);
+    await approvable(view);
+    await waitFor(() => expect(view.getByTestId("review-file").textContent).toContain("src/left.rs"));
+    expect(view.queryByRole("button", { name: "Accept file" }) === null).toBe(outside);
+    expect(view.queryByRole("button", { name: "Reject file" }) === null).toBe(outside);
+    expect(view.container.textContent!.includes("Tervin did not make this copy of the repo")).toBe(outside);
+    cleanup();
+  }
 });
 
 it("a_task_s_change_that_was_read_is_drawn_when_the_project_s_own_could_not_be", async () => {

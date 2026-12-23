@@ -548,6 +548,72 @@ async fn an_approval_into_one_branch_is_not_merged_into_another() {
     assert!(!f.source().contains("SEVEN"));
 }
 
+/// #857. The branch holds the commit main was moved back past, so without the base it would land.
+#[tokio::test]
+async fn a_target_moved_back_below_what_review_showed_stops_the_row_and_lands_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let root = f.root();
+    let first = git(&root, &["rev-parse", "HEAD"]);
+    commit(&root, "between", "not in Review\n", "between");
+    let second = f.task("Second", "seven", "SEVEN");
+    commit(&root, "later", "later\n", "later");
+    assert_eq!(f.approve(&second).await, TaskStatus::InReview);
+    git(&root, &["reset", "--hard", &first]);
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("main has moved since it was approved"),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.queue().rows[0].state, MergeState::Stopped);
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), first);
+
+    // Read again as it is now, it is the person's to approve.
+    assert_eq!(f.approve(&second).await, TaskStatus::Done);
+    assert!(root.join("between").exists());
+}
+
+#[tokio::test]
+async fn a_target_moved_back_below_where_an_earlier_step_put_the_branch_stops_it_too() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_with("sh -c 'exit 1'");
+    assert!(!f.next().await.merged);
+    let root = f.root();
+    let landed = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["reset", "--hard", "HEAD^"]);
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("main has moved since it was approved"),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.source(), BASE, "neither Task's work came back");
+
+    git(&root, &["reset", "--hard", &landed]);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.status(&second), TaskStatus::Done);
+}
+
+#[tokio::test]
+async fn an_approval_an_older_tervin_queued_is_not_merged_until_it_is_given_again() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.sql("UPDATE merge_queue SET base = NULL");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("older Tervin"),
+        "{}",
+        ended.said
+    );
+    assert!(!f.source().contains("SEVEN"));
+    assert_eq!(f.approve(&second).await, TaskStatus::InReview);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+}
+
 #[tokio::test]
 async fn every_queue_step_is_a_run_with_its_task_and_says_no_rule_gated_it() {
     let Some(f) = Fixture::new() else { return };
@@ -601,6 +667,8 @@ async fn a_merge_git_made_and_the_board_could_not_record_is_recorded_next_and_no
         assert!(refused.message.contains("Press Merge next"), "{refused:?}");
     }
     f.pull_request(&second);
+    // As a row from an older Tervin is: what landed is recorded whatever it was compared with.
+    f.sql("UPDATE merge_queue SET base = NULL");
     let ended = f.next().await;
     assert!(ended.merged, "{}", ended.said);
     assert_eq!(f.subjects(), landed);

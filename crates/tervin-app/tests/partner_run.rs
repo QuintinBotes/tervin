@@ -522,6 +522,12 @@ fn a_finished_implement_run_sets_the_tasks_branch_and_worktree_from_git_and_not_
         .find(|w| w.branch.as_deref() == Some(branch.as_str()))
         .unwrap();
     assert_eq!(task.worktree.as_deref(), Some(on_branch.path.as_str()));
+    // What Approve needs: Review can read the checkout the real wrapper made (#857).
+    let git = git_service::GitService::new();
+    let read = tervin_app::work::change_of(&git, &f.host.board, &f.host.root, &[], &f.task, None);
+    let read = read.unwrap();
+    assert!(read.outside);
+    assert_eq!(read.files[0].path, "source.txt");
     let observed = view.observed.unwrap();
     assert!(
         observed.sentence.contains("1 commit ahead of main"),

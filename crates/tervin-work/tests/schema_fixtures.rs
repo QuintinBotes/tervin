@@ -34,6 +34,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (20, "v20.sqlite3"),
     (21, "v21.sqlite3"),
     (22, "v22.sqlite3"),
+    (23, "v23.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -265,6 +266,11 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
                 has_pull_request.then_some("fixture-head"),
                 "{name}"
             );
+            assert_eq!(
+                verdicts[0].base.as_deref(),
+                (version >= 23).then_some("main"),
+                "{name}"
+            );
         }
         // Step 13 adds `spec_criterion` empty; v13 holds one criterion linked to C1.
         let criteria = store.criteria(&first).unwrap();
@@ -375,6 +381,12 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             } else {
                 vec![]
             },
+            "{name}"
+        );
+        // Step 23 adds what each approval was shown against, which an older file does not say.
+        assert_eq!(
+            queue.first().and_then(|row| row.base.as_deref()),
+            (version >= 23).then_some("fixture-base"),
             "{name}"
         );
         // Step 21 adds the findings table empty; v21 holds one candidate on the first Task.
