@@ -19,9 +19,9 @@
 //! first row's Task's own.
 
 use super::{
-    arena, cleanup_approved, destination, forget_removed_checkout, hold_task, lands_where_shown,
-    live_thread, project_key, session_can_continue, still_shown, task_checkout, task_row,
-    unknot_stands, verdict_host, GateReview, Shown, VerdictHost, VerdictMerge,
+    arena, cleanup_approved, destination, forget_removed_checkout, hold_task, hook_changed,
+    lands_where_shown, live_thread, project_key, session_can_continue, still_shown, task_checkout,
+    task_row, unknot_stands, verdict_host, GateReview, Shown, VerdictHost, VerdictMerge,
 };
 use crate::circuit_breaker::{self, Breaker, Reading};
 use crate::commands::{blocking, CommandError, Result};
@@ -773,8 +773,8 @@ fn recovered(git: &GitService, repo: &Path, row: &QueuedMerge, own: &Placed) -> 
     })
 }
 
-/// Undo [`GitService::squash_branch`] where the branch is still at that commit and holds the same
-/// files. Where a commit hook changed them, that one commit is what stays on the branch.
+/// Undo [`GitService::squash_branch`] where the branch is still at that commit. It holds the same
+/// files, since one whose files a hook changed is refused as it is made.
 fn put_back(git: &GitService, ready: &Ready) {
     let Some(worktree) = &ready.merge.path else {
         return;
@@ -930,8 +930,9 @@ fn approved_at(
         git.move_branch(worktree, head, &row.tip).map_err(stop)?;
         return Ok(Some(row.tip.clone()));
     }
-    // A commit hook changed the files, and that commit is this queue's own.
-    Ok((row.landing.as_deref() == Some(head)).then(|| head.to_string()))
+    // This queue's own commit with other files is one a hook changed under an older Tervin, and
+    // nobody was shown it.
+    Ok(None)
 }
 
 /// Refuse to merge more, or other, than Review showed: `tip` has to leave the target where the
@@ -1083,7 +1084,14 @@ fn prepare(
         true => tip,
         false => {
             let approved = tip;
-            let tip = rebase(git, worktree, &approved, &onto, &target)?;
+            let tip = rebase(
+                git,
+                worktree,
+                &approved,
+                &onto,
+                &target,
+                candidate.is_some(),
+            )?;
             orbit::made_from(worktree, &approved, &tip);
             board
                 .note_merge(step, &tip, &onto, &onto, None)
@@ -1104,9 +1112,9 @@ fn prepare(
             },
         )
         .map_err(|e| {
-            stop(format!(
-                "Its commits could not be made one, and are as they were: {e}"
-            ))
+            stop(hook_changed(&e, candidate.is_some()).unwrap_or_else(|| {
+                format!("Its commits could not be made one, and are as they were: {e}")
+            }))
         })?;
     orbit::made_from(worktree, &tip, &commit);
     let ready = Ready {
@@ -1153,12 +1161,14 @@ fn clean(git: &GitService, worktree: &Path, then: &str) -> Stepped<()> {
 }
 
 /// Replay every commit of `worktree`'s branch up to `tip` on `onto`, and answer with its new tip.
+/// Refused, and put back, where a hook made that hold other files than the replay itself does.
 fn rebase(
     git: &GitService,
     worktree: &Path,
     tip: &str,
     onto: &str,
     target: &str,
+    candidate: bool,
 ) -> Stepped<String> {
     let plan = git.rebase_plan(worktree, onto, None).map_err(stop)?;
     if plan.head_sha != tip {
@@ -1189,8 +1199,9 @@ fn rebase(
             landed: false,
         });
     }
-    git.head_commit(worktree)
-        .ok_or_else(|| "Its branch has no commit after the rebase.".into())
+    let shas: Vec<&str> = picks.iter().map(|step| step.sha.as_str()).collect();
+    git.unhooked_rebase(worktree, &plan.branch, onto, &shas, tip)
+        .map_err(|e| stop(hook_changed(&e, candidate).unwrap_or_else(|| e.to_string())))
 }
 
 /// Move the target to the commit the checks passed on and record the approval, in one board

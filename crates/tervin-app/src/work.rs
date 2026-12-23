@@ -3943,7 +3943,11 @@ pub async fn decide_verdict(
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
-        }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        }).map_err(|e| CommandError::new("verdict_failed", match onto.is_some() && git.head_commit(&root) == onto {
+            // The target is where it was, so there is no commit to look for.
+            true => e.to_string(),
+            false => format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying."),
+        }))?;
         // What landed, or the branch GitHub merged.
         let tip = merged.as_ref().map(|merged| merged.source_tip.clone())
             .or_else(|| git.resolve_commit(&root, expected.branch.as_deref()?).ok());
@@ -4652,9 +4656,38 @@ fn squash_for_verdict(
                 tracing::warn!("Branch {} was left behind: {e}", merged.branch);
             }
         }
+        if let Some(why) = hook_changed(&e, cut.is_some()) {
+            return Err(CommandError::new("verdict_merge", why));
+        }
         return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
     }
     Ok(Some(merged))
+}
+
+/// What a person reads where a hook of the project changed the files of a merge (#825).
+fn hook_changed(e: &git_service::GitError, candidate: bool) -> Option<String> {
+    let git_service::GitError::HookChanged {
+        files,
+        commit,
+        restored,
+    } = e
+    else {
+        return None;
+    };
+    let then = match candidate {
+        // Its checkout is Tervin's, and what is approved is the commit Orbit made.
+        true => {
+            "Send it back with a note that names them, so that Orbit's next candidate holds them."
+        }
+        false => "Run the hook on the Task's branch, commit what it changes, and approve it again.",
+    };
+    let left = match restored {
+        true => "",
+        false => " The files on disk could not be put back, and are as the hook left them.",
+    };
+    Some(format!(
+        "A commit hook changed {files}, which is not what Review showed. Nothing was merged. {then}{left} What the hook wrote is in commit {commit}."
+    ))
 }
 
 /// Refuse a merge into another branch than the one Review named.
