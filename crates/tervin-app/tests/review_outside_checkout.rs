@@ -131,7 +131,10 @@ async fn a_partners_worktree_is_read_and_what_was_read_can_be_approved() {
     f.cut();
     let id = f.task(&f.project, &f.tree, BRANCH);
     let change = f.change(&id).unwrap();
-    assert!(change.outside, "Review writes nothing there");
+    assert!(
+        change.outside,
+        "and the window is told Tervin did not cut it"
+    );
     let paths: Vec<_> = change.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["source"]);
 
@@ -248,6 +251,10 @@ fn a_project_inside_the_repository_is_read_in_its_own_place_in_the_worktree() {
     std::fs::write(f.tree.join("docs/a"), "two\n").unwrap();
     let dir = f.root_of(&f.tree).unwrap();
     assert_eq!(dir, f.tree.join("docs"));
+    // A repository somebody made in that place is not the one git lists.
+    git(&dir, &["init", "-q"]);
+    f.root_of(&f.tree).expect_err("another repository");
+    std::fs::remove_dir_all(dir.join(".git")).unwrap();
     let drawn = review_diff(&f.git, &dir, DiffMode::WorkingTree, None).unwrap();
     let paths: Vec<_> = drawn.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["docs/a"]);

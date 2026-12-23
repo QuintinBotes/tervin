@@ -296,7 +296,7 @@ pub(super) async fn admit(
         }) {
             return Err(CommandError::new(
                 "verdict_checkout",
-                format!("{operation} in this Task's checkout. Finish it under Conflicts first."),
+                format!("{operation} in this Task's checkout. Finish it under Conflicts, or with git in {}, first.", path.as_deref().unwrap_or_default()),
             ));
         }
         let (tip, base) = match (&cut, &path, &task.branch) {
@@ -942,16 +942,18 @@ fn same_base(
     row: &QueuedMerge,
     tip: &str,
     onto: &str,
-) -> Stepped<()> {
+) -> Stepped<String> {
     let Some(shown) = &row.base else {
         return Err("It was approved in an older Tervin, which kept no record of what Review compared its branch with. Read it in Review and approve it again.".into());
     };
-    // A branch that holds the commit an earlier step put it on has only the approved work above it.
-    let put_on = row.onto.as_ref().filter(|at| git.contains(repo, tip, at));
-    let expected = put_on.unwrap_or(shown);
+    // A commit the row does not name yet is one `approved_at` took for what was made on `onto`.
+    let expected = match &row.onto {
+        Some(put_on) if tip != row.tip => put_on,
+        _ => shown,
+    };
     let base = git.merge_base(repo, onto, tip).map_err(stop)?;
     if base == *expected {
-        return Ok(());
+        return Ok(base);
     }
     let short = |commit: &str| commit.chars().take(8).collect::<String>();
     Err(format!(
@@ -971,6 +973,8 @@ struct Approved {
     onto: String,
     /// The commit the approval is of.
     tip: String,
+    /// Where it leaves the target.
+    base: String,
     candidate: Option<String>,
 }
 
@@ -1013,7 +1017,7 @@ fn approved(
     let status = git.status(worktree).map_err(stop)?;
     if let Some(operation) = status.operation_in_progress {
         return Err(format!(
-            "{operation} in its worktree. Finish it under Conflicts, then press Merge next."
+            "{operation} in its worktree. Finish it under Conflicts, or with git in {path}, then press Merge next."
         )
         .into());
     }
@@ -1031,7 +1035,7 @@ fn approved(
                 .into(),
         );
     };
-    same_base(git, repo, row, &tip, &onto)?;
+    let base = same_base(git, repo, row, &tip, &onto)?;
     clean(
         git,
         worktree,
@@ -1043,6 +1047,7 @@ fn approved(
         target,
         onto,
         tip,
+        base,
         candidate: own.candidate.clone(),
     })
 }
@@ -1063,6 +1068,7 @@ fn prepare(
         target,
         onto,
         tip,
+        base,
         candidate,
     } = found;
     let worktree = Path::new(&path);
@@ -1070,14 +1076,18 @@ fn prepare(
         Some(id) => board.spec(id).map_err(stop)?.map(|spec| spec.slug),
         None => None,
     };
-    board.note_merge(step, &tip, &onto, None).map_err(stop)?;
+    board
+        .note_merge(step, &tip, &base, &onto, None)
+        .map_err(stop)?;
     let tip = match git.contains(repo, &tip, &onto) {
         true => tip,
         false => {
             let approved = tip;
             let tip = rebase(git, worktree, &approved, &onto, &target)?;
             orbit::made_from(worktree, &approved, &tip);
-            board.note_merge(step, &tip, &onto, None).map_err(stop)?;
+            board
+                .note_merge(step, &tip, &onto, &onto, None)
+                .map_err(stop)?;
             tip
         }
     };
@@ -1112,7 +1122,13 @@ fn prepare(
         candidate,
         landed: false,
     };
-    if let Err(e) = board.note_merge(step, &ready.tip, &ready.onto, Some(ready.commit())) {
+    if let Err(e) = board.note_merge(
+        step,
+        &ready.tip,
+        &ready.onto,
+        &ready.onto,
+        Some(ready.commit()),
+    ) {
         put_back(git, &ready);
         return Err(stop(e));
     }
@@ -1168,7 +1184,7 @@ fn rebase(
         .map_err(stop)?;
     if let Some(words) = rebased.stopped {
         return Err(Stopped {
-            why: format!("Its rebase onto {target} stopped. Settle it under Conflicts, then press Merge next. Git said:\n{words}"),
+            why: format!("Its rebase onto {target} stopped. Settle it under Conflicts, or with git in {}, then press Merge next. Git said:\n{words}", worktree.display()),
             settling: Some((onto.to_string(), picks.len())),
             landed: false,
         });

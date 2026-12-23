@@ -758,8 +758,8 @@ pub struct QueuedMerge {
     pub target: String,
     /// The commit approved, or that commit as a step last rebased it.
     pub tip: String,
-    /// The merge base Review showed the approved commit against. `None` is an approval from a build
-    /// that did not keep it.
+    /// Where `tip` leaves the target: the merge base Review showed, or the commit a step has since
+    /// put the branch on. `None` is an approval from a build that did not keep it.
     pub base: Option<String>,
     /// The target's commit the branch was put on, or was being put on when it stopped.
     pub onto: Option<String>,

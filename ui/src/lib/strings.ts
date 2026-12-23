@@ -1902,7 +1902,7 @@ export const STRINGS = {
   "review.cannot.untracked":
     "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
   "review.cannot.outside":
-    "Tervin did not make this copy of the repo, so it reads it and changes nothing in it. Stage or discard with git in a shell.",
+    "Tervin did not make this copy of the repo, so it does not stage or discard anything in it. Use git in a shell.",
   "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
   "review.cannot.unmerged": "This file has a merge conflict. Settle it under Conflicts, above.",
   "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",

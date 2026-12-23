@@ -14,8 +14,8 @@ Additive, no backfill. NULL means "a build before 23 wrote this, and nobody can 
 `admit` stores `Shown::Checkout.base`, or the base of Orbit's cut. `approved`, which runs before a step writes anything for
 the row, compares it with `merge_base(target now, the approved commit)` and stops the row if they differ.
 
-Once a step has rebased the branch, or a person has settled its conflict, the approved commits sit on `onto` and the base
-is `onto`. That needs no second column: the branch holds `onto` exactly when a step put it there.
+`base` always goes with `tip`: a step that rebases the branch writes both. Where the branch holds a commit the row does not
+name yet (a conflict a person settled, a squash a hook changed), that commit was made on `onto`, so the base is `onto`.
 
 A target that only moved forward has the same merge base, so the ordinary queue is unchanged. One that took some of the
 branch's own commits has another, and is refused too although less would land: the person was shown something else.
@@ -67,6 +67,9 @@ Real repositories, real SQLite. Each refusal was run once with its fix taken out
 | the same comparison before a Task finishes by itself | `an_approve_does_not_stand_for_...` |
 | the Task's record, its branch, or git's listing, each alone | `a_worktree_no_task_of_this_project_...` in `review_outside_checkout.rs` |
 | git's word that it is still a checkout of the repository | `another_repository_or_a_link_...` |
+| git's word that the project's place in it is the same repository (review, 3) | `a_project_inside_the_repository_...` |
+| `base` kept with `tip`, back to the first form of this change (review, 1) | `a_rebase_given_up_does_not_lose_...` |
+| the branch read after `gh` merged (review, 2) | `a_pull_request_merged_into_a_branch_nobody_approved_...` in `pr_loop.rs` |
 | `outside` in the window | `a_checkout_tervin_did_not_cut_...` in `review.verdict.dom.test.tsx` |
 
 An Orbit candidate whose target moved back is stopped by an older refusal, "not where its candidate meets the current
@@ -74,3 +77,29 @@ branch", before this one is reached.
 
 ## Review
 
+One read-only design and correctness review by Codex (`gpt-6.3-astra`, high) of `72dd749d..65b5015b`. It ran no tests.
+
+1. **High: a rebase given up loses where an earlier one had put the branch.** Real. `base` is now written with `tip`.
+2. **High: a pull request pointed elsewhere while Merge runs finishes its Task.** Real, in the seconds between the last read
+   and `gh`. The read after the merge now compares the branch: the Task stays in Review and Merge says where it went. The
+   merge itself cannot be prevented, because `gh pr merge` can be held to a commit and not to a branch.
+3. **High: another repository made in the project's place inside a listed checkout is read.** Real. The place read must have
+   the listed checkout as its top.
+4. **High: a commit hook can change what the squash holds.** Older than this change and not touched: `approved_at` accepts
+   such a commit on purpose, and the checks run on it. For the owner.
+5. **Medium: a row with no base has its branch put back before it is refused.** Kept. What is put back is the approved
+   commits an unfinished step had moved it off, which is what Review then has to show.
+6. **Medium: a branch the target holds whole cannot be finished by approving again.** True, and so before this change: the
+   rebase refused it as having no commit. For the owner.
+7. **Medium: Conflicts does not list a partner's checkout.** Real, and reachable only since this change. The three sentences
+   now name the directory to settle it in with git.
+8. **Medium: Accept and Reject are offered while the Task's change could not be read.** True and left: the host refuses
+   them, so nothing is written, and the window cannot say "Tervin did not make this copy" of one it failed to ask about.
+9. **Medium: the worktree listing counts uncommitted files in any `tervin/` worktree git lists.** Older than this change and
+   not Review's reading of a change. For the owner.
+10. **Low: two sentences said too much.** Real. The window speaks only of staging and discarding, and a directory that was
+    put where the worktree was has a sentence of its own.
+11. **Low: three tests claimed more than they checked.** Real. The window's test reads every Accept and Reject, the
+    pull request's merged elsewhere has its own test, and the Rust message says what is asserted. That the host refuses a
+    write there is `review_root`'s, which `outside` is read from; `git_apply_hunks` itself was not driven.
+12. **Schema**: no finding.

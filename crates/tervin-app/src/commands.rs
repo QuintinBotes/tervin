@@ -2548,13 +2548,26 @@ pub fn review_read_root(
     else {
         return Err(refused);
     };
+    // A repository made in the project's place in it is another one, as one beside it is.
+    let its_own = |dir: &Path| {
+        let top = git.repo_root(dir).and_then(|top| top.canonicalize().ok());
+        top.is_some() && top == Path::new(&path).canonicalize().ok()
+    };
     let listed = git
         .worktrees(&repo)
         .map_err(CommandError::from)?
         .into_iter()
         .any(|w| w.path == path && w.branch.as_deref() == Some(&*branch) && !w.is_current);
     // The list says where a worktree was put; this, that it is still the one there.
-    if !listed || !git.is_checkout_of(Path::new(&path), &repo) {
+    if listed && !git.is_checkout_of(Path::new(&path), &repo) {
+        return Err(CommandError::new(
+            "outside_project",
+            format!(
+                "{path} is outside the open project, and what is there now is not the worktree git made there, so Review does not read it. Put that worktree back, then refresh Review."
+            ),
+        ));
+    }
+    if !listed {
         use block_engine::sidecar_file::quote;
         return Err(CommandError::new(
             "outside_project",
@@ -2569,10 +2582,14 @@ pub fn review_read_root(
     let cut = ThreadWorktree {
         cwd: path.clone().into(),
         path: path.clone().into(),
-        repo,
+        repo: repo.clone(),
         branch,
     };
-    review_root(Some(path), project, &[cut])
+    let dir = review_root(Some(path.clone()), project, &[cut])?;
+    if !its_own(&dir) {
+        return Err(refused);
+    }
+    Ok(dir)
 }
 
 /// Review names files from the repository top even when the project starts below it.

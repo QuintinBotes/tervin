@@ -597,6 +597,41 @@ async fn a_target_moved_back_below_where_an_earlier_step_put_the_branch_stops_it
     assert_eq!(f.status(&second), TaskStatus::Done);
 }
 
+/// The row then names a commit the branch was never put on, and what the branch holds is what an
+/// earlier step put it on.
+#[tokio::test]
+async fn a_rebase_given_up_does_not_lose_where_the_branch_was_put_before_it() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    f.check_with("sh -c 'exit 1'");
+    assert!(!f.next().await.merged);
+    let root = f.root();
+    let landed = git(&root, &["rev-parse", "HEAD"]);
+    commit(
+        &root,
+        "source",
+        &f.source().replace("seven", "siete"),
+        "siete",
+    );
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(ended.said.contains("CONFLICT"), "{}", ended.said);
+    git(&f.worktree(&second), &["rebase", "--abort"]);
+
+    git(&root, &["reset", "--hard", &format!("{landed}^")]);
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("main has moved since it was approved"),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.source(), BASE, "the first Task's work did not come back");
+
+    git(&root, &["reset", "--hard", &landed]);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+}
+
 #[tokio::test]
 async fn an_approval_an_older_tervin_queued_is_not_merged_until_it_is_given_again() {
     let Some(f) = Fixture::new() else { return };
@@ -697,7 +732,7 @@ async fn a_step_whose_process_ended_during_its_checks_is_taken_up_from_the_appro
     git(&worktree, &["commit", "-m", "Second"]);
     let landing = git(&worktree, &["rev-parse", "HEAD"]);
     f.board
-        .note_merge("merge-gone", &tip, &onto, Some(&landing))
+        .note_merge("merge-gone", &tip, &onto, &onto, Some(&landing))
         .unwrap();
     let row = &f.queue().rows[0];
     assert_eq!(row.state, MergeState::Stopped);

@@ -1249,6 +1249,12 @@ impl PullRequests {
         let (_, unrecorded) = self.write(&command, b"", intent, &branch, gate).await?;
         // A success can mean "queued" where the branch has a merge queue, so it is asked again.
         match self.listed(&repo, &branch).await.and_then(|pr| match pr {
+            // `gh` can be held to a commit and not to a branch, so one pointed elsewhere as it
+            // merged is seen here, and is not what was approved.
+            Some(pr) if pr.number == number && pr.base_ref_name != shown.base => Err(format!(
+                "It is into {} now, and was approved into {}. Refresh Review to see where it is.",
+                pr.base_ref_name, shown.base
+            )),
             Some(pr) if pr.number == number => pr.noted(),
             _ => Err("GitHub no longer lists it.".into()),
         }) {
@@ -1267,7 +1273,7 @@ impl PullRequests {
             Err(why) => Ok(Merged {
                 merged: false,
                 problem: Some(format!(
-                    "gh reported success, and the pull request could not be read again: {why}"
+                    "gh reported success, and the Task was not finished: {why}"
                 )),
             }),
         }

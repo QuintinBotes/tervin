@@ -245,20 +245,22 @@ impl Store {
     }
 
     /// Record where `step` put the branch, and the one commit it made of it once it has, so a step
-    /// that ends with its process can be told from one whose commit landed.
+    /// that ends with its process can be told from one whose commit landed. `base` is where `tip`
+    /// leaves the target; `onto` can be a commit the branch is only about to be put on.
     pub fn note_merge(
         &self,
         step: &str,
         tip: &str,
+        base: &str,
         onto: &str,
         landing: Option<&str>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let changed = tx.execute(
-            "UPDATE merge_queue SET tip = ?2, onto = ?3, landing = ?4, settling = NULL
+            "UPDATE merge_queue SET tip = ?2, onto = ?3, landing = ?4, base = ?5, settling = NULL
               WHERE step = ?1",
-            params![step, tip, onto, landing],
+            params![step, tip, onto, landing, base],
         )?;
         if changed != 1 {
             return Err(gone());
@@ -456,7 +458,7 @@ mod tests {
                 .unwrap();
         }
         store.begin_merge("/p", "one", now).unwrap().unwrap();
-        store.note_merge("one", "1b", "0", Some("1c")).unwrap();
+        store.note_merge("one", "1b", "0", "0", Some("1c")).unwrap();
         store.stop_merge("one", "why", None, now).unwrap();
         store
             .queue_merge(&a, &at(Some("read"), UNKNOWN_RUNTIME, "2"), false, now)
@@ -487,7 +489,7 @@ mod tests {
             .queue_merge(&a, &at(None, "x", "2"), true, now)
             .unwrap();
         // The step that was given the row before no longer holds it.
-        assert!(store.note_merge("one", "3", "0", None).is_err());
+        assert!(store.note_merge("one", "3", "0", "0", None).is_err());
     }
 
     #[test]
@@ -556,7 +558,7 @@ mod tests {
         assert_eq!(row.stopped_at, Some(now));
         store.begin_merge("/p", "three", now).unwrap().unwrap();
         assert_eq!(head(&store).stopped_at, None);
-        store.note_merge("three", "2", "0", None).unwrap();
+        store.note_merge("three", "2", "0", "0", None).unwrap();
         assert_eq!(head(&store).settling, None);
     }
 

@@ -187,8 +187,8 @@ it("a_checkout_tervin_did_not_cut_can_be_approved_and_offers_no_accept_or_reject
     await choose(view);
     await approvable(view);
     await waitFor(() => expect(view.getByTestId("review-file").textContent).toContain("src/left.rs"));
-    expect(view.queryByRole("button", { name: "Accept file" }) === null).toBe(outside);
-    expect(view.queryByRole("button", { name: "Reject file" }) === null).toBe(outside);
+    const acts = view.queryAllByRole("button", { name: /^(Accept|Reject)\b/ }).filter((b) => !(b as HTMLButtonElement).disabled);
+    expect(acts.length === 0).toBe(outside);
     expect(view.container.textContent!.includes("Tervin did not make this copy of the repo")).toBe(outside);
     cleanup();
   }

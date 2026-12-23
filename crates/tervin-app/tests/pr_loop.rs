@@ -906,12 +906,26 @@ async fn an_approve_does_not_stand_for_a_pull_request_pointed_at_another_branch(
     assert_eq!(refused.code, "merge_refused");
     assert!(f.ran(["pr", "merge"]).is_empty());
 
-    f.answer("pr-list", &into_release("MERGED"));
-    assert!(!f.status().await.finished, "merged where nobody approved");
-    assert_eq!(f.task_now().status, TaskStatus::InReview);
-
+    // Back on the branch it was approved into, the Approve stands again.
     f.open();
     assert!(f.merge().await.unwrap().merged);
+}
+
+/// `gh pr merge` names a commit and no branch, so the branch can change under it.
+#[tokio::test]
+async fn a_pull_request_merged_into_a_branch_nobody_approved_does_not_finish_its_task() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    let elsewhere = f.listed("MERGED", &f.head).replace("main", "release");
+    std::fs::write(f.dir.path().join("after-merge"), elsewhere).unwrap();
+    let merged = f.merge().await.unwrap();
+    let why = merged.problem.unwrap();
+    assert!(!merged.merged && why.contains("into release now"), "{why}");
+    // Nor does the read that follows.
+    assert!(!f.status().await.finished);
+    assert_eq!(f.task_now().status, TaskStatus::InReview);
 }
 
 #[tokio::test]
