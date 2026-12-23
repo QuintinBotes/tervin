@@ -2062,22 +2062,7 @@ impl Store {
     /// The Task each of a Spec's unanswered Grill questions was raised on, one entry a question.
     /// Read from the board alone, so a Spec file that cannot be read hides none.
     pub fn open_grill_questions(&self, spec: &SpecId) -> Result<Vec<Option<TaskId>>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare(
-            "SELECT q.task_id FROM spec_questions q JOIN specs s ON s.id = q.spec_id
-              WHERE q.spec_id = ?1 AND q.source = ?2 AND NOT EXISTS (
-                SELECT 1 FROM decisions d WHERE d.project_root = s.project_root
-                   AND d.source = q.source AND d.question_ref = q.id)",
-        )?;
-        let rows = stmt.query_map(
-            params![spec.as_str(), DecisionSource::Orbit.as_str()],
-            |row| row.get::<_, Option<String>>(0),
-        )?;
-        Ok(rows
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(|id| id.map(TaskId::from_external))
-            .collect())
+        open_grill_questions(&self.conn.lock(), spec)
     }
 
     /// A Spec's questions in the order they were written.
@@ -5683,6 +5668,24 @@ fn put_checkout(tx: &Connection, id: &TaskId, held: &Holder) -> Result<()> {
     Ok(())
 }
 
+fn open_grill_questions(conn: &Connection, spec: &SpecId) -> Result<Vec<Option<TaskId>>> {
+    let mut stmt = conn.prepare(
+        "SELECT q.task_id FROM spec_questions q JOIN specs s ON s.id = q.spec_id
+          WHERE q.spec_id = ?1 AND q.source = ?2 AND NOT EXISTS (
+            SELECT 1 FROM decisions d WHERE d.project_root = s.project_root
+               AND d.source = q.source AND d.question_ref = q.id)",
+    )?;
+    let rows = stmt.query_map(
+        params![spec.as_str(), DecisionSource::Orbit.as_str()],
+        |row| row.get::<_, Option<String>>(0),
+    )?;
+    Ok(rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(|id| id.map(TaskId::from_external))
+        .collect())
+}
+
 /// Whether the Task, its criteria, its Role and its Spec's approval are still what a preview
 /// showed, and may be launched. Read inside the transaction that claims the launch, for one
 /// agent and for an arena alike. `from` is the one Thread a handoff may take the Task from.
@@ -5801,9 +5804,17 @@ fn check_launch(
         {
             return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
         }
+        // Filed by a Grill of another Task while this launch made its checkout.
+        if !open_grill_questions(tx, id)?.is_empty() {
+            return Err(WorkError::Invalid(QUESTIONS_OPEN.into()));
+        }
     }
     Ok(())
 }
+
+/// Why nothing starts under a Spec a Grill has asked about. The card's menu says it too, in
+/// `useBoard.ts`.
+pub const QUESTIONS_OPEN: &str = "Resolve open questions in this spec first.";
 
 /// The lowest number in `range` no Task and no arena lane holds, read inside the transaction
 /// that records it.
@@ -13417,6 +13428,14 @@ mod tests {
             store.open_grill_questions(&spec).unwrap(),
             [Some(task.id.clone())]
         );
+        // Asked again where the claim is made: filing takes no approval off to refuse it by.
+        let hash = store.spec(&spec).unwrap().unwrap().spec_hash;
+        let claim = || {
+            let thread = ThreadId::from_external("thr_late");
+            let criteria = store.criteria(&task.id).unwrap();
+            store.claim_task_launch(&task, &criteria, hash.as_deref(), &thread, None)
+        };
+        assert!(claim().unwrap_err().to_string().contains(QUESTIONS_OPEN));
 
         let mut answer = a_decision("grill:one", Some(&spec));
         answer.source = DecisionSource::Orbit;

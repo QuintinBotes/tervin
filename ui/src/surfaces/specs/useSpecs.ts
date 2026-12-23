@@ -640,6 +640,24 @@ export function useSpecs(): SpecsView {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newlyAsked, grills.value]);
 
+  // A Grill's turn ended, among the rest: what it asked is on this Spec or on another.
+  useEffect(() => {
+    if (!detail || !readGrills) return;
+    const stop = api.on("board://handoff", () => {
+      const mine = reading.current;
+      const before = landed.current;
+      // Not `revalidate`: nobody pressed anything, so no control waits and no refusal is cleared.
+      void api.specRead(detail.summary.id).then(
+        (next) => {
+          if (currentProject() && landed.current === before) adopt(next, null, mine);
+        },
+        // What is drawn is still what was last read, and the next press says what is wrong.
+        () => undefined,
+      );
+    });
+    return () => void stop.then((done) => done());
+  }, [adopt, currentProject, detail, readGrills]);
+
   const overturn = useCallback(
     (taskId: string, questionId: string) => {
       if (!currentProject() || !detail) return;

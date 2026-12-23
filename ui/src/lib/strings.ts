@@ -220,7 +220,7 @@ export const STRINGS = {
   "grill.assumed": "assumed",
   "grill.assumed.line": "The Grill of {task} answered this itself: {option}. {reason}",
   "grill.overturn": "Overturn",
-  "grill.overturn.why": "Files it as an open question. No agent starts under this Spec until it is answered.",
+  "grill.overturn.why": "Files it as an open question. No launch or implement run starts under this Spec until it is answered.",
   "grill.overturned": "Filed as an open question.",
   "grill.busy": "Something else on this Spec is still running.",
   "grill.raw": "the rest of the Grill's answer, as written",

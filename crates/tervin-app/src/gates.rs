@@ -221,8 +221,14 @@ pub fn thread_finished(state: &Arc<AppState>, app: &tauri::AppHandle, thread: &T
         let due = state.work.task_on_thread(&thread).and_then(|task| {
             let Some(task) = task else { return Ok(None) };
             // A Grill changed nothing, and a check may write in its checkout (018 T008).
-            if crate::grill::is_grill(&state.store, &task.id, &thread).unwrap_or(false) {
-                return Ok(None);
+            // One that cannot be told is not checked either.
+            match crate::grill::is_grill(&state.store, &task.id, &thread) {
+                Ok(false) => {}
+                Ok(true) => return Ok(None),
+                Err(e) => {
+                    tracing::warn!("no check was run for a Thread: {}", e.message);
+                    return Ok(None);
+                }
             }
             let gates = state.work.project_gates(&task.project_root)?;
             Ok((!gates.is_empty()).then_some(task.id))

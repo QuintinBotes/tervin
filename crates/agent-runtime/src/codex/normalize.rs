@@ -45,6 +45,10 @@ use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 /// Longest text kept on a single event.
 const MAX_TEXT: usize = 16 * 1024;
 
+/// Longest agent message kept. A Grill's answer is one message and is read whole or not at all
+/// (`grill::MAX_MESSAGE`, the same number); one cut here is past that bound with its mark.
+const MAX_MESSAGE: usize = 64 * 1024;
+
 /// The summary of the `thread.completed` a turn a person interrupted ends with, which is all that
 /// tells it from a turn that finished.
 pub const INTERRUPTED: &str = "Turn interrupted";
@@ -771,7 +775,7 @@ impl CodexNormalizer {
                 vec![self.event(
                     first_line(&text, 120),
                     EventPayload::AgentMessage {
-                        text: clamp(&text),
+                        text: clamp_to(&text, MAX_MESSAGE),
                         is_reasoning: false,
                         parent_tool_use_id: None,
                     },
@@ -1293,11 +1297,15 @@ fn first_line(text: &str, max: usize) -> String {
 }
 
 fn clamp(text: &str) -> String {
+    clamp_to(text, MAX_TEXT)
+}
+
+fn clamp_to(text: &str, max: usize) -> String {
     let trimmed = text.trim();
-    if trimmed.len() <= MAX_TEXT {
+    if trimmed.len() <= max {
         return trimmed.to_string();
     }
-    let mut end = MAX_TEXT;
+    let mut end = max;
     while end > 0 && !trimmed.is_char_boundary(end) {
         end -= 1;
     }
@@ -2034,7 +2042,18 @@ mod tests {
     #[test]
     fn over_long_text_is_truncated_visibly_at_a_character_boundary() {
         let mut n = normalizer();
-        let huge = "é".repeat(MAX_TEXT);
+        // A message past the bound of every other text is whole: a Grill's answer is one.
+        let long = "x".repeat(MAX_TEXT + 1);
+        let line = serde_json::json!({
+            "type": "item.completed",
+            "item": { "id": "i0", "type": "agentMessage", "text": long }
+        });
+        assert!(matches!(
+            &n.line(&line.to_string())[0].payload,
+            EventPayload::AgentMessage { text, .. } if *text == long
+        ));
+
+        let huge = "é".repeat(MAX_MESSAGE);
         let line = serde_json::json!({
             "type": "item.completed",
             "item": { "id": "i1", "type": "agentMessage", "text": huge }

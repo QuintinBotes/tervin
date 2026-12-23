@@ -33,6 +33,9 @@ const MAX_MESSAGE: usize = 64 * 1024;
 /// `questions.maxItems` of the vendored schema. The rest are drawn raw, never dropped unsaid.
 const MAX_QUESTIONS: usize = 10;
 
+/// The most keys drawn as rows of their own; the schema has ten or so. The rest share one row.
+const MAX_RAW: usize = 20;
+
 /// A part of the message that is not a question Tervin can file, as the agent wrote it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RawRow {
@@ -83,13 +86,19 @@ fn unfenced(text: &str) -> &str {
 }
 
 /// The safe default of a question the Grill may answer for itself: not material, with an option
-/// and a reason both written. A question short of any of these is a person's.
+/// and a reason both written, and the option one it offers, so that what it stands for can be
+/// drawn. A question short of any of these is a person's.
 fn assumed(question: &InquisitorQuestion) -> Option<(String, String)> {
     let default = &question.safe_default;
     let option = default.option.as_deref().unwrap_or_default().trim();
     let reason = default.reason.trim();
+    let offered = question.options.iter().find(|o| o.label.trim() == option)?;
+    let meant = match offered.description.trim() {
+        "" => option.to_string(),
+        words => format!("{option} ({words})"),
+    };
     (!question.material && default.exists && !option.is_empty() && !reason.is_empty())
-        .then(|| (option.to_string(), reason.to_string()))
+        .then(|| (meant, reason.to_string()))
 }
 
 fn sorted(task: &TaskId, text: &str) -> Reply {
@@ -146,7 +155,12 @@ fn sorted(task: &TaskId, text: &str) -> Reply {
             )),
         });
     }
-    for (key, value) in reply.raw {
+    let mut raw: Vec<_> = reply.raw.into_iter().collect();
+    if raw.len() > MAX_RAW {
+        let rest: serde_json::Map<_, _> = raw.split_off(MAX_RAW).into_iter().collect();
+        raw.push(("the rest".to_string(), rest.into()));
+    }
+    for (key, value) in raw {
         let text = match value {
             // Prose is drawn as it was written, fence included.
             serde_json::Value::String(_) if key.is_empty() => text.to_string(),
@@ -181,19 +195,25 @@ fn row(task: &Task, spec: &SpecId, id: String, question: &InquisitorQuestion) ->
     }
 }
 
-/// File what one Grill Thread asked and answered for, and say what it left. `None` while its agent
-/// has finished no answer: a stopped or failed turn is none.
+/// What one Grill Thread asked, assumed and left. `None` while its agent has finished no answer: a
+/// stopped or failed turn is none.
+fn read(store: &block_engine::Store, task: &TaskId, thread: &ThreadId) -> Result<Option<Reply>> {
+    let stopped = agent_runtime::codex::normalize::INTERRUPTED;
+    // One more than is read, so that a longer one is told from one that just fits.
+    let text = store.finished_reply(thread, stopped, MAX_MESSAGE + 1)?;
+    Ok(text.map(|text| sorted(task, &text)))
+}
+
+/// [`read`], with what is a person's to answer filed, and how many of those are new.
 fn read_thread(
     board: &Board,
     store: &block_engine::Store,
     task: &Task,
     thread: &ThreadId,
 ) -> Result<Option<(Reply, usize)>> {
-    let stopped = agent_runtime::codex::normalize::INTERRUPTED;
-    let Some(text) = store.finished_reply(thread, stopped)? else {
+    let Some(reply) = read(store, &task.id, thread)? else {
         return Ok(None);
     };
-    let reply = sorted(&task.id, &text);
     let filed = match &task.spec_id {
         Some(spec) if !reply.open.is_empty() => {
             let rows: Vec<_> = reply
@@ -268,6 +288,24 @@ fn view(board: &Board, store: &block_engine::Store, task: &Task) -> Result<Optio
     }))
 }
 
+/// File what the newest Grill of each Task asked, where Tervin quit between its last word and the
+/// row. A failure is logged and stops no start: opening the Spec reads it again.
+pub fn recover(board: &Board, store: &block_engine::Store) {
+    let one = |task: &TaskId| match store.grills_of(task)?.pop() {
+        Some(thread) => finished(board, store, task, &thread),
+        None => Ok(0),
+    };
+    let grilled = store.grilled_tasks().unwrap_or_else(|e| {
+        tracing::warn!("could not look for Grills to read: {e}");
+        Vec::new()
+    });
+    for task in grilled {
+        if let Err(e) = one(&task) {
+            tracing::warn!("could not read a Grill's questions: {}", e.message);
+        }
+    }
+}
+
 /// Every Grill of a Spec's Tasks, the newest one of each Task.
 pub fn of_spec(
     board: &Board,
@@ -307,15 +345,21 @@ pub fn overturn(
     };
     let thread = store.grills_of(&task.id)?.pop().ok_or_else(gone)?;
     let spec = task.spec_id.clone().ok_or_else(gone)?;
-    let (reply, _) = read_thread(board, store, &task, &thread)?.ok_or_else(gone)?;
+    let reply = read(store, &task.id, &thread)?.ok_or_else(gone)?;
     let (item, question) = reply
         .assumed
         .into_iter()
         .find(|(item, _)| item.id == id)
         .ok_or_else(gone)?;
-    board
+    let filed = board
         .ask_questions(&[row(&task, &spec, item.id, &question)])
         .map_err(|e| CommandError::new("board_unwritable", e))?;
+    if filed == 0 {
+        return Err(CommandError::new(
+            "already_a_question",
+            "That is a question already, open or answered. Read the Spec again.",
+        ));
+    }
     Ok(())
 }
 

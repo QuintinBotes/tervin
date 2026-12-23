@@ -24,12 +24,13 @@ answers, or be drawn.
   one is told apart by its summary.
 - **Bounds.** 64 KiB a message and 10 questions, the vendored schema's own most. A longer message is one raw row, cut, that
   says so. Questions past the tenth, blank ones and repeats are one raw row, never dropped without a word.
-- **Sorting.** Assumed only when `material` is false and the safe default exists with its option and its reason. Every
+- **Sorting.** Assumed only when `material` is false and the safe default exists with its reason and an option it offers. Every
   other question is open, the stricter reading of a non-material question without a default.
 - **Twice.** A row's id is `grill:<task>:<sha-256 of the question's text>`, inserted with `ON CONFLICT DO NOTHING`. A
   second read, a second turn or a second Grill that asks the same words adds nothing and reopens nothing (032 decision 4).
 
-The host reads it when the turn's end has been stored. `spec_grills` reads again, for the Assumed and raw rows, and files
+The host reads it when the turn's end has been stored, and at the next start where Tervin quit before that
+(`recover`, the newest Grill of each Task, before the window opens). `spec_grills` reads again, for the Assumed and raw rows, and files
 what a Tervin that quit in between did not. Assumed and raw rows are not stored (T036).
 
 ## What an open one stops
@@ -37,7 +38,8 @@ what a Tervin that quit in between did not. Assumed and raw rows are not stored 
 `questions_of` appends the Grill's rows to the file's, so the Specs row, the card and the approval's finding count by the
 one `is_open` (032 FR-004). One count a Spec: a question from one Task's Grill holds every Task under that Spec, the
 stricter reading. `preview_launch` refuses every purpose with "Resolve open questions in this spec first.", and
-`answers_still_shown` asks again at the launch. The board alone answers it, so a Spec file that cannot be read hides none.
+`answers_still_shown` asks again at the launch, and `check_launch` in the claim's transaction. Resuming a Thread, a
+remote agent or an Orbit run, and a partner's review, are not asked, as 032's own check does not ask them. The board alone answers it, so a Spec file that cannot be read hides none.
 The grilled card is In progress (the Grill claimed it, unchanged), so it says Clarifying there too, for its own Grill's
 questions only.
 
@@ -74,4 +76,35 @@ A Grill claims its Task and moves it to In progress until Send back. A Grill sti
 
 ## Review
 
-Pending.
+One read-only Codex review of the built diff (gpt-6.3-astra, 2026-12-23, `833f9ca4`): request changes. It found the
+schema step, the one-transaction answer, the ids and the agent's lack of authority sound. Each finding, by its number:
+
+1. P1, fixed. The same words from two Tasks' Grills drew neither answer box.
+   `two_tasks_grills_that_ask_the_same_words_are_each_answered_here`.
+2. P1, fixed. With its Spec file gone, an open question refused launches and was listed nowhere.
+   `a_question_whose_spec_file_is_gone_is_still_listed_and_answered`.
+3. P1, sentence fixed, paths left. A partner's review and a resumed Thread, remote agent or Orbit run are not refused. The
+   issue asks for Start agent run, and 032's check covers no more. The Overturn line said "no agent starts"; it now says
+   which do not. For the owner, if resuming should wait too.
+4. P1, fixed. A Grill that ended as Tervin quit held nothing until its Spec was opened.
+   `a_finished_grill_tervin_never_read_is_read_at_the_next_start`.
+5. P1, fixed. Muse streams one message as many, and only the last was read.
+   `an_answer_muse_streams_in_parts_is_read_whole`. Words Muse says just before its JSON, with no tool or thinking
+   between, make it one raw row.
+6. P2, fixed. A question filed while a sibling's launch made its checkout did not stop it. Asked in the claim, before the
+   agent starts. `a_grills_question_is_filed_once_and_its_proof_is_written_with_the_answer_or_not_at_all`.
+7. P2, fixed. Codex cut a message at 16 KiB; an agent message is now kept to 64 KiB, the bound a Grill is read to.
+   `over_long_text_is_truncated_visibly_at_a_character_boundary`.
+8. P2, fixed. A bare ending after a stopped turn read that turn's words, and an ending that was not stored had the one
+   before it read. `a_bare_ending_after_a_stopped_turn_does_not_make_its_words_an_answer`; the second half has no test.
+9. P2, fixed. The bound is in the query, and keys past twenty share one row.
+   `a_message_past_its_bound_files_nothing_and_questions_past_theirs_are_kept_raw`.
+10. P2, fixed. A second Overturn is told it is a question already, and Overturn files nothing else. A newer Grill with the
+    same words and another default is not told apart: the same question is opened either way.
+11. P2, fixed. `a_grill_that_ends_while_its_spec_is_open_is_drawn_without_a_press`.
+12. P2, fixed. The Codex line and note say what runs without asking, and that its subagents are not held. No test.
+13. P2, half fixed. A Thread that cannot be told from a Grill is not checked. A launch whose ledger row failed to write is
+    still not known as a Grill, so its checks run, and its questions are not read; the launch says that row failed.
+14. P3, fixed. A default is Assumed only where it is an option offered, drawn with what that option means.
+15. P3, left. An unknown Spec id answers no Grills; the window only sends ids it was given.
+16. P3, for the coordinator: CLAUDE.md's schema number.

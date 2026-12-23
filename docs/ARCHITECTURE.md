@@ -479,7 +479,9 @@ agent's, so all they can do is add a question a person answers or be drawn: a qu
 is not material and carries a safe default with its reason, which is Assumed. A row's id is made of the
 Task and the question's words, so a message read twice, or asked again, files nothing and reopens nothing.
 Which Threads were Grills is read from the sealed launch Runs, and a turn that failed or was stopped is
-never read. An open one refuses every launch, partner run and Orbit run on a Task under its Spec. What was
+never read. An open one refuses each launch, each partner run that implements and each new Orbit run on a Task
+under its Spec, and the claim asks again in its own transaction; what resumes work already started is not
+asked. A Grill that ended while Tervin was quitting is read at the next start (`grill::recover`). What was
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 

@@ -538,7 +538,8 @@ function SpecDetailPanel({
               question={question}
               // Two bullets of one file. A Grill's row has an id of its own whatever the file says.
               doubled={detail.questions.some(
-                (q) => q !== question && q.source === question.source && q.text === question.text,
+                (q) =>
+                  question.source !== "orbit" && q !== question && q.source === question.source && q.text === question.text,
               )}
               busy={specs.busy}
               onResolve={(resolution, option) => specs.resolve(question, resolution, option)}

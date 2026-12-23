@@ -5112,12 +5112,50 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
 /// returned, because the file is the Spec and the row is the review state for one. The
 /// row is not deleted either, for the same reason a Thread's worktree outlives its
 /// Thread: a branch somebody has not checked out yet is not a Spec that never was.
+///
+/// One exception: a Spec a Grill's question is open on is listed whatever its file does. The
+/// question stops every launch under it, so it is always somewhere a person can answer it.
 pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     let _operation = spec_operation(board)?;
     let project = project_key(root);
-    let Some(dir) = held_specs(&project)? else {
-        return Ok(Vec::new());
-    };
+    let now = tervin_core::now();
+    let mut out = Vec::new();
+    let dir = held_specs(&project)?;
+    if let Some(dir) = &dir {
+        list_spec_files(board, root, &project, dir, now, &mut out)?;
+    }
+    for spec in board
+        .specs(&project)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+    {
+        if out.iter().any(|listed| listed.id == spec.id)
+            || board
+                .open_grill_questions(&spec.id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?
+                .is_empty()
+        {
+            continue;
+        }
+        let path = specs_path(root).join(format!("{}.{SPEC_EXTENSION}", spec.slug));
+        let snapshot = read_snapshot(dir.as_ref(), &path);
+        let parsed = snapshot.parsed();
+        let questions = questions_of(board, &spec, &parsed, now, false)?;
+        out.push(summarise(
+            &spec, &parsed, &snapshot, &path, &questions, false,
+        ));
+    }
+    Ok(out)
+}
+
+/// The Specs that are files under `dir`, adopted where the board has not seen them.
+fn list_spec_files(
+    board: &Board,
+    root: &Path,
+    project: &str,
+    dir: &tervin_core::paths::CheckedDir,
+    now: Timestamp,
+    out: &mut Vec<SpecSummary>,
+) -> Result<()> {
     // Named from the held directory, so a `.tervin/specs` swapped after it was opened
     // cannot put another directory's names in the listing.
     let names = dir.names().map_err(|e| {
@@ -5154,10 +5192,8 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let now = tervin_core::now();
-    let mut out = Vec::with_capacity(found.len());
     for (slug, path) in found {
-        let snapshot = read_snapshot(Some(&dir), &path);
+        let snapshot = read_snapshot(Some(dir), &path);
         // A link is not listed at all, which is the one place the listing is narrower
         // than the read: a Spec drawn from outside the project would be this project
         // claiming somebody else's document, where selecting one is a reader asking
@@ -5171,7 +5207,7 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
         }
         let parsed = snapshot.parsed();
         let spec = board
-            .adopt_spec(&adopt(&project, &slug, &parsed, now))
+            .adopt_spec(&adopt(project, &slug, &parsed, now))
             .map_err(|e| CommandError::new("board_unwritable", e))?;
         // The one field a listing keeps in step with the file, because it decides
         // nothing and is the input to the duplicate report. The status, the approval and
@@ -5189,7 +5225,7 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
             &spec, &parsed, &snapshot, &path, &questions, truncated,
         ));
     }
-    Ok(out)
+    Ok(())
 }
 
 /// The row a file with no review state is adopted under.
@@ -6489,9 +6525,6 @@ pub(crate) fn feature_questions_open(board: &Board, task: &Task) -> Result<Optio
     }))
 }
 
-/// The sentence the card's menu says too, in `useBoard.ts`.
-const QUESTIONS_OPEN: &str = "Resolve open questions in this spec first.";
-
 /// Why no Task under a Spec may start: a Grill raised a question on it that nobody has answered
 /// (spec 018 T009). A question of the Spec's own file needs no such check, for the reason
 /// [`feature_questions_open`] gives; this one was raised after the approval.
@@ -6502,7 +6535,7 @@ fn grill_questions_open(board: &Board, task: &Task) -> Result<Option<String>> {
     let open = board
         .open_grill_questions(spec)
         .map_err(|e| CommandError::new("board_unreadable", e))?;
-    Ok((!open.is_empty()).then(|| QUESTIONS_OPEN.to_string()))
+    Ok((!open.is_empty()).then(|| tervin_work::store::QUESTIONS_OPEN.to_string()))
 }
 
 /// [`card`], with each Spec's count read once per listing rather than once per card.
@@ -8000,7 +8033,8 @@ fn grill_note(runtime_id: &str) -> String {
         }
         CODEX => {
             "Grill: Codex runs in its read-only sandbox for this Thread, and Tervin refuses each \
-             command and file change it asks to make outside it. MCP tools are not held, and the \
+             command and file change it asks to make outside it. Inside it a command that only \
+             reads runs without asking. MCP tools and Codex's own subagents are not held, and the \
              Thread is not resumed after Tervin restarts. If the app-server cannot start, the \
              Thread is not launched."
         }
@@ -9557,10 +9591,12 @@ pub fn preview_launch(
             .into_iter()
             .filter(|kind| !kinds.contains(kind))
             .collect();
-        let words = |set: &[tervin_core::ToolKind]| {
-            set.iter().map(|k| k.word()).collect::<Vec<_>>().join(", ")
-        };
-        let line = format!("Not in a Grill on Codex: {}.", words(&lacks));
+        let words: Vec<_> = lacks.iter().map(|kind| kind.word()).collect();
+        let line = format!(
+            "A Grill on Codex is refused these when it asks: {}. Its read-only sandbox runs a \
+             command that only reads without asking.",
+            words.join(", ")
+        );
         tools = ToolLine { kinds, lacks, line };
     }
     if let Some(role) = launched.filter(|_| host.is_some() && !tools.lacks.is_empty()) {

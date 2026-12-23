@@ -1111,6 +1111,9 @@ pub fn run() -> anyhow::Result<()> {
         state.notice(notice);
     }
 
+    // Before any launch can be asked for: a question filed late is one a launch did not see.
+    grill::recover(&state.work, &state.store);
+
     // Spec 044 D9: a drive session ends when its Thread does or when it sits idle, whether
     // or not the window is looking.
     {

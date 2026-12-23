@@ -421,18 +421,18 @@ fn a_non_material_question_with_a_safe_default_is_drawn_as_assumed_with_its_reas
     assert_eq!(view.assumed.len(), 1);
     let item = &view.assumed[0];
     assert_eq!(item.question, DEFAULTED);
-    assert_eq!(item.option, "no");
+    assert_eq!(item.option, "no (stay quiet)");
     assert_eq!(
         item.reason,
         "logging can be added later without a migration"
     );
     assert!(f.spec().questions.iter().all(|q| q.text != DEFAULTED));
 
-    // Overturned, it is an open question and is not assumed any more. Twice is once.
+    // Overturned, it is an open question and is not assumed any more. A second window is told so.
     let project = f.root().display().to_string();
     let overturn = |id: &str| grill::overturn(&f.board, &f.store, &project, &f.task, id);
     overturn(&item.id).unwrap();
-    overturn(&item.id).unwrap();
+    assert_eq!(overturn(&item.id).unwrap_err().code, "already_a_question");
     assert!(f.view().assumed.is_empty());
     assert_eq!(
         f.spec()
@@ -459,6 +459,103 @@ fn a_question_that_is_not_material_and_has_no_whole_default_is_a_persons() {
     f.grilled(&said.to_string());
     assert!(f.view().assumed.is_empty());
     assert_eq!(f.spec().summary.open_questions, 2);
+
+    // A default that is none of its options says nothing a person could overturn.
+    let Some(f) = Fixture::new() else { return };
+    let mut said = reply();
+    said["questions"][1]["safe_default"]["option"] = serde_json::json!("B");
+    f.grilled(&said.to_string());
+    assert!(f.view().assumed.is_empty());
+    assert_eq!(f.spec().summary.open_questions, 2);
+}
+
+/// One event on `thread`, as a runtime other than the peer's would have written it.
+fn event(runtime: &str, thread: &ThreadId, payload: EventPayload) -> tervin_core::TervinEvent {
+    let agent = tervin_core::AgentIdentity::new(runtime, runtime, tervin_core::Tier::Structured);
+    tervin_core::TervinEvent::new(agent, "Turn", payload).with_thread(thread.clone())
+}
+
+fn said(text: &str, is_reasoning: bool) -> EventPayload {
+    EventPayload::AgentMessage {
+        text: text.into(),
+        is_reasoning,
+        parent_tool_use_id: None,
+    }
+}
+
+#[test]
+fn a_finished_grill_tervin_never_read_is_read_at_the_next_start() {
+    let Some(f) = Fixture::new() else { return };
+    let prepared = f.preview("peer", None, LaunchPurpose::Grill);
+    f.answers(&prepared, &reply().to_string(), "end_turn");
+    // Tervin quit here: the answer is stored and nobody read it.
+    assert_eq!(f.spec().summary.open_questions, 0);
+    grill::recover(&f.board, &f.store);
+    assert_eq!(f.spec().summary.open_questions, 1);
+    grill::recover(&f.board, &f.store);
+    assert_eq!(f.spec().questions.len(), 1);
+}
+
+#[test]
+fn an_answer_muse_streams_in_parts_is_read_whole() {
+    let Some(f) = Fixture::new() else { return };
+    let prepared = f.preview("peer", None, LaunchPurpose::Grill);
+    let thread = f.answers(&prepared, "Nothing yet.", "cancelled");
+    let whole = reply().to_string();
+    let (first, second) = whole.split_at(whole.len() / 2);
+    let idle = || EventPayload::ThreadState {
+        state: ThreadState::Idle,
+    };
+    for payload in [
+        said("Thinking aloud before it.", false),
+        said("hm", true),
+        said(first, false),
+        said(second, false),
+        idle(),
+    ] {
+        f.store
+            .append_event(&event("muse", &thread, payload), None)
+            .unwrap();
+    }
+    assert_eq!(
+        grill::finished(&f.board, &f.store, &f.task, &thread).unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_bare_ending_after_a_stopped_turn_does_not_make_its_words_an_answer() {
+    let Some(f) = Fixture::new() else { return };
+    let prepared = f.preview("peer", None, LaunchPurpose::Grill);
+    let thread = f.answers(&prepared, &reply().to_string(), "cancelled");
+    let done = EventPayload::ThreadCompleted {
+        result: None,
+        duration_ms: None,
+        cost: None,
+    };
+    f.store
+        .append_event(&event("peer", &thread, done), None)
+        .unwrap();
+    assert_eq!(
+        grill::finished(&f.board, &f.store, &f.task, &thread).unwrap(),
+        0
+    );
+    assert!(f.view().raw.is_empty());
+}
+
+#[test]
+fn a_question_whose_spec_file_is_gone_is_still_listed_and_answered() {
+    let Some(f) = Fixture::new() else { return };
+    f.grilled(&reply().to_string());
+    std::fs::remove_dir_all(f.root().join(".tervin")).unwrap();
+    let listed = work::list_specs(&f.board, &f.root()).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((&listed[0].id, listed[0].open_questions), (&f.spec, 1));
+    assert!(listed[0].problem.is_some());
+    let question = f.spec().questions.remove(0);
+    f.resolve(&question, "disk", None).unwrap();
+    // Nothing is left that only this row can show.
+    assert!(work::list_specs(&f.board, &f.root()).unwrap().is_empty());
 }
 
 #[test]
@@ -599,6 +696,16 @@ fn a_message_past_its_bound_files_nothing_and_questions_past_theirs_are_kept_raw
     let left = f.view().raw.remove(0);
     assert_eq!(left.key, "questions");
     assert!(left.text.contains("Question 11?") && left.text.contains("Question 0?"));
+
+    let Some(f) = Fixture::new() else { return };
+    let mut said = reply();
+    for n in 0..500 {
+        said[format!("key_{n:03}")] = serde_json::json!(n);
+    }
+    f.grilled(&said.to_string());
+    let rows = f.view().raw;
+    assert_eq!(rows.len(), 21);
+    assert!(rows[20].text.contains("key_499"));
 }
 
 #[test]

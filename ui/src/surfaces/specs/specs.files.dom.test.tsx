@@ -1333,4 +1333,32 @@ describe("what a Grill left on a Spec (spec 018)", () => {
     );
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  it("two_tasks_grills_that_ask_the_same_words_are_each_answered_here", async () => {
+    const other = { ...RAISED, id: "grill:task_2:bb", asked: { ...RAISED.asked!, task_key: "TERV-2" } };
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 2, questions: [RAISED, other] }));
+    vi.spyOn(api, "specGrills").mockResolvedValue([]);
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() => expect(screen.getAllByLabelText("Resolution for: Which cache?")).toHaveLength(2));
+  });
+
+  it("a_grill_that_ends_while_its_spec_is_open_is_drawn_without_a_press", async () => {
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, handler) => {
+      heard.set(name, handler as () => void);
+      return () => undefined;
+    });
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 1, questions: [] }));
+    vi.spyOn(api, "specGrills").mockResolvedValue([grill()]);
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() => expect(heard.has("board://handoff")).toBe(true));
+    expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).toBeNull();
+    read.mockResolvedValue(detail({ task_count: 1, questions: [RAISED] }));
+    act(() => heard.get("board://handoff")!());
+    await waitFor(() =>
+      expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).not.toBeNull(),
+    );
+  });
 });
