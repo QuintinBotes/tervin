@@ -1,4 +1,8 @@
 //! Arenas against real Git, SQLite, and ACP agents over real pipes (spec 031).
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use agent_runtime::{
     profile::AgentProfile,
     runtime::{AgentRuntime, AgentSession, LaunchChoice, LaunchOptions},
@@ -345,7 +349,9 @@ impl Fixture {
             (Verdict::Approve, Some(at)) => Some(git(Path::new(&at), &["rev-parse", "HEAD"])),
             _ => None,
         };
-        work::give_verdict_on(self.host(), &task.id, None, verdict, note, head.as_deref()).await
+        let drawn = shown(&self.host(), &task.id);
+        let (head, drawn) = (head.as_deref(), drawn.as_ref());
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, head, drawn).await
     }
     fn branches(&self) -> BTreeSet<String> {
         git(&self.root(), &["branch", "--format=%(refname:short)"])
@@ -896,17 +902,23 @@ async fn an_approve_merges_only_the_commit_review_showed_of_the_picked_lane() {
     git(&f.root(), &["tag", &lane.branch, "main"]);
     let mut rows = work::list_review_gates(&f.board, &f.git, &f.root(), &HashSet::new()).unwrap();
     arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
-    let shown = rows.remove(0).arena.unwrap().lanes[1].tip.clone().unwrap();
-    assert_eq!(
-        shown,
-        git(Path::new(&lane.worktree), &["rev-parse", "HEAD"])
-    );
+    let tip = rows.remove(0).arena.unwrap().lanes[1].tip.clone().unwrap();
+    assert_eq!(tip, git(Path::new(&lane.worktree), &["rev-parse", "HEAD"]));
 
+    let drawn = shown(&f.host(), &task.id);
     commit(&lane.worktree, "written after the read\n");
-    for head in [Some(shown.as_str()), None] {
-        let refused = work::give_verdict_on(f.host(), &task.id, None, Verdict::Approve, None, head)
-            .await
-            .unwrap_err();
+    for head in [Some(tip.as_str()), None] {
+        let refused = work::give_verdict_on(
+            f.host(),
+            &task.id,
+            None,
+            Verdict::Approve,
+            None,
+            head,
+            drawn.as_ref(),
+        )
+        .await
+        .unwrap_err();
         assert!(
             refused.message.contains("Refresh Review"),
             "{}",

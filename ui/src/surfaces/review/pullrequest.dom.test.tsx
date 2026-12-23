@@ -14,6 +14,7 @@ vi.mock("../../lib/api", async (load) => ({
 }));
 
 const HEAD = "a".repeat(40);
+const SHOWN: api.Shown = { kind: "checkout", base: "b".repeat(40), head: HEAD, into: "main", work: "clean" };
 type Pr = NonNullable<api.PullRequestView["pull_request"]>;
 
 const check = (over: Partial<api.PullRequestCheck> = {}): api.PullRequestCheck => ({
@@ -58,6 +59,7 @@ beforeEach(() => {
     threads: { thr: { id: "thr", profileId: "p", runtimeId: "codex", title: "t", state: "awaiting_input", events: [],
       capabilities: null, permissions: null, paneId: null, info: null } } });
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: SHOWN, files: [] });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
@@ -247,10 +249,25 @@ it("approve_beside_an_open_pull_request_names_the_commit_and_keeps_the_task", as
   const { view } = await choose();
   expect(view.queryByRole("button", { name: "Approve and merge" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledExactlyOnceWith("gate_a", "approve", undefined, HEAD));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledExactlyOnceWith("gate_a", "approve", undefined, HEAD,
+    undefined, undefined, undefined, SHOWN));
   await waitFor(() => expect(api.prStatus).toHaveBeenCalledTimes(2));
   expect(view.getByRole("group", { name: "Pull request" })).toBeTruthy();
   expect(useWorkspace.getState().notices.join(" ")).toContain("Approved at aaaaaaaa. Nothing is merged.");
+});
+
+it("approve_of_what_github_merged_names_that_pull_request_and_no_checkout", async () => {
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ state: "merged" })));
+  vi.mocked(api.taskChange).mockRejectedValue(new Error("the worktree is gone"));
+  const { view } = await choose();
+  const approve = await waitFor(() => {
+    const button = view.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    return button;
+  });
+  fireEvent.click(approve);
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledExactlyOnceWith("gate_a", "approve", undefined,
+    undefined, undefined, undefined, undefined, { kind: "merged", number: 7 }));
 });
 
 it("approve_waits_for_the_first_read_because_it_decides_which_approve_it_is", async () => {

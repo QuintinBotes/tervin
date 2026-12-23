@@ -1,5 +1,9 @@
 //! The merge queue (spec 013 US2) against real repositories, a real board and real checks.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use parking_lot::RwLock;
 use rules_engine::{Effect, Pattern, PolicyRule, RulesEngine};
@@ -257,7 +261,9 @@ impl Fixture {
         verdict: Verdict,
         note: Option<&str>,
     ) -> Result<Task, tervin_app::commands::CommandError> {
-        work::give_verdict(self.host(), &task.id, None, verdict, note).await
+        let drawn = shown(&self.host(), &task.id);
+        let drawn = drawn.as_ref();
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, None, drawn).await
     }
 
     async fn next(&self) -> merge_queue::Ended {
@@ -502,6 +508,27 @@ async fn a_branch_that_moved_after_its_approval_is_not_merged() {
         ended.said
     );
     assert!(!f.root().join("late").exists());
+}
+
+/// #853. The row binds the commit from the approval on; this is the read before it.
+#[tokio::test]
+async fn an_approval_of_what_review_no_longer_shows_is_not_queued() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.task("First", "one", "ONE");
+    let second = f.task("Second", "seven", "SEVEN");
+    f.approve(&first).await;
+    let drawn = shown(&f.host(), &second.id);
+    let worktree = Path::new(second.worktree.as_ref().unwrap());
+    commit(worktree, "late", "unread\n", "after the read");
+    for drawn in [drawn.as_ref(), None] {
+        let approve = Verdict::Approve;
+        work::give_verdict_on(f.host(), &second.id, None, approve, None, None, drawn)
+            .await
+            .expect_err("an approval of work nobody was shown");
+        assert!(f.queue().rows.is_empty());
+    }
+    assert_eq!(f.approve(&second).await, TaskStatus::InReview);
+    assert_eq!(f.queue().rows.len(), 1);
 }
 
 #[tokio::test]

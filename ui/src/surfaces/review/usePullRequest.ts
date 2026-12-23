@@ -275,6 +275,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       : view?.problem && view.pushed_head && !view.recorded ? "The branch is on origin, and whether it has an open pull request could not be read"
       : open && !view?.local_head ? "The Task's branch could not be read" : null,
     onGithub,
+    number: view?.recorded?.number ?? null,
     /** The commit an Approve records, sent only where a pull request is open. */
     head: open ? view?.local_head ?? undefined : undefined,
     fact: open ? [

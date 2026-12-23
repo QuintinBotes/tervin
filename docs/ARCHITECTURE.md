@@ -402,10 +402,19 @@ Task 13 registers `task_verdict`, `gate_list` and `gate_answer` together. The li
 project-scoped Task identity, its open Pr request, this window's observed Thread liveness,
 and the current project branch. Review chooses that identity explicitly; a branch name
 never identifies a Task. The verdict bar sits above the diff regions, including their empty
-and failed states. The existing diff shows working-tree and index changes, not the committed
-branch comparison. The observed target is refreshed with the listing; the host squashes into
+and failed states. Above the uncommitted diff Review draws what the Task's branch committed since its
+merge base, read by `task_change`. The observed target is refreshed with the listing; the host squashes into
 the clean current project checkout, since a Task does not retain its launch base as a merge
 policy. Per-project strategy settings and an editable commit message remain named absences.
+
+**Approve merges what Review showed, and the host is what checks it (#853).** `task_change` answers
+with the committed diff and a `work::Shown`: the merge base, the head commit, the branch it is merged
+into and an id of everything uncommitted; or that the Task has no checkout; and for a pull request
+GitHub merged, Review names its number. Approve sends it back, and `still_shown` reads the same again
+three times: before an agent is stopped, once it has ended, and just before the squash. What moved is
+named in the refusal, and an Approve that sends nothing is refused too. The window reads `task_change`
+before the uncommitted diff, so an edit between the two is refused rather than merged unseen.
+Orbit's candidate is not on this path: it is bound by its own cut.
 
 Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
 the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window

@@ -20,8 +20,8 @@
 
 use super::{
     arena, cleanup_approved, destination, forget_removed_checkout, hold_task, live_thread,
-    project_key, session_can_continue, task_checkout, task_row, unknot_stands, verdict_host,
-    GateReview, VerdictHost, VerdictMerge,
+    project_key, session_can_continue, still_shown, task_checkout, task_row, unknot_stands,
+    verdict_host, GateReview, Shown, VerdictHost, VerdictMerge,
 };
 use crate::circuit_breaker::{self, Breaker, Reading};
 use crate::commands::{blocking, CommandError, Result};
@@ -260,8 +260,8 @@ pub(super) async fn admit(
     task: &Task,
     note: Option<&str>,
     runtime: &str,
-    reviewed: Option<&str>,
     cut: Option<&orbit::Cut>,
+    shown: Option<&Shown>,
 ) -> Result<Admitted> {
     let (cut, orbit_dir) = (cut.cloned(), host.orbit.clone());
     let records = host.containers.dir.clone();
@@ -271,11 +271,7 @@ pub(super) async fn admit(
         host.root.clone(),
         task.clone(),
     );
-    let (note, runtime, reviewed) = (
-        note.map(str::to_owned),
-        runtime.to_owned(),
-        reviewed.map(str::to_owned),
-    );
+    let (note, runtime, shown) = (note.map(str::to_owned), runtime.to_owned(), shown.cloned());
     blocking(move || {
         let now = |target, held| Ok(Admitted::Now { target, held });
         // Neither case has a branch to queue, and the squash says what is wrong with each.
@@ -293,7 +289,11 @@ pub(super) async fn admit(
             .map_err(board_error)?;
         let own = rows.iter().find(|row| row.task_id == task.id);
         let first = rows.first().is_none_or(|row| row.task_id == task.id);
-        if let Some(operation) = own.and_then(|_| git.status(Path::new(path.as_ref()?)).ok()?.operation_in_progress) {
+        if let Some(operation) = own.and_then(|_| {
+            git.status(Path::new(path.as_ref()?))
+                .ok()?
+                .operation_in_progress
+        }) {
             return Err(CommandError::new(
                 "verdict_checkout",
                 format!("{operation} in this Task's checkout. Finish it under Conflicts first."),
@@ -304,11 +304,10 @@ pub(super) async fn admit(
             (None, Some(path), Some(branch)) => task_checkout(&git, &repo, path, branch)?.2,
             _ => return now(None, None),
         };
-        if reviewed.is_some_and(|commit| commit != tip) {
-            return Err(CommandError::new(
-                "verdict_checkout",
-                "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
-            ));
+        // After the tip was read: a branch that moved before this is refused, and one that moves
+        // after it is not at the commit the row holds.
+        if cut.is_none() {
+            still_shown(&git, &repo, &task, shown.as_ref())?;
         }
         let Some(target) = git.head_commit(&repo) else {
             return now(None, None);
@@ -323,7 +322,9 @@ pub(super) async fn admit(
             let waiting = cut.as_ref().and(waiting.as_ref());
             match held {
                 // One in a checkout already is a row's, and goes on from there.
-                Held::Here(held) if up_to_date && waiting.is_none() => return now(Some(target), held),
+                Held::Here(held) if up_to_date && waiting.is_none() => {
+                    return now(Some(target), held)
+                }
                 Held::Elsewhere if own.is_none() => return Err(busy()),
                 _ => {}
             }

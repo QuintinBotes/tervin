@@ -7,6 +7,9 @@
 //! `orbit`**, so what these hold is what Tervin asks and what it does with an answer of that
 //! shape, not what Orbit does.
 
+#[path = "support/shown.rs"]
+mod shown;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -363,6 +366,8 @@ impl Fixture {
             over,
             None,
             cut,
+            // Sent also where the window would send only the cut: it is not what is compared then.
+            shown::shown(&window.host(self), &self.task).as_ref(),
         )
         .await
     }
@@ -1612,10 +1617,20 @@ async fn task_verdicts_three_endings_are_unchanged() {
             orbit: f.host.dir.clone(),
         };
         if verdict == Verdict::Approve {
-            let refused =
-                work::decide_verdict(host(), &f.task, None, verdict, None, None, None, None, cut)
-                    .await
-                    .unwrap_err();
+            let refused = work::decide_verdict(
+                host(),
+                &f.task,
+                None,
+                verdict,
+                None,
+                None,
+                None,
+                None,
+                cut,
+                None,
+            )
+            .await
+            .unwrap_err();
             assert_eq!(refused.code, "orbit_verify_refuses");
             assert_eq!(f.status(), TaskStatus::InReview);
         }
@@ -1631,6 +1646,7 @@ async fn task_verdicts_three_endings_are_unchanged() {
             reason,
             None,
             cut,
+            None,
         )
         .await;
         assert_eq!(decided.unwrap().status, ends);

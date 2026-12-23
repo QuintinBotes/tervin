@@ -5,7 +5,8 @@ import { lastTests, testsLine } from "./testsline";
 import { describeError, errorCode, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { useComments, type Carried, type CommentTarget } from "./useComments";
-import { useVerdict } from "./useVerdict";
+import { short } from "./usePullRequest";
+import { useVerdict, type Drawn } from "./useVerdict";
 import { useCheck } from "./useCheck";
 import { useFindings } from "./useFindings";
 import type { EmptyProps } from "../../design/tervin/Empty";
@@ -32,6 +33,9 @@ interface Tree {
   whole: api.FileDiff[];
   pending: api.FileDiff[];
 }
+
+/** A Task and the checkout it holds: a lane picked since gives it another. */
+const heldBy = (task: api.Task) => `${task.id}\u0000${task.worktree ?? ""}`;
 
 export interface ApplyReport {
   /** "N of M files applied.", for an action on a whole change set. */
@@ -104,6 +108,8 @@ export function useChanges() {
   const [trees, setTrees] = useState<Record<string, Tree>>({});
   /** Why a copy's change could not be read, by its path, as of the last read. */
   const [unread, setUnread] = useState<Record<string, string>>({});
+  /** What Approve would merge of the chosen Task's work, or why that could not be read. */
+  const [change, setChange] = useState<{ of: string; change: api.TaskChange | null; why: string } | null>(null);
   const [attribution, setAttribution] = useState<api.PathAttribution[] | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -127,6 +133,7 @@ export function useChanges() {
     setWorktrees(null);
     setTrees({});
     setUnread({});
+    setChange(null);
     setAttribution(null);
     setConfirming(null);
     setReport(null);
@@ -149,12 +156,17 @@ export function useChanges() {
 
   const carry = useRef<((worktree: string | null, taskId: string) => Carried | null) | null>(null);
   // Nobody approves a checkout Review has not read (#851), and a read under way replaces the last.
-  const unseen = (path: string) => loading ? t("verdict.approve.reading") : trees[path] ? null
-    : unread[path] ? t("verdict.approve.unread", { why: unread[path] }) : t("verdict.approve.reading");
-  const verdict = useVerdict(select, () => carry.current, unseen);
+  const drawn = (task: api.Task): Drawn => {
+    if (loading || change?.of !== heldBy(task)) return { why: t("verdict.approve.reading") };
+    const why = change.change ? task.worktree && !trees[task.worktree] ? unread[task.worktree] ?? "" : null : change.why;
+    return why === null ? { shown: change.change!.shown } : { why: t("verdict.approve.unread", { why }) };
+  };
+  const verdict = useVerdict(select, () => carry.current, drawn);
   // A pending Task's checkout stays reviewable after its Thread has stopped. The
   // relation was supplied by gate_list, so a branch name never grants ownership.
   const taskTree = verdict.chosen?.task.worktree ?? null;
+  const taskId = verdict.chosen?.task.id ?? null;
+  const taskHeld = verdict.chosen ? heldBy(verdict.chosen.task) : null;
   const listed = (worktrees ?? []).filter((w) => w.in_use || w.path === taskTree);
   const readable = taskTree && !listed.some((tree) => tree.path === taskTree)
     ? [...listed, { path: taskTree, branch: verdict.chosen!.task.branch ?? verdict.chosen!.task.key,
@@ -174,6 +186,13 @@ export function useChanges() {
       if (!current()) return;
       pushNotice(describeError(e));
     }
+    if (!current()) return;
+    // Before the uncommitted diffs: what changes between the two is then newer than what an
+    // Approve names, and the host refuses it. The other way round it would be merged unseen.
+    const asked = taskId === null || taskHeld === null ? null : await api.taskChange(taskId).then(
+      (found) => ({ of: taskHeld, change: found, why: "" }),
+      (e: unknown) => ({ of: taskHeld, change: null, why: describeError(e) }),
+    );
     if (!current()) return;
     // A copy git has just reported clean is not read again; one it could not ask about is.
     const roots = [PROJECT, ...(kept ?? []).filter(isChangeSetCopy).map((w) => w.path)];
@@ -224,10 +243,11 @@ export function useChanges() {
     setWorktrees(kept);
     setTrees(next);
     setUnread(failed);
+    setChange(asked);
     setLoading(false);
     setLoadedAt((n) => n + 1);
     // A switch starts before the environment read answers; both identities matter.
-  }, [taskTree, pushNotice, sameProject]);
+  }, [taskTree, taskId, taskHeld, pushNotice, sameProject]);
 
   useEffect(() => {
     void load();
@@ -414,8 +434,14 @@ export function useChanges() {
   const facts = carried ? [...verdict.facts, `Send back carries ${carried.count} ${carried.count === 1 ? "comment" : "comments"} from the tray below with the note, each with its hunk.`]
     : verdict.facts;
 
+  const read = chosenTask && change?.of === heldBy(chosenTask) ? change.change : null;
+  const committed = read?.shown.kind === "checkout" && !verdict.candidate ? {
+    key: `${chosenTask!.id}\u0000${read.shown.head}`, files: read.files, problem: null,
+    range: `${short(read.shown.base)}..${short(read.shown.head)}`, again: () => void load(),
+  } : null;
+
   return {
-    verdict: { ...verdict, facts }, empty, busy,
+    verdict: { ...verdict, facts }, empty, busy, committed,
     check,
     onPartner: partnerTask ? () => setPartnerFor(partnerTask.id) : null,
     partner: partnerFor ? { taskId: partnerFor, close: () => setPartnerFor(null) } : null,

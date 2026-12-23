@@ -7044,16 +7044,30 @@ export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
 export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
 export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
 
-/** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
+/** What Review showed of a Task's own work. The host refuses an Approve without it, and one that
+ * no longer matches (#853). Orbit's candidate is named by its cut instead. */
+export type Shown =
+  | { kind: "nothing" }
+  | { kind: "checkout"; base: string; head: string; into: string | null; work: string }
+  | { kind: "merged"; number: number };
+
+/** `files` is what the Task's branch committed since `shown.base`, which is what a squash takes. */
+export interface TaskChange {
+  shown: Shown;
+  files: FileDiff[];
+}
+export const taskChange = (taskId: string) => invoke<TaskChange>("task_change", { taskId });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request or an arena. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
  * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
  * person was shown; the host merges that and nothing else. */
 export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut, shown });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut, shown });
 
 export type MergeState = "queued" | "merging" | "stopped";
 

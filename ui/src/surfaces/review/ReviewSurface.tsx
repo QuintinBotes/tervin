@@ -139,6 +139,9 @@ function Changes() {
       {map.problem && (review.paths.length > 0 || overlap.paths.length > 0 || review.verdict.chosen) && (
         <p className="m-0 text-xs text-muted-foreground">{map.problem}</p>
       )}
+      {review.committed && (
+        <CandidateDetail key={review.committed.key} candidate={review.committed} title={t("verdict.change.title")} />
+      )}
       {review.verdict.candidate ? (
         <CandidateDetail key={review.verdict.candidate.key} candidate={review.verdict.candidate} />
       ) : review.empty ? (

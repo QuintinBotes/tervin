@@ -2796,6 +2796,7 @@ pub async fn task_verdict(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
+    shown: Option<Shown>,
 ) -> Result<Task> {
     let decided = decide_verdict(
         verdict_host(&state),
@@ -2807,6 +2808,7 @@ pub async fn task_verdict(
         orbit_override.as_ref(),
         unknot_override.as_deref(),
         orbit_cut.as_ref(),
+        shown.as_ref(),
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
@@ -2828,6 +2830,7 @@ pub async fn gate_answer(
     orbit_override: Option<orbit::Override>,
     unknot_override: Option<String>,
     orbit_cut: Option<orbit::Cut>,
+    shown: Option<Shown>,
 ) -> Result<Task> {
     let decided = decide_gate(
         verdict_host(&state),
@@ -2838,6 +2841,7 @@ pub async fn gate_answer(
         orbit_override.as_ref(),
         unknot_override.as_deref(),
         orbit_cut.as_ref(),
+        shown.as_ref(),
     )
     .await?;
     merge_queue::start_if_first(state.inner(), &app, &decided);
@@ -3356,7 +3360,7 @@ pub async fn answer_review_gate(
     outcome: GateAnswer,
     note: Option<&str>,
 ) -> Result<Task> {
-    answer_review_gate_on(host, id, outcome, note, None, None).await
+    answer_review_gate_on(host, id, outcome, note, None, None, None).await
 }
 
 /// [`answer_review_gate`], with the commit the person was shown. See [`give_verdict_on`].
@@ -3367,8 +3371,20 @@ pub async fn answer_review_gate_on(
     note: Option<&str>,
     head: Option<&str>,
     over_unknot: Option<&str>,
+    shown: Option<&Shown>,
 ) -> Result<Task> {
-    decide_gate(host, id, outcome, note, head, None, over_unknot, None).await
+    decide_gate(
+        host,
+        id,
+        outcome,
+        note,
+        head,
+        None,
+        over_unknot,
+        None,
+        shown,
+    )
+    .await
 }
 
 #[expect(
@@ -3384,6 +3400,7 @@ async fn decide_gate(
     orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
     orbit_cut: Option<&orbit::Cut>,
+    shown: Option<&Shown>,
 ) -> Result<Task> {
     let board = host.board.clone();
     let project = project_key(&host.root);
@@ -3407,6 +3424,7 @@ async fn decide_gate(
         orbit_override,
         over_unknot,
         orbit_cut,
+        shown,
     )
     .await
 }
@@ -3423,7 +3441,7 @@ pub async fn give_verdict(
     verdict: Verdict,
     note: Option<&str>,
 ) -> Result<Task> {
-    give_verdict_on(host, id, gate_id, verdict, note, None).await
+    give_verdict_on(host, id, gate_id, verdict, note, None, None).await
 }
 
 /// [`give_verdict`], with the commit the person was shown.
@@ -3439,8 +3457,12 @@ pub async fn give_verdict_on(
     verdict: Verdict,
     note: Option<&str>,
     head: Option<&str>,
+    shown: Option<&Shown>,
 ) -> Result<Task> {
-    decide_verdict(host, id, gate_id, verdict, note, head, None, None, None).await
+    decide_verdict(
+        host, id, gate_id, verdict, note, head, None, None, None, shown,
+    )
+    .await
 }
 
 /// Approve and merge on a slice Task waits for Unknot to say `ACCEPTED` (spec 021 T038, the
@@ -3542,6 +3564,7 @@ pub async fn decide_verdict(
     orbit_override: Option<&orbit::Override>,
     over_unknot: Option<&str>,
     orbit_cut: Option<&orbit::Cut>,
+    shown: Option<&Shown>,
 ) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let board = host.board.clone();
@@ -3550,7 +3573,7 @@ pub async fn decide_verdict(
     let requested_gate = gate_id.map(str::to_owned);
     let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
-    let (checkout, shown) = (host.git.clone(), orbit_cut.cloned());
+    let (checkout, drawn_cut) = (host.git.clone(), orbit_cut.cloned());
     let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
@@ -3581,7 +3604,7 @@ pub async fn decide_verdict(
         let cut = orbit::cut(&checkout, &board, &orbit_dir, root, &task)?;
         // The whole of it, so a branch checked out or created since Review drew this is a
         // refusal, and so is an Approve meant for a pull request of the Task's own branch.
-        if cut != shown {
+        if cut != drawn_cut {
             return Err(CommandError::new(
                 "orbit_candidate_moved",
                 "What this Approve would merge is not what Review showed. Refresh Review and read it again.",
@@ -3629,7 +3652,7 @@ pub async fn decide_verdict(
     };
     // A pull request of the Task's own branch is about other work than Orbit's candidate.
     let merged_on_github = if verdict == Verdict::Approve && cut.is_none() {
-        match approve_commit(&host, &task, head, note.as_deref()).await? {
+        match approve_commit(&host, &task, head, note.as_deref(), shown).await? {
             OnGithub::Open => return Ok(task),
             OnGithub::Merged => true,
             OnGithub::No => false,
@@ -3667,7 +3690,12 @@ pub async fn decide_verdict(
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
-    let reviewed = head.map(str::to_owned);
+    // The commit that was shown, compared once more with the one that is handed to git.
+    let reviewed = head.map(str::to_owned).or_else(|| match shown {
+        Some(Shown::Checkout { head, .. }) => Some(head.clone()),
+        _ => None,
+    });
+    let shown = shown.cloned();
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
     let runtime_id = match &cut {
@@ -3682,7 +3710,16 @@ pub async fn decide_verdict(
     let mut _merging = None;
     if verdict == Verdict::Approve && !merged_on_github {
         let note = note.as_deref();
-        match merge_queue::admit(&host, &task, note, &runtime_id, head, cut.as_ref()).await? {
+        match merge_queue::admit(
+            &host,
+            &task,
+            note,
+            &runtime_id,
+            cut.as_ref(),
+            shown.as_ref(),
+        )
+        .await?
+        {
             merge_queue::Admitted::Queued => return Ok(task),
             merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),
         }
@@ -3697,6 +3734,10 @@ pub async fn decide_verdict(
             if verdict == Verdict::Approve && !merged_on_github {
                 if onto.is_some() && git.head_commit(&root) != onto {
                     return Err(tervin_work::WorkError::Invalid("The project's checkout has moved since this was asked. Nothing was merged. Refresh Review and read it again.".into()));
+                }
+                if cut.is_none() {
+                    still_shown(&git, &root, current, shown.as_ref())
+                        .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
                 }
                 merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
@@ -3831,6 +3872,148 @@ async fn stop_task_thread(
         })
 }
 
+/// What Review showed of a Task's own work, which an Approve sends back (#853). Orbit's candidate
+/// has [`orbit::Cut`] instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Shown {
+    /// The Task has no checkout, so there is nothing to merge.
+    Nothing,
+    /// `base..head` is what a squash into the branch `into` takes, and `work` names what no
+    /// commit in the checkout holds ([`git_service::GitService::work_id`]).
+    Checkout {
+        base: String,
+        head: String,
+        into: Option<String>,
+        work: String,
+    },
+    /// GitHub has merged this pull request, so nothing is merged here.
+    Merged { number: u32 },
+}
+
+/// [`Shown`] and the change it names, for Review to draw.
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskChange {
+    pub shown: Shown,
+    /// What the Task's branch committed since `base`, over the whole repository: a squash takes
+    /// what is outside the open project's directory too.
+    pub files: Vec<git_service::FileDiff>,
+}
+
+/// What an Approve of a Task's own work would merge. Reads git and writes nothing.
+#[tauri::command]
+pub async fn task_change(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskChange> {
+    let (board, git, root) = (state.work.clone(), state.git.clone(), state.project_root());
+    let threads = state.thread_worktrees();
+    blocking(move || {
+        let id = TaskId::from_external(task_id);
+        let task = task_row(&board, &project_key(&root), &id)?;
+        if task.worktree.is_some() {
+            crate::commands::review_root(task.worktree.clone(), &root, &threads)?;
+        }
+        read_change(&git, &root, &task)
+    })
+    .await
+}
+
+/// The body of [`task_change`], for a checkout Review may read.
+pub fn read_change(git: &git_service::GitService, root: &Path, task: &Task) -> Result<TaskChange> {
+    let shown = shown_now(git, root, task)?;
+    let files = match &shown {
+        Shown::Checkout { base, head, .. } => {
+            let range = git_service::DiffMode::Range {
+                base: base.clone(),
+                candidate: head.clone(),
+            };
+            git.diff(&project_repo(git, root)?, range, "")
+                .map_err(|e| CommandError::new("git", e))?
+        }
+        _ => Vec::new(),
+    };
+    Ok(TaskChange { shown, files })
+}
+
+/// What Review would show of `task`'s own work now.
+pub fn shown_now(git: &git_service::GitService, root: &Path, task: &Task) -> Result<Shown> {
+    let Some((path, branch)) = own_checkout(task)? else {
+        return Ok(Shown::Nothing);
+    };
+    let unread = |e: git_service::GitError| CommandError::new("git", e);
+    let repo = project_repo(git, root)?;
+    let (path, _, head) = task_checkout(git, &repo, path, branch)?;
+    let base = git.merge_base(&repo, "HEAD", &head).map_err(unread)?;
+    Ok(Shown::Checkout {
+        base,
+        head,
+        into: git.status(&repo).map_err(unread)?.branch,
+        work: git.work_id(&path).map_err(unread)?,
+    })
+}
+
+/// Refuse an Approve of a Task's own work that is no longer what Review showed, or that does not
+/// say what that was. Asked before anything is stopped, and again once it has been.
+fn still_shown(
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    shown: Option<&Shown>,
+) -> Result<()> {
+    let Some(shown) = shown else {
+        return Err(CommandError::new(
+            "verdict_unseen",
+            "This Approve does not say what Review showed, so nothing was merged. Refresh Review and read it again.",
+        ));
+    };
+    let now = shown_now(git, root, task)?;
+    if *shown == now {
+        return Ok(());
+    }
+    let short = |commit: &str| commit.chars().take(8).collect::<String>();
+    let on = |branch: &Option<String>| branch.clone().unwrap_or_else(|| "no branch".into());
+    let moved = match (shown, &now) {
+        (
+            Shown::Checkout {
+                head, into, work, ..
+            },
+            Shown::Checkout {
+                head: head_now,
+                into: into_now,
+                work: work_now,
+                ..
+            },
+        ) => {
+            if head != head_now {
+                format!(
+                    "The Task's branch has moved from {} to {}",
+                    short(head),
+                    short(head_now)
+                )
+            } else if into != into_now {
+                format!(
+                    "The project's checkout has moved from {} to {}",
+                    on(into),
+                    on(into_now)
+                )
+            } else if work != work_now {
+                "The uncommitted changes in the Task's checkout have changed".into()
+            } else {
+                "The commit the Task's branch is compared with has moved".into()
+            }
+        }
+        (Shown::Merged { number }, _) => {
+            format!("Pull request #{number} is not recorded as merged")
+        }
+        (_, Shown::Nothing) => "The Task no longer has a checkout".into(),
+        _ => "The Task has a checkout that Review did not show".into(),
+    };
+    Err(CommandError::new(
+        "verdict_moved",
+        format!(
+            "{moved} since Review was read. Nothing was merged. Refresh Review and read it again."
+        ),
+    ))
+}
+
 /// What an Approve finds on GitHub, as of the last read of it.
 enum OnGithub {
     /// Open, and this recorded the commit.
@@ -3845,19 +4028,38 @@ async fn approve_commit(
     task: &Task,
     head: Option<&str>,
     note: Option<&str>,
+    shown: Option<&Shown>,
 ) -> Result<OnGithub> {
     let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
-    let (task, head, note) = (
+    let (task, head, note, shown) = (
         task.clone(),
         head.map(str::to_owned),
         note.map(str::to_owned),
+        shown.cloned(),
     );
     blocking(move || {
-        let state = board
+        let pr = board
             .pull_request(&task.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?
-            .map(|pr| pr.state);
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        let state = pr.as_ref().map(|pr| pr.state);
         let moved = |why: &str| Err(CommandError::new("pull_request_moved", why));
+        match (&pr, &shown) {
+            // Its worktree may be gone, and nothing is merged from it.
+            (Some(pr), Some(Shown::Merged { number }))
+                if pr.state == PullRequestState::Merged && pr.number == *number => {}
+            (Some(pr), Some(_)) if pr.state == PullRequestState::Merged => {
+                return moved(
+                    "GitHub has merged this Task's pull request since Review was read. Refresh Review and read it again.",
+                )
+            }
+            // The commit an arena's or a pull request's Approve names is the one that was drawn.
+            (_, Some(Shown::Checkout { head: drawn, .. }))
+                if head.as_ref().is_some_and(|named| named != drawn) =>
+            {
+                return moved("The branch has moved since it was shown. Refresh Review and read it again.")
+            }
+            _ => still_shown(&git, &root, &task, shown.as_ref())?,
+        }
         match (state, head) {
             (Some(PullRequestState::Open), None) => moved(
                 "This Task has an open pull request, so an Approve names the commit it is of. Refresh Review and approve from there.",
@@ -3980,6 +4182,24 @@ struct VerdictMerge {
     source_tip: String,
 }
 
+/// The checkout and branch the Task records, or `None` where it was never given one.
+fn own_checkout(task: &Task) -> Result<Option<(&str, &str)>> {
+    match (&task.worktree, &task.branch, &task.thread_id) {
+        (Some(path), Some(branch), _) => Ok(Some((path, branch))),
+        (None, None, None) => Ok(None),
+        _ => Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving.")),
+    }
+}
+
+fn project_repo(git: &git_service::GitService, root: &Path) -> Result<PathBuf> {
+    git.repo_root(root).ok_or_else(|| {
+        CommandError::new(
+            "verdict_checkout",
+            "The Task's project is no longer a Git repository.",
+        )
+    })
+}
+
 fn squash_for_verdict(
     git: &git_service::GitService,
     root: &Path,
@@ -3989,22 +4209,17 @@ fn squash_for_verdict(
     runtime_id: &str,
     reviewed: Option<&str>,
 ) -> Result<Option<VerdictMerge>> {
-    let own = (task.worktree.as_ref(), task.branch.as_ref());
-    if cut.is_none() && (own.0.is_none() || own.1.is_none()) {
-        if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
-            return Ok(None);
-        }
-        return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
-    }
-    let repo = git.repo_root(root).ok_or_else(|| {
-        CommandError::new(
-            "verdict_checkout",
-            "The Task's project is no longer a Git repository.",
-        )
-    })?;
-    let source = match (cut, own) {
-        (None, (Some(path), Some(branch))) => Some(task_checkout(git, &repo, path, branch)?),
-        _ => None,
+    let own = match cut {
+        Some(_) => None,
+        None => match own_checkout(task)? {
+            None => return Ok(None),
+            own => own,
+        },
+    };
+    let repo = project_repo(git, root)?;
+    let source = match own {
+        Some((path, branch)) => Some(task_checkout(git, &repo, path, branch)?),
+        None => None,
     };
     if let (Some((_, _, tip)), Some(commit)) = (&source, reviewed) {
         if commit != tip {

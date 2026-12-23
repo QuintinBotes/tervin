@@ -5,6 +5,10 @@
 //! **No test here runs the real `gh`**, so what these hold is what Tervin asks and what it
 //! does with an answer of that shape, not what GitHub answers.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -254,7 +258,9 @@ impl Fixture {
 
     async fn verdict(&self, verdict: Verdict, head: Option<&str>) -> Result<Task, CommandError> {
         let note = (verdict != Verdict::Approve).then_some("why");
-        work::give_verdict_on(self.host(), &self.task.id, None, verdict, note, head).await
+        let drawn = shown(&self.host(), &self.task.id);
+        let drawn = drawn.as_ref();
+        work::give_verdict_on(self.host(), &self.task.id, None, verdict, note, head, drawn).await
     }
 
     async fn merge(&self) -> Result<tervin_app::pull_request::Merged, CommandError> {
@@ -1254,6 +1260,7 @@ async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_ag
             Some(&over(given.as_deref())),
             None,
             None,
+            shown(&f.host(), &f.task.id).as_ref(),
         )
         .await
         .unwrap();
@@ -1287,6 +1294,7 @@ async fn an_approve_refused_for_another_tervins_agent_keeps_no_reason() {
         Some(&over(None)),
         None,
         None,
+        shown(&f.host(), &f.task.id).as_ref(),
     )
     .await
     .unwrap_err();
@@ -1322,6 +1330,7 @@ async fn an_ordinary_verdict_note_that_reads_like_a_reason_is_not_one() {
         Some(&reason),
         None,
         None,
+        shown(&f.host(), &f.task.id).as_ref(),
     )
     .await
     .unwrap();
@@ -1352,6 +1361,7 @@ async fn a_reason_an_earlier_approve_gave_does_not_answer_for_the_newest() {
                 reason.as_ref(),
                 None,
                 None,
+                shown(&f.host(), &f.task.id).as_ref(),
             )
             .await
             .unwrap();

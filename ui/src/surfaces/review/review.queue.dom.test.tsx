@@ -51,6 +51,7 @@ beforeEach(() => {
     return () => { handlers.delete(handler as (payload: never) => void); };
   });
   vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [] });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });

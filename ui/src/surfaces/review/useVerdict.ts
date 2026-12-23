@@ -106,14 +106,17 @@ function useCandidateDiff(cut: api.OrbitCut | null, here: string) {
   };
 }
 
+/** What an Approve of a Task's own work sends, or why Approve waits. */
+export type Drawn = { shown: api.Shown } | { why: string };
+
 /**
  * Task identity and checkout identity are different; only gate_list joins them. `carry` is what
- * Send back takes of the comments on a Task's checkout, read at the press. `unseen` is why the
- * change in a checkout is not on screen to approve, or null once it was read.
+ * Send back takes of the comments on a Task's checkout, read at the press. `drawn` is what of a
+ * Task's own work is on screen to approve, or why it is not there yet.
  */
 export function useVerdict(chooseRoot: (path: string) => void,
   carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null,
-  unseen: (worktree: string) => string | null = () => null) {
+  drawn: (task: api.Task) => Drawn = () => ({ why: t("verdict.approve.reading") })) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
@@ -262,10 +265,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
     setBusy(true);
     const generation = reading.current;
     let failure: string | undefined;
+    let picked: api.Task | null = null;
     try {
-      const task = await api.arenaPick(chosen.task.id, lane.letter);
-      if (sameProject()) pushNotice(`${lane.title} picked on ${task.key}. The verdict is about its work.`);
-      if (sameProject() && selection.current === task.id) chooseRoot(task.worktree ?? "");
+      picked = await api.arenaPick(chosen.task.id, lane.letter);
+      if (sameProject()) pushNotice(`${lane.title} picked on ${picked.key}. The verdict is about its work.`);
     } catch (error) {
       failure = describeError(error);
     }
@@ -274,10 +277,14 @@ export function useVerdict(chooseRoot: (path: string) => void,
     setBusy(false);
     // The pick is the board's either way: read it rather than draw what was asked for.
     await read(failure);
+    // After the read: a checkout the listing does not name yet is let go of as gone (#853).
+    if (picked && sameProject() && selection.current === picked.id) chooseRoot(picked.worktree ?? "");
   }
-  // Not where Approve is about something else: Orbit's candidate has a wait of its own, and what
-  // GitHub merged is merged whether or not its worktree is still here.
-  const unreadWork = chosen?.task.worktree && !cut && !merged ? unseen(chosen.task.worktree) : null;
+  // Orbit's candidate has a wait and an identity of its own, and what GitHub merged is merged
+  // whether or not its worktree is still here.
+  const onScreen: Drawn | null = !chosen || cut ? null
+    : merged && github.number !== null ? { shown: { kind: "merged", number: github.number } } : drawn(chosen.task);
+  const unreadWork = onScreen && "why" in onScreen ? onScreen.why : null;
   function disabled(verdict: api.Verdict): Disabled {
     if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
     if (verdict === "approve" && orbit?.override === null) {
@@ -321,13 +328,12 @@ export function useVerdict(chooseRoot: (path: string) => void,
       const written = overUnknot ? undefined
         : [note.trim(), carried?.text].filter(Boolean).join("\n\n") || undefined;
       const head = github.head ?? (merged ? undefined : reviewed);
-      const approval: [head?: string, orbitOverride?: api.OrbitOverride, unknotOverride?: string, orbitCut?: api.OrbitCut] = [];
+      const approval: [head?: string, orbitOverride?: api.OrbitOverride, unknotOverride?: string, orbitCut?: api.OrbitCut, shown?: api.Shown] = [];
       if (verdict === "approve") {
         const orbitReason = orbit?.override ?? undefined;
-        if (cut) approval.push(undefined, orbitReason, overUnknot ? note.trim() : undefined, cut);
-        else if (overUnknot) approval.push(head, orbitReason, note.trim());
-        else if (orbitReason !== undefined) approval.push(head, orbitReason);
-        else if (head) approval.push(head);
+        const unknotReason = overUnknot ? note.trim() : undefined;
+        if (cut) approval.push(undefined, orbitReason, unknotReason, cut);
+        else if (onScreen && "shown" in onScreen) approval.push(head, orbitReason, unknotReason, undefined, onScreen.shown);
       }
       const result = chosen.gate
         ? await api.gateAnswer(chosen.gate.id, verdict, written, ...approval)
@@ -411,8 +417,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
     "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
     ...(github.fact ? [] : [`Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
     "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
-    cut ? t("orbit.diff.below") : orbit ? t("orbit.diff.not")
-      : "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
+    cut ? t("orbit.diff.below") : chosen.task.worktree ? t("verdict.change.below")
+      : orbit ? t("orbit.diff.not") : t("verdict.change.none"),
   ] : [];
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection, candidate,
