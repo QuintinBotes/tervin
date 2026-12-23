@@ -6796,6 +6796,8 @@ export interface GateReview {
   gate_observed?: boolean;
   /** Where its approval is in the merge queue, once it has one. */
   queued?: MergeState | null;
+  /** The host the work is still on, until its branch is fetched. */
+  on_host?: string | null;
   /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
   arena?: ArenaReview | null;
 }
@@ -7044,16 +7046,39 @@ export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
 export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
 export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
 
-/** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
+/** A Task a verdict was given on. `host_run` says its run on a host was not stopped, and how to. */
+export type VerdictAnswer = Task & { host_run?: string | null };
+
+/** What Review showed of a Task's own work. The host refuses an Approve without it, and one that
+ * no longer matches (#853). Orbit's candidate is named by its cut instead. */
+export type Shown =
+  | { kind: "nothing" }
+  | {
+      kind: "checkout"; path: string; branch: string; base: string; head: string;
+      /** The project's branch a squash lands on, or the one on origin an open pull request merges into. */
+      into: string | null; pull_request: string | null; work: string;
+    }
+  | { kind: "merged"; number: number };
+
+/** `files` is what the Task's branch committed since `shown.base`, which is what a merge takes. */
+export interface TaskChange {
+  shown: Shown;
+  files: FileDiff[];
+}
+/** `pullRequest` is the branch an open pull request of the Task merges into. */
+export const taskChange = (taskId: string, pullRequest?: string) =>
+  invoke<TaskChange>("task_change", { taskId, pullRequest });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request or an arena. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
  * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
  * person was shown; the host merges that and nothing else. */
 export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut });
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<VerdictAnswer>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut, shown });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
-  unknotOverride?: string, orbitCut?: OrbitCut) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut });
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<VerdictAnswer>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut, shown });
 
 export type MergeState = "queued" | "merging" | "stopped";
 
@@ -7779,6 +7804,8 @@ export interface TaskCard {
   gates_running?: boolean;
   /** The GitHub issue it was filed as, as GitHub was last read. */
   issue?: TaskIssue | null;
+  /** Where it runs when that is a host from the person's ssh config (spec 045). */
+  remote?: RemoteCard | null;
   /** How many of its Spec's questions are open (spec 032); 0 with no Spec. */
   open_questions?: number;
   /** Its Spec's file name, for "N open questions on <slug>". */
@@ -7830,6 +7857,71 @@ export interface ArenaLane {
   /** Why it did not start, or what became of its worktree, in the host's words. */
   note: string | null;
 }
+
+/** Mirrors `remote::RemoteCard`: a Task on a host, in the host's words. */
+export interface RemoteCard {
+  alias: string;
+  worktree: string;
+  session: string;
+  /** "not gated by Tervin", for as long as that is true. */
+  gate: string;
+  /** Reach or the supervisor's report from this connection; never a process state otherwise. */
+  reach: string;
+  /** What the host's tmux said on this window's last connection, or null where it said nothing. */
+  heard?: RemoteHeard | null;
+  /** "Resume on <alias>", once tmux listed the run as ended or gone; working only where the CLI can. */
+  resume?: ResumeOffer | null;
+}
+
+/** Mirrors `remote::ResumeOffer`: `note` says why it is not offered as working. */
+export interface ResumeOffer {
+  label: string;
+  cli: string;
+  available: boolean;
+  note: string | null;
+}
+
+/**
+ * What the host's tmux reported: a live process, a dead one with its status, or no session;
+ * or that a resume was started there and nothing has been heard since.
+ */
+export type RemoteHeard = "live" | "ended" | "missing" | "resumed";
+
+/** Mirrors `remote::Reconnected`. */
+export interface RemoteReconnected {
+  heard: RemoteHeard;
+  /** The card's sentence, in tmux's terms. */
+  report: string;
+  /** The session to draw as tabs, where tmux listed one. */
+  attached: TmuxCcAttached | null;
+}
+
+/**
+ * Fetch a run's branch from its host into a worktree here, once tmux listed it as ended or
+ * its session as gone: review, diff and verdict then read it as a local launch's (spec 045).
+ */
+export const remoteFetch = (taskId: string) => invoke<RemoteFetched>("remote_fetch", { taskId });
+
+/** Mirrors `remote::Fetched`: the Task, and the files left on the host that no commit holds. */
+export type RemoteFetched = Task & { left: string | null };
+
+/** What a host's run does while no one is attached (spec 045). Deny-only is never saved. */
+export type RemoteDisconnect = "wait" | "pause" | "deny_only";
+
+/** The hosts with a saved disconnect choice; every other host waits. */
+export const remoteDisconnectSettings = () =>
+  invoke<Record<string, RemoteDisconnect>>("remote_disconnect_settings");
+
+/** Save one host's choice. The host refuses deny-only with its reason. */
+export const remoteDisconnectSettingSave = (alias: string, setting: RemoteDisconnect) =>
+  invoke<void>("remote_disconnect_setting_save", { alias, setting });
+
+/** Start the host CLI's own resume in the run's worktree (spec 045 US5). */
+export const remoteResume = (taskId: string) => invoke<Task>("remote_resume", { taskId });
+
+/** Reconnect one card's run on its host: one press, one host (spec 045). */
+export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_reconnect", { taskId, cols, rows });
 
 /** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
 export interface TaskIssue {
@@ -8086,17 +8178,19 @@ export const taskTokenLimit = (taskId: string, limit: number | null) =>
 export const taskMove = (taskId: string, status: TaskStatus, note?: string) =>
   invoke<TaskCard>("task_move", { taskId, status, note });
 
-/** Take a card off the board, keeping everything it recorded. */
-export const taskArchive = (taskId: string) => invoke<TaskCard>("task_archive", { taskId });
+/** Take a card off the board, keeping everything it recorded. `host_run` as in {@link VerdictAnswer}. */
+export const taskArchive = (taskId: string) =>
+  invoke<TaskCard & { host_run?: string | null }>("task_archive", { taskId });
 
 /**
  * Remove a card and everything that hangs off it.
  *
  * Refused while this window is running a Thread on it, with "Stop the agent first". The
  * worktree a launch cut is on disk and is not removed here; the Ledger rows it caused are
- * sealed and cannot be removed at all.
+ * sealed and cannot be removed at all. Answers with a sentence where a run on a host was not
+ * stopped, and `null` where there is none to name.
  */
-export const taskDelete = (taskId: string) => invoke<void>("task_delete", { taskId });
+export const taskDelete = (taskId: string) => invoke<string | null>("task_delete", { taskId });
 
 /** Replace a card's acceptance criteria with the list given. */
 export const taskCriteriaSet = (taskId: string, criteria: CriterionDraft[]) =>
@@ -8426,6 +8520,25 @@ export interface LaunchDraft {
    * handoff moves the Task from the Thread that holds it to a new one (spec 012 US4).
    */
   purpose?: "work" | "grill" | "handoff";
+  /** A host from the person's ssh config to run on, and the repository's path there (spec 045). */
+  host?: { alias: string; repo: string };
+}
+
+/** Mirrors `remote::HostPreview`: every byte a launch on a host sends, before the press. */
+export interface HostPreview {
+  alias: string;
+  repo: string;
+  worktree: string;
+  /** The host's tmux session the agent runs in. */
+  session: string;
+  /** The line ssh hands the host's login shell. */
+  command_line: string;
+  /** The script the host's sh reads on standard input, the prompt inside it. */
+  stdin: string;
+  /** What crosses, a host-composed sentence each. */
+  crosses: string[];
+  /** How far a launch on a host has been seen to work: partial, with its note, until seen off loopback. */
+  capability: CapabilityLevel;
 }
 
 /** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
@@ -8522,6 +8635,8 @@ export interface LaunchPreview {
   proofmesh: { available: boolean; note: string; adds: string | null };
   /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
   skills: { name: string; resolved: boolean; reason: string | null }[];
+  /** What a launch on a host sends, byte for byte; null for this machine (spec 045). */
+  host?: HostPreview | null;
   /** Which agent and why (spec 002), in the host's words: drawn, never chosen from. */
   route: RouteDecision | null;
   /** A Grill's hold on this host, in the host's sentence; null for a work launch. */

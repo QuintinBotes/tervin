@@ -5,6 +5,10 @@
 //! **No test here runs the real `gh`**, so what these hold is what Tervin asks and what it
 //! does with an answer of that shape, not what GitHub answers.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -88,6 +92,7 @@ impl Fixture {
         git(&root, &["commit", "-q", "-m", "base"]);
         if let Some(origin) = origin {
             git(&root, &["remote", "add", "origin", origin]);
+            git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
         }
         let board = Arc::new(tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap());
         let key = root.canonicalize().unwrap().display().to_string();
@@ -254,7 +259,9 @@ impl Fixture {
 
     async fn verdict(&self, verdict: Verdict, head: Option<&str>) -> Result<Task, CommandError> {
         let note = (verdict != Verdict::Approve).then_some("why");
-        work::give_verdict_on(self.host(), &self.task.id, None, verdict, note, head).await
+        let drawn = shown(&self.host(), &self.task.id);
+        let drawn = drawn.as_ref();
+        work::give_verdict_on(self.host(), &self.task.id, None, verdict, note, head, drawn).await
     }
 
     async fn merge(&self) -> Result<tervin_app::pull_request::Merged, CommandError> {
@@ -1254,6 +1261,7 @@ async fn a_merge_takes_the_reason_given_at_approve_for_the_same_tree_and_asks_ag
             Some(&over(given.as_deref())),
             None,
             None,
+            shown(&f.host(), &f.task.id).as_ref(),
         )
         .await
         .unwrap();
@@ -1287,10 +1295,38 @@ async fn an_approve_refused_for_another_tervins_agent_keeps_no_reason() {
         Some(&over(None)),
         None,
         None,
+        shown(&f.host(), &f.task.id).as_ref(),
     )
     .await
     .unwrap_err();
     assert_eq!(refused.code, "agent_elsewhere", "{}", refused.message);
+    let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
+    let kept = std::fs::read_to_string(record).unwrap();
+    assert!(!kept.contains("Flaky check"), "{kept}");
+}
+
+#[tokio::test]
+async fn an_approve_refused_because_the_change_moved_keeps_no_reason() {
+    let Some(f) = Fixture::new() else { return };
+    let root = PathBuf::from(f.task_now().project_root);
+    orbit_failed(&f, &root, None);
+    let reason = over(None);
+    let approve = Verdict::Approve;
+    let refused = work::decide_verdict(
+        f.host(),
+        &f.task.id,
+        None,
+        approve,
+        None,
+        None,
+        Some(&reason),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "verdict_unseen", "{}", refused.message);
     let record = f.dir.path().join("orbit/orb-20261217-000000-000000.json");
     let kept = std::fs::read_to_string(record).unwrap();
     assert!(!kept.contains("Flaky check"), "{kept}");
@@ -1322,6 +1358,7 @@ async fn an_ordinary_verdict_note_that_reads_like_a_reason_is_not_one() {
         Some(&reason),
         None,
         None,
+        shown(&f.host(), &f.task.id).as_ref(),
     )
     .await
     .unwrap();
@@ -1352,6 +1389,7 @@ async fn a_reason_an_earlier_approve_gave_does_not_answer_for_the_newest() {
                 reason.as_ref(),
                 None,
                 None,
+                shown(&f.host(), &f.task.id).as_ref(),
             )
             .await
             .unwrap();

@@ -904,8 +904,14 @@ impl GitService {
             held.push(0);
         }
         held.extend(self.run_bytes(root, &["rev-parse", "HEAD"], &[root])?);
+        held.extend(self.tracked_work(root)?);
+        self.blob_id(root, &held, None)
+    }
+
+    /// The index, and the content of every tracked file that differs from it.
+    fn tracked_work(&self, root: &Path) -> crate::Result<Vec<u8>> {
         let status = ["status", "--porcelain=v2", "-z", "--untracked-files=no"];
-        held.extend(self.run_bytes(root, &status, &[root])?);
+        let mut held = self.run_bytes(root, &status, &[root])?;
         let mut diff = crate::DIFF.to_vec();
         diff.push("--binary");
         held.extend(self.run_bytes(root, &diff, &[root])?);
@@ -913,6 +919,26 @@ impl GitService {
             if file.stage == StageState::Conflicted {
                 held.extend(read_in(root, &file.path).ok().flatten().unwrap_or_default());
                 held.push(0);
+            }
+        }
+        Ok(held)
+    }
+
+    /// An id of what no commit holds in `root`, so an answer given about it can be refused once
+    /// it has changed. An untracked file counts by its size and times and is not read, because
+    /// one can be of any size: writing the same bytes again reads as a change.
+    pub fn work_id(&self, root: &Path) -> crate::Result<String> {
+        use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
+        let mut held = self.tracked_work(root)?;
+        let list = ["ls-files", "--others", "--exclude-standard", "-z"];
+        let listed = self.run_bytes(root, &list, &[root])?;
+        for path in listed.split(|b| *b == 0).filter(|path| !path.is_empty()) {
+            held.extend(path);
+            held.push(0);
+            let at = root.join(std::ffi::OsStr::from_bytes(path));
+            if let Ok(m) = std::fs::symlink_metadata(at) {
+                let times = (m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+                held.extend(format!("{} {times:?}\0", m.len()).into_bytes());
             }
         }
         self.blob_id(root, &held, None)

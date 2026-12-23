@@ -208,7 +208,12 @@ pub fn fire<T>(
                 (FireTaskOutcome::Launched, Some(e.message))
             }
             // At the agent's own start, so one may have run.
-            Err(e) if matches!(e.code.as_str(), "launch" | "container_unconfirmed") => {
+            Err(e)
+                if matches!(
+                    e.code.as_str(),
+                    "launch" | "container_unconfirmed" | crate::work::PROCESS_UNCONFIRMED
+                ) =>
+            {
                 (FireTaskOutcome::Failed, Some(e.message))
             }
             Err(e) => {

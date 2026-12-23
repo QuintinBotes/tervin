@@ -1417,6 +1417,47 @@ impl GitService {
             })
     }
 
+    /// Fetch one branch of a repository on a host the person's own `ssh` reaches, and
+    /// answer the commit it named. `git fetch ssh://<alias><path> refs/heads/<branch>` into
+    /// `FETCH_HEAD` only: no ref of this repository moves, nothing is forced, and the alias
+    /// is resolved by the person's ssh config. `env` is the whole environment `git` and its
+    /// `ssh` get, so a caller decides what a `SendEnv` could carry.
+    pub fn fetch_from_host(
+        &self,
+        root: &Path,
+        alias: &str,
+        path: &str,
+        branch: &str,
+        env: &[(std::ffi::OsString, std::ffi::OsString)],
+    ) -> Result<String> {
+        // git decodes `%41` in a URL's path, which would name another directory there.
+        let url = format!("ssh://{alias}{}", path.replace('%', "%25"));
+        let source = format!("refs/heads/{branch}");
+        // Nor a submodule's: that would reach whatever remote its own configuration names.
+        let args = [
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &url,
+            &source,
+        ];
+        let output = git(root)
+            .env_clear()
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(args)
+            .output()
+            .map_err(|e| spawn_failed(root, e))?;
+        if !output.status.success() {
+            return Err(GitError::CommandFailed {
+                args: args.iter().map(|s| s.to_string()).collect(),
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stdout: String::new(),
+            });
+        }
+        self.resolve_commit(root, "FETCH_HEAD")
+    }
+
     /// Fetch configured remotes, or explain that the repository has none.
     ///
     /// `--all` honours git's fetch configuration, including remote skip settings;
@@ -1494,6 +1535,14 @@ impl GitService {
     pub fn move_branch(&self, worktree: &Path, from: &str, to: &str) -> Result<()> {
         let args = ["update-ref", "-m", "tervin: merge queue", "HEAD", to, from];
         check_write(&args, self.run_write(worktree, &args)?)
+    }
+
+    /// Whether the repository replaces or grafts commits. Review reads a commit as it is stored
+    /// and git merges what stands in for it, so the two could be of different files.
+    pub fn replaces_commits(&self, root: &Path) -> Result<bool> {
+        let replaced = self.run(root, &["for-each-ref", "--count=1", "refs/replace"])?;
+        let grafts = self.run(root, &["rev-parse", "--git-path", "info/grafts"])?;
+        Ok(!replaced.trim().is_empty() || root.join(grafts.trim_end_matches('\n')).exists())
     }
 
     /// Whether `a` and `b` hold the same files.
@@ -5375,6 +5424,37 @@ mod tests {
         assert!(format!("{stderr}{stdout}")
             .to_lowercase()
             .contains("unmerged"));
+    }
+
+    #[test]
+    fn a_work_id_names_every_change_no_commit_holds_and_stays_while_nothing_changes() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["merge", "--abort"]);
+        repo.commit_file("notes.txt", "notes\n", "notes");
+        repo.write(".gitignore", "ignored\n");
+        let id = || svc().work_id(repo.path()).unwrap();
+        let mut seen = vec![id()];
+        let mut moved = |what: &str| {
+            let now = id();
+            assert!(!seen.contains(&now), "{what} was not noticed");
+            assert_eq!(id(), now, "{what}: the id moved by itself");
+            seen.push(now);
+        };
+        repo.write("notes.txt", "once\n");
+        moved("an edit");
+        repo.write("notes.txt", "twice\n");
+        moved("a second edit of the same file");
+        repo.git(&["add", "notes.txt"]);
+        moved("a file staged");
+        repo.write("new file", "one");
+        moved("an untracked file");
+        repo.write("new file", "two");
+        moved("an untracked file of the same length");
+        repo.write("ignored", "build output");
+        assert_eq!(Some(&id()), seen.last(), "an ignored file counted");
     }
 
     #[test]

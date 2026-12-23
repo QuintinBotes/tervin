@@ -337,13 +337,16 @@ function headerNotes(file: FileDiff): string {
  * The range an Approve of Orbit's work merges (spec 018 T031). Two commits, so nothing here
  * stages, discards or comments; every file is listed, and its lines are drawn when opened.
  */
-export function CandidateDetail({ candidate }: { candidate: NonNullable<Review["verdict"]["candidate"]> }) {
+export function CandidateDetail({ candidate, title = t("orbit.diff.title") }: {
+  candidate: Pick<NonNullable<Review["verdict"]["candidate"]>, "files" | "problem" | "range" | "again">;
+  title?: string;
+}) {
   const { files, problem, range } = candidate;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
     <>
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[15px] font-semibold">{t("orbit.diff.title")}</h2>
+        <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
         <span className="text-xs text-muted-foreground">
           {[range, files && t("review.filesChanged", { n: files.length }), files && lineCounts(files)].filter(Boolean).join(" · ")}
         </span>

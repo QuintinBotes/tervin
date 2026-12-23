@@ -8,6 +8,12 @@
 //! the file on close. So the file's own header is read through an `immutable` connection,
 //! which touches neither, and the WAL is read here from its bytes.
 //!
+//! That connection takes no lock, so it can read while a closing one folds the WAL into the
+//! file from page 1 up, when the header already counts pages the file has not grown to.
+//! SQLite calls such a file malformed. Each caller sets `writable_schema`, which turns that
+//! one comparison off, on a connection that can write nothing: whether the file is damaged is
+//! for the open that waits for the locks to say (#854).
+//!
 //! Not with `std::fs::File` on the database itself: closing any descriptor on it drops
 //! every POSIX lock this process holds on that file, another connection's included, and
 //! SQLite's own descriptors are the ones that know to wait.

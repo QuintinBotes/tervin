@@ -1,5 +1,9 @@
 //! The merge queue (spec 013 US2) against real repositories, a real board and real checks.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use parking_lot::RwLock;
 use rules_engine::{Effect, Pattern, PolicyRule, RulesEngine};
@@ -257,7 +261,9 @@ impl Fixture {
         verdict: Verdict,
         note: Option<&str>,
     ) -> Result<Task, tervin_app::commands::CommandError> {
-        work::give_verdict(self.host(), &task.id, None, verdict, note).await
+        let drawn = shown(&self.host(), &task.id);
+        let drawn = drawn.as_ref();
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, None, drawn).await
     }
 
     async fn next(&self) -> merge_queue::Ended {
@@ -502,6 +508,27 @@ async fn a_branch_that_moved_after_its_approval_is_not_merged() {
         ended.said
     );
     assert!(!f.root().join("late").exists());
+}
+
+/// #853. The row binds the commit from the approval on; this is the read before it.
+#[tokio::test]
+async fn an_approval_of_what_review_no_longer_shows_is_not_queued() {
+    let Some(f) = Fixture::new() else { return };
+    let first = f.task("First", "one", "ONE");
+    let second = f.task("Second", "seven", "SEVEN");
+    f.approve(&first).await;
+    let drawn = shown(&f.host(), &second.id);
+    let worktree = Path::new(second.worktree.as_ref().unwrap());
+    commit(worktree, "late", "unread\n", "after the read");
+    for drawn in [drawn.as_ref(), None] {
+        let approve = Verdict::Approve;
+        work::give_verdict_on(f.host(), &second.id, None, approve, None, None, drawn)
+            .await
+            .expect_err("an approval of work nobody was shown");
+        assert!(f.queue().rows.is_empty());
+    }
+    assert_eq!(f.approve(&second).await, TaskStatus::InReview);
+    assert_eq!(f.queue().rows.len(), 1);
 }
 
 #[tokio::test]
@@ -1567,4 +1594,106 @@ async fn findings_that_cannot_be_read_are_said_and_are_not_called_a_blocking_one
         "{}",
         ended.said
     );
+}
+
+/// `task` as a run on a host leaves it. No host key was recorded, so nothing here connects.
+fn on_a_host(f: &Fixture, task: &Task) {
+    let run = tervin_work::RemoteRun {
+        alias: "build-box".into(),
+        repo: "/srv/app".into(),
+        worktree: "/srv/app/.git/tervin-worktrees/run".into(),
+        session: "run".into(),
+        host_key_fingerprint: None,
+        last_seen_at: None,
+    };
+    f.board.set_task_remote(&task.id, &run).unwrap();
+}
+
+#[tokio::test]
+async fn a_queued_merge_of_a_run_on_a_host_goes_on_to_its_worktree_there() {
+    let Some(f) = Fixture::new() else { return };
+    let second = f.waiting().await;
+    on_a_host(&f, &second);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.status(&second), TaskStatus::Done);
+    // Asked for, and what stopped it is said rather than dropped.
+    assert!(
+        ended.said.contains("on its host") && ended.said.contains("build-box"),
+        "{}",
+        ended.said
+    );
+}
+
+#[tokio::test]
+async fn an_approve_of_work_still_on_its_host_says_to_fetch_it_and_changes_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let mut task = f.task("First", "one", "ONE");
+    task.worktree = None;
+    f.board.update_task(&task).unwrap();
+    on_a_host(&f, &task);
+    let refused = f.decide(&task, Verdict::Approve, None).await.unwrap_err();
+    assert!(
+        refused.message.contains("build-box") && refused.message.contains("Fetch branch"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(f.status(&task), TaskStatus::InReview);
+    assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+    assert!(f.queue().rows.is_empty());
+}
+
+#[tokio::test]
+async fn a_send_back_or_reject_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
+    let Some(f) = Fixture::new() else { return };
+    for (name, verdict) in [("one", Verdict::SendBack), ("two", Verdict::Reject)] {
+        let mut task = f.task(name, name, "NEW");
+        task.worktree = None;
+        f.board.update_task(&task).unwrap();
+        on_a_host(&f, &task);
+        let decided = f.decide(&task, verdict, Some("No")).await.unwrap();
+        let answer = work::verdict_answer(&f.board, decided, false).await;
+        let said = serde_json::to_value(&answer).unwrap();
+        // The Task as it always answered, and the sentence beside it.
+        assert_eq!(said["id"], task.id.as_str());
+        let run = said["host_run"].as_str().unwrap_or_default();
+        assert!(
+            run.contains("The run on build-box was not stopped")
+                && run.contains("tmux kill-session -t '=run'"),
+            "{run}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_archive_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
+    let Some(f) = Fixture::new() else { return };
+    // The second keeps a checkout with work in it, which an archive answers with an error.
+    for (name, dirty) in [("one", false), ("two", true)] {
+        let task = f.task(name, name, "NEW");
+        on_a_host(&f, &task);
+        f.decide(&task, Verdict::Reject, Some("No")).await.unwrap();
+        if dirty {
+            std::fs::write(f.worktree(&task).join("unsaved"), "x").unwrap();
+        }
+        let said = match work::archive_answer(f.host(), &task.id).await {
+            Ok(answer) => {
+                assert!(!dirty);
+                let said = serde_json::to_value(&answer).unwrap();
+                assert_eq!(said["task"]["id"], task.id.as_str());
+                said["host_run"].as_str().unwrap_or_default().to_string()
+            }
+            Err(e) => {
+                assert!(dirty, "{}", e.message);
+                e.message
+            }
+        };
+        let now = f.board.task(&task.id).unwrap().unwrap();
+        assert!(now.archived_at.is_some());
+        assert!(
+            said.contains("The run on build-box was not stopped")
+                && said.contains("tmux kill-session -t '=run'"),
+            "{said}"
+        );
+    }
 }

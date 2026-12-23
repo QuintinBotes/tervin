@@ -1,4 +1,8 @@
 //! Arenas against real Git, SQLite, and ACP agents over real pipes (spec 031).
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use agent_runtime::{
     profile::AgentProfile,
     runtime::{AgentRuntime, AgentSession, LaunchChoice, LaunchOptions},
@@ -345,7 +349,9 @@ impl Fixture {
             (Verdict::Approve, Some(at)) => Some(git(Path::new(&at), &["rev-parse", "HEAD"])),
             _ => None,
         };
-        work::give_verdict_on(self.host(), &task.id, None, verdict, note, head.as_deref()).await
+        let drawn = shown(&self.host(), &task.id);
+        let (head, drawn) = (head.as_deref(), drawn.as_ref());
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, head, drawn).await
     }
     fn branches(&self) -> BTreeSet<String> {
         git(&self.root(), &["branch", "--format=%(refname:short)"])
@@ -896,17 +902,23 @@ async fn an_approve_merges_only_the_commit_review_showed_of_the_picked_lane() {
     git(&f.root(), &["tag", &lane.branch, "main"]);
     let mut rows = work::list_review_gates(&f.board, &f.git, &f.root(), &HashSet::new()).unwrap();
     arena::describe(&mut rows, &f.board, &f.git, &f.ledger).unwrap();
-    let shown = rows.remove(0).arena.unwrap().lanes[1].tip.clone().unwrap();
-    assert_eq!(
-        shown,
-        git(Path::new(&lane.worktree), &["rev-parse", "HEAD"])
-    );
+    let tip = rows.remove(0).arena.unwrap().lanes[1].tip.clone().unwrap();
+    assert_eq!(tip, git(Path::new(&lane.worktree), &["rev-parse", "HEAD"]));
 
+    let drawn = shown(&f.host(), &task.id);
     commit(&lane.worktree, "written after the read\n");
-    for head in [Some(shown.as_str()), None] {
-        let refused = work::give_verdict_on(f.host(), &task.id, None, Verdict::Approve, None, head)
-            .await
-            .unwrap_err();
+    for head in [Some(tip.as_str()), None] {
+        let refused = work::give_verdict_on(
+            f.host(),
+            &task.id,
+            None,
+            Verdict::Approve,
+            None,
+            head,
+            drawn.as_ref(),
+        )
+        .await
+        .unwrap_err();
         assert!(
             refused.message.contains("Refresh Review"),
             "{}",
@@ -916,6 +928,49 @@ async fn an_approve_merges_only_the_commit_review_showed_of_the_picked_lane() {
     assert_eq!(git(&f.root(), &["rev-list", "--count", "main"]), "1");
     assert!(f.arena(&task).closed_at.is_none());
     f.decide(&task, Verdict::Approve, None).await.unwrap();
+}
+
+/// Approve beside an open pull request leaves the branch alone, and the press was that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approve_of_a_lanes_open_pull_request_squashes_nothing_once_it_is_closed() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    f.pick(&task, "b").await.unwrap();
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
+    let github_has = |state| {
+        let pr = tervin_work::TaskPullRequest {
+            number: 7,
+            url: "https://github.com/owner/repo/pull/7".into(),
+            state,
+        };
+        f.board.note_pull_request(&task.id, Some(&pr)).unwrap();
+    };
+    github_has(tervin_work::PullRequestState::Open);
+    let drawn = shown(&f.host(), &task.id);
+    let Some(work::Shown::Checkout { head, .. }) = &drawn else {
+        panic!("{drawn:?}");
+    };
+    github_has(tervin_work::PullRequestState::Closed);
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        Some(head),
+        drawn.as_ref(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("no longer open"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(git(&f.root(), &["rev-list", "--count", "main"]), "1");
 }
 
 #[tokio::test(flavor = "multi_thread")]

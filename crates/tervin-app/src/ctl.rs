@@ -747,10 +747,11 @@ pub fn task_launcher(app: tauri::AppHandle, state: Arc<AppState>) -> TaskLaunche
                 match e.code.as_str() {
                     // The agent may be running: the runtime's start failed after it may have
                     // sent the first turn, the launch kept an agent it could not record, or a
-                    // container's removal was not confirmed.
-                    "launch" | "launch_persistence" | "container_unconfirmed" => {
-                        Launched::Unsure(e.code)
-                    }
+                    // container's removal or the process's end was not confirmed.
+                    "launch"
+                    | "launch_persistence"
+                    | "container_unconfirmed"
+                    | crate::work::PROCESS_UNCONFIRMED => Launched::Unsure(e.code),
                     _ => Launched::NotStarted(e.code),
                 }
             }

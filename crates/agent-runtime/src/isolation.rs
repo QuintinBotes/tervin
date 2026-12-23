@@ -1816,7 +1816,7 @@ impl Drop for LaunchGuard {
 /// [`LaunchGuard`] for a container launch, bare otherwise.
 pub enum Armed {
     Guard(LaunchGuard),
-    Plain(Option<tokio::sync::oneshot::Sender<()>>),
+    Plain(tokio::sync::oneshot::Sender<()>, ReapedWatch),
 }
 
 impl Armed {
@@ -1831,7 +1831,7 @@ impl Armed {
             Some(container) => Ok(Self::Guard(
                 LaunchGuard::arm(container, pid, stop, reaped).await?,
             )),
-            None => Ok(Self::Plain(Some(stop))),
+            None => Ok(Self::Plain(stop, reaped)),
         }
     }
 
@@ -1839,16 +1839,22 @@ impl Armed {
     pub fn hand_over(self) -> Option<tokio::sync::oneshot::Sender<()>> {
         match self {
             Self::Guard(guard) => guard.hand_over(),
-            Self::Plain(stop) => stop,
+            Self::Plain(stop, _) => Some(stop),
         }
     }
 
-    /// A failure before hand-over. A bare launch drops its sender, which its reaper reads
-    /// as a stop, and returns `cause`; a guarded one waits for the container's removal.
+    /// A failure before hand-over: `cause`, once the client was stopped and reaped, and for a
+    /// guarded launch its container removed. The caller then gives away what the launch held, so
+    /// it is not answered while the process may still write (#844).
     pub async fn fail(self, cause: crate::runtime::RuntimeError) -> crate::runtime::RuntimeError {
         match self {
             Self::Guard(guard) => guard.abort(cause).await,
-            Self::Plain(_) => cause,
+            Self::Plain(stop, reaped) => {
+                let _ = stop.send(());
+                let end = crate::runtime::wait_for_reaped(&reaped);
+                cause
+                    .once_ended(crate::runtime::ended_within(crate::runtime::END_WITHIN, end).await)
+            }
         }
     }
 }
@@ -2988,6 +2994,37 @@ mod tests {
             theirs
         );
         assert_eq!(std::fs::read_dir(&owner).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_launch_whose_process_was_not_seen_to_end_says_so() {
+        use crate::runtime::RuntimeError;
+        let failed = |published: Option<std::result::Result<(), String>>| async {
+            let (stop, _stopped) = tokio::sync::oneshot::channel();
+            let (reaped_tx, reaped) = tokio::sync::watch::channel(None);
+            if let Some(published) = published {
+                reaped_tx.send(Some(published)).unwrap();
+            }
+            drop(reaped_tx);
+            let armed = Armed::new(None, Some(1), stop, reaped).await.unwrap();
+            armed.fail(RuntimeError::Protocol("no".into())).await
+        };
+        assert!(matches!(
+            failed(Some(Ok(()))).await,
+            RuntimeError::Protocol(_)
+        ));
+        // Nor is one waited for without end that nothing can kill.
+        let still_there = std::future::pending();
+        let waited = crate::runtime::ended_within(Duration::from_millis(20), still_there).await;
+        assert!(waited.is_err());
+        // Its status could not be read, and the task that would have read it is gone.
+        for unseen in [Some(Err("wait failed".to_string())), None] {
+            let error = failed(unseen).await;
+            assert!(
+                matches!(&error, RuntimeError::ProcessUnconfirmed { cause, .. } if cause.contains("no")),
+                "{error}"
+            );
+        }
     }
 
     #[tokio::test]

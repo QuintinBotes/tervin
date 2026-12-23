@@ -18,7 +18,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -813,6 +813,27 @@ fn control_argv(
         words.extend(["-C", "attach-session", "-t", &spec.session].map(OsString::from));
         return Ok((tmux.to_path_buf(), words));
     };
+    // `=` asks for exactly this session: tmux otherwise takes a unique prefix, and a
+    // missing `tervin-T1` would attach to `tervin-T10`.
+    let target = format!("={}", spec.session);
+    words.extend(["-C", "attach-session", "-t", &target].map(OsString::from));
+    let words: Vec<&OsStr> = std::iter::once(tmux.as_os_str())
+        .chain(words.iter().map(OsString::as_os_str))
+        .collect();
+    let args = host_argv(alias, spec.ssh_config.as_deref(), &words)?;
+    Ok((ssh.to_path_buf(), args))
+}
+
+/// `ssh`'s arguments for running `words` on the host `alias` names: `-T`, a 10 s connect
+/// limit, only a host key this machine already knows, the alias, and the words quoted into one
+/// line for the account's login shell.
+/// Refused before anything is sent where the alias is not a plain config alias or a word
+/// could be read two ways by a login shell that is not POSIX.
+pub fn host_argv(
+    alias: &str,
+    ssh_config: Option<&Path>,
+    words: &[&OsStr],
+) -> Result<Vec<OsString>, ControlError> {
     // Only a plain config alias: anything ssh would parse for itself (`user@host`,
     // `ssh://…:port`, a leading `-`) picks a user, host, port or option nobody wrote.
     if alias.is_empty()
@@ -825,12 +846,8 @@ fn control_argv(
             "{alias:?} is not a host alias from your ssh config"
         )));
     }
-    // `=` asks for exactly this session: tmux otherwise takes a unique prefix, and a
-    // missing `tervin-T1` would attach to `tervin-T10`.
-    let target = format!("={}", spec.session);
-    words.extend(["-C", "attach-session", "-t", &target].map(OsString::from));
     let mut remote = Vec::new();
-    for word in std::iter::once(tmux.as_os_str()).chain(words.iter().map(OsString::as_os_str)) {
+    for word in words {
         let word = word.to_str().ok_or_else(|| {
             ControlError::Refused(format!(
                 "{word:?} is not text the host's shell can be given"
@@ -850,19 +867,53 @@ fn control_argv(
         }
         remote.push(sh_quote(word));
     }
-    let remote = remote.join(" ");
-    let mut args: Vec<OsString> = ["-T", "-o", "ConnectTimeout=10"].map(OsString::from).into();
-    if let Some(config) = &spec.ssh_config {
+    // Given here, so a config that accepts any key (`StrictHostKeyChecking no`) does not carry a
+    // launch or a session to a machine whose key is not the one this machine knows.
+    let mut args: Vec<OsString> = [
+        "-T",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        // A minute of silence from a host that stopped answering ends the connection, which a
+        // launch, a fetch or a resume would otherwise wait on for ever.
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=4",
+    ]
+    .map(OsString::from)
+    .into();
+    if let Some(config) = ssh_config {
         args.extend(["-F".into(), config.into()]);
     }
-    args.extend([alias.into(), remote.into()]);
-    Ok((ssh.to_path_buf(), args))
+    args.extend([alias.into(), remote.join(" ").into()]);
+    Ok(args)
+}
+
+/// `ssh` to run `words` on the host `alias` names, as [`host_argv`] composes it, with the
+/// environment cleared to what ssh needs. `None` for `ssh_config` is the person's own.
+pub fn host_command(
+    alias: &str,
+    ssh_config: Option<&Path>,
+    words: &[&str],
+) -> Result<Command, ControlError> {
+    let ssh = ssh_or_refusal(&tervin_core::binaries::locate("ssh"))?;
+    let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
+    let mut command = Command::new(ssh);
+    command
+        .env_clear()
+        .envs(ssh_env(std::env::vars_os()))
+        .args(host_argv(alias, ssh_config, &words)?);
+    Ok(command)
 }
 
 /// What the `ssh` child inherits: what ssh needs to find the person's config, keys and
 /// agent, and nothing a `SendEnv` in their config could carry to the host (`LANG`, `LC_*`,
 /// or a key in Tervin's own environment).
-fn ssh_env(inherited: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
+pub fn ssh_env(
+    inherited: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
     const KEPT: [&str; 6] = ["HOME", "LOGNAME", "PATH", "SSH_AUTH_SOCK", "TMPDIR", "USER"];
     inherited
         .into_iter()
@@ -926,6 +977,12 @@ mod tests {
                 "-T",
                 "-o",
                 "ConnectTimeout=10",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=4",
                 "build-box",
                 "'tmux' '-C' 'attach-session' '-t' '=tervin-t1'"
             ]

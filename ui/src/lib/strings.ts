@@ -1872,6 +1872,7 @@ export const STRINGS = {
 
   "review.empty.worktree":
     "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
+  "review.empty.committed": "No uncommitted changes in {branch}. What its branch committed is above.",
   "review.empty.project":
     "No copy of the repo listed here has any either. A Task's copy is not in this list: it is shown once the Task is in review and chosen above. Tervin never commits on your behalf.",
 
@@ -3220,6 +3221,14 @@ export const STRINGS = {
   "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
   "verdict.approve.reading": "Reading this Task's change",
   "verdict.approve.unread": "This Task's change could not be read here, so there is nothing to approve yet. {why}",
+  "verdict.approve.elsewhere": "This Task's checkout changed while Review was reading it. Refresh Review.",
+  "verdict.change.title": "Committed on this Task's branch",
+  "verdict.change.below":
+    "Below, first what the Task's branch has committed since it left the merge target, which is what Approve is of, then the uncommitted changes in its checkout, which no merge takes.",
+  "verdict.change.none":
+    "This Task has no checkout, so there is no change of its own to show. A diff below is of another change set.",
+  "verdict.on_host":
+    "The work is still on {host}. Press Fetch branch on the Task's card, read it here, then approve.",
   "verdict.gate.observed":
     "Gate was observed, not approved. Tervin saw something this Task's agent did and could not stop it.",
   "diagnostics.daemon": "Daemon",

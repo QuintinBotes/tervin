@@ -130,6 +130,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          spawn itself does not have.",
     ),
     (
+        "host_command(",
+        "running a command on a host through ssh: `tmux_control::host_command` spawns the \
+         person's own `ssh <alias>` with the words it is given, so a caller is a call site.",
+    ),
+    (
         "locate(\"proofmesh\")",
         "resolving proofmesh in order to spawn it as a local child. Not a network client, \
          and scanned for so that a second place that starts it has to say what for.",
@@ -398,12 +403,12 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/tmux_control.rs",
-        constructs: &["locate(\"ssh\")"],
+        constructs: &["locate(\"ssh\")", "host_command("],
         reaches: "the host named by an alias in `Attach.via`, to run that host's own `tmux -C \
                   attach-session` (spec 045). Only a plain alias (letters, digits, `.`, `_`, \
                   `-`) is accepted, so `user@host` or an `ssh://` destination is refused and the \
-                  person's `~/.ssh/config` decides host, user, port and keys. Tervin adds `-T` \
-                  and `ConnectTimeout=10` and no `-A`; a `ForwardAgent` in that config is the \
+                  person's `~/.ssh/config` decides host, user, port and keys. Tervin adds `-T`, \
+                  `ConnectTimeout=10`, `StrictHostKeyChecking=yes` and a keepalive, and no `-A`; a `ForwardAgent` in that config is the \
                   person's own. With `via` unset it spawns nothing but a local tmux.",
         carries: "the remote command line, every word single-quoted, and refused if a word \
                   holds a quote, backslash, `!` or control character any login shell could read \
@@ -411,7 +416,31 @@ const OUTBOUND: &[Site] = &[
                   session name. The child's environment is cleared to `HOME`, `LOGNAME`, \
                   `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
                   nothing of Tervin's to send. Then control-mode commands and the bytes typed \
-                  into that session's panes.",
+                  into that session's panes. `host_command` is the same spawn for a caller's \
+                  own words under the same rules; `remote.rs` is its one caller.",
+    },
+    Site {
+        path: "crates/tervin-app/src/remote.rs",
+        constructs: &["locate(\"ssh\")", "host_command("],
+        reaches: "the host named by the alias the person picked in the launch modal, from \
+                  their own `~/.ssh/config`, once per press of Launch, Reconnect, Resume, \
+                  an approval of that Task or Merge next where the queue lands it (spec 045), through `tmux_control::host_command`. \
+                  Never at startup, on a preview, on a card being drawn or on a timer. \
+                  `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
+                  no connection, for the host key `ssh-keygen -F` then reads from this \
+                  machine's known-hosts files.",
+        carries: "at Launch, the command line `'sh' '-s'` and, on standard input, the \
+                  script the preview showed byte for byte: the repository path, commit, \
+                  branch, worktree path and tmux session name, the agent's command line, and \
+                  the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode \
+                  attach `tmux_control.rs` describes. At Resume, a script naming the worktree, \
+                  the session and the CLI's own resume words (`--continue`, `resume --last`). After a \
+                  fetch, `git status --porcelain` on that worktree. After an approval, \
+                  `tmux list-panes`, `git rev-parse --verify HEAD`, `git status \
+                  --porcelain --ignored` and `git worktree remove` (never `--force`) on that \
+                  worktree. Before every connection after a launch, the host keys held here \
+                  are compared with those recorded, which is local. \
+                  No key, no environment variable, no file from this machine.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -559,12 +588,17 @@ const OUTBOUND: &[Site] = &[
                   fetch --all`, when the user launches a Task. `fetch_if_remote` has one \
                   caller, `attempt_launch` in `tervin-app/src/work.rs`; the launch preview \
                   does not call it, and `a_launch_preview_runs_no_fetch` holds that. A \
-                  repository with no remote is asked nothing.",
+                  repository with no remote is asked nothing. `fetch_from_host` reaches the \
+                  host behind one alias from the person's ssh config, as \
+                  `ssh://<alias><worktree>`, when they press Fetch branch on a Task that ran \
+                  there (spec 045), and no submodule's remote; `remote.rs` is its one caller.",
         carries: "what git's fetch protocol sends: the refs and object names this clone \
                   already has, to the remotes it was cloned from or the user added, with \
                   whatever credentials git's own helpers supply. Nothing is pushed, and \
                   nothing of Tervin's is added: no scrollback, no file contents, no \
-                  environment beyond what the `git` process inherits.",
+                  environment beyond what the `git` process inherits. From a host, one \
+                  branch into `FETCH_HEAD`, with git's environment cleared to the six names \
+                  ssh needs.",
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",
@@ -990,7 +1024,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 26] = [
+    const NUMERAL: [&str; 27] = [
         "Zero",
         "One",
         "Two",
@@ -1017,6 +1051,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-three",
         "Twenty-four",
         "Twenty-five",
+        "Twenty-six",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

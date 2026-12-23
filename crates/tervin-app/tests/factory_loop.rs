@@ -3,6 +3,10 @@
 //! Real processes in real directories, a real board file and a real Ledger. The person who
 //! answers a held check is the test, through the two calls `rules_resolve` makes.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -672,13 +676,16 @@ for line in sys.stdin:
         containers: &containers,
         orbit: dir.path().join("orbit"),
     };
+    let drawn = shown(&verdict_host, &task.id);
     let done = executor
-        .block_on(work::give_verdict(
+        .block_on(work::give_verdict_on(
             verdict_host,
             &task.id,
             None,
             tervin_core::Verdict::Approve,
             None,
+            None,
+            drawn.as_ref(),
         ))
         .unwrap();
     assert_eq!(done.status, TaskStatus::Done);

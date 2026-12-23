@@ -791,6 +791,64 @@ it("doctor_runs_on_a_press_on_the_sheet_with_the_digest_shown_and_its_first_fix_
   expect(launch).not.toHaveBeenCalled();
 });
 
+// Spec 045 T011: a launch on a host from the person's own ssh config.
+const sshHost = (alias: string): api.SshHostInfo => ({ alias, hostname: null, user: null, port: null, identity_file: null, proxy_jump: null, proxy_command: null, forward_agent: null, request_tty: null, source_file: null, is_pattern: false });
+const onHost: Partial<api.LaunchPreview> = {
+  worktree: "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234",
+  host: {
+    alias: "build-box", repo: "/srv/app", worktree: "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234",
+    session: "tervin-terv-1-abcd1234", command_line: "'sh' '-s'", stdin: "set -u\nrepo='/srv/app'\nTHE WHOLE SCRIPT\n",
+    crosses: ["To your login shell on build-box, through your own ssh: 'sh' '-s'.", "The prompt (44 bytes) and nothing else; not gated by Tervin."],
+    capability: { level: "partial", note: "observed on the loopback fixture only; not yet on a host you brought" },
+  },
+};
+const withHosts = () => useWorkspace.setState({ connections: { shells: [], ssh_hosts: [sshHost("build-box"), { ...sshHost("*.corp"), is_pattern: true }], ssh_warnings: [], multiplexers: [], wsl: [], tmux_control_mode: { level: "supported" } } as api.Connections });
+
+it("a_host_launch_lists_the_alias_the_path_the_command_line_and_every_text_that_crosses", async () => {
+  withHosts();
+  const read = vi.spyOn(api, "launchPreview").mockImplementation(async (draft) => preview(draft.host ? onHost : {}));
+  mount(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Where it runs" }));
+  // A pattern stanza names no one host, so it is not offered.
+  expect(screen.queryByRole("option", { name: "*.corp" })).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: "build-box" }));
+  fireEvent.change(screen.getByLabelText("Repository path on build-box"), { target: { value: "/srv/app" } });
+  await flush();
+  expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", host: { alias: "build-box", repo: "/srv/app" } });
+  const text = screen.getByRole("dialog").textContent ?? "";
+  for (const said of ["build-box", "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234", "tervin-terv-1-abcd1234", "'sh' '-s'", "THE WHOLE SCRIPT", "not yet on a host you brought", ...onHost.host!.crosses]) {
+    expect(text).toContain(said);
+  }
+});
+
+it("a_grill_and_a_handoff_offer_no_host", async () => {
+  withHosts();
+  vi.spyOn(api, "launchPreview").mockImplementation(async () => preview());
+  const modal = (purpose?: "grill" | "handoff") =>
+    <LaunchModal taskId="task-a" purpose={purpose} returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />;
+  const view = render(modal());
+  await flush();
+  expect(screen.queryByRole("button", { name: "Where it runs" })).not.toBeNull();
+  for (const purpose of ["grill", "handoff"] as const) {
+    view.rerender(modal(purpose));
+    await flush();
+    expect(screen.queryByRole("button", { name: "Where it runs" })).toBeNull();
+  }
+});
+
+it("nothing_is_sent_before_the_press", async () => {
+  withHosts();
+  vi.spyOn(api, "launchPreview").mockImplementation(async (draft) => preview(draft.host ? onHost : {}));
+  const launch = vi.spyOn(api, "taskLaunch").mockResolvedValue(preview().task_id as never);
+  mount(); await flush();
+  choose("Where it runs", "build-box");
+  fireEvent.change(screen.getByLabelText("Repository path on build-box"), { target: { value: "/srv/app" } });
+  await flush();
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Launch agent" })); await act(async () => {});
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", host: { alias: "build-box", repo: "/srv/app" }, previewId: "preview-1" });
+});
+
 // Spec 002 US1: the host's route, drawn beneath the runtime line; the modal chooses nothing.
 const routed: api.RouteDecision = {
   runtime_id: "codex", profile_id: "codex", rule: "rule:debugging", overridden_rule: null, matched: "failing",

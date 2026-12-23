@@ -208,7 +208,7 @@ describe("a card's checks", () => {
     });
     vi.spyOn(api, "taskVerdict").mockImplementation(async (...args) => {
       did.push(args);
-      return checked("in_progress").task;
+      return { ...checked("in_progress").task, host_run: "The run on box was not stopped." };
     });
     await open([checked("in_progress")]);
     fireEvent.click(screen.getByTestId("board-send-back"));
@@ -224,6 +224,7 @@ describe("a card's checks", () => {
       ["a", "in_review"],
       ["a", "send_back", "Fix the test."],
     ]);
+    expect(useWorkspace.getState().notices.at(-1)).toContain("The run on box was not stopped.");
     expect(screen.queryByLabelText("Note")).toBeNull();
   });
 
@@ -895,12 +896,21 @@ function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
 }
 
 describe("deleting a card asks first", () => {
+  it("says_when_a_run_on_a_host_was_not_stopped", async () => {
+    const left = "The run on box was not stopped.";
+    vi.spyOn(api, "taskDelete").mockResolvedValue(left);
+    const view = await open([card("a", "backlog")]);
+    choose(view, "a", "Delete");
+    await act(async () => fireEvent.click(view.getByTestId("board-delete-confirm")));
+    expect(useWorkspace.getState().notices.at(-1)).toContain(left);
+  });
+
   it("names_the_task_and_what_goes_with_it_and_writes_nothing_until_it_is_answered", async () => {
     // The design says "destructive, confirm" and this product's premise is classifying
     // risk and gating what somebody is about to do, so an unconfirmed one-click cascade is
     // off-message here in a way it would not be elsewhere. The host cascades to the
     // criteria, the transitions, the verdicts and the gate requests, and there is no undo.
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const measured = card("a", "backlog");
     measured.criteria = [
       { id: "c1", task_id: "a", text: "x", test_name: null, met_at: null },
@@ -921,7 +931,7 @@ describe("deleting a card asks first", () => {
   });
 
   it("performs_no_write_at_all_when_the_confirmation_is_declined", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog")]);
 
     choose(view, "a", "Delete");
@@ -954,7 +964,7 @@ describe("deleting a card asks first", () => {
   });
 
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
-    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog")]);
     const host = render(<ToastHost />).getByTestId("toast-host");
 
@@ -991,6 +1001,17 @@ describe("where the keyboard goes when a card is removed", () => {
     expect(list).toHaveBeenCalledTimes(2);
     expect(view.container.querySelector('[data-testid="board-card-a"]')).toBeNull();
     expect(document.activeElement).toBe(trigger(view, "b"));
+  });
+
+  it("says_when_an_archive_left_a_run_on_a_host_going", async () => {
+    const left = "The run on box was not stopped.";
+    vi.spyOn(api, "taskArchive").mockResolvedValue({ ...card("a", "backlog"), host_run: left });
+    const view = await open([card("a", "backlog")]);
+    openMenu(view, "a");
+    await act(async () => {
+      pick(view, "Archive");
+    });
+    expect(useWorkspace.getState().notices.at(-1)).toContain(left);
   });
 
   it("lands_on_the_card_before_it_when_the_one_that_went_was_last", async () => {
@@ -1053,7 +1074,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // the other keys reaching it.
     const gate = held<api.TaskCard>();
     vi.spyOn(api, "taskArchive").mockReturnValue(gate.promise);
-    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     vi.spyOn(api, "taskList")
       .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog"), card("c", "backlog")])
       .mockResolvedValue([card("b", "backlog"), card("c", "backlog")]);
@@ -1200,7 +1221,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // before its parent's, so reading `document.activeElement` in a parent effect recorded
     // the dialog. Cancelling then returned focus to a node being removed and it landed on
     // `document.body` with the Task still there.
-    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "taskDelete").mockResolvedValue(null);
     const view = await open([card("a", "backlog"), card("b", "backlog")]);
 
     choose(view, "a", "Delete");
@@ -1666,6 +1687,84 @@ describe("a Task run with Orbit (spec 018)", () => {
     expect(resume).not.toHaveBeenCalled();
     fireEvent.click(within(menu("a") as HTMLElement).getByRole("menuitem", { name: /Resume Orbit run/ }));
     await waitFor(() => expect(resume).toHaveBeenCalledExactlyOnceWith("a"));
+  });
+});
+
+describe("a Task on a host (spec 045)", () => {
+  it("a_remote_card_says_on_alias_and_not_gated_by_tervin", async () => {
+    const remote = {
+      ...card("r", "in_progress", { thread_id: "thr_r", branch: "task/terv-r", worktree: "" }),
+      remote: {
+        alias: "build-box", worktree: "/srv/app/.git/tervin-worktrees/s", session: "tervin-terv-r-1",
+        gate: "not gated by Tervin",
+        reach: "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected",
+      },
+    };
+    await open([remote, card("l", "in_progress")]);
+    const line = screen.getByTestId("board-card-r").querySelector('[data-testid="board-card-remote"]')?.textContent ?? "";
+    expect(line).toContain("on build-box");
+    expect(line).toContain("not gated by Tervin");
+    expect(line).toContain("Tervin is not connected");
+    expect(screen.getByTestId("board-card-l").querySelector('[data-testid="board-card-remote"]')).toBeNull();
+  });
+
+  const onHost = (id: string, reach: string, heard: api.RemoteCard["heard"] = null): api.TaskCard => ({
+    ...card(id, "in_progress", { thread_id: `thr_${id}`, branch: `task/terv-${id}`, worktree: "" }),
+    remote: { alias: "build-box", worktree: `/srv/app/.git/tervin-worktrees/${id}`, session: `tervin-${id}`, gate: "not gated by Tervin", reach, heard },
+  });
+
+  it("a_card_whose_host_is_out_of_reach_never_says_exited_or_running", async () => {
+    await open([onHost("r", "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected")]);
+    const text = (screen.getByTestId("board-card-r").textContent ?? "").replace("last seen running", "").toLowerCase();
+    for (const word of ["exited", "exit status", "finished", "running", "ended", "live"]) expect(text).not.toContain(word);
+  });
+
+  it("reconnect_is_one_press_for_one_card", async () => {
+    const asked = vi.spyOn(api, "remoteReconnect").mockResolvedValue({ heard: "live", report: "live on build-box", attached: null });
+    await open([onHost("a", "Tervin is not connected to build-box"), onHost("b", "Tervin is not connected to build-box")]);
+    fireEvent.click(within(screen.getByTestId("board-card-a")).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0]![0]).toBe("a");
+  });
+
+  it("a_missing_session_offers_the_branch_for_fetching", async () => {
+    const fetched = vi.spyOn(api, "remoteFetch").mockResolvedValue({ ...onHost("m", "x").task, left: null });
+    await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
+    fireEvent.click(within(screen.getByTestId("board-card-m")).getByRole("button", { name: "Fetch branch" }));
+    await waitFor(() => expect(fetched).toHaveBeenCalledExactlyOnceWith("m"));
+  });
+
+  it("a_fetch_that_left_files_on_the_host_says_which", async () => {
+    const left = "Files on build-box in /srv/app that no commit holds were not fetched: notes.txt.";
+    vi.spyOn(api, "remoteFetch").mockResolvedValue({ ...onHost("m", "x").task, left });
+    await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
+    fireEvent.click(within(screen.getByTestId("board-card-m")).getByRole("button", { name: "Fetch branch" }));
+    await waitFor(() => expect(useWorkspace.getState().notices).toContain(left));
+  });
+
+  it("fetch_is_offered_only_for_a_run_tmux_listed_as_ended_or_a_missing_session", async () => {
+    await open([
+      onHost("e", "ended on build-box with status 0, as tmux recorded it", "ended"),
+      onHost("m", "the session is no longer on build-box; no exit was observed", "missing"),
+      onHost("l", "live on build-box", "live"),
+      onHost("u", "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected"),
+    ]);
+    const offered = (id: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("button", { name: "Fetch branch" }) !== null;
+    expect([offered("e"), offered("m"), offered("l"), offered("u")]).toEqual([true, true, false, false]);
+  });
+
+  it("a_resume_is_drawn_as_working_only_where_the_cli_can_and_otherwise_gives_its_note", async () => {
+    const resumed = vi.spyOn(api, "remoteResume").mockResolvedValue(onHost("c", "x").task);
+    const offer = (available: boolean, note: string | null): api.ResumeOffer => ({ label: "Resume on build-box", cli: "claude", available, note });
+    await open([
+      { ...onHost("c", "ended on build-box with status 0, as tmux recorded it", "ended"), remote: { ...onHost("c", "ended on build-box with status 0, as tmux recorded it", "ended").remote!, resume: offer(true, null) } },
+      { ...onHost("p", "the session is no longer on build-box; no exit was observed", "missing"), remote: { ...onHost("p", "the session is no longer on build-box; no exit was observed", "missing").remote!, resume: offer(false, "Resume depends on the agent.") } },
+    ]);
+    const partial = within(screen.getByTestId("board-card-p"));
+    expect(partial.queryByRole("button", { name: "Resume on build-box" })).toBeNull();
+    expect(partial.getByText("Resume depends on the agent.")).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId("board-card-c")).getByRole("button", { name: "Resume on build-box" }));
+    await waitFor(() => expect(resumed).toHaveBeenCalledExactlyOnceWith("c"));
   });
 });
 

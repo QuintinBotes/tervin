@@ -416,13 +416,21 @@ where
         ));
     };
     let mut answers = Vec::with_capacity(lanes.len());
+    let mut unsure = false;
     for lane in lanes {
         let (letter, thread) = (lane.view_letter().to_string(), lane.thread_id.clone());
         let _serial = serial.lock().await;
-        let mut said = launch(lane).await.err().map(|e| e.message);
+        let failed = launch(lane).await.err();
+        // Its process may still work in the lane, so the lane stays claimed and the Task is not
+        // given back beside it.
+        let unseen = failed
+            .as_ref()
+            .is_some_and(|e| e.code == super::PROCESS_UNCONFIRMED);
+        unsure |= unseen;
+        let mut said = failed.map(|e| e.message);
         // An agent this window holds did start, whatever failed after it.
         let started = said.is_none() || held(&thread);
-        if let (false, Some(why)) = (started, &mut said) {
+        if let (false, false, Some(why)) = (started, unseen, &mut said) {
             let (board, note) = (board.clone(), why.clone());
             let recorded = blocking(move || Ok(board.fail_arena_lane(&thread, &note)?)).await;
             if let Err(e) = recorded {
@@ -448,7 +456,15 @@ where
             .collect();
         return Err(CommandError::new(
             "arena_not_started",
-            format!("No lane started. {}", each.join(" ")),
+            format!(
+                "{} {}",
+                if unsure {
+                    "No lane is known to be running, and one may be."
+                } else {
+                    "No lane started."
+                },
+                each.join(" ")
+            ),
         ));
     }
     let board = board.clone();
@@ -681,8 +697,7 @@ pub struct LaneReview {
     pub tip: Option<String>,
     /// Files changed since the base, committed or not.
     pub files: Option<usize>,
-    /// Of those, files outside the open project's directory. Review draws none of them, and an
-    /// approval merges them.
+    /// Of those, files outside the open project's directory, which an approval merges too.
     pub outside: Option<usize>,
     /// Of those, files whose change is not committed, which an approval would not merge.
     pub uncommitted: Option<usize>,
@@ -798,14 +813,11 @@ pub async fn claim(
     let mut ordered = None;
     if prepared.lanes[0].handoff.is_some() {
         ordered = Some(state.verdicts.lock().await);
-        confirm_maker_ended(state, &prepared.lanes[0]).await?;
     }
+    let docker = launch_isolation(state, &state.project_root());
+    confirm_maker_ended(state, &prepared.lanes[0]).await?;
     let host = state.clone();
-    let reserved = blocking(move || {
-        let docker = launch_isolation(&host, &host.project_root());
-        reserve(&host.work, &host.git, &docker, prepared)
-    })
-    .await;
+    let reserved = blocking(move || reserve(&host.work, &host.git, &docker, prepared)).await;
     drop(ordered);
     reserved
 }

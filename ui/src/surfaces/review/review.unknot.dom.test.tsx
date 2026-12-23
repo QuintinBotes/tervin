@@ -19,6 +19,7 @@ beforeEach(() => {
   useWorkspace.setState({ environment: { project_root: "/repo" } as api.ShellEnvironment,
     projectSwitches: 0, reviewFile: null, notices: [], dismissedNotices: [] });
   vi.spyOn(api, "gitDiff").mockResolvedValue([file("b.ts"), file("c.ts")]);
+  vi.spyOn(api, "taskChange").mockResolvedValue({ shown: { kind: "nothing" }, files: [] });
   vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: time, rows: [], unread: [] });
@@ -129,7 +130,7 @@ it("approve_over_unknot_takes_the_note_as_its_reason_and_sends_it_as_the_overrid
   fireEvent.change(within(bar).getByRole("textbox"), { target: { value: "owner signed it off" } });
   fireEvent.click(over);
   await vi.waitFor(() => expect(sent).toHaveBeenCalled());
-  expect(sent.mock.calls).toEqual([["task1", "approve", undefined, undefined, undefined, "owner signed it off"]]);
+  expect(sent.mock.calls).toEqual([["task1", "approve", undefined, undefined, undefined, "owner signed it off", undefined, { kind: "nothing" }]]);
 });
 
 it("an_accepted_slice_offers_no_approve_over_unknot", async () => {

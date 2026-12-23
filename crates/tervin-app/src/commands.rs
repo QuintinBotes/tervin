@@ -2619,6 +2619,11 @@ pub fn review_diff(
             }
         }
         None => {
+            // Two commits are what a merge takes, and a merge is of the whole repository.
+            let within = match mode {
+                DiffMode::Range { .. } => String::new(),
+                _ => within,
+            };
             let mut diffs = git.diff(&repo, mode, &within).map_err(CommandError::from)?;
             if untracked {
                 diffs.extend(
@@ -7575,6 +7580,12 @@ pub(crate) async fn launch_thread(
     announce: bool,
 ) -> Result<ThreadStartResponse> {
     let ResolvedLaunch { profile, runtime } = resolved;
+    // As a resume of a Thread holds it: a handoff of the session's Task lands before the check of
+    // who holds it, or finds this Thread registered and waits for it to end.
+    let _verdict = match request.resume_id {
+        Some(_) => Some(state.verdicts.lock().await),
+        None => None,
+    };
     let started = start_thread_agent(
         state,
         &profile,
@@ -7652,6 +7663,9 @@ pub async fn start_thread_agent(
                 .await?
         }
     };
+    if let Some((stored, hold)) = continued.as_ref().and_then(|c| Some((c, c.hold.as_ref()?))) {
+        crate::work::refuse_beside(state, &hold.task, &stored.ran_as).await?;
+    }
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -7750,16 +7764,29 @@ pub async fn start_thread_agent(
                 .resume(id, config)
                 .await
                 .map(|launched| (launched, None))
-                .map_err(|e| CommandError::new("launch", e)),
+                .map_err(crate::work::launch_error),
             (None, _) => runtime
                 .launch(config)
                 .await
                 .map(|launched| (launched, None))
-                .map_err(|e| CommandError::new("launch", e)),
+                .map_err(crate::work::launch_error),
         },
     };
     let (launched, unchecked) = match launched {
         Ok(launched) => launched,
+        Err(mut e) if e.code == crate::work::PROCESS_UNCONFIRMED => {
+            // Still held to its Role and Task, and its worktree kept: it may yet act in both.
+            state.starting.write().remove(&thread_id);
+            state.placing.write().remove(&thread_id);
+            let hold = continued.and_then(|c| c.task_hold);
+            state.unseen.lock().extend(hold);
+            if let Some(worktree) = placement.worktree() {
+                let kept = worktree.path.display();
+                e.message
+                    .push_str(&format!(". Its worktree {kept} is kept."));
+            }
+            return Err(e);
+        }
         Err(e) => {
             state.starting.write().remove(&thread_id);
             state.release_hold(&thread_id);
@@ -7777,6 +7804,7 @@ pub async fn start_thread_agent(
     };
     attachment_notices.extend(unchecked);
     // A continued session's own, which it was just put back in, and not the one it was loaded in.
+    launch.continues = continued.as_ref().and_then(|c| c.continues.clone());
     launch.reported_mode = continued
         .as_ref()
         .and_then(|c| c.thread.launch.as_ref()?.reported_mode.clone())
@@ -7798,6 +7826,10 @@ struct StoredSession {
     permission_mode: Option<String>,
     hold: Option<StoredHold>,
     task_hold: Option<crate::work::TaskHold>,
+    /// Every Thread the session ran as, and each it went on from.
+    ran_as: Vec<ThreadId>,
+    /// [`tervin_core::thread::LaunchRecord::continues`], for the Thread it goes on as.
+    continues: Option<ThreadId>,
 }
 
 /// What a session named by `resume_id` was launched with, or `None` for one Tervin did not
@@ -7849,6 +7881,13 @@ fn stored_session(
              mean, or launch its Task again from the board.",
         ));
     }
+    let ran_as: Vec<ThreadId> = ran
+        .iter()
+        .flat_map(|t| {
+            let under = t.launch.as_ref().and_then(|l| l.continues.clone());
+            std::iter::once(t.id.clone()).chain(under)
+        })
+        .collect();
     // The last of equals, which is the newest.
     let Some(mut thread) = ran.into_iter().max_by_key(|t| {
         let task = t.launch.as_ref().is_some_and(|l| l.task_id.is_some());
@@ -7904,17 +7943,64 @@ fn stored_session(
         .as_ref()
         .map(|hold| crate::work::hold_task(work, &hold.task))
         .transpose()?;
+    // After the lock, so no other Tervin hands the Task on in between.
+    let continues = match &hold {
+        Some(hold) => task_held_by_session(store, work, &hold.task, &ran_as)?,
+        None => None,
+    };
     Ok(Some(StoredSession {
         task_hold,
+        ran_as,
+        continues,
         permission_mode: launch.permission_mode,
         thread,
         hold,
     }))
 }
 
-/// How long a continued session has to take its first prompt: past the 60s Codex and Muse are
-/// given to acknowledge one, so it only ends a wait on an agent that stopped reading (#516).
-const FIRST_PROMPT: std::time::Duration = std::time::Duration::from_secs(90);
+/// Which of a session's Threads (`ran_as`) its Task is held under, refusing where another Thread
+/// holds it: the agent the Task was handed to is at work on it, and this session's would be a second
+/// (#844). `None` where nobody holds the Task, which leaves nobody to work beside.
+fn task_held_by_session(
+    store: &block_engine::Store,
+    work: &tervin_work::Store,
+    task: &tervin_core::TaskId,
+    ran_as: &[ThreadId],
+) -> Result<Option<ThreadId>> {
+    let unreadable = |e| CommandError::new("board_unreadable", e);
+    let Some(task) = work.task(task).map_err(unreadable)? else {
+        return Ok(None);
+    };
+    let (holder, whose) = if let Some(holder) = &task.thread_id {
+        if ran_as.contains(holder) {
+            return Ok(Some(holder.clone()));
+        }
+        let agent = store
+            .get_thread(holder)?
+            .map(|t| t.role.map_or(t.agent.display_name, |role| role.name));
+        // A launch that did not get as far as a Thread, or one since forgotten.
+        let whose = agent.map_or_else(|| "another".to_string(), |name| format!("{name}'s"));
+        (format!("held by {whose} Thread now"), "that Thread")
+    } else {
+        // Nobody picked from it yet, so the Task names no Thread and its lanes hold it.
+        let open = work.arena(&task.id).map_err(unreadable)?;
+        let Some(arena) = open.filter(|arena| arena.closed_at.is_none()) else {
+            return Ok(None);
+        };
+        if let Some(lane) = arena.lanes.iter().find(|l| ran_as.contains(&l.thread_id)) {
+            return Ok(Some(lane.thread_id.clone()));
+        }
+        ("held by the lanes of its arena now".to_string(), "a lane")
+    };
+    Err(CommandError::new(
+        "resume_task_held",
+        format!(
+            "This session worked on {}, which is {holder}, so it is not continued: two agents would \
+             change one Task's work. Go on in {whose}, or start a new Thread.",
+            task.key
+        ),
+    ))
+}
 
 /// Resume a session Tervin launched under a new Thread: held before the agent exists, and sent
 /// its prompt only once its adapter reports the mode it ran in, which an agent may load it out of.
@@ -7940,7 +8026,7 @@ async fn continue_session(
     let launched = runtime
         .resume(resume_id, config)
         .await
-        .map_err(|e| CommandError::new("launch", e))?;
+        .map_err(crate::work::launch_error)?;
     let ready = async {
         let unchecked = resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
@@ -7951,7 +8037,7 @@ async fn continue_session(
         }
         let sent =
             agent_runtime::runtime::dispatch_prompt(launched.session.as_ref(), prompt, attachments);
-        match tokio::time::timeout(FIRST_PROMPT, sent).await {
+        match tokio::time::timeout(agent_runtime::runtime::FIRST_PROMPT, sent).await {
             Ok(sent) => sent
                 .map(|_| unchecked)
                 .map_err(|e| CommandError::new("launch", e)),
@@ -7960,7 +8046,7 @@ async fn continue_session(
                 format!(
                     "The agent did not take the first prompt within {}s, so it was stopped. It may \
                      have read some of it.",
-                    FIRST_PROMPT.as_secs()
+                    agent_runtime::runtime::FIRST_PROMPT.as_secs()
                 ),
             )),
         }
@@ -7968,11 +8054,17 @@ async fn continue_session(
     .await;
     match ready {
         Ok(unchecked) => Ok((launched, unchecked)),
-        Err(e) => {
-            // Waited for, because the caller then lets go of its hold and its worktree.
-            let _ = launched.session.shutdown_and_wait().await;
-            Err(e)
-        }
+        // Waited for, because the caller then lets go of its hold and its worktree.
+        Err(e) => Err(match launched.session.shutdown_and_wait().await {
+            Ok(()) => e,
+            Err(why) => CommandError::new(
+                crate::work::PROCESS_UNCONFIRMED,
+                format!(
+                    "{} Its process could not be confirmed ended: {why}",
+                    e.message
+                ),
+            ),
+        }),
     }
 }
 
@@ -8078,6 +8170,7 @@ pub fn launch_record(
         },
         task_id,
         port,
+        continues: None,
     }
 }
 
@@ -8563,6 +8656,9 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         task_hold,
     } = prepared;
     let held = hold.is_some();
+    if let Some(hold) = &hold {
+        crate::work::refuse_beside(state, &hold.task, std::slice::from_ref(id)).await?;
+    }
     // Before the agent exists, as a Task launch holds it, so it asks nothing unheld.
     if let Some(hold) = hold {
         state
@@ -8582,23 +8678,45 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         }
         e
     };
+    // Still held to its Role, and its Task to nobody else: it may yet act.
+    let unseen = |said: String| {
+        state.starting.write().remove(id);
+        state.placing.write().remove(id);
+        CommandError::new(crate::work::PROCESS_UNCONFIRMED, said)
+    };
     let launched = resolved
         .runtime
         .resume(&resume_id, config)
         .await
         .map_err(|e| {
-            refused(CommandError::new(
-                "resume_failed",
-                format!(
-                    "{} did not resume this Thread: {e}. Its record is unchanged.",
-                    thread.agent.display_name
-                ),
-            ))
-        })?;
+            let failed = crate::work::launch_error(e);
+            let said = format!(
+                "{} did not resume this Thread: {}. Its record is unchanged.",
+                thread.agent.display_name, failed.message
+            );
+            if failed.code == crate::work::PROCESS_UNCONFIRMED {
+                return unseen(said);
+            }
+            refused(CommandError::new("resume_failed", said))
+        });
+    let launched = match launched {
+        Ok(launched) => launched,
+        Err(e) => {
+            if e.code == crate::work::PROCESS_UNCONFIRMED {
+                state.unseen.lock().extend(task_hold);
+            }
+            return Err(e);
+        }
+    };
     let notice = match resumed_as_launched(&thread, launched.session.as_ref()).await {
         Ok(unchecked) => unchecked,
         Err(why) => {
-            let _ = launched.session.shutdown_and_wait().await;
+            if let Err(e) = launched.session.shutdown_and_wait().await {
+                state.unseen.lock().extend(task_hold);
+                return Err(unseen(format!(
+                    "{why} Its process could not be confirmed ended: {e}"
+                )));
+            }
             return Err(refused(CommandError::new("resume_mode", why)));
         }
     };
@@ -8867,7 +8985,10 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
             .map_err(|e| CommandError::new("board_unreadable", e))?
             .filter(|task| {
                 task.archived_at.is_none()
-                    && (task.thread_id.as_ref() == Some(id) || lane)
+                    && (task.thread_id.as_ref().is_some_and(|holder| {
+                        // Or the Thread it went on from, which is what the Task names then.
+                        holder == id || launch.continues.as_ref() == Some(holder)
+                    }) || lane)
                     && !matches!(
                         task.status,
                         tervin_work::TaskStatus::Done | tervin_work::TaskStatus::Cancelled
@@ -9904,6 +10025,10 @@ where
         Ready::Running(id, session, identity) => (id, session, identity, false),
     };
 
+    // Before the checkpoint's own lock, as a verdict takes the two. The launch above can take a
+    // while, and the person can forget the source Thread meanwhile: a forget takes this lock too,
+    // so it lands before the reading below or after the send.
+    let _ordered = state.verdicts.lock().await;
     // A packet is a prompt like any other: checkpointed first, and held until it is sent.
     let (_gate, said) = crate::checkpoints::before_prompt_in_data(
         state.git.clone(),
@@ -9915,9 +10040,6 @@ where
     if let Some(said) = said {
         crate::checkpoints::refused(&said);
     }
-    // The checkpoint can take a while, and the person can forget the source Thread meanwhile. A
-    // forget takes the same lock, so it lands before this reading or after the send.
-    let _ordered = state.verdicts.lock().await;
     if taken.forgotten() {
         let mut e = not_sent("its Thread was forgotten first", taken.put_back());
         if launched {
@@ -10004,6 +10126,7 @@ pub async fn deliver_handoff(
                     &to_runtime,
                     &sent_sha256,
                     edited,
+                    built_at,
                 ) {
                     receipt_problem = Some(format!(
                         "The packet was handed over, but Tervin could not write it to the ledger \
@@ -10012,17 +10135,16 @@ pub async fn deliver_handoff(
                 }
             }
             let receipt = if sent.handed_over {
-                let event = tervin_core::TervinEvent::new(
+                let event = handoff_receipt(
                     identity,
-                    "Tervin handed over a packet it built".to_string(),
-                    tervin_core::EventPayload::HandoffReceived {
+                    to_thread.clone(),
+                    HandedOver {
                         prompt_event_id: sent.prompt_event.clone(),
                         edited,
                         snapshot_built_at: built_at,
-                        from_thread: Some(from_thread),
+                        from_thread,
                     },
-                )
-                .with_thread(to_thread.clone());
+                );
                 match store.append_event(&event, None) {
                     Ok(()) => Some(event),
                     Err(e) => {
@@ -10079,9 +10201,58 @@ pub async fn deliver_handoff(
     }
 }
 
+/// What a receipt says of the packet, by the names a handoff's Run holds the same facts under.
+#[derive(Deserialize)]
+struct HandedOver {
+    prompt_event_id: tervin_core::EventId,
+    edited: bool,
+    snapshot_built_at: tervin_core::Timestamp,
+    from_thread: ThreadId,
+}
+
+/// The receipt of a packet handed to `to`. Its id is made from the prompt's, so the one written
+/// with the send and one written again from the ledger are the same row, whichever comes first.
+fn handoff_receipt(
+    identity: tervin_core::AgentIdentity,
+    to: ThreadId,
+    handed: HandedOver,
+) -> tervin_core::TervinEvent {
+    let id = format!("{}_receipt", handed.prompt_event_id);
+    let mut event = tervin_core::TervinEvent::new(
+        identity,
+        "Tervin handed over a packet it built".to_string(),
+        tervin_core::EventPayload::HandoffReceived {
+            prompt_event_id: handed.prompt_event_id,
+            edited: handed.edited,
+            snapshot_built_at: handed.snapshot_built_at,
+            from_thread: Some(handed.from_thread),
+        },
+    )
+    .with_thread(to);
+    event.id = tervin_core::EventId::from_external(id);
+    event
+}
+
+/// Write each receipt a handoff's Run has and its Thread has not: [`deliver_handoff`] writes the
+/// Run first, and a Tervin that ended there, or could not write the second, left only that. Run at
+/// start, after retention. A Run from before it held `snapshot_built_at` is left as it is, since
+/// nothing else says when its packet was built. Answers how many it wrote.
+pub fn restore_handoff_receipts(store: &block_engine::Store) -> Result<usize> {
+    Ok(store.restore_receipts(|run, to| {
+        let handed = serde_json::from_str(&run.intent).ok()?;
+        let mut receipt = handoff_receipt(to.agent, to.id, handed);
+        receipt.ts = run.ended_at;
+        Some(receipt)
+    })?)
+}
+
 /// The ninth moment in `ledger.rs`'s header: a packet a person sent reached an agent. Written
 /// only once the adapter handed the bytes over, as the receipt is, and filed under the receiving
 /// Thread, whose events hold the receipt the trace draws.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one fact of the row, and its one caller has them apart"
+)]
 fn record_handoff_run(
     store: &block_engine::Store,
     from_thread: &ThreadId,
@@ -10090,6 +10261,7 @@ fn record_handoff_run(
     to_runtime: &str,
     sent_sha256: &str,
     edited: bool,
+    built_at: tervin_core::Timestamp,
 ) -> std::result::Result<(), String> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
     let at = tervin_core::now();
@@ -10109,6 +10281,8 @@ fn record_handoff_run(
         "prompt_event_id": prompt_event,
         "bundle_sha256": sent_sha256,
         "edited": edited,
+        // For the receipt, should it have to be written again from this row.
+        "snapshot_built_at": built_at,
         "from_runtime": from.as_ref().map(|t| t.agent.display_name.clone()),
         "to_runtime": to_runtime,
         "from_role": role(&from),
@@ -17929,6 +18103,7 @@ mod tests {
                 tier: Default::default(),
                 task_id: None,
                 port: None,
+                continues: None,
             });
             thread
         };

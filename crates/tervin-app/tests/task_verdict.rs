@@ -1,4 +1,8 @@
 //! Verdicts against SQLite, real Git worktrees and a real ACP pipe.
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
 use parking_lot::RwLock;
 use std::{
@@ -153,7 +157,9 @@ impl Fixture {
         verdict: Verdict,
         note: Option<&str>,
     ) -> Result<Task, tervin_app::commands::CommandError> {
-        work::give_verdict(self.host(), &task.id, None, verdict, note).await
+        let drawn = shown(&self.host(), &task.id);
+        let drawn = drawn.as_ref();
+        work::give_verdict_on(self.host(), &task.id, None, verdict, note, None, drawn).await
     }
 }
 
@@ -373,13 +379,19 @@ async fn approving_a_task_with_an_open_pull_request_records_the_head_and_does_no
     let branch = task.branch.clone().unwrap();
     let tip = f.git.resolve_commit(&f.root(), &branch).unwrap();
     github_has(&f, &task, tervin_work::PullRequestState::Open);
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
     let main = git(&f.root(), &["rev-parse", "HEAD"]);
 
     let approve = |head: Option<String>| {
         let id = task.id.clone();
         let host = f.host();
         async move {
-            work::give_verdict_on(host, &id, None, Verdict::Approve, None, head.as_deref()).await
+            let drawn = shown(&host, &id);
+            let (head, drawn) = (head.as_deref(), drawn.as_ref());
+            work::give_verdict_on(host, &id, None, Verdict::Approve, None, head, drawn).await
         }
     };
     assert!(approve(None).await.is_err(), "no commit was named");
@@ -414,6 +426,7 @@ async fn approving_a_task_with_no_pull_request_squashes_as_before() {
         Verdict::Approve,
         None,
         Some("abc"),
+        shown(&f.host(), &task.id).as_ref(),
     )
     .await;
     assert!(
@@ -997,8 +1010,13 @@ async fn a_registered_acp_session_that_ended_returns_ready_and_releases_its_clai
 }
 
 /// The host still drives a real ACP pipe. This wrapper places its real process
-/// exit exactly between the host's liveness observation and the adapter's write.
-struct EndDuringDelivery(Arc<dyn agent_runtime::runtime::AgentSession>, bool);
+/// exit exactly between the host's liveness observation and the adapter's write, or, in the
+/// checkout named last, a commit in the time its agent is given to stop.
+struct EndDuringDelivery(
+    Arc<dyn agent_runtime::runtime::AgentSession>,
+    bool,
+    Option<PathBuf>,
+);
 
 #[async_trait::async_trait]
 impl agent_runtime::runtime::AgentSession for EndDuringDelivery {
@@ -1044,6 +1062,11 @@ impl agent_runtime::runtime::AgentSession for EndDuringDelivery {
         self.0.shutdown().await
     }
     async fn shutdown_and_wait(&self) -> agent_runtime::runtime::Result<()> {
+        if let Some(checkout) = &self.2 {
+            std::fs::write(checkout.join("last"), "written while stopping\n").unwrap();
+            git(checkout, &["add", "last"]);
+            git(checkout, &["commit", "-m", "while stopping"]);
+        }
         self.0.shutdown_and_wait().await
     }
 }
@@ -1059,7 +1082,7 @@ async fn assert_ending_during_delivery(after_success: bool) {
         .write()
         .get_mut(task.thread_id.as_ref().unwrap())
         .unwrap()
-        .session = Arc::new(EndDuringDelivery(session, after_success));
+        .session = Arc::new(EndDuringDelivery(session, after_success, None));
     let result = f
         .decide(&task, Verdict::SendBack, Some("Retry this exact note"))
         .await;
@@ -1742,6 +1765,7 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         return;
     }
     let task = f.task_with_body(true, "From Unknot slice UK-0001 of CMP-1\n");
+    let drawn = shown(&f.host(), &task.id);
     let blank = work::decide_verdict(
         f.host(),
         &task.id,
@@ -1752,6 +1776,7 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         None,
         Some("  "),
         None,
+        drawn.as_ref(),
     )
     .await
     .unwrap_err();
@@ -1769,6 +1794,7 @@ async fn an_override_approves_a_slice_task_and_records_the_reason() {
         None,
         Some("the owner signed it off in person"),
         None,
+        drawn.as_ref(),
     )
     .await
     .unwrap();
@@ -1795,10 +1821,18 @@ async fn a_gate_answer_carries_the_unknot_override_like_a_task_verdict() {
         .into_iter()
         .find(|g| g.task_id.as_ref() == Some(&task.id))
         .unwrap();
-    let held =
-        work::answer_review_gate_on(f.host(), &gate.id, GateAnswer::Approve, None, None, None)
-            .await
-            .unwrap_err();
+    let drawn = shown(&f.host(), &task.id);
+    let held = work::answer_review_gate_on(
+        f.host(),
+        &gate.id,
+        GateAnswer::Approve,
+        None,
+        None,
+        None,
+        drawn.as_ref(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(held.code, "unknot_not_accepted");
     let done = work::answer_review_gate_on(
         f.host(),
@@ -1807,6 +1841,7 @@ async fn a_gate_answer_carries_the_unknot_override_like_a_task_verdict() {
         None,
         None,
         Some("the owner signed it off in person"),
+        drawn.as_ref(),
     )
     .await
     .unwrap();
@@ -1824,4 +1859,258 @@ async fn a_task_naming_no_slice_reads_no_unknot_and_approves_as_before() {
     let done = f.decide(&task, Verdict::Approve, None).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     assert!(!f.root().join(".unknot").exists());
+}
+
+// ------------------------------------------------- #853: an Approve merges what Review showed
+
+/// The refusal of an Approve that says Review showed `drawn`, once nothing was seen to happen.
+async fn refused_as(f: &Fixture, task: &Task, drawn: Option<&work::Shown>) -> String {
+    let main = git(&f.root(), &["rev-parse", "main"]);
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        None,
+        drawn,
+    )
+    .await
+    .expect_err("something was approved that Review did not show");
+    assert_eq!(
+        git(&f.root(), &["rev-parse", "main"]),
+        main,
+        "it was merged"
+    );
+    assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+    let now = f.board.task(&task.id).unwrap().unwrap();
+    assert_eq!(now.status, TaskStatus::InReview);
+    if let Some(path) = &now.worktree {
+        assert!(Path::new(path).exists(), "its checkout was removed");
+    }
+    assert!(refused.message.contains("Refresh Review"), "{refused:?}");
+    refused.message
+}
+
+#[tokio::test]
+async fn an_approve_that_does_not_say_what_was_shown_is_refused_with_and_without_a_checkout() {
+    for launched in [true, false] {
+        let Some(f) = Fixture::new() else { return };
+        let task = f.task(launched);
+        let said = refused_as(&f, &task, None).await;
+        assert!(said.contains("does not say what Review showed"), "{said}");
+    }
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    github_has(&f, &task, tervin_work::PullRequestState::Merged);
+    refused_as(&f, &task, None).await;
+}
+
+#[tokio::test]
+async fn what_moved_after_review_was_read_is_named_and_not_merged() {
+    type Move = fn(&Path, &Path);
+    let moves: [(&str, Move); 5] = [
+        ("branch has moved from", |at, _| {
+            std::fs::write(at.join("late"), "never shown\n").unwrap();
+            git(at, &["add", "late"]);
+            git(at, &["commit", "-m", "after the read"]);
+        }),
+        ("uncommitted changes", |at, _| {
+            std::fs::write(at.join("source"), "edited after the read\n").unwrap();
+        }),
+        ("uncommitted changes", |at, _| {
+            std::fs::write(at.join("untracked"), "drawn").unwrap();
+        }),
+        ("uncommitted changes", |at, _| {
+            std::fs::write(at.join("source"), "staged after the read\n").unwrap();
+            git(at, &["add", "source"]);
+        }),
+        ("from main to other", |_, project| {
+            git(project, &["checkout", "-b", "other"]);
+        }),
+    ];
+    for (named, change) in moves {
+        let Some(f) = Fixture::new() else { return };
+        let task = f.task(true);
+        let at = PathBuf::from(task.worktree.as_ref().unwrap());
+        let drawn = shown(&f.host(), &task.id);
+        change(&at, &f.root());
+        let said = refused_as(&f, &task, drawn.as_ref()).await;
+        assert!(said.contains(named), "{named}: {said}");
+    }
+    // The same commit in a checkout the Task no longer has.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let mut drawn = shown(&f.host(), &task.id);
+    if let Some(work::Shown::Checkout { path, .. }) = &mut drawn {
+        path.push_str("-before");
+    }
+    let said = refused_as(&f, &task, drawn.as_ref()).await;
+    assert!(said.contains("another checkout"), "{said}");
+}
+
+#[tokio::test]
+async fn a_checkout_attached_after_review_showed_none_is_not_merged() {
+    let Some(f) = Fixture::new() else { return };
+    let mut task = f.task(true);
+    let (thread, worktree, branch) = (task.thread_id, task.worktree, task.branch);
+    (task.thread_id, task.worktree, task.branch) = (None, None, None);
+    f.board.update_task(&task).unwrap();
+    let drawn = shown(&f.host(), &task.id);
+    assert_eq!(drawn, Some(work::Shown::Nothing));
+
+    (task.thread_id, task.worktree, task.branch) = (thread, worktree, branch);
+    f.board.update_task(&task).unwrap();
+    let said = refused_as(&f, &task, drawn.as_ref()).await;
+    assert!(
+        said.contains("a checkout that Review did not show"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn an_approve_pressed_before_github_merged_the_pull_request_is_not_taken_as_one_after_it() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let before = shown(&f.host(), &task.id);
+    // Nor is one that says GitHub merged it, while Tervin has not read that it did.
+    let merged = work::Shown::Merged { number: 7 };
+    refused_as(&f, &task, Some(&merged)).await;
+    github_has(&f, &task, tervin_work::PullRequestState::Merged);
+    let said = refused_as(&f, &task, before.as_ref()).await;
+    assert!(said.contains("#7, which Review did not show"), "{said}");
+    let said = refused_as(&f, &task, Some(&work::Shown::Merged { number: 8 })).await;
+    assert!(said.contains("showed pull request #8"), "{said}");
+    let done = f.decide(&task, Verdict::Approve, None).await.unwrap();
+    assert_eq!(done.status, TaskStatus::Done);
+}
+
+/// The first check is before the agent is stopped, and an agent can commit until it has been.
+#[tokio::test]
+async fn a_commit_an_agent_made_while_it_was_being_stopped_is_neither_merged_nor_queued() {
+    for behind in [false, true] {
+        let Some(f) = Fixture::new() else { return };
+        let task = f.task(true);
+        if behind {
+            // The target gained a commit the branch does not hold, so the approval would queue.
+            std::fs::write(f.root().join("theirs"), "theirs\n").unwrap();
+            git(&f.root(), &["add", "theirs"]);
+            git(&f.root(), &["commit", "-m", "theirs"]);
+        }
+        let Some((session, _)) = live_agent(&f, &task).await else {
+            return;
+        };
+        let checkout = PathBuf::from(task.worktree.as_ref().unwrap());
+        f.threads
+            .write()
+            .get_mut(task.thread_id.as_ref().unwrap())
+            .unwrap()
+            .session = Arc::new(EndDuringDelivery(session, false, Some(checkout)));
+        let drawn = shown(&f.host(), &task.id);
+        let said = refused_as(&f, &task, drawn.as_ref()).await;
+        assert!(said.contains("branch has moved from"), "{said}");
+        let waiting = f.board.merge_queue(f.root().to_str().unwrap()).unwrap();
+        assert!(waiting.is_empty(), "it was queued");
+    }
+}
+
+/// A repository opened at one of its directories: what is outside it is merged as well.
+#[tokio::test]
+async fn review_is_given_every_file_a_squash_takes_and_none_of_what_no_commit_holds() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let at = PathBuf::from(task.worktree.as_ref().unwrap());
+    std::fs::create_dir(at.join("sub")).unwrap();
+    std::fs::write(at.join("sub/second"), "a second commit\n").unwrap();
+    git(&at, &["add", "sub"]);
+    git(&at, &["commit", "-m", "second"]);
+    // The target moves on, and what it gained is not the Task's.
+    std::fs::create_dir(f.root().join("sub")).unwrap();
+    std::fs::write(f.root().join("sub/theirs"), "theirs\n").unwrap();
+    git(&f.root(), &["add", "sub"]);
+    git(&f.root(), &["commit", "-m", "theirs"]);
+    std::fs::write(at.join("loose"), "no commit holds this\n").unwrap();
+
+    let change = work::read_change(&f.git, &f.root().join("sub"), &task, None).unwrap();
+    let paths: Vec<_> = change.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["source", "sub/second"]);
+    let work::Shown::Checkout {
+        base, head, into, ..
+    } = change.shown
+    else {
+        panic!("a checkout was not shown as one");
+    };
+    assert_eq!(head, git(&at, &["rev-parse", "HEAD"]));
+    assert_eq!(base, git(&f.root(), &["rev-parse", "main^"]));
+    assert_eq!(into.as_deref(), Some("main"));
+    // The same range as Review reads it for a lane and for Orbit's candidate.
+    let range = git_service::DiffMode::Range {
+        base,
+        candidate: head,
+    };
+    let drawn = tervin_app::commands::review_diff(&f.git, &f.root().join("sub"), range, None);
+    let drawn: Vec<_> = drawn.unwrap().into_iter().map(|file| file.path).collect();
+    assert_eq!(drawn, ["source", "sub/second"]);
+}
+
+/// The project is on `develop`, and GitHub would merge what `develop` holds too.
+#[tokio::test]
+async fn an_open_pull_requests_change_is_drawn_from_the_branch_it_merges_into() {
+    let Some(f) = Fixture::new() else { return };
+    let root = f.root();
+    git(&root, &["checkout", "-b", "develop"]);
+    std::fs::write(root.join("unreleased"), "on develop alone\n").unwrap();
+    git(&root, &["add", "unreleased"]);
+    git(&root, &["commit", "-m", "develop"]);
+    let task = f.task(true);
+    let paths = |into: Option<&str>| {
+        let change = work::read_change(&f.git, &root, &task, into)?;
+        let files = change.files.into_iter().map(|file| file.path);
+        Ok::<_, tervin_app::commands::CommandError>(files.collect::<Vec<_>>())
+    };
+    assert_eq!(paths(None).unwrap(), ["source"]);
+    let unseen = paths(Some("main")).unwrap_err();
+    assert!(unseen.message.contains("git fetch"), "{}", unseen.message);
+    git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    assert_eq!(paths(Some("main")).unwrap(), ["source", "unreleased"]);
+}
+
+/// Review reads the commit as it is stored, and git merges the one that stands in for it.
+#[tokio::test]
+async fn a_task_whose_commit_is_replaced_by_another_is_not_merged() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let at = PathBuf::from(task.worktree.as_ref().unwrap());
+    git(&at, &["checkout", "--detach"]);
+    std::fs::write(at.join("source"), "stands in\n").unwrap();
+    git(&at, &["commit", "-a", "--amend", "-m", "another"]);
+    let other = git(&at, &["rev-parse", "HEAD"]);
+    let branch = task.branch.as_deref().unwrap();
+    git(&at, &["checkout", branch]);
+    git(&at, &["replace", branch, &other]);
+    git(&at, &["reset", "--hard"]);
+    let drawn = shown(&f.host(), &task.id);
+    let approve = Verdict::Approve;
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        approve,
+        None,
+        None,
+        drawn.as_ref(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("replaces or grafts"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(
+        git(&f.root(), &["log", "--format=%s", "main"])
+            .lines()
+            .count(),
+        1
+    );
 }

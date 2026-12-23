@@ -402,10 +402,23 @@ Task 13 registers `task_verdict`, `gate_list` and `gate_answer` together. The li
 project-scoped Task identity, its open Pr request, this window's observed Thread liveness,
 and the current project branch. Review chooses that identity explicitly; a branch name
 never identifies a Task. The verdict bar sits above the diff regions, including their empty
-and failed states. The existing diff shows working-tree and index changes, not the committed
-branch comparison. The observed target is refreshed with the listing; the host squashes into
+and failed states. Above the uncommitted diff Review draws what the Task's branch committed since its
+merge base, read by `task_change`. The observed target is refreshed with the listing; the host squashes into
 the clean current project checkout, since a Task does not retain its launch base as a merge
 policy. Per-project strategy settings and an editable commit message remain named absences.
+
+**Approve merges what Review showed, and the host is what checks it (#853).** `task_change` answers
+with the committed diff and a `work::Shown`: the checkout and its branch, the merge base, the head
+commit, the branch it lands on and an id of everything uncommitted; or that the Task has no checkout.
+For a pull request GitHub merged, Review names its number. With one open, the change is compared with
+`origin`'s copy of the branch GitHub merges into, since the project may be on another, and the
+identity says so: an Approve drawn for a pull request is never taken as a local squash, or the
+reverse. Approve sends it back, and `still_shown` reads the same again three times: before an agent
+is stopped, once it has ended, and just before the squash. What moved is named in the refusal, and an
+Approve that sends nothing is refused too. The window reads `task_change` before the uncommitted
+diff, so an edit between the two is refused rather than merged unseen. Orbit's candidate is not on
+this path: it is bound by its own cut. A repository that replaces or grafts commits is not merged
+into, because Review reads a commit as stored and git merges what stands in for it.
 
 Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
 the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window
@@ -944,7 +957,13 @@ again.
   the Thread that ran it, by any session id its runtime reported, and the new one keeps the mode,
   Role and token limit on that Thread's record or is refused; so does `thread_resume` where another
   Thread's record puts the session under a Role. A Thread launched for no Task had no hold and gets
-  none, and a session seen only in a pane, or in no record, is continued as asked (#718). An ACP
+  none, and a session seen only in a pane, or in no record, is continued as asked (#718). A session
+  whose Task is now held by a Thread it never ran as, or by an arena's lanes, is refused and told who
+  holds it (`task_held_by_session`, #844). The new Thread is not the one the Task names, so whatever
+  starts or ends work on a Task asks `ThreadRuntime::task_hold` instead: no session is started beside a
+  Thread running for its Task (`refuse_beside`; another lane of an open arena aside), a launch and a
+  handoff wait for each such Thread, and a verdict stops it first. The check and the registration are
+  under `AppState::verdicts`, as a resume's are. An ACP
   agent launched with no mode named is held to the one it reported when its session opened, kept
   apart from a mode anyone asked for: a session it loads in another is put back in it before
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
@@ -1399,7 +1418,10 @@ queued) writes none and spends the packet; `Dispatch { NotSent }` puts the packe
 possibly sent, spends it and claims nothing. `edited` is the host's comparison of the bytes sent with
 the snapshot's. The receipt is the host's own event: no adapter's normaliser, pane observation or
 transcript maps onto it, and it names the prompt event by id because the pump may store the two in
-either order. `crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
+either order. The Run goes to the ledger first, so a Tervin that ends between the two leaves a handoff
+with no receipt, and the next start writes it from the Run (`restore_handoff_receipts`, #844): the
+ledger is the record, and the receipt's id is made from the prompt's, so it is never there twice.
+`crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
 pipe and each other answer against a session double standing in for the runtime.
 
 **Read-back trusts the receipt and nothing else.** "A packet Tervin built and handed over unedited"
@@ -1564,6 +1586,15 @@ refused, the process held no capabilities and the exit status was the script's o
 `agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
 without one.
 
+**A launch that failed answers once its process is gone.** Every adapter waits for its child to be
+reaped before it returns the failure, because the caller then gives the Task, the lane or the worktree
+to someone else (#844). An end it could not see is `RuntimeError::ProcessUnconfirmed`, and what the
+launch was given stays held, with a sentence saying so and how a person lets it go. A prompt an agent
+never reads ends that way too: every adapter bounds its write, since the verdict lock can be held over it,
+and one cut short ends the session, because part of a line may be in the pipe. A session that was
+started again and not seen to end has no claim to keep, so `AppState::unseen` holds its Task until this
+Tervin quits.
+
 A container outlives a killed docker client, so a launch's container has an owner and a record.
 Each adapter's reaper publishes `reaped` only once the client was reaped and the container was
 confirmed removed on its pinned socket, and until the session is handed over the client's stop
@@ -1645,7 +1676,8 @@ lane fails to start, the write that closes the arena puts the three back. A Terv
 between leaves lanes that are claimed and have no port. A port is written before an agent is started,
 so those never were: `arena::settle_abandoned` fails them at the next start or preview, and only where
 the Task's lock is free, which the reserving process holds until its last lane is answered. A lane
-with a port and no answer may have an agent, so nothing is given back and a person decides. All lanes
+with a port and no answer may have an agent, so nothing is given back and a person decides; a lane whose
+failed process was not seen to end is left the same way. All lanes
 are sent the packet one read of the maker made, each by `send_task_handoff`, with a receipt and a Run
 of its own and one digest. A Task has one arena, so one given back is handed to a single agent next.
 While the arena is open the maker's checkout is not retired, since it may be given back, and a lane
@@ -2270,6 +2302,61 @@ a plain alias is accepted, so `ssh` resolves the host, user, port and keys from 
 adds no `-A`, and the child's environment is cleared to what ssh needs, so `SendEnv` sends nothing
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
+
+`tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
+host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
+is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
+reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
+`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
+worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
+exit status is tmux's record. The preview composes that script byte for byte and the launch sends
+it unchanged; the script answers with one `tervin: ` line, so "not installed" is only said when the
+check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
+The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
+empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.
+
+Nothing contacts that host again until the person presses Reconnect on the card, one press for one
+host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
+recorded at launch and refuses a different one before anything is sent, checks the worktree with
+`test -d` (a missing one is named and never recreated), then attaches the session through
+`TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
+alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
+in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
+`TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
+`history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
+Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
+the Task's `last_seen_at` if the run was heard live.
+
+Fetch branch is offered only once this process heard the run end or its session missing.
+`remote::fetch` runs `GitService::fetch_from_host`, a `git fetch ssh://<alias><worktree>` of the
+Task's one branch with git's environment cleared to the six names `ssh` needs, and adds the
+fetched commit as a local worktree, so Review reads it like any other change set. After an approve
+lands the merge, `remote::remove_after_merge` leaves the worktree while any pane of the session
+is alive, and names any uncommitted or ignored file `git status --porcelain --ignored` lists; a
+clean one goes with `git worktree remove`, never `--force`. Reconnect, fetch, resume and removal
+each compare the host key with the one recorded at launch before they connect, and a launch
+that cannot read one is refused.
+
+What a run does while no one is attached is the person's choice per alias, a `kv` row
+`remote.disconnect:<alias>` that `prepare_launch` reads into the draft (the window's draft never
+carries it). "Wait" is the absence of a row and sets nothing on the host. "Pause the run" adds a
+`client-detached` and a `client-attached` hook to the session the launch creates, so they go with
+it; the first stops the pane's process group with SIGSTOP once `session_attached` is 0, the second
+sends SIGCONT. The pane's own `sh` is left out of both, because tmux continues a pane process it
+sees stop, which is why the agent runs as that `sh`'s child rather than through `exec`. The
+standing deny-only policy is drawn as an absence and refused if sent.
+
+A launch also keeps which runtime and CLI it ran, a `kv` row `remote.launched:<task>`, so a
+Reconnect that hears the run ended or gone can offer "Resume on `<alias>`" from the runtime's
+declared `resume`: working where it is `Supported` and Tervin knows that CLI's own words
+(`claude --continue`, `codex resume --last`), and otherwise the capability's note with no
+control. `remote::resume` opens a new window in the run's session, or the session again where tmux
+no longer lists it, in the same worktree, records one Run observed and not gated, and the card
+says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
+does not say what the CLI resumed. A session made again gets this host's pause hooks.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps

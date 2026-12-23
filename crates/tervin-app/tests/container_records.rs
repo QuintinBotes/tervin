@@ -3,6 +3,10 @@
 //! answers like one, except where a test says it needs the real one and returns early
 //! without it. The decoy and the clients are real processes, read through the kernel.
 
+#[path = "support/shown.rs"]
+mod shown;
+use shown::shown;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -226,9 +230,18 @@ fn kernel(pid: u32) -> ClientIdentity {
 
 async fn verdict(f: &Fixture, task: &Task, verdict: Verdict) -> Result<Task, String> {
     let note = (verdict != Verdict::Approve).then_some("a note");
-    work::give_verdict(f.host(), &task.id, None, verdict, note)
-        .await
-        .map_err(|e| e.message)
+    let drawn = shown(&f.host(), &task.id);
+    work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        verdict,
+        note,
+        None,
+        drawn.as_ref(),
+    )
+    .await
+    .map_err(|e| e.message)
 }
 
 /// Every release path, each refused, and nothing on the board or on disk moved.

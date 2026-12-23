@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describeError } from "../../lib/store";
 
 /** A button, and what it says before it acts where it asks first. */
@@ -19,6 +19,9 @@ export function usePresses(after: () => void) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
+  // The person can choose another Task while a press runs, and what is read again is that one's.
+  const latest = useRef(after);
+  useEffect(() => { latest.current = after; });
 
   async function act(run: () => Promise<string>) {
     if (acting.current) return;
@@ -34,7 +37,7 @@ export function usePresses(after: () => void) {
     }
     acting.current = false;
     setBusy(false);
-    after();
+    latest.current();
   }
 
   function asks(key: string, label: string, text: string, run: () => Promise<string>): Press {

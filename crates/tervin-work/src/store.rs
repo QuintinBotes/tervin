@@ -1034,6 +1034,8 @@ impl Store {
     /// write that follows. A rating that matches nothing must leave a board restored
     /// in rollback-journal mode exactly as it was.
     pub fn open_current(path: &Path) -> Result<Self> {
+        // For the reason `open` gives: closing a connection folds in a WAL a newer build left.
+        Self::refuse_if_newer(path)?;
         let conn = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -1096,7 +1098,10 @@ impl Store {
                 uri,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
-            .and_then(|conn| conn.pragma_query_value(None, "user_version", |row| row.get(0)))
+            .and_then(|conn| {
+                conn.pragma_update(None, "writable_schema", true)?; // see `schema_stamp`, #854
+                conn.pragma_query_value(None, "user_version", |row| row.get(0))
+            })
             .map_err(std::io::Error::other)
         };
         match tervin_core::schema_stamp::stamped_version(path, header)? {
@@ -2767,10 +2772,15 @@ impl Store {
         // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
         // Role deleted a moment later, rather than a foreign key refusing the finish under an
         // agent that is already running (#255; spec 005's plan, B2 and N2).
+        // Where the earlier attempt ran is not where this one does: a launch on a host records its
+        // own after this (`set_task_remote`), and it has no worktree here, which is no path at all
+        // and never an empty one, since every path starts with an empty one.
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
                 role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
-                isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
+                isolation = ?5, status = ?6, updated_at = ?7, host_alias = NULL, remote_repo = NULL,
+                remote_worktree = NULL, supervisor_session = NULL, host_key_fingerprint = NULL,
+                last_seen_at = NULL WHERE id = ?1",
+            params![id.as_str(), branch, Some(worktree).filter(|path| !path.is_empty()), role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -2887,6 +2897,34 @@ impl Store {
         Ok(())
     }
 
+    /// Write only the worktree a run's branch was fetched to, for the launch `thread` claims, as
+    /// [`Store::set_task_branch`] writes the branch.
+    pub fn set_fetched_worktree(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        worktree: &str,
+        at: Timestamp,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET worktree = ?3, updated_at = ?4
+              WHERE id = ?1 AND thread_id = ?2 AND worktree IS NULL AND host_alias IS NOT NULL",
+            params![id.as_str(), thread.as_str(), worktree, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(format!(
+                "The Task changed while its branch was fetched, so {worktree} was not recorded on it."
+            )));
+        }
+        let task = tx.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+            Ok(task_from_row(row))
+        })??;
+        tx.commit()?;
+        Ok(task)
+    }
+
     /// Record that a Task runs on a host. Its own writer, as [`Store::set_task_branch`] is,
     /// so a whole-row [`Store::update_task`] from the window never erases it.
     pub fn set_task_remote(&self, id: &TaskId, run: &RemoteRun) -> Result<()> {
@@ -2909,6 +2947,20 @@ impl Store {
         if changed == 0 {
             return Err(WorkError::TaskNotFound(id.clone()));
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take a Task's host fields off: a launch there that the host refused made no run.
+    pub fn clear_task_remote(&self, id: &TaskId) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "UPDATE tasks SET host_alias = NULL, remote_repo = NULL, remote_worktree = NULL,
+                    supervisor_session = NULL, host_key_fingerprint = NULL, last_seen_at = NULL
+              WHERE id = ?1",
+            [id.as_str()],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -2992,10 +3044,27 @@ impl Store {
             .optional()?)
     }
 
-    /// Set a Task's token limit, or take it off.
+    /// Set a Task's token limit, or take it off. Refused for a Task whose run is on a host,
+    /// where nothing would hold the agent to it.
     pub fn set_token_limit(&self, id: &TaskId, limit: Option<u64>) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        if limit.is_some() {
+            let alias: Option<String> = tx
+                .query_row(
+                    "SELECT host_alias FROM tasks WHERE id = ?1",
+                    [id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(alias) = alias {
+                return Err(WorkError::Invalid(format!(
+                    "This Task's run is on {alias}, and nothing there enforces a token limit, so \
+                     none was set. A limit can be set once the Task is launched on this machine."
+                )));
+            }
+        }
         let changed = tx.execute(
             "UPDATE tasks SET token_limit = ?2 WHERE id = ?1",
             params![id.as_str(), limit.map(stored_count)],
@@ -7135,6 +7204,53 @@ mod tests {
     }
 
     #[test]
+    fn a_task_launched_again_here_is_no_longer_on_its_host_and_no_path_is_never_an_empty_one() {
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::ReadyForAgent);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launch = |worktree: &str| {
+            let current = store.task(&task.id).expect("read").expect("a Task");
+            let thread = ThreadId::new();
+            store
+                .claim_task_launch(&current, &[], None, &thread, None)
+                .expect("claimed");
+            store
+                .finish_task_launch(
+                    &task.id,
+                    &thread,
+                    "task/terv-1",
+                    worktree,
+                    None,
+                    Isolation::Worktree,
+                    &MoveActor::Person,
+                )
+                .expect("finished")
+        };
+        assert_eq!(launch("").worktree, None);
+        store
+            .set_task_remote(&task.id, &a_remote_run())
+            .expect("recorded");
+        store
+            .move_task(
+                &task.id,
+                TaskStatus::ReadyForAgent,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("moved back");
+        let held = store.task(&task.id).expect("read").expect("a Task");
+        store
+            .update_task(&Task {
+                thread_id: None,
+                ..held
+            })
+            .expect("let go");
+        assert_eq!(launch("/here").worktree.as_deref(), Some("/here"));
+        assert_eq!(store.remote_run(&task.id).expect("read"), None);
+    }
+
+    #[test]
     fn no_column_holds_a_host_name_user_or_port() {
         // The person's `ssh` resolves the alias every time; a copy taken at launch would
         // diverge the moment a `Match` block applies. So the step adds exactly these.
@@ -8035,6 +8151,29 @@ mod tests {
         assert_eq!(version, SCHEMA_VERSION);
     }
 
+    /// What a board looks like while its last connection closes: page 1 already counts pages the
+    /// file has not grown to (#854). Held still here; `block-engine` does it with two processes.
+    #[test]
+    fn a_newer_board_still_growing_to_its_page_count_is_refused_as_newer_and_left_as_it_is() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a board"));
+        Connection::open(&path)
+            .expect("the board")
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("stamp it from the future");
+        let whole = std::fs::read(&path).expect("read it");
+        std::fs::write(&path, &whole[..whole.len() / 2]).expect("cut it short");
+
+        match Store::open(&path) {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            Err(other) => panic!("called something other than newer: {other}"),
+            Ok(_) => panic!("a newer board was opened"),
+        }
+        let left = std::fs::read(&path).expect("read it back");
+        assert!(left == whole[..whole.len() / 2], "the board was written to");
+    }
+
     #[test]
     fn a_database_written_by_a_newer_build_is_refused_before_anything_is_written() {
         let dir = TempDir::new().expect("a temporary directory");
@@ -8124,16 +8263,17 @@ mod tests {
                 "the newer build left no WAL to test against: {before:?}"
             );
 
-            assert!(
-                matches!(Store::open(&opened), Err(WorkError::FutureSchema { .. })),
-                "a board from a newer build was not refused"
-            );
-
-            assert_eq!(
-                before,
-                every_file_in(dir.path()),
-                "the refusal changed the files (writer live: {live}, through a link: {linked})"
-            );
+            for open in [Store::open, Store::open_current] {
+                assert!(
+                    matches!(open(&opened), Err(WorkError::FutureSchema { .. })),
+                    "a board from a newer build was not refused"
+                );
+                assert_eq!(
+                    before,
+                    every_file_in(dir.path()),
+                    "the refusal changed the files (writer live: {live}, through a link: {linked})"
+                );
+            }
             drop(writer);
         }
     }
