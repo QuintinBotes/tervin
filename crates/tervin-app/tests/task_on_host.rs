@@ -1437,10 +1437,18 @@ fn resume_level(runtime: &str) -> Option<tervin_core::CapabilityLevel> {
 
 /// A run of `runtime`'s profile on `host` that tmux has listed as ended on a Reconnect.
 fn ended_run(host: &Host, runtime: &'static str) -> Arc<Board> {
-    let board = Arc::new(Board {
-        runtime,
-        ..host.board()
-    });
+    ended_run_on(
+        host,
+        Board {
+            runtime,
+            ..host.board()
+        },
+    )
+}
+
+/// [`ended_run`] of `board`'s Task.
+fn ended_run_on(host: &Host, board: Board) -> Arc<Board> {
+    let board = Arc::new(board);
     launch(host, &board).unwrap();
     let run = board.board.remote_run(&board.task).unwrap().unwrap();
     host.pane_shows(&run.session, "agent started in");
@@ -3127,4 +3135,559 @@ fn a_reconnect_that_finds_no_session_of_a_launch_never_heard_does_not_say_it_was
         "{}",
         back.report
     );
+}
+
+// ------------------------------------------------- One agent on one run (#884)
+
+/// How many windows tmux has in `session`, each a process that was started there.
+fn windows(host: &Host, session: &str) -> usize {
+    let out = host.tmux(&["list-windows", "-t", &format!("={session}"), "-F", "x"]);
+    String::from_utf8_lossy(&out.stdout).lines().count()
+}
+
+fn resume(host: &Host, board: &Board) -> Result<tervin_work::Task, String> {
+    remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).map_err(|e| e.message)
+}
+
+const OTHER: &str = "TERVIN_TEST_OTHER_TERVIN";
+
+/// Not a claim of its own: the second Tervin the next test starts, which is this program in a
+/// process of its own, so that what it heard is its own too.
+#[test]
+fn the_other_tervin() {
+    let Some(given) = std::env::var_os(OTHER) else {
+        return;
+    };
+    let given = given.into_string().unwrap();
+    let [dir, config, task] = given.split('|').collect::<Vec<_>>()[..] else {
+        panic!("{given}");
+    };
+    let board = Arc::new(tervin_work::Store::open(&Path::new(dir).join("board.sqlite3")).unwrap());
+    let ledger = block_engine::Store::open(&Path::new(dir).join("ledger.sqlite3")).unwrap();
+    let task = TaskId::from_external(task);
+    let ssh = Ssh {
+        config: Some(config.into()),
+    };
+    let events = Events::default().sink();
+    let back = remote::reconnect(&board, &TmuxCc::new(), &task, &ssh, 80, 24, events).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    remote::offer_resume(&ledger, &task, resume_level);
+    remote::resume(&board, &ledger, &task, &ssh).unwrap();
+}
+
+#[test]
+fn a_run_another_tervin_resumed_is_not_called_ended_resumed_or_fetched_by_one_that_heard_it_end() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = ended_run_on(&host, board_in(&host, dir.path()));
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let config = host.conn().config.unwrap();
+    let given = [
+        dir.path().to_str().unwrap(),
+        config.to_str().unwrap(),
+        board.task.as_str(),
+    ];
+    let other = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "the_other_tervin", "--nocapture"])
+        .env(OTHER, given.join("|"))
+        .output()
+        .unwrap();
+    assert!(other.status.success(), "{other:?}");
+    assert_eq!(windows(&host, &run.session), 2, "the other's agent");
+
+    assert_eq!(card_of(&board).heard, None, "{:?}", card_of(&board));
+    let stop = remote::not_stopped(&board.board, &board.task).unwrap();
+    assert!(stop.is_some(), "a run going on is not said to go on");
+    let trees = tempfile::tempdir().unwrap();
+    let e = fetch(&host, &board, trees.path()).expect_err("fetched under an agent");
+    assert!(e.contains("Reconnect"), "{e}");
+    let e = resume(&host, &board).expect_err("a second agent");
+    assert!(e.contains("Reconnect"), "{e}");
+    assert_eq!(
+        windows(&host, &run.session),
+        2,
+        "a second agent was started"
+    );
+}
+
+#[test]
+fn a_run_the_host_says_is_going_on_is_neither_resumed_nor_fetched_whatever_was_heard() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    // As a resume leaves it whose answer was lost: nothing on the board says it is there.
+    let pane = format!("={}:", run.session);
+    assert!(host
+        .tmux(&["new-window", "-d", "-t", &pane, "sleep", "600"])
+        .status
+        .success());
+    let trees = tempfile::tempdir().unwrap();
+    let e = fetch(&host, &board, trees.path()).expect_err("fetched under an agent");
+    assert!(e.contains("still running"), "{e}");
+    assert_eq!(card_of(&board).heard, None, "the end is not said again");
+    reconnect_ended(&host, &board, &run);
+    let e = resume(&host, &board).expect_err("a second agent");
+    assert!(e.contains("still running"), "{e}");
+    assert_eq!(
+        windows(&host, &run.session),
+        2,
+        "a second agent was started"
+    );
+    assert_eq!(card_of(&board).heard, None, "the end is not said again");
+}
+
+/// What a Reconnect heard of `run` while tmux had only its dead pane to show.
+fn reconnect_ended(host: &Host, board: &Arc<Board>, run: &tervin_work::RemoteRun) {
+    let real = host.tmux.display();
+    // The live window is left out of the one listing, as it was before it was made.
+    let hide = format!("={}:1", run.session);
+    let hidden = "tervin-hidden";
+    assert!(host
+        .tmux(&["new-session", "-d", "-s", hidden, "sleep", "600"])
+        .status
+        .success());
+    let away = host.tmux(&["move-window", "-s", &hide, "-t", &format!("={hidden}:9")]);
+    assert!(away.status.success(), "{real}: {away:?}");
+    let back = reconnect(host, board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    let home = host.tmux(&["move-window", "-s", &format!("={hidden}:9"), "-t", &hide]);
+    assert!(home.status.success(), "{home:?}");
+}
+
+/// Hold the first `tmux if-shell` on the host, which is what a resume starts its agent with, until
+/// the second path is there. The first is there once it is held.
+fn hold_the_first_start(host: &Host) -> (PathBuf, PathBuf) {
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("start-reached"), work.join("start-go"));
+    let _ = (std::fs::remove_file(&reached), std::fs::remove_file(&go));
+    stand_in(
+        host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = if-shell ] && [ ! -e '{reached}' ]; then\n\
+             : > '{reached}'\nwhile [ ! -e '{go}' ]; do sleep 0.05; done\nfi\n\
+             exec '{tmux}' \"$@\"\n",
+            reached = reached.display(),
+            go = go.display(),
+            tmux = host.tmux.display(),
+        ),
+    );
+    (reached, go)
+}
+
+#[test]
+fn two_resumes_that_both_saw_the_run_ended_start_one_agent() {
+    // The second time the session is removed in between, so that its windows count from 0 again.
+    for removed in [false, true] {
+        let host = host_or_return!(Options::default());
+        // A board in memory has no lock file, so both get as far as the host.
+        let board = ended_run(&host, "claude-code");
+        let run = board.board.remote_run(&board.task).unwrap().unwrap();
+        let (reached, go) = hold_the_first_start(&host);
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| resume(&host, &board));
+            wait_for("the first resume to reach tmux", || reached.exists());
+            if removed {
+                host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+            }
+            let second = resume(&host, &board);
+            std::fs::write(&go, "").unwrap();
+            (first.join().unwrap(), second)
+        });
+        second.expect("one of them resumes it");
+        let e = first.expect_err("a second agent");
+        assert!(e.contains("still running"), "{e}");
+        let agents = if removed { 1 } else { 2 };
+        assert_eq!(windows(&host, &run.session), agents, "a second agent");
+    }
+}
+
+#[test]
+fn a_late_resume_starts_no_agent_outside_a_worktree_that_is_gone() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let (reached, go) = hold_the_first_start(&host);
+    std::thread::scope(|scope| {
+        let late = scope.spawn(|| resume(&host, &board));
+        wait_for("the resume to reach tmux", || reached.exists());
+        std::fs::remove_dir_all(&run.worktree).unwrap();
+        std::fs::write(&go, "").unwrap();
+        let _ = late.join().unwrap();
+    });
+    let shown = host.pane_shows(&run.session, "Pane is dead");
+    assert!(!shown.contains("agent started"), "{shown}");
+}
+
+#[test]
+fn another_session_with_a_window_of_the_runs_name_does_not_answer_for_it() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    // One that is dead, in the session tmux prefers, while an agent runs in the run's own.
+    let pane = format!("={}:", run.session);
+    assert!(host
+        .tmux(&["new-window", "-d", "-t", &pane, "sleep", "600"])
+        .status
+        .success());
+    let decoy = ["new-session", "-d", "-s", "decoy", "-n", &run.session];
+    let dead = ["sh", "-c", "exit 0", ";", "set-option", "-w", "-t"];
+    let kept = ["=decoy:", "remain-on-exit", "on"];
+    assert!(host
+        .tmux(&[&decoy[..], &dead[..], &kept[..]].concat())
+        .status
+        .success());
+    let trees = tempfile::tempdir().unwrap();
+    let e = fetch(&host, &board, trees.path()).expect_err("fetched under an agent");
+    assert!(e.contains("still running"), "{e}");
+
+    // And with the run's session gone, the other one does not stand in the way of a fetch.
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Missing);
+    fetch(&host, &board, trees.path()).unwrap();
+}
+
+#[test]
+fn a_reconnect_the_board_does_not_take_leaves_no_client_attached() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(board_in(&host, dir.path()));
+    launch(&host, &board).unwrap();
+    let other = rusqlite::Connection::open(dir.path().join("board.sqlite3")).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_time BEFORE UPDATE OF last_seen_at ON tasks
+             BEGIN SELECT RAISE(ABORT, 'the board said no'); END",
+        )
+        .unwrap();
+    let cc = TmuxCc::new();
+    assert!(reconnect(&host, &board, &cc, &Events::default()).is_err());
+    wait_for("the client to be gone", || {
+        host.tmux(&["list-clients"]).stdout.is_empty()
+    });
+    assert_eq!(card_of(&board).heard, None);
+}
+
+#[test]
+fn a_clock_set_back_does_not_hide_how_a_run_ended() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    let later = tervin_core::now() + jiff::SignedDuration::from_hours(1);
+    let seen = tervin_work::RemoteRun {
+        last_seen_at: Some(later),
+        ..run
+    };
+    board.board.set_task_remote(&board.task, &seen).unwrap();
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    assert_eq!(card_of(&board).heard, Some(remote::Heard::Ended));
+}
+
+#[test]
+fn the_cli_of_an_earlier_run_is_not_offered_to_resume_this_one() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let key = format!("remote.launched:{}", board.task);
+    let kept = board.ledger.kv_get(&key).unwrap().unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let earlier = kept.replace(&run.session, "tervin-earlier-0123abcd");
+    assert_ne!(earlier, kept);
+    board.ledger.kv_set(&key, &earlier).unwrap();
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    let e = resume(&host, &board).expect_err("resumed with another run's CLI");
+    assert!(e.contains("did not record which CLI"), "{e}");
+}
+
+#[test]
+fn a_fetch_that_has_the_branch_holds_no_verdict_up_while_it_asks_what_is_left() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = ended_run_on(&host, board_in(&host, dir.path()));
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "git",
+        &format!(
+            "#!/bin/sh\n[ \"$3\" = status ] && {{ : > '{}'; while [ ! -e '{}' ]; do sleep 0.05; done; }}\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.git.display()
+        ),
+    );
+    let trees = tempfile::tempdir().unwrap();
+    std::thread::scope(|scope| {
+        let fetching = scope.spawn(|| fetch(&host, &board, trees.path()).map(|_| ()));
+        wait_for("the fetch to ask what is left", || reached.exists());
+        let sent = send_back(&host, &board);
+        std::fs::write(&go, "").unwrap();
+        fetching.join().unwrap().unwrap();
+        sent.unwrap();
+    });
+}
+
+#[test]
+fn a_session_that_started_after_a_reconnect_found_none_is_not_resumed_over() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    host.tmux(&["kill-session", "-t", &format!("={}", run.session)]);
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Missing);
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    // The launch's own script, slow to get there.
+    assert!(host
+        .tmux(&["new-session", "-d", "-s", &run.session, "sleep", "600"])
+        .status
+        .success());
+    let e = resume(&host, &board).expect_err("a second agent");
+    assert!(e.contains("still running"), "{e}");
+    assert_eq!(
+        windows(&host, &run.session),
+        1,
+        "a second agent was started"
+    );
+}
+
+#[test]
+fn a_listing_the_hosts_tmux_does_not_give_starts_and_fetches_nothing() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let answers = |answer: &str| {
+        let tmux = host.tmux.display();
+        let script = format!(
+            "#!/bin/sh\ncase $1 in list-panes|if-shell) {answer};; esac\nexec '{tmux}' \"$@\"\n"
+        );
+        stand_in(&host, "tmux", &script);
+    };
+    let trees = tempfile::tempdir().unwrap();
+    // It fails, it says nothing, and it says what a login shell greets with.
+    for (answer, said) in [
+        ("echo 'no answer' >&2; exit 1", "no answer"),
+        ("exit 0", "\"\""),
+        ("echo welcome; exit 0", "welcome"),
+    ] {
+        answers(answer);
+        let e = fetch(&host, &board, trees.path()).expect_err("fetched");
+        assert!(e.contains("did not say") && e.contains(said), "{e}");
+    }
+    resume(&host, &board).expect_err("resumed");
+    assert_eq!(windows(&host, &run.session), 1);
+}
+
+/// Send `board`'s Task back, as the verdict bar does.
+fn send_back(host: &Host, board: &Board) -> Result<tervin_work::Task, String> {
+    let dir = tempfile::tempdir().unwrap();
+    let git = git_service::GitService::new();
+    let containers = tervin_app::containers::Reaper::new(
+        dir.path().join("containers"),
+        board.board.clone(),
+        git.clone(),
+    );
+    let (threads, worktrees) = Default::default();
+    let serial = tokio::sync::Mutex::new(());
+    let verdict = tervin_app::work::VerdictHost {
+        board: board.board.clone(),
+        git,
+        root: host.local.clone(),
+        threads: &threads,
+        worktrees: &worktrees,
+        serial: &serial,
+        containers: &containers,
+        orbit: dir.path().join("orbit"),
+    };
+    tauri::async_runtime::block_on(tervin_app::work::decide_verdict(
+        verdict,
+        &board.task,
+        None,
+        tervin_core::Verdict::SendBack,
+        Some("Again"),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ))
+    .map_err(|e| e.message)
+}
+
+#[test]
+fn a_task_is_not_sent_back_while_its_run_is_being_resumed_or_fetched() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = ended_run_on(&host, board_in(&host, dir.path()));
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let work = host.repo.parent().unwrap();
+    let paused = |name: &str, real: String| {
+        let (reached, go) = (
+            work.join(format!("{name}-reached")),
+            work.join(format!("{name}-go")),
+        );
+        stand_in(
+            &host,
+            name,
+            &format!(
+                "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec {real} \"$@\"\n",
+                reached.display(),
+                go.display(),
+            ),
+        );
+        (reached, go)
+    };
+    let trees = tempfile::tempdir().unwrap();
+    let real = format!("'{}' upload-pack", host.git.display());
+    let (reached, go) = paused("git-upload-pack", real);
+    // The fetch is let go before its answer is asked of, so a failure does not hang.
+    let (sent, second) = std::thread::scope(|scope| {
+        let fetching = scope.spawn(|| fetch(&host, &board, trees.path()));
+        wait_for("the fetch to reach the host", || reached.exists());
+        let answers = (send_back(&host, &board), resume(&host, &board));
+        std::fs::write(&go, "").unwrap();
+        fetching.join().unwrap().unwrap();
+        answers
+    });
+    let e = sent.expect_err("sent back under a fetch");
+    assert!(e.contains("fetching"), "{e}");
+    let e = second.expect_err("resumed under a fetch");
+    assert!(e.contains("fetching"), "{e}");
+
+    // As it was before the fetch, so it can be resumed.
+    let mut task = card_task(&board);
+    task.worktree = None;
+    board.board.update_task(&task).unwrap();
+    let (reached, go) = paused("tmux", format!("'{}'", host.tmux.display()));
+    let (sent, resumed) = std::thread::scope(|scope| {
+        let resuming = scope.spawn(|| resume(&host, &board));
+        wait_for("the resume to reach tmux", || reached.exists());
+        let sent = send_back(&host, &board);
+        std::fs::write(&go, "").unwrap();
+        (sent, resuming.join().unwrap())
+    });
+    let e = sent.expect_err("sent back under a resume");
+    assert!(e.contains("resuming"), "{e}");
+    resumed.unwrap();
+    assert_eq!(windows(&host, &run.session), 2);
+    // And afterwards it can be.
+    assert_eq!(send_back(&host, &board).unwrap().thread_id, None);
+}
+
+#[test]
+fn a_connection_that_ends_after_another_launch_says_nothing_of_the_new_run() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let (cc, events) = (TmuxCc::new(), Events::default());
+    let back = reconnect(&host, &board, &cc, &events).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live);
+    // Another Tervin launched it again, and never heard whether its agent started.
+    let next = tervin_work::RemoteRun {
+        session: "tervin-next-0123abcd".into(),
+        last_seen_at: None,
+        ..run
+    };
+    board.board.set_task_remote(&board.task, &next).unwrap();
+    assert!(cc.cut(&back.attached.unwrap().connection_id));
+    wait_for("the connection to end", || events.ended());
+    assert_eq!(board.board.remote_run(&board.task).unwrap(), Some(next));
+}
+
+#[test]
+fn a_reconnect_overtaken_by_a_resume_elsewhere_does_not_say_the_run_ended() {
+    use tervin_work::status::TaskStatus;
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.tmux.display()
+        ),
+    );
+    let late = std::thread::scope(|scope| {
+        let late = scope.spawn(|| {
+            reconnect(&host, &board, &TmuxCc::new(), &Events::default()).map(|back| back.report)
+        });
+        wait_for("the reconnect to reach tmux", || reached.exists());
+        // What another Tervin's resume writes.
+        let seen = tervin_work::RemoteRun {
+            last_seen_at: Some(tervin_core::now()),
+            ..run.clone()
+        };
+        board.board.set_task_remote(&board.task, &seen).unwrap();
+        std::fs::write(&go, "").unwrap();
+        late.join().unwrap()
+    });
+    let e = late.expect_err("an answer older than the resume was kept");
+    assert!(e.contains("Press Reconnect again"), "{e}");
+    assert_eq!(card_of(&board).heard, None);
+    assert_eq!(card_task(&board).status, TaskStatus::InProgress);
+}
+
+#[test]
+fn a_fetch_of_a_task_nothing_holds_contacts_no_host() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    let board = ended_run(&host, "claude-code");
+    let mut task = card_task(&board);
+    task.thread_id = None;
+    board.board.update_task(&task).unwrap();
+    let before = host.recorded().len();
+    let trees = tempfile::tempdir().unwrap();
+    let e = fetch(&host, &board, trees.path()).unwrap_err();
+    assert!(e.contains("no launch claim"), "{e}");
+    assert_eq!(host.recorded().len(), before, "a host was contacted");
+}
+
+#[test]
+fn a_launch_records_its_cli_before_the_board_says_it_is_in_progress() {
+    let host = host_or_return!(Options::default());
+    let dir = tempfile::tempdir().unwrap();
+    let board = board_in(&host, dir.path());
+    let prepared = host.preview(&board).unwrap();
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.tmux.display()
+        ),
+    );
+    let key = format!("remote.launched:{}", board.task);
+    std::thread::scope(|scope| {
+        let launching = scope.spawn(|| {
+            remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ()).is_ok()
+        });
+        wait_for("the launch to reach tmux", || reached.exists());
+        assert_eq!(board.ledger.kv_get(&key).unwrap(), None);
+        // Holds the finish at its write, which is as far as a Tervin that dies there got.
+        let other = rusqlite::Connection::open(dir.path().join("board.sqlite3")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        std::fs::write(&go, "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut recorded = None;
+        while recorded.is_none() && Instant::now() < deadline {
+            recorded = board.ledger.kv_get(&key).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        other.execute_batch("ROLLBACK").unwrap();
+        assert!(launching.join().unwrap());
+        assert!(recorded.expect("no CLI recorded").contains("claude-code"));
+    });
 }

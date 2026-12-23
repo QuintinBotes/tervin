@@ -979,6 +979,18 @@ pub struct RemoteRun {
     pub last_seen_at: Option<Timestamp>,
 }
 
+impl RemoteRun {
+    /// Whether this was seen going on after its host was `asked`, when the board said it was last
+    /// seen at `before`. A time `asked` cannot be compared with, since this machine's clock has been
+    /// set back, counts where it is a new one.
+    pub fn seen_since(&self, asked: Timestamp, before: Option<Timestamp>) -> bool {
+        self.last_seen_at != before
+            && self
+                .last_seen_at
+                .is_some_and(|seen| seen > asked || before.is_some_and(|before| before >= asked))
+    }
+}
+
 /// A Task's token limit, and how much of it its agents have reported using (#111).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct TokenUse {
@@ -3124,25 +3136,22 @@ impl Store {
         Ok(())
     }
 
-    /// This machine's time of the last byte a host sent for this Task's run.
-    pub fn set_task_last_seen(&self, id: &TaskId, at: Timestamp) -> Result<()> {
+    /// This machine's time of the last byte a host sent for this Task's run in `session`, which is
+    /// refused where the Task has been launched again since. Never earlier than one already kept.
+    pub fn set_task_last_seen(&self, id: &TaskId, session: &str, at: Timestamp) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let changed = tx.execute(
-            "UPDATE tasks SET last_seen_at = ?2 WHERE id = ?1 AND host_alias IS NOT NULL",
-            params![id.as_str(), rfc3339(&at)],
-        )?;
-        if changed == 0 {
-            let exists: bool = tx.query_row(
-                "SELECT count(*) > 0 FROM tasks WHERE id = ?1",
-                [id.as_str()],
-                |row| row.get(0),
+        task_row(&tx, id)?;
+        refuse_another_run(&tx, id, session)?;
+        let run = remote_run_of(&tx, id)?;
+        if run
+            .and_then(|run| run.last_seen_at)
+            .is_none_or(|kept| kept < at)
+        {
+            tx.execute(
+                "UPDATE tasks SET last_seen_at = ?2 WHERE id = ?1",
+                params![id.as_str(), rfc3339(&at)],
             )?;
-            return Err(if exists {
-                WorkError::Invalid("This Task runs on this machine, not on a host.".into())
-            } else {
-                WorkError::TaskNotFound(id.clone())
-            });
         }
         tx.commit()?;
         Ok(())
@@ -3150,39 +3159,7 @@ impl Store {
 
     /// Where a Task runs on a host, or `None` for a local Task or one that is gone.
     pub fn remote_run(&self, id: &TaskId) -> Result<Option<RemoteRun>> {
-        let conn = self.conn.lock();
-        let row = conn
-            .query_row(
-                "SELECT host_alias, remote_repo, remote_worktree, supervisor_session,
-                        host_key_fingerprint, last_seen_at
-                   FROM tasks WHERE id = ?1 AND host_alias IS NOT NULL",
-                params![id.as_str()],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, Option<String>>(5)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((alias, repo, worktree, session, host_key_fingerprint, seen)) = row else {
-            return Ok(None);
-        };
-        let last_seen_at = seen
-            .map(|at| parse_ts("tasks", "last_seen_at", id.as_str(), &at))
-            .transpose()?;
-        Ok(Some(RemoteRun {
-            alias,
-            repo: repo.unwrap_or_default(),
-            worktree: worktree.unwrap_or_default(),
-            session: session.unwrap_or_default(),
-            host_key_fingerprint,
-            last_seen_at,
-        }))
+        remote_run_of(&self.conn.lock(), id)
     }
 
     pub fn token_use(&self, id: &TaskId) -> Result<Option<TokenUse>> {
@@ -3336,12 +3313,36 @@ impl Store {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let current = task_row(&tx, id)?;
-        if !move_in(&tx, &current, to, actor, note, at)? {
+        let moved = move_and_fire(&tx, current, to, actor, note, at)?;
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// Put a Task whose `run`, as it was read before its host was `asked`, ended there in Review,
+    /// where it is In progress. Refused where it has been launched again or resumed since.
+    pub fn end_host_run(
+        &self,
+        id: &TaskId,
+        run: &RemoteRun,
+        asked: Timestamp,
+        actor: &MoveActor,
+        note: &str,
+        at: Timestamp,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let current = task_row(&tx, id)?;
+        refuse_another_run(&tx, id, &run.session)?;
+        if remote_run_of(&tx, id)?.is_some_and(|now| now.seen_since(asked, run.last_seen_at)) {
+            return Err(WorkError::Invalid(
+                "This run was seen going on since its host was asked. Press Reconnect again."
+                    .into(),
+            ));
+        }
+        if current.status != TaskStatus::InProgress {
             return Ok(current);
         }
-        fire_board_rules(&tx, id, to, at)?;
-        // The card as the cascade left it, which is what the board should draw.
-        let moved = task_row(&tx, id)?;
+        let moved = move_and_fire(&tx, current, TaskStatus::InReview, actor, Some(note), at)?;
         tx.commit()?;
         Ok(moved)
     }
@@ -5795,6 +5796,55 @@ fn open_grill_questions(conn: &Connection, spec: &SpecId) -> Result<Vec<Option<T
         .collect())
 }
 
+fn remote_run_of(conn: &Connection, id: &TaskId) -> Result<Option<RemoteRun>> {
+    let row = conn
+        .query_row(
+            "SELECT host_alias, remote_repo, remote_worktree, supervisor_session,
+                    host_key_fingerprint, last_seen_at
+               FROM tasks WHERE id = ?1 AND host_alias IS NOT NULL",
+            params![id.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((alias, repo, worktree, session, host_key_fingerprint, seen)) = row else {
+        return Ok(None);
+    };
+    let last_seen_at = seen
+        .map(|at| parse_ts("tasks", "last_seen_at", id.as_str(), &at))
+        .transpose()?;
+    Ok(Some(RemoteRun {
+        alias,
+        repo: repo.unwrap_or_default(),
+        worktree: worktree.unwrap_or_default(),
+        session: session.unwrap_or_default(),
+        host_key_fingerprint,
+        last_seen_at,
+    }))
+}
+
+/// Refuse a write about the run in `session` where the Task runs somewhere else by now.
+fn refuse_another_run(tx: &Connection, id: &TaskId, session: &str) -> Result<()> {
+    match remote_run_of(tx, id)? {
+        Some(run) if run.session == session => Ok(()),
+        Some(_) => Err(WorkError::Invalid(
+            "This Task was launched again, so what was heard of its earlier run is not kept."
+                .into(),
+        )),
+        None => Err(WorkError::Invalid(
+            "This Task runs on this machine, not on a host.".into(),
+        )),
+    }
+}
+
 /// Write where a Task runs on a host, or that it runs on none.
 fn put_remote(tx: &Connection, id: &TaskId, run: Option<&RemoteRun>) -> Result<()> {
     let changed = tx.execute(
@@ -6223,6 +6273,23 @@ fn task_row(conn: &Connection, id: &TaskId) -> Result<Task> {
     .optional()?
     .transpose()?
     .ok_or_else(|| WorkError::TaskNotFound(id.clone()))
+}
+
+/// [`move_in`], and what the board's rules do about it.
+fn move_and_fire(
+    tx: &Connection,
+    current: Task,
+    to: TaskStatus,
+    actor: &MoveActor,
+    note: Option<&str>,
+    at: Timestamp,
+) -> Result<Task> {
+    if !move_in(tx, &current, to, actor, note, at)? {
+        return Ok(current);
+    }
+    fire_board_rules(tx, &current.id, to, at)?;
+    // The card as the cascade left it, which is what the board should draw.
+    task_row(tx, &current.id)
 }
 
 /// One move inside the caller's transaction: the refusals a move meets, then its row,
@@ -7416,6 +7483,36 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_one_host_run_does_not_move_a_task_launched_again_since() {
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let run = a_remote_run();
+        store.set_task_remote(&task.id, &run).expect("recorded");
+        let asked = tervin_core::now();
+        let end = |run: &RemoteRun| {
+            let tool = MoveActor::External {
+                tool: "tmux".into(),
+            };
+            store.end_host_run(&task.id, run, asked, &tool, "ended", tervin_core::now())
+        };
+        let earlier = RemoteRun {
+            session: "an-earlier-run".into(),
+            ..run.clone()
+        };
+        assert!(matches!(end(&earlier), Err(WorkError::Invalid(_))));
+        // The same session, resumed after its host was asked.
+        store
+            .set_task_last_seen(&task.id, &run.session, tervin_core::now())
+            .expect("resumed");
+        assert!(matches!(end(&run), Err(WorkError::Invalid(_))));
+        let now = store.task(&task.id).expect("read").expect("kept");
+        assert_eq!(now.status, TaskStatus::InProgress);
+        let run = store.remote_run(&task.id).expect("read").expect("remote");
+        assert_eq!(end(&run).expect("moved").status, TaskStatus::InReview);
+    }
+
+    #[test]
     fn a_task_launched_on_a_host_reads_back_its_alias_path_session_and_fingerprint() {
         let (_dir, store) = store();
         let task = a_task("TERV-1", TaskStatus::Backlog);
@@ -7425,9 +7522,23 @@ mod tests {
         assert_eq!(store.remote_run(&task.id).expect("read"), Some(run.clone()));
 
         let seen = tervin_core::now();
-        store.set_task_last_seen(&task.id, seen).expect("recorded");
+        store
+            .set_task_last_seen(&task.id, &run.session, seen)
+            .expect("recorded");
         let back = store.remote_run(&task.id).expect("read").expect("remote");
         assert_eq!(back.last_seen_at.map(|t| rfc3339(&t)), Some(rfc3339(&seen)));
+
+        // An older time does not replace it, and neither does one of another run.
+        let before = seen - jiff::SignedDuration::from_secs(60);
+        store
+            .set_task_last_seen(&task.id, &run.session, before)
+            .expect("older");
+        assert!(matches!(
+            store.set_task_last_seen(&task.id, "another", tervin_core::now()),
+            Err(WorkError::Invalid(_))
+        ));
+        let kept = store.remote_run(&task.id).expect("read").expect("remote");
+        assert_eq!(kept.last_seen_at.map(|t| rfc3339(&t)), Some(rfc3339(&seen)));
 
         // A whole-row save from the window carries no host and must not erase it.
         store.update_task(&task).expect("saved");
@@ -7448,7 +7559,7 @@ mod tests {
             .create_task(&local, &MoveActor::Person)
             .expect("filed");
         assert!(matches!(
-            store.set_task_last_seen(&local.id, seen),
+            store.set_task_last_seen(&local.id, &run.session, seen),
             Err(WorkError::Invalid(_))
         ));
     }
