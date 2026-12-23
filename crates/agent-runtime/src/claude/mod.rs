@@ -2779,6 +2779,7 @@ HELP",
             executable: None,
             relay: RelayReading::unread(),
             tasks: None,
+            prompt_limit: crate::runtime::FIRST_PROMPT,
         };
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
@@ -3181,6 +3182,7 @@ HELP",
             executable: None,
             relay: RelayReading::unread(),
             tasks: None,
+            prompt_limit: crate::runtime::FIRST_PROMPT,
         };
         let d = rt.discover().await;
         assert!(!d.available);
