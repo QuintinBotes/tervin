@@ -606,6 +606,10 @@ Send back, when the run no longer holds the Task.
 If Tervin ends while it is sending a launch, the next Tervin keeps the Task claimed, moves it to In progress
 unless you moved it first, and says it could not confirm that the agent started. Press Reconnect to ask the host.
 
+Resume and Fetch branch ask the host first, and do nothing where its tmux lists a process still running
+in the run's session or does not say. While either is at work, a verdict on that Task, its launch and its
+deletion are refused and say why.
+
 What needs a Thread on this Mac is not offered on a host: a Grill, a handoff to or from such a run,
 an arena, and a Task made from an Unknot slice, whose confinement is a Claude Code hook here. Approve
 asks for the branch to be fetched first; the project's checks and the merge queue then read the

@@ -108,6 +108,18 @@ pub enum GitError {
         "this repository is a partial clone and git needed an object it does not hold. Tervin does not fetch from the remote on its own behalf; fetch it in a terminal, or run git there. git said: {stderr}"
     )]
     NotFetched { stderr: String },
+    /// The project's hooks made a commit of Tervin's hold other files than it was given. The
+    /// branch is where it was; `commit` still holds what they wrote.
+    #[error(
+        "a commit hook changed {files}{}. What it wrote is in commit {commit}",
+        if *.restored { "" } else { ", and the files on disk could not be put back" }
+    )]
+    HookChanged {
+        files: String,
+        commit: String,
+        /// Whether the checkout's files are as they were too.
+        restored: bool,
+    },
     /// Tervin's own refusal, before or instead of running git.
     #[error("{0}")]
     Refused(String),
@@ -1491,7 +1503,8 @@ impl GitService {
     /// The caller owns the choice of checkout and its readiness for a merge;
     /// git's hooks, identity and signing configuration remain in force. This is
     /// two commands, not a transaction: a conflict stays unresolved, and a commit
-    /// refusal leaves the staged result available for repair. Retrying does not
+    /// refusal leaves the staged result available for repair. A commit whose files a hook
+    /// changed is taken off again. Retrying does not
     /// promise success or create empty commits; git decides whether work remains.
     ///
     /// The message names the Task and versioned Spec file. No trace link is
@@ -1505,14 +1518,256 @@ impl GitService {
         branch: &str,
         message: &SquashMessage<'_>,
     ) -> Result<Merged> {
-        let text = message.text();
+        let before = self.resolve_commit(root, "HEAD")?;
         let merge = ["merge", "--squash", "--", branch];
         check_write(&merge, self.run_write(root, &merge)?)?;
-        let commit = ["commit", "-m", &text];
-        check_write(&commit, self.run_write(root, &commit)?)?;
+        // Not read from the index where there is a choice: a `post-merge` hook has run already.
+        let given = match self.contains(root, branch, &before) {
+            true => self.resolve_tree(root, branch)?,
+            false => self.run(root, &["write-tree"])?.trim().to_string(),
+        };
         Ok(Merged {
-            commit_sha: self.run(root, &["rev-parse", "HEAD"])?.trim().to_string(),
+            commit_sha: self.commit_given(root, &given, &before, &before, message)?,
         })
+    }
+
+    /// Commit what is staged on `base`, the commit `root` is at, and answer with that commit where
+    /// it holds the files of the tree `given`. Otherwise the branch goes back to `back`.
+    fn commit_given(
+        &self,
+        root: &Path,
+        given: &str,
+        base: &str,
+        back: &str,
+        message: &SquashMessage<'_>,
+    ) -> Result<String> {
+        let branch = self.run(root, &["symbolic-ref", "-q", "HEAD"]);
+        let branch = branch.map_or_else(|_| "HEAD".into(), |b| b.trim_end().to_string());
+        let commit = ["commit", "-m", &message.text()];
+        let ran = self
+            .run_write(root, &commit)
+            .and_then(|out| check_write(&commit, out));
+        let Err(e) = ran else {
+            return self.unhooked(root, &branch, given, Some(base), back);
+        };
+        // A commit a hook made itself outlives the one that failed because of it.
+        let made = self.resolve_commit(root, &branch)?;
+        if made != base {
+            let hooked = self.put_back(root, &branch, given, (&made, &made), back)?;
+            if self.resolve_tree(root, &made)? != given {
+                return Err(hooked);
+            }
+        } else if back != base {
+            self.move_branch(root, base, back)?;
+        }
+        Err(e)
+    }
+
+    /// The commit `branch` is at, where it holds the files of the tree `given`, which is what
+    /// Tervin asked git to put there, and so does each commit after `base`. Where a hook of the
+    /// project changed them, the branch and `root`'s files go back to `back`.
+    fn unhooked(
+        &self,
+        root: &Path,
+        branch: &str,
+        given: &str,
+        base: Option<&str>,
+        back: &str,
+    ) -> Result<String> {
+        let made = self.resolve_commit(root, branch)?;
+        // A commit a hook adds and another that takes it back both land.
+        let since = match base {
+            Some(base) => self.run(root, &["rev-list", &format!("{base}..{made}")])?,
+            None => String::new(),
+        };
+        for commit in std::iter::once(made.as_str()).chain(since.lines()) {
+            if self.resolve_tree(root, commit)? != given {
+                return Err(self.put_back(root, branch, given, (&made, commit), back)?);
+            }
+        }
+        Ok(made)
+    }
+
+    /// Move `branch` from `made` back to `back`, with `root`'s files where it is still on that
+    /// branch, and answer with what a hook wrote: how `hooked` differs from `given`.
+    fn put_back(
+        &self,
+        root: &Path,
+        branch: &str,
+        given: &str,
+        (made, hooked): (&str, &str),
+        back: &str,
+    ) -> Result<GitError> {
+        // By name and only from that commit: a hook, or a person, can have switched branches.
+        let args = ["update-ref", "-m", "tervin: merge", branch, back, made];
+        check_write(&args, self.run_write(root, &args)?)?;
+        let here = self.run(root, &["symbolic-ref", "-q", "HEAD"]);
+        let restored = (branch == "HEAD" || here.is_ok_and(|here| here.trim_end() == branch))
+            && self.files_back(root, made, back).is_ok();
+        Ok(GitError::HookChanged {
+            files: self.named_changes(root, given, hooked),
+            commit: hooked.chars().take(12).collect(),
+            restored,
+        })
+    }
+
+    /// Take `root`'s index and files from the commit `made` to `back`. An edit that is in neither
+    /// is kept, staged or not, and one in the way stops this with nothing changed.
+    fn files_back(&self, root: &Path, made: &str, back: &str) -> Result<()> {
+        // It fails where a file has an edit, which `read-tree` is the one to judge.
+        let _ = self.run_write(root, &["update-index", "-q", "--refresh"]);
+        // An ignored file a hook added by force was there before it, and is only untracked again.
+        let added = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
+        let added = [&added[..], &["--diff-filter=A", back, made]].concat();
+        let added = self.run_exact(root, &added)?;
+        let ignored = self.run_exact(root, &["ls-files", "-ciz", "--exclude-standard"])?;
+        let added: std::collections::HashSet<&[u8]> = added.split(|b| *b == 0).collect();
+        let kept: Vec<&[u8]> = ignored
+            .split(|b| *b == 0)
+            .filter(|path| !path.is_empty() && added.contains(path))
+            .collect();
+        if !kept.is_empty() {
+            let args = ["update-index", "-z", "--force-remove", "--stdin"];
+            self.run_input(root, &args, &[kept.join(&0), vec![0]].concat())?;
+        }
+        let args = ["read-tree", "-m", "-u", made, back];
+        check_write(&args, self.run_write(root, &args)?)
+    }
+
+    /// The files that differ between two trees, as a sentence names them.
+    fn named_changes(&self, root: &Path, from: &str, to: &str) -> String {
+        /// More names than this are a count: the sentence is read in one line.
+        const NAMED: usize = 5;
+        // Not `-z`: git's quoting keeps a name with a line break in it on one line.
+        let args = ["-c", "core.quotePath=false", "diff-tree", "-r"];
+        let args = [&args[..], &["--name-only", "--no-renames", from, to]].concat();
+        let changed = self.run_lossy(root, &args).unwrap_or_default();
+        let all: Vec<&str> = changed.lines().collect();
+        match all.len() {
+            // The answer is about a commit that differs, so there are some.
+            0 => "files that could not be listed".into(),
+            1 => all[0].into(),
+            n if n <= NAMED => format!("{} and {}", all[..n - 1].join(", "), all[n - 1]),
+            n => format!("{} and {} more", all[..NAMED].join(", "), n - NAMED),
+        }
+    }
+
+    /// The commit a finished rebase of `commits` onto `onto` left `branch` at, where no hook
+    /// changed what they come to; otherwise the branch goes back to `before`. A difference that is
+    /// no evidence of a hook is let through, since a rebase on its own is never refused.
+    pub fn unhooked_rebase(
+        &self,
+        root: &Path,
+        branch: &str,
+        onto: &str,
+        commits: &[&str],
+        before: &str,
+    ) -> Result<String> {
+        let made = self.resolve_commit(root, branch)?;
+        let compared = self.replayed_tree(root, onto, commits).and_then(|given| {
+            Ok((!self.drivers_differ(root, onto, before, &given, &made)?).then_some(given))
+        });
+        match compared {
+            Ok(Some(given)) => self.unhooked(root, branch, &given, None, before),
+            Ok(None) => Ok(made),
+            Err(e) => {
+                tracing::warn!("a rebase could not be compared with a replay of it: {e}");
+                Ok(made)
+            }
+        }
+    }
+
+    /// Whether every file that differs between a replay and the rebase can differ with no hook: a
+    /// merge driver of the project's own is told other names in each, and attributes that change
+    /// on either side are read at other moments.
+    fn drivers_differ(
+        &self,
+        root: &Path,
+        onto: &str,
+        before: &str,
+        given: &str,
+        made: &str,
+    ) -> Result<bool> {
+        let names = |from: &str, to: &str| {
+            let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
+            self.run_exact(root, &[&args[..], &[from, to]].concat())
+        };
+        let changed = names(given, made)?;
+        if changed.is_empty() {
+            return Ok(false);
+        }
+        let base = self.merge_base(root, onto, before)?;
+        for side in [onto, before] {
+            let mut paths = names(&base, side)?;
+            paths.push(0);
+            if paths
+                .split(|b| *b == 0)
+                .any(|path| path.ends_with(b".gitattributes"))
+            {
+                return Ok(true);
+            }
+        }
+        // shortcut: `merge.default` naming a driver is not read; do when a project sets it.
+        let args = ["check-attr", "-z", "--stdin", "merge"];
+        let said = self.run_input(root, &args, &changed)?;
+        let fields: Vec<&[u8]> = said.split(|b| *b == 0).collect();
+        let built_in: [&[u8]; 6] = [
+            b"unspecified",
+            b"set",
+            b"unset",
+            b"text",
+            b"binary",
+            b"union",
+        ];
+        Ok(fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|[_, _, driver]| !built_in.contains(driver)))
+    }
+
+    /// The tree `commits` come to, each replayed on the one before it from `onto`, by the merge a
+    /// rebase uses and with no hook run.
+    fn replayed_tree(&self, root: &Path, onto: &str, commits: &[&str]) -> Result<String> {
+        let write = |args: &[&str]| {
+            self.run_write_env(root, args, &[&AS_STORED[..], &checkpoint::AUTHOR].concat())
+        };
+        // `merge-tree` finds its own merge base before git 2.40, so each side is given one.
+        let commit = |tree: &str, parent: Option<&str>| {
+            let mut args = vec!["commit-tree", "--no-gpg-sign", "-m", "tervin: replay", tree];
+            args.extend(parent.into_iter().flat_map(|parent| ["-p", parent]));
+            let out = write(&args)?;
+            let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            check_write(&args, out).map(|()| sha)
+        };
+        let mut tree = self.resolve_tree(root, onto)?;
+        for sha in commits {
+            let base = commit(&self.resolve_tree(root, &format!("{sha}^"))?, None)?;
+            let ours = commit(&tree, Some(&base))?;
+            let theirs = commit(&self.resolve_tree(root, sha)?, Some(&base))?;
+            let args = [
+                "merge-tree",
+                "--write-tree",
+                "--no-messages",
+                &ours,
+                &theirs,
+            ];
+            let out = write(&args)?;
+            // 1 is a conflict, whose tree is named before the files in it, and a rebase that did
+            // not stop at one had other files. Without one the tree is the last line: a merge
+            // driver can print before it.
+            let conflict = out.status.code() == Some(1);
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            if !conflict {
+                check_write(&args, out)?;
+            }
+            let named = match conflict {
+                true => said.lines().next(),
+                false => said.lines().last(),
+            };
+            tree = self.resolve_tree(root, named.unwrap_or_default())?;
+        }
+        Ok(tree)
     }
 
     /// Make everything `worktree`'s branch holds after `onto` one commit on it, and answer with
@@ -1520,7 +1775,7 @@ impl GitService {
     ///
     /// On the branch and not on the target, so it can be checked as the commit that will land;
     /// [`Self::fast_forward`] then lands that one or nothing. A refused commit, a hook's say, puts
-    /// the branch back at `tip`.
+    /// the branch back at `tip`, and so does one whose files a hook changed.
     pub fn squash_branch(
         &self,
         worktree: &Path,
@@ -1529,15 +1784,8 @@ impl GitService {
         message: &SquashMessage<'_>,
     ) -> Result<String> {
         self.move_branch(worktree, tip, onto)?;
-        let commit = ["commit", "-m", &message.text()];
-        let made = self
-            .run_write(worktree, &commit)
-            .and_then(|out| check_write(&commit, out))
-            .and_then(|()| self.resolve_commit(worktree, "HEAD"));
-        if made.is_err() {
-            self.move_branch(worktree, onto, tip)?;
-        }
-        made
+        let given = self.resolve_tree(worktree, tip)?;
+        self.commit_given(worktree, &given, onto, tip, message)
     }
 
     /// Point `worktree`'s branch at `to` where it is still at `from`, in one step of git's own.
@@ -3895,6 +4143,132 @@ mod tests {
         assert!(why.contains("not today"), "{why}");
         assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), tip);
         assert_eq!(repo.read_git(&["status", "--porcelain"]), "");
+    }
+
+    #[cfg(unix)]
+    fn hook(repo: &TempRepo, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = repo.path().join(".git/hooks").join(name);
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// What is on disk or staged and is in no commit of the merge's is a person's (#825).
+    #[cfg(unix)]
+    #[test]
+    fn taking_a_hooks_commit_back_keeps_ignored_files_and_edits_no_commit_holds() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        repo.commit_file(".gitignore", "local\n", "ignores");
+        repo.commit_file("theirs", "committed\n", "theirs");
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.write("local", "only here\n");
+        // The edit is made once the merge is under way, as somebody in the checkout could.
+        hook(
+            &repo,
+            "pre-commit",
+            "echo x > 'one, two' && git add -f 'one, two' local",
+        );
+        hook(
+            &repo,
+            "post-commit",
+            "echo staged > theirs && git add theirs && echo later > theirs",
+        );
+        let e = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap_err();
+        let GitError::HookChanged {
+            files, restored, ..
+        } = &e
+        else {
+            panic!("{e}")
+        };
+        assert_eq!(files, "local and one, two");
+        assert!(restored);
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), before);
+        let read = |name: &str| std::fs::read_to_string(repo.path().join(name)).unwrap();
+        assert_eq!(read("local"), "only here\n");
+        assert_eq!(read("theirs"), "later\n");
+        assert_eq!(repo.read_git(&["show", ":theirs"]), "staged");
+        assert_eq!(repo.read_git(&["status", "--porcelain"]), "MM theirs");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_that_switches_branches_does_not_get_the_other_branch_moved() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let main = repo.read_git(&["symbolic-ref", "HEAD"]);
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.commit_file("elsewhere", "work\n", "work on another branch");
+        let other = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "-q", "-"]);
+        hook(&repo, "pre-commit", "echo x > extra && git add extra");
+        hook(&repo, "post-commit", "git checkout -q other");
+        let e = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap_err();
+        assert!(
+            matches!(
+                e,
+                GitError::HookChanged {
+                    restored: false,
+                    ..
+                }
+            ),
+            "{e}"
+        );
+        assert_eq!(repo.read_git(&["rev-parse", "other"]), other);
+        assert_eq!(repo.read_git(&["rev-parse", &main]), before);
+    }
+
+    /// Attributes that change on the way, and a driver that writes the names it is told and
+    /// prints as it works, make a replay differ from the rebase with no hook anywhere.
+    #[test]
+    fn a_rebase_that_merges_by_attribute_is_not_taken_for_a_hooks_work() {
+        if !have_git() {
+            return;
+        }
+        for attributes in ["a.txt merge=union\n", "a.txt merge=named\n"] {
+            let repo = TempRepo::new();
+            repo.git(&[
+                "config",
+                "merge.named.driver",
+                "echo merging; echo %X %Y > %A",
+            ]);
+            repo.commit_file(".gitattributes", attributes, "attributes");
+            repo.commit_file("a.txt", "base\n", "base");
+            repo.git(&["checkout", "-q", "-b", "task"]);
+            repo.commit_file("a.txt", "task\n", "task");
+            if attributes.contains("union") {
+                repo.commit_file(".gitattributes", "", "no attributes");
+            }
+            let tip = repo.read_git(&["rev-parse", "HEAD"]);
+            repo.git(&["checkout", "-q", "-"]);
+            repo.commit_file("a.txt", "main\n", "main");
+            let onto = repo.read_git(&["rev-parse", "HEAD"]);
+            repo.git(&["checkout", "-q", "task"]);
+            let commits = repo.read_git(&["rev-list", "--reverse", &format!("{onto}..{tip}")]);
+            let commits: Vec<&str> = commits.lines().collect();
+            repo.git(&["rebase", "-q", &onto]);
+            let made = repo.read_git(&["rev-parse", "HEAD"]);
+            let replayed = svc().replayed_tree(repo.path(), &onto, &commits);
+            assert_ne!(
+                replayed.ok(),
+                svc().resolve_tree(repo.path(), &made).ok(),
+                "the test needs a difference"
+            );
+            let kept = svc()
+                .unhooked_rebase(repo.path(), "refs/heads/task", &onto, &commits, &tip)
+                .unwrap();
+            assert_eq!(kept, made);
+        }
     }
 
     #[test]
