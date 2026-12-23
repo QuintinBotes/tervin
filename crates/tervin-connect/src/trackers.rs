@@ -216,6 +216,9 @@ pub fn checked_host(typed: &str) -> Result<String, String> {
         return Err("Name the host alone, with no path or query.".into());
     }
     let host = url.host_str().ok_or("Name a host.")?;
+    if url.port() == Some(0) {
+        return Err("No server answers on port 0.".into());
+    }
     Ok(url
         .port()
         .map_or(host.to_string(), |port| format!("{host}:{port}")))
@@ -230,6 +233,8 @@ pub enum Answer {
         status: u16,
         words: String,
     },
+    /// The service answered 200 and named no account, so nothing was established.
+    Unnamed,
     /// No answer within the bound. Not a failure: nothing was refused.
     NoAnswer,
     Unreached(String),
@@ -246,6 +251,7 @@ impl Answer {
                 format!("{host} answered {status}")
             }
             Answer::Refused { status, words } => format!("{host} answered {status}: {words}"),
+            Answer::Unnamed => format!("{host} answered, but named no account"),
             Answer::NoAnswer => format!(
                 "{host} gave no answer in {} s",
                 crate::TEST_TIMEOUT.as_secs()
@@ -337,10 +343,7 @@ impl Tracker {
             .and_then(|json| json.pointer(self.account)?.as_str())
             .map(kept)
             .filter(|account| !account.is_empty());
-        Ok(match account {
-            Some(account) => Answer::Account(account),
-            None => Answer::Unreached("the answer did not name an account".into()),
-        })
+        Ok(account.map_or(Answer::Unnamed, Answer::Account))
     }
 }
 
@@ -403,6 +406,7 @@ mod tests {
             "http://gitlab.com",
             "ftp://gitlab.com",
             "me:SECRET@gitlab.com",
+            "gitlab.com:0",
             "gitlab.com/SECRET",
             "gitlab.com?token=SECRET",
             "gitlab.com#SECRET",

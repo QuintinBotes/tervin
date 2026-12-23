@@ -2202,7 +2202,7 @@ export const STRINGS = {
   "integrations.board.none": "{trackers}. None connected.",
   "integrations.board.answered": "{name} answered {time}",
   "integrations.board.rest": "Not connected: {trackers}",
-  "integrations.board.scope": "A test reads the name of your account and nothing else. No issue is read or written.",
+  "integrations.board.scope": "A test asks for your account and keeps its name and the time. No issue is read or written.",
   "integrations.host": "{name} host",
   "integrations.hostFirst": "Save {name}'s host to test it.",
   "integrations.mcp": "MCP connectors",

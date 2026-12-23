@@ -2,8 +2,8 @@
 //! to Slack.
 //!
 //! `tervin-connect` sends; this module decides when and writes down what happened. A row is
-//! built from `tervin_connect::registry()`, the board's `integrations` table and, for a Jira
-//! site or a GitLab host, the host the person saved, and nothing else, so a `.tervin/` that arrives with a clone cannot name a connector, a variable or a
+//! built from `tervin_connect::registry()` and the board's `integrations` table and nothing
+//! else, so a `.tervin/` that arrives with a clone cannot name a connector, a variable or a
 //! host. A test press writes one Ledger row, the person's and `ungated` (the press is the
 //! consent), naming the host and the path and never a token. A notification is consented by
 //! its matrix cell instead, and every post gets a row in the board's `notifications` table.
@@ -13,7 +13,7 @@ use crate::macos::notify::SlackCells;
 use crate::state::AppState;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::Serialize;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use tauri::State;
 use tervin_connect::{github, slack, trackers, Variable};
 use tervin_core::binaries::LoginVar;
@@ -76,32 +76,18 @@ fn connector(kind: &str) -> std::result::Result<&'static tervin_connect::Connect
         .ok_or_else(|| format!("{kind} is not a connector this build has"))
 }
 
-/// Where a tracker's host is kept, one `kv` key each. `settings_set` refuses the prefix, so
-/// [`save`] is the only writer.
-pub const HOST_PREFIX: &str = "connect.host.";
-
-/// Held while a variable and a host are read or written together, and while an answer is
-/// recorded against them: they are in two files, and no transaction covers both.
-static SAVED: Mutex<()> = Mutex::new(());
-
-fn saved_lock() -> MutexGuard<'static, ()> {
-    SAVED.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// The host the person named for `c`, or empty. Checked again here, at every use: one that
 /// would be refused now is no host at all, whatever wrote it.
 fn named_host(
-    settings: &block_engine::Store,
     c: &tervin_connect::Connector,
-) -> std::result::Result<Option<String>, String> {
-    if c.host_example.is_none() {
-        return Ok(None);
-    }
-    let kept = settings
-        .kv_get(&format!("{HOST_PREFIX}{}", c.id))
-        .map_err(|e| e.to_string())?;
-    let host = kept.and_then(|host| trackers::checked_host(&host).ok());
-    Ok(Some(host.unwrap_or_default()))
+    saved: Option<&tervin_work::Integration>,
+) -> Option<String> {
+    c.host_example?;
+    let kept = saved.and_then(|s| s.host.as_deref());
+    Some(
+        kept.and_then(|host| trackers::checked_host(host).ok())
+            .unwrap_or_default(),
+    )
 }
 
 /// `variable` is `None` for a tracker nobody saved a variable for: its default name was not
@@ -110,12 +96,12 @@ fn row(
     connector: &tervin_connect::Connector,
     saved: Option<&tervin_work::Integration>,
     variable: Option<&Variable>,
-    host: Option<String>,
     env: &impl Fn(&str) -> Option<String>,
 ) -> IntegrationRow {
     let name = saved.map_or(connector.variable, |s| s.variable.as_str());
     let last_test = saved.and_then(|s| s.last_test.clone());
     let connected = last_test.as_ref().is_some_and(|t| t.ok);
+    let host = named_host(connector, saved);
     let named = host.iter().filter(|host| !host.is_empty()).cloned();
     IntegrationRow {
         kind: connector.id.to_string(),
@@ -146,41 +132,42 @@ fn row(
 fn read_row(
     c: &tervin_connect::Connector,
     saved: Option<&tervin_work::Integration>,
-    settings: &block_engine::Store,
     env: &impl Fn(&str) -> Option<String>,
     login: &impl Fn(&str) -> std::result::Result<LoginVar, String>,
-) -> std::result::Result<IntegrationRow, String> {
-    let host = named_host(settings, c)?;
+) -> IntegrationRow {
     let named = saved.map(|s| s.variable.as_str());
     let name = named.or_else(|| trackers::find(c.id).is_none().then_some(c.variable));
     let variable = name.map(|name| tervin_connect::read_variable(name, env, login));
-    Ok(row(c, saved, variable.as_ref(), host, env))
+    row(c, saved, variable.as_ref(), env)
 }
 
-/// Every connector's row. Each variable is read for whether it is set, and its value dropped
-/// here: nothing is sent. `settings` is the store the named hosts are in.
+/// Every connector's row, or `only` one's. Each variable is read for whether it is set, and
+/// its value dropped here: nothing is sent.
+///
+/// shortcut: one login shell per saved variable, in turn; read them together when a person
+/// with several trackers finds the panel slow to open.
 pub fn rows(
     board: &tervin_work::Store,
-    settings: &block_engine::Store,
+    only: Option<&str>,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> std::result::Result<LoginVar, String>,
 ) -> std::result::Result<Vec<IntegrationRow>, String> {
     let saved = board.integrations().map_err(|e| e.to_string())?;
-    tervin_connect::registry()
+    Ok(tervin_connect::registry()
         .iter()
+        .filter(|c| only.is_none_or(|kind| kind == c.id))
         .map(|c| {
             let saved = saved.iter().find(|s| s.kind == c.id);
-            read_row(c, saved, settings, &env, &login)
+            read_row(c, saved, &env, &login)
         })
-        .collect()
+        .collect())
 }
 
 /// Name the variable a connector's secret is read from and, for a service the person reaches
-/// at a host of their own, that host. Sends nothing. An answer observed at another host is
-/// forgotten before the new host is kept, so no failure in between leaves it on the new one.
+/// at a host of their own, that host. Sends nothing. The two are one write, which forgets an
+/// answer observed with another of either.
 pub fn save(
     board: &tervin_work::Store,
-    settings: &block_engine::Store,
     kind: &str,
     variable: &str,
     host: Option<&str>,
@@ -194,28 +181,10 @@ pub fn save(
         (None, Some(_)) => return Err(format!("{}'s host is not yours to name.", c.display)),
         (None, None) => None,
     };
-    let saved = {
-        let _held = saved_lock();
-        let saved = board
-            .save_integration_variable(c.id, variable.trim())
-            .map_err(|e| e.to_string())?;
-        match host {
-            Some(host) if named_host(settings, c)?.as_ref() != Some(&host) => {
-                board
-                    .forget_integration_test(c.id)
-                    .map_err(|e| e.to_string())?;
-                settings
-                    .kv_set(&format!("{HOST_PREFIX}{}", c.id), &host)
-                    .map_err(|e| e.to_string())?;
-                tervin_work::Integration {
-                    last_test: None,
-                    ..saved
-                }
-            }
-            _ => saved,
-        }
-    };
-    read_row(c, Some(&saved), settings, &env, &login)
+    let saved = board
+        .save_integration(c.id, variable.trim(), host.as_deref())
+        .map_err(|e| e.to_string())?;
+    Ok(read_row(c, Some(&saved), &env, &login))
 }
 
 /// One press of Test connection.
@@ -223,8 +192,7 @@ pub fn save(
 /// `origin` is the open project's remote as a web URL, which only GitHub reads. A variable
 /// that is not set sends nothing and records nothing: the row says so. Otherwise one request
 /// goes to the connector's host, its answer is stored, and one Ledger row is written. A tracker
-/// nobody saved a variable for is never called, whatever its default variable holds. `ledger`
-/// is also the store the named hosts are in.
+/// nobody saved a variable for is never called, whatever its default variable holds.
 pub async fn test_with(
     board: &tervin_work::Store,
     ledger: &block_engine::Store,
@@ -237,35 +205,27 @@ pub async fn test_with(
     let pressed = std::time::Instant::now();
     let c = connector(kind)?;
     let tracker = trackers::find(c.id);
-    // Read together, so a variable is never paired with a host saved after it.
-    let (saved, host) = {
-        let _held = saved_lock();
-        let saved = board.integrations().map_err(|e| e.to_string())?;
-        (saved, named_host(ledger, c)?)
-    };
-    if tracker.is_some() && !saved.iter().any(|s| s.kind == c.id) {
-        return Ok(row(c, None, None, host, &env));
+    let saved = board.integrations().map_err(|e| e.to_string())?;
+    let kept = saved.iter().find(|s| s.kind == c.id);
+    if tracker.is_some() && kept.is_none() {
+        return Ok(row(c, None, None, &env));
     }
+    let host = named_host(c, kept);
     if host.as_deref() == Some("") {
         return Err(format!(
             "Name the {} host first. Nothing was sent.",
             c.display
         ));
     }
-    let name = saved
-        .iter()
-        .find(|s| s.kind == c.id)
-        .map_or(c.variable, |s| s.variable.as_str())
-        .to_string();
+    let name = kept.map_or(c.variable, |s| s.variable.as_str()).to_string();
     let variable = tervin_connect::read_variable(&name, &env, &login);
     let Variable::Set(secret) = &variable else {
-        let saved = saved.iter().find(|s| s.kind == c.id);
-        return Ok(row(c, saved, Some(&variable), host, &env));
+        return Ok(row(c, kept, Some(&variable), &env));
     };
 
     // The row exists before the request goes, so the answer is recorded against this
     // variable, and refused if another was saved while the request was out.
-    if !saved.iter().any(|s| s.kind == c.id) {
+    if kept.is_none() {
         board
             .save_integration_variable(c.id, &name)
             .map_err(|e| e.to_string())?;
@@ -338,7 +298,7 @@ pub async fn test_with(
             };
             let outcome = match &answer {
                 trackers::Answer::Account(_) => Outcome::Ok,
-                trackers::Answer::Refused { .. } => Outcome::Failed,
+                trackers::Answer::Refused { .. } | trackers::Answer::Unnamed => Outcome::Failed,
                 trackers::Answer::NoAnswer | trackers::Answer::Unreached(_) => Outcome::Unobserved,
             };
             (
@@ -376,22 +336,14 @@ pub async fn test_with(
     if let Err(e) = ledger.append_run(&run) {
         tracing::warn!("a connector test could not be recorded in the ledger: {e}");
     }
-    let _held = saved_lock();
-    if named_host(ledger, c)? != host {
-        return Err(format!(
-            "{}'s host was changed while the test was out, so its answer is not recorded.",
-            c.display
-        ));
-    }
     let stored = board
-        .record_integration_test(c.id, tervin_core::now(), &words, ok, &name)
+        .record_integration_test(c.id, tervin_core::now(), &words, ok, &name, host.as_deref())
         .map_err(|e| e.to_string())?;
     // The value was dropped above; the row reads the variable as set because it was.
     Ok(row(
         c,
         Some(&stored),
         Some(&Variable::Set(String::new())),
-        host,
         &env,
     ))
 }
@@ -631,15 +583,19 @@ pub fn notify_while(
 
 // ------------------------------------------------------------------ commands
 
-/// Every connector's row: what it reaches, what it sends, its variable and what was last
-/// observed. Reads each variable for whether it is set; sends nothing.
+/// Every connector's row, or the one `kind` names: what it reaches, what it sends, its
+/// variable and what was last observed. Reads each variable for whether it is set; sends
+/// nothing.
 #[tauri::command]
-pub async fn integration_list(state: State<'_, Arc<AppState>>) -> Result<Vec<IntegrationRow>> {
-    let (board, settings) = (state.work.clone(), state.store.clone());
+pub async fn integration_list(
+    state: State<'_, Arc<AppState>>,
+    kind: Option<String>,
+) -> Result<Vec<IntegrationRow>> {
+    let board = state.work.clone();
     blocking(move || {
         rows(
             &board,
-            &settings,
+            kind.as_deref(),
             |name| std::env::var(name).ok(),
             tervin_core::binaries::login_env_var,
         )
@@ -657,11 +613,10 @@ pub async fn integration_save(
     variable: String,
     host: Option<String>,
 ) -> Result<IntegrationRow> {
-    let (board, settings) = (state.work.clone(), state.store.clone());
+    let board = state.work.clone();
     blocking(move || {
         save(
             &board,
-            &settings,
             &kind,
             &variable,
             host.as_deref(),

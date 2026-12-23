@@ -2277,7 +2277,8 @@ export const notificationSettingsSave = (prefs: NotificationPrefs) =>
   invoke<NotificationSettings>("notification_settings_save", { prefs });
 
 /** Opening Settings must be able to show the last answer without sending a request. */
-export const integrationList = () => invoke<IntegrationRow[]>("integration_list");
+export const integrationList = (kind: string | null = null) =>
+  invoke<IntegrationRow[]>("integration_list", { kind });
 
 /**
  * The host resolves the variable so its value never has to pass through the window. `host` is

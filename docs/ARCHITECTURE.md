@@ -101,9 +101,9 @@ host its row named. A secret is a variable's name: its value is read through the
 What it observed is stored in the board's `integrations` and `notifications` tables
 (`tervin-work`), neither of which has a column that can hold a secret. `tervin-app/src/connect.rs`
 is the IPC side: a test press writes one Ledger row, the person's and `ungated`, naming the
-host and the path and never the token. A Jira site and a GitLab host are the person's to name:
-one `kv` key each, HTTPS only, checked when saved and at every use, and a new host forgets what
-the old one answered.
+host and the path and never the token. A Jira site and a GitLab host are the person's to name,
+HTTPS only, checked when saved and at every use. The host is kept in the `variable` cell as
+`NAME@host`, so the pair changes as one and an answer is never drawn for another host.
 
 ## The event vocabulary is the product
 

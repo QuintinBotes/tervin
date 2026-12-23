@@ -220,7 +220,8 @@ async fn an_answer_that_names_no_account_is_never_connected() {
                 .test(&server.base(), "a:b", WITHIN)
                 .await
                 .expect("sent");
-            assert!(!answer.ok(), "{} {body}: {answer:?}", tracker.connector.id);
+            assert_eq!(answer, Answer::Unnamed, "{} {body}", tracker.connector.id);
+            assert!(!answer.ok());
         }
     }
 }

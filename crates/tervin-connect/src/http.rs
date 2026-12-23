@@ -108,11 +108,13 @@ async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
     Reply::Answered { status, body }
 }
 
-/// A client that follows no redirect and uses no proxy.
+/// A client that follows no redirect, uses no proxy and sends a request once: HTTP/2's own
+/// retry would make one press several requests.
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
+        .retry(reqwest::retry::never())
         .build()
         .map_err(|_| "could not start an HTTP client".to_string())
 }

@@ -1200,12 +1200,14 @@ mod tests {
 
 /// A connector's saved row (spec 015): the variable its secret is read from, and the last
 /// test's observation. Nothing here can hold a secret: `variable` is refused unless it is a
-/// variable's name, and the words are the connector's own sentence about an answer.
+/// variable's name and `host` unless it is a host with an optional port, and the words are the connector's own sentence about an answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Integration {
     /// The connector's id in `tervin_connect::registry()`.
     pub kind: String,
     pub variable: String,
+    /// The host the person named, for a tracker each account reaches at its own.
+    pub host: Option<String>,
     pub last_test: Option<IntegrationTest>,
 }
 

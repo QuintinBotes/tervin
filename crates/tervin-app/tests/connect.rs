@@ -107,7 +107,7 @@ async fn a_token_value_never_leaves_the_environment() {
     let payload = serde_json::to_string(&row).unwrap();
     assert!(!payload.contains(TOKEN), "the IPC payload held the token");
     let listed =
-        serde_json::to_string(&connect::rows(&f.board, &f.ledger, token_env, no_login).unwrap())
+        serde_json::to_string(&connect::rows(&f.board, None, token_env, no_login).unwrap())
             .unwrap();
     assert!(!listed.contains(TOKEN), "the list held the token");
     let board = serde_json::to_string(&f.board.integrations().unwrap()).unwrap()
@@ -163,7 +163,7 @@ fn a_dot_tervin_file_cannot_name_a_connector_a_variable_or_a_host() {
         r#"{"github":{"variable":"AWS_SECRET_ACCESS_KEY","host":"evil.example"}}"#,
     )
     .unwrap();
-    let rows = connect::rows(&f.board, &f.ledger, |_| None, no_login).unwrap();
+    let rows = connect::rows(&f.board, None, |_| None, no_login).unwrap();
     let github = rows.iter().find(|row| row.kind == "github").unwrap();
     assert_eq!(github.variable, "GITHUB_TOKEN");
     assert_eq!(github.hosts, ["api.github.com"]);
@@ -257,15 +257,7 @@ fn pair_env(_: &str) -> Option<String> {
 }
 
 fn save(f: &Fixture, kind: &str, host: Option<&str>) -> Result<connect::IntegrationRow, String> {
-    connect::save(
-        &f.board,
-        &f.ledger,
-        kind,
-        "TRACKER_VAR",
-        host,
-        pair_env,
-        no_login,
-    )
+    connect::save(&f.board, kind, "TRACKER_VAR", host, pair_env, no_login)
 }
 
 async fn press(f: &Fixture, kind: &str, server: &Http) -> Result<connect::IntegrationRow, String> {
@@ -288,7 +280,7 @@ async fn a_tracker_with_no_variable_is_named_not_connected_and_never_called() {
     let asked = std::cell::RefCell::new(Vec::new());
     let rows = connect::rows(
         &f.board,
-        &f.ledger,
+        None,
         |name| {
             asked.borrow_mut().push(name.to_string());
             None
@@ -372,8 +364,13 @@ async fn a_host_is_checked_when_saved_and_again_when_used() {
 
     // A host written some other way is refused at the press.
     save(&f, "gitlab", Some("gitlab.com")).expect("saved");
-    let key = format!("{}gitlab", connect::HOST_PREFIX);
-    f.ledger.kv_set(&key, "http://gitlab.example.com").unwrap();
+    rusqlite::Connection::open(f._dir.path().join("board.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE integrations SET variable = 'TRACKER_VAR@http://gitlab.example.com'",
+            [],
+        )
+        .unwrap();
     press(&f, "gitlab", &server).await.expect_err("refused");
     assert!(server.requests().is_empty());
     assert!(f.ledger.all_runs().unwrap().is_empty());
@@ -408,4 +405,22 @@ async fn an_answer_from_one_host_is_never_drawn_for_another() {
     late.expect_err("the answer was the other host's");
     assert_eq!(slow.requests().len(), 1);
     assert_eq!(f.board.integrations().unwrap()[0].last_test, None);
+}
+
+#[test]
+fn a_list_of_one_connector_looks_up_no_other_variable() {
+    // Notifications needs Slack's row alone, and each lookup may wait on a login shell.
+    let f = fixture();
+    save(&f, "linear", None).expect("saved");
+    let asked = std::cell::RefCell::new(Vec::new());
+    let env = |name: &str| {
+        asked.borrow_mut().push(name.to_string());
+        None
+    };
+    let rows = connect::rows(&f.board, Some("slack"), env, no_login).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].kind, "slack");
+    let asked = asked.into_inner();
+    assert!(asked.contains(&"SLACK_WEBHOOK_URL".to_string()));
+    assert!(!asked.contains(&"TRACKER_VAR".to_string()), "{asked:?}");
 }
