@@ -20,7 +20,8 @@ or a checkout attached after it, goes in with the rest.
 
 **The identity.** `work::Shown` is one of three things a person can have been shown:
 
-- `checkout`: the merge base, the head commit, the branch it is merged into and `work`, an id of what no commit holds;
+- `checkout`: its path and branch, the merge base, the head commit, the branch it lands on (`into`, or `pull_request`
+  for the branch an open one merges into on GitHub) and `work`, an id of what no commit holds;
 - `nothing`: the Task has no checkout, so an Approve merges nothing;
 - `merged`: GitHub has merged pull request `number`.
 
@@ -78,3 +79,29 @@ A file that really is short is found so by the ordinary open that follows, which
 
 Not chosen: trying again after an error, which guesses how long a close takes, and reading the header with
 `std::fs::File`, which drops this process's POSIX locks on the file.
+
+## Review
+
+One read-only Codex review (gpt-6.3-astra) of the finished diff: CHANGES REQUESTED, 18 findings. "Before" marks one the
+change did not introduce.
+
+| # | Finding | Outcome |
+| --- | --- | --- |
+| 1 | The branch named beside Approve came from another read than the one sent | Fixed: `the_branch_named_beside_approve_is_the_one_it_sends_and_not_the_listings` |
+| 2 | A checkout attached between the listing and the change read was approvable while Review said there was none | Fixed: the identity holds path and branch, the window compares them and the host again. `a_checkout_attached_while_review_was_reading_is_not_offered_until_the_listing_names_it` |
+| 3 | `admit` recorded its own reading of the branch | Fixed: the row takes the commit that was shown. No test can act between the two reads |
+| 4 | The branch a squash lands on was read again and not compared | Fixed in the squash and at admission, `lands_where_shown`. Git has no lock for the moment between that read and `git merge`, so that gap stays. No test can act between the two reads |
+| 5 | A queued row keeps no merge base, so a target reset below it widens what lands (before) | Not fixed: the row needs a column, which is a schema step |
+| 6 | A conflict a person settled can carry other edits within the same number of commits (before) | Not changed: ARCHITECTURE.md records that what a person makes of the conflict is what is merged. Owner's decision |
+| 7 | An arena's Approve beside an open pull request became a local squash once it was closed (before) | Fixed: `an_approve_of_a_lanes_open_pull_request_squashes_nothing_once_it_is_closed` |
+| 8 | An open pull request's change was drawn from the project's branch, not the one GitHub merges into | Fixed: `an_open_pull_requests_change_is_drawn_from_the_branch_it_merges_into`. The base is not kept with the verdict, which would be a schema step; Merge names it again and refuses one that moved since that was drawn |
+| 9 | Orbit's candidate was drawn for the project's directory only, and merged whole (before) | Fixed for every committed range: `review_is_given_every_file_a_squash_takes_and_none_of_what_no_commit_holds` |
+| 10 | A replacement ref lets git merge other files than Review read (before) | Fixed by refusing, as a rebase does: `a_task_whose_commit_is_replaced_by_another_is_not_merged` |
+| 11 | A partner's checkout is outside the project, so Review cannot read it and Approve stays off (before, #851) | Not changed: which paths outside the project Review may read is a decision of its own. Send back and Reject work |
+| 12 | A press that ended after another Task was chosen read the first one again | Fixed: `a_press_that_ends_after_another_task_was_chosen_reads_that_task_again` |
+| 13 | Orbit's override reason was kept although the Approve was then refused | Fixed: `an_approve_refused_because_the_change_moved_keeps_no_reason` |
+| 14 | Three refusals said something had moved when that was not observed | Fixed, and their words are asserted |
+| 15 | `Store::open_current` could fold in a newer board's WAL while refusing it (before) | Fixed: `a_refused_database_is_byte_identical_after_the_refusal` now opens both ways |
+| 16 | An arena test sent an identity the host would refuse | Fixed |
+| 17 | The closing-process test could pass with no writer, and nothing showed a short current file is refused | Fixed: the rows are counted; `a_workspace_cut_short_is_still_refused_by_the_open_that_follows` |
+| 18 | "Not shown here" beside the committed change | Fixed |

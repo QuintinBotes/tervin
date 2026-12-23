@@ -930,6 +930,49 @@ async fn an_approve_merges_only_the_commit_review_showed_of_the_picked_lane() {
     f.decide(&task, Verdict::Approve, None).await.unwrap();
 }
 
+/// Approve beside an open pull request leaves the branch alone, and the press was that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approve_of_a_lanes_open_pull_request_squashes_nothing_once_it_is_closed() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.in_review().await;
+    f.pick(&task, "b").await.unwrap();
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
+    let github_has = |state| {
+        let pr = tervin_work::TaskPullRequest {
+            number: 7,
+            url: "https://github.com/owner/repo/pull/7".into(),
+            state,
+        };
+        f.board.note_pull_request(&task.id, Some(&pr)).unwrap();
+    };
+    github_has(tervin_work::PullRequestState::Open);
+    let drawn = shown(&f.host(), &task.id);
+    let Some(work::Shown::Checkout { head, .. }) = &drawn else {
+        panic!("{drawn:?}");
+    };
+    github_has(tervin_work::PullRequestState::Closed);
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        Verdict::Approve,
+        None,
+        Some(head),
+        drawn.as_ref(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("no longer open"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(git(&f.root(), &["rev-list", "--count", "main"]), "1");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_role_whose_permission_changed_between_two_lanes_previews_launches_neither() {
     let Some(f) = Fixture::new() else { return };

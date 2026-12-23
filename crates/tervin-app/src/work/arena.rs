@@ -681,8 +681,7 @@ pub struct LaneReview {
     pub tip: Option<String>,
     /// Files changed since the base, committed or not.
     pub files: Option<usize>,
-    /// Of those, files outside the open project's directory. Review draws none of them, and an
-    /// approval merges them.
+    /// Of those, files outside the open project's directory, which an approval merges too.
     pub outside: Option<usize>,
     /// Of those, files whose change is not committed, which an approval would not merge.
     pub uncommitted: Option<usize>,

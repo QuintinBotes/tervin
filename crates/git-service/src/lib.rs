@@ -1496,6 +1496,14 @@ impl GitService {
         check_write(&args, self.run_write(worktree, &args)?)
     }
 
+    /// Whether the repository replaces or grafts commits. Review reads a commit as it is stored
+    /// and git merges what stands in for it, so the two could be of different files.
+    pub fn replaces_commits(&self, root: &Path) -> Result<bool> {
+        let replaced = self.run(root, &["for-each-ref", "--count=1", "refs/replace"])?;
+        let grafts = self.run(root, &["rev-parse", "--git-path", "info/grafts"])?;
+        Ok(!replaced.trim().is_empty() || root.join(grafts.trim_end_matches('\n')).exists())
+    }
+
     /// Whether `a` and `b` hold the same files.
     pub fn same_tree(&self, root: &Path, a: &str, b: &str) -> bool {
         matches!((self.resolve_tree(root, a), self.resolve_tree(root, b)), (Ok(a), Ok(b)) if a == b)

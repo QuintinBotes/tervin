@@ -368,9 +368,7 @@ impl GitService {
             ));
         }
         // With either, the commits drawn and the commits replayed could be different ones.
-        let replaced = self.run(root, &["for-each-ref", "--count=1", "refs/replace"])?;
-        let grafts = self.run(root, &["rev-parse", "--git-path", "info/grafts"])?;
-        if !replaced.trim().is_empty() || root.join(grafts.trim_end_matches('\n')).exists() {
+        if self.replaces_commits(root)? {
             return Err(refused(
                 "This repository replaces or grafts commits, so Tervin does not rebase it.",
             ));

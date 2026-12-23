@@ -408,13 +408,17 @@ the clean current project checkout, since a Task does not retain its launch base
 policy. Per-project strategy settings and an editable commit message remain named absences.
 
 **Approve merges what Review showed, and the host is what checks it (#853).** `task_change` answers
-with the committed diff and a `work::Shown`: the merge base, the head commit, the branch it is merged
-into and an id of everything uncommitted; or that the Task has no checkout; and for a pull request
-GitHub merged, Review names its number. Approve sends it back, and `still_shown` reads the same again
-three times: before an agent is stopped, once it has ended, and just before the squash. What moved is
-named in the refusal, and an Approve that sends nothing is refused too. The window reads `task_change`
-before the uncommitted diff, so an edit between the two is refused rather than merged unseen.
-Orbit's candidate is not on this path: it is bound by its own cut.
+with the committed diff and a `work::Shown`: the checkout and its branch, the merge base, the head
+commit, the branch it lands on and an id of everything uncommitted; or that the Task has no checkout.
+For a pull request GitHub merged, Review names its number. With one open, the change is compared with
+`origin`'s copy of the branch GitHub merges into, since the project may be on another, and the
+identity says so: an Approve drawn for a pull request is never taken as a local squash, or the
+reverse. Approve sends it back, and `still_shown` reads the same again three times: before an agent
+is stopped, once it has ended, and just before the squash. What moved is named in the refusal, and an
+Approve that sends nothing is refused too. The window reads `task_change` before the uncommitted
+diff, so an edit between the two is refused rather than merged unseen. Orbit's candidate is not on
+this path: it is bound by its own cut. A repository that replaces or grafts commits is not merged
+into, because Review reads a commit as stored and git merges what stands in for it.
 
 Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
 the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window

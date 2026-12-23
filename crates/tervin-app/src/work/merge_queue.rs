@@ -19,9 +19,9 @@
 //! first row's Task's own.
 
 use super::{
-    arena, cleanup_approved, destination, forget_removed_checkout, hold_task, live_thread,
-    project_key, session_can_continue, still_shown, task_checkout, task_row, unknot_stands,
-    verdict_host, GateReview, Shown, VerdictHost, VerdictMerge,
+    arena, cleanup_approved, destination, forget_removed_checkout, hold_task, lands_where_shown,
+    live_thread, project_key, session_can_continue, still_shown, task_checkout, task_row,
+    unknot_stands, verdict_host, GateReview, Shown, VerdictHost, VerdictMerge,
 };
 use crate::circuit_breaker::{self, Breaker, Reading};
 use crate::commands::{blocking, CommandError, Result};
@@ -301,14 +301,16 @@ pub(super) async fn admit(
         }
         let tip = match (&cut, &path, &task.branch) {
             (Some(cut), ..) => cut.candidate.clone(),
-            (None, Some(path), Some(branch)) => task_checkout(&git, &repo, path, branch)?.2,
+            (None, Some(_), Some(_)) => {
+                still_shown(&git, &repo, &task, shown.as_ref())?;
+                // The commit that was shown and not another reading of the branch.
+                match &shown {
+                    Some(Shown::Checkout { head, .. }) => head.clone(),
+                    _ => return now(None, None),
+                }
+            }
             _ => return now(None, None),
         };
-        // After the tip was read: a branch that moved before this is refused, and one that moves
-        // after it is not at the commit the row holds.
-        if cut.is_none() {
-            still_shown(&git, &repo, &task, shown.as_ref())?;
-        }
         let Some(target) = git.head_commit(&repo) else {
             return now(None, None);
         };
@@ -338,6 +340,7 @@ pub(super) async fn admit(
                 .and_then(|s| s.branch)
                 .ok_or(e)
         })?;
+        lands_where_shown(&into, cut.as_ref(), shown.as_ref())?;
         match (&cut, waiting) {
             (Some(cut), _) => {
                 queue_candidate(&board, &git, &orbit_dir, &records, &repo, &task, cut)?

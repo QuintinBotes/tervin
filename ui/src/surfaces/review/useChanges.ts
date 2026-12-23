@@ -34,8 +34,14 @@ interface Tree {
   pending: api.FileDiff[];
 }
 
-/** A Task and the checkout it holds: a lane picked since gives it another. */
-const heldBy = (task: api.Task) => `${task.id}\u0000${task.worktree ?? ""}`;
+/** A Task, the checkout it holds and the branch its pull request is for: any of them can be another
+ * by the time a read answers. */
+const heldBy = (task: api.Task, base: string | null) =>
+  [task.id, task.worktree ?? "", task.branch ?? "", base ?? ""].join("\u0000");
+
+/** Whether what was read is of the checkout the Task was listed with. */
+const ofListed = (shown: api.Shown, task: api.Task) => shown.kind === "checkout"
+  ? shown.path === task.worktree && shown.branch === task.branch : task.worktree === null;
 
 export interface ApplyReport {
   /** "N of M files applied.", for an action on a whole change set. */
@@ -156,9 +162,10 @@ export function useChanges() {
 
   const carry = useRef<((worktree: string | null, taskId: string) => Carried | null) | null>(null);
   // Nobody approves a checkout Review has not read (#851), and a read under way replaces the last.
-  const drawn = (task: api.Task): Drawn => {
-    if (loading || change?.of !== heldBy(task)) return { why: t("verdict.approve.reading") };
+  const drawn = (task: api.Task, base: string | null): Drawn => {
+    if (loading || change?.of !== heldBy(task, base)) return { why: t("verdict.approve.reading") };
     const why = change.change ? task.worktree && !trees[task.worktree] ? unread[task.worktree] ?? "" : null : change.why;
+    if (change.change && !ofListed(change.change.shown, task)) return { why: t("verdict.approve.elsewhere") };
     return why === null ? { shown: change.change!.shown } : { why: t("verdict.approve.unread", { why }) };
   };
   const verdict = useVerdict(select, () => carry.current, drawn);
@@ -166,7 +173,8 @@ export function useChanges() {
   // relation was supplied by gate_list, so a branch name never grants ownership.
   const taskTree = verdict.chosen?.task.worktree ?? null;
   const taskId = verdict.chosen?.task.id ?? null;
-  const taskHeld = verdict.chosen ? heldBy(verdict.chosen.task) : null;
+  const taskBase = verdict.base;
+  const taskHeld = verdict.chosen ? heldBy(verdict.chosen.task, taskBase) : null;
   const listed = (worktrees ?? []).filter((w) => w.in_use || w.path === taskTree);
   const readable = taskTree && !listed.some((tree) => tree.path === taskTree)
     ? [...listed, { path: taskTree, branch: verdict.chosen!.task.branch ?? verdict.chosen!.task.key,
@@ -189,7 +197,7 @@ export function useChanges() {
     if (!current()) return;
     // Before the uncommitted diffs: what changes between the two is then newer than what an
     // Approve names, and the host refuses it. The other way round it would be merged unseen.
-    const asked = taskId === null || taskHeld === null ? null : await api.taskChange(taskId).then(
+    const asked = taskId === null || taskHeld === null ? null : await api.taskChange(taskId, taskBase ?? undefined).then(
       (found) => ({ of: taskHeld, change: found, why: "" }),
       (e: unknown) => ({ of: taskHeld, change: null, why: describeError(e) }),
     );
@@ -247,7 +255,7 @@ export function useChanges() {
     setLoading(false);
     setLoadedAt((n) => n + 1);
     // A switch starts before the environment read answers; both identities matter.
-  }, [taskTree, taskId, taskHeld, pushNotice, sameProject]);
+  }, [taskTree, taskId, taskBase, taskHeld, pushNotice, sameProject]);
 
   useEffect(() => {
     void load();
@@ -434,7 +442,7 @@ export function useChanges() {
   const facts = carried ? [...verdict.facts, `Send back carries ${carried.count} ${carried.count === 1 ? "comment" : "comments"} from the tray below with the note, each with its hunk.`]
     : verdict.facts;
 
-  const read = chosenTask && change?.of === heldBy(chosenTask) ? change.change : null;
+  const read = chosenTask && change?.of === heldBy(chosenTask, taskBase) ? change.change : null;
   const committed = read?.shown.kind === "checkout" && !verdict.candidate ? {
     key: `${chosenTask!.id}\u0000${read.shown.head}`, files: read.files, problem: null,
     range: `${short(read.shown.base)}..${short(read.shown.head)}`, again: () => void load(),
@@ -489,7 +497,7 @@ export function useChanges() {
         ] : []),
         ...(partnerTask ? [{ label: t("partner.review"), onPress: () => setPartnerFor(partnerTask.id) }] : []),
       ],
-      none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
+      none: files.length === 0 ? t(committed && selectedKey === taskTree ? "review.empty.committed" : "review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,
       acceptAll: actionable.length > 0 ? {
         label: t("review.acceptAll", { n: actionable.length }),

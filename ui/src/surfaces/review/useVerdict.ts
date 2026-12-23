@@ -29,7 +29,7 @@ function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
   const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
   return [
     lane.files === null ? "Its change could not be read" : `${files(lane.files)} changed since the base`,
-    ...(lane.outside ? [`${files(lane.outside)} outside this project's directory, which the diff here does not show and an approval merges`] : []),
+    ...(lane.outside ? [`${files(lane.outside)} outside this project's directory, which an approval merges too`] : []),
     ...(lane.uncommitted ? [`${files(lane.uncommitted)} not committed, which an approval does not merge`] : []),
     lane.tests && lane.tests_command
       ? `Tests reported in the output of ${lane.tests_command}: ${lane.tests.passed} passed, ${lane.tests.failed} failed`
@@ -116,7 +116,7 @@ export type Drawn = { shown: api.Shown } | { why: string };
  */
 export function useVerdict(chooseRoot: (path: string) => void,
   carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null,
-  drawn: (task: api.Task) => Drawn = () => ({ why: t("verdict.approve.reading") })) {
+  drawn: (task: api.Task, base: string | null) => Drawn = () => ({ why: t("verdict.approve.reading") })) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
@@ -283,8 +283,10 @@ export function useVerdict(chooseRoot: (path: string) => void,
   // Orbit's candidate has a wait and an identity of its own, and what GitHub merged is merged
   // whether or not its worktree is still here.
   const onScreen: Drawn | null = !chosen || cut ? null
-    : merged && github.number !== null ? { shown: { kind: "merged", number: github.number } } : drawn(chosen.task);
+    : merged && github.number !== null ? { shown: { kind: "merged", number: github.number } } : drawn(chosen.task, github.base);
   const unreadWork = onScreen && "why" in onScreen ? onScreen.why : null;
+  // The branch Approve names, and not another reading of the project's checkout.
+  const landsOn = onScreen && "shown" in onScreen && onScreen.shown.kind === "checkout" ? onScreen.shown.into : null;
   function disabled(verdict: api.Verdict): Disabled {
     if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
     if (verdict === "approve" && orbit?.override === null) {
@@ -415,13 +417,13 @@ export function useVerdict(chooseRoot: (path: string) => void,
       ? `A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; ${github.onGithub === "open" ? "" : `${approveLabel} or `}Reject asks it to stop.`
       : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
     "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
-    ...(github.fact ? [] : [`Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
+    ...(github.fact ? [] : [`${landsOn ? `Squash into ${landsOn}, as Review last read it` : "Squash into the project's branch, which is named here once the Task's change is read"}. Per-project squash, merge or rebase settings are not built yet.`,
     "The commit message uses the Task key, title and available attribution; editing it here is not built yet."]),
     cut ? t("orbit.diff.below") : chosen.task.worktree ? t("verdict.change.below")
       : orbit ? t("orbit.diff.not") : t("verdict.change.none"),
   ] : [];
   return {
-    rows, chosen, busy, loading, problem, facts, clearSelection, candidate,
+    rows, chosen, busy, loading, problem, facts, clearSelection, candidate, base: github.base,
     arena: arena && {
       converged: arena.converged ? "The lanes converged: every one that ran committed the same content" : null,
       lanes: laneViews(arena.arena, threads, pending).map((view, at) => {

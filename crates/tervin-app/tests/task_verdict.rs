@@ -379,6 +379,10 @@ async fn approving_a_task_with_an_open_pull_request_records_the_head_and_does_no
     let branch = task.branch.clone().unwrap();
     let tip = f.git.resolve_commit(&f.root(), &branch).unwrap();
     github_has(&f, &task, tervin_work::PullRequestState::Open);
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/main", "main"],
+    );
     let main = git(&f.root(), &["rev-parse", "HEAD"]);
 
     let approve = |head: Option<String>| {
@@ -1934,6 +1938,15 @@ async fn what_moved_after_review_was_read_is_named_and_not_merged() {
         let said = refused_as(&f, &task, drawn.as_ref()).await;
         assert!(said.contains(named), "{named}: {said}");
     }
+    // The same commit in a checkout the Task no longer has.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let mut drawn = shown(&f.host(), &task.id);
+    if let Some(work::Shown::Checkout { path, .. }) = &mut drawn {
+        path.push_str("-before");
+    }
+    let said = refused_as(&f, &task, drawn.as_ref()).await;
+    assert!(said.contains("another checkout"), "{said}");
 }
 
 #[tokio::test]
@@ -1964,8 +1977,10 @@ async fn an_approve_pressed_before_github_merged_the_pull_request_is_not_taken_a
     let merged = work::Shown::Merged { number: 7 };
     refused_as(&f, &task, Some(&merged)).await;
     github_has(&f, &task, tervin_work::PullRequestState::Merged);
-    refused_as(&f, &task, before.as_ref()).await;
-    refused_as(&f, &task, Some(&work::Shown::Merged { number: 8 })).await;
+    let said = refused_as(&f, &task, before.as_ref()).await;
+    assert!(said.contains("#7, which Review did not show"), "{said}");
+    let said = refused_as(&f, &task, Some(&work::Shown::Merged { number: 8 })).await;
+    assert!(said.contains("showed pull request #8"), "{said}");
     let done = f.decide(&task, Verdict::Approve, None).await.unwrap();
     assert_eq!(done.status, TaskStatus::Done);
 }
@@ -2016,7 +2031,7 @@ async fn review_is_given_every_file_a_squash_takes_and_none_of_what_no_commit_ho
     git(&f.root(), &["commit", "-m", "theirs"]);
     std::fs::write(at.join("loose"), "no commit holds this\n").unwrap();
 
-    let change = work::read_change(&f.git, &f.root().join("sub"), &task).unwrap();
+    let change = work::read_change(&f.git, &f.root().join("sub"), &task, None).unwrap();
     let paths: Vec<_> = change.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["source", "sub/second"]);
     let work::Shown::Checkout {
@@ -2028,4 +2043,74 @@ async fn review_is_given_every_file_a_squash_takes_and_none_of_what_no_commit_ho
     assert_eq!(head, git(&at, &["rev-parse", "HEAD"]));
     assert_eq!(base, git(&f.root(), &["rev-parse", "main^"]));
     assert_eq!(into.as_deref(), Some("main"));
+    // The same range as Review reads it for a lane and for Orbit's candidate.
+    let range = git_service::DiffMode::Range {
+        base,
+        candidate: head,
+    };
+    let drawn = tervin_app::commands::review_diff(&f.git, &f.root().join("sub"), range, None);
+    let drawn: Vec<_> = drawn.unwrap().into_iter().map(|file| file.path).collect();
+    assert_eq!(drawn, ["source", "sub/second"]);
+}
+
+/// The project is on `develop`, and GitHub would merge what `develop` holds too.
+#[tokio::test]
+async fn an_open_pull_requests_change_is_drawn_from_the_branch_it_merges_into() {
+    let Some(f) = Fixture::new() else { return };
+    let root = f.root();
+    git(&root, &["checkout", "-b", "develop"]);
+    std::fs::write(root.join("unreleased"), "on develop alone\n").unwrap();
+    git(&root, &["add", "unreleased"]);
+    git(&root, &["commit", "-m", "develop"]);
+    let task = f.task(true);
+    let paths = |into: Option<&str>| {
+        let change = work::read_change(&f.git, &root, &task, into)?;
+        let files = change.files.into_iter().map(|file| file.path);
+        Ok::<_, tervin_app::commands::CommandError>(files.collect::<Vec<_>>())
+    };
+    assert_eq!(paths(None).unwrap(), ["source"]);
+    let unseen = paths(Some("main")).unwrap_err();
+    assert!(unseen.message.contains("git fetch"), "{}", unseen.message);
+    git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    assert_eq!(paths(Some("main")).unwrap(), ["source", "unreleased"]);
+}
+
+/// Review reads the commit as it is stored, and git merges the one that stands in for it.
+#[tokio::test]
+async fn a_task_whose_commit_is_replaced_by_another_is_not_merged() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let at = PathBuf::from(task.worktree.as_ref().unwrap());
+    git(&at, &["checkout", "--detach"]);
+    std::fs::write(at.join("source"), "stands in\n").unwrap();
+    git(&at, &["commit", "-a", "--amend", "-m", "another"]);
+    let other = git(&at, &["rev-parse", "HEAD"]);
+    let branch = task.branch.as_deref().unwrap();
+    git(&at, &["checkout", branch]);
+    git(&at, &["replace", branch, &other]);
+    git(&at, &["reset", "--hard"]);
+    let drawn = shown(&f.host(), &task.id);
+    let approve = Verdict::Approve;
+    let refused = work::give_verdict_on(
+        f.host(),
+        &task.id,
+        None,
+        approve,
+        None,
+        None,
+        drawn.as_ref(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("replaces or grafts"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(
+        git(&f.root(), &["log", "--format=%s", "main"])
+            .lines()
+            .count(),
+        1
+    );
 }

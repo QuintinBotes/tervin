@@ -7048,15 +7048,21 @@ export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_ve
  * no longer matches (#853). Orbit's candidate is named by its cut instead. */
 export type Shown =
   | { kind: "nothing" }
-  | { kind: "checkout"; base: string; head: string; into: string | null; work: string }
+  | {
+      kind: "checkout"; path: string; branch: string; base: string; head: string;
+      /** The project's branch a squash lands on, or the one on origin an open pull request merges into. */
+      into: string | null; pull_request: string | null; work: string;
+    }
   | { kind: "merged"; number: number };
 
-/** `files` is what the Task's branch committed since `shown.base`, which is what a squash takes. */
+/** `files` is what the Task's branch committed since `shown.base`, which is what a merge takes. */
 export interface TaskChange {
   shown: Shown;
   files: FileDiff[];
 }
-export const taskChange = (taskId: string) => invoke<TaskChange>("task_change", { taskId });
+/** `pullRequest` is the branch an open pull request of the Task merges into. */
+export const taskChange = (taskId: string, pullRequest?: string) =>
+  invoke<TaskChange>("task_change", { taskId, pullRequest });
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request or an arena. */
 /** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last

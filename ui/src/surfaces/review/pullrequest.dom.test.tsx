@@ -14,7 +14,8 @@ vi.mock("../../lib/api", async (load) => ({
 }));
 
 const HEAD = "a".repeat(40);
-const SHOWN: api.Shown = { kind: "checkout", base: "b".repeat(40), head: HEAD, into: "main", work: "clean" };
+const SHOWN: api.Shown = { kind: "checkout", path: "/copy", branch: "task/change", base: "b".repeat(40), head: HEAD,
+  into: null, pull_request: "main", work: "clean" };
 type Pr = NonNullable<api.PullRequestView["pull_request"]>;
 
 const check = (over: Partial<api.PullRequestCheck> = {}): api.PullRequestCheck => ({
@@ -248,7 +249,11 @@ it("a_refused_merge_is_drawn_and_the_pull_request_read_again", async () => {
 it("approve_beside_an_open_pull_request_names_the_commit_and_keeps_the_task", async () => {
   const { view } = await choose();
   expect(view.queryByRole("button", { name: "Approve and merge" })).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Approve" }));
+  const approve = view.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+  await waitFor(() => expect(approve.disabled).toBe(false));
+  // Drawn from the branch GitHub merges into, whatever the project is on.
+  expect(api.taskChange).toHaveBeenLastCalledWith("task_a", "main");
+  fireEvent.click(approve);
   await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledExactlyOnceWith("gate_a", "approve", undefined, HEAD,
     undefined, undefined, undefined, SHOWN));
   await waitFor(() => expect(api.prStatus).toHaveBeenCalledTimes(2));

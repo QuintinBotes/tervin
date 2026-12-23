@@ -3574,6 +3574,7 @@ pub async fn decide_verdict(
     let reason = orbit_override.cloned();
     let orbit_dir = host.orbit.clone();
     let (checkout, drawn_cut) = (host.git.clone(), orbit_cut.cloned());
+    let (named, drawn) = (head.map(str::to_owned), shown.cloned());
     let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
         merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
@@ -3617,6 +3618,9 @@ pub async fn decide_verdict(
         // Held before the reason is noted, so a verdict refused below leaves no note of one.
         let mut held = None;
         if let Some(line) = &line {
+            if cut.is_none() {
+                route(&board, &checkout, root, &task, named.as_deref(), drawn.as_ref())?;
+            }
             held = Some(hold_task(&board, &task_id)?);
             orbit::note_override(&orbit_dir, root, &task_id, line)?;
         }
@@ -3690,11 +3694,6 @@ pub async fn decide_verdict(
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
-    // The commit that was shown, compared once more with the one that is handed to git.
-    let reviewed = head.map(str::to_owned).or_else(|| match shown {
-        Some(Shown::Checkout { head, .. }) => Some(head.clone()),
-        _ => None,
-    });
     let shown = shown.cloned();
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
@@ -3739,7 +3738,7 @@ pub async fn decide_verdict(
                     still_shown(&git, &root, current, shown.as_ref())
                         .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
                 }
-                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, reviewed.as_deref())
+                merged = squash_for_verdict(&git, &root, current, cut.as_ref(), spec_slug.as_deref(), &runtime_id, shown.as_ref())
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
@@ -3879,12 +3878,18 @@ async fn stop_task_thread(
 pub enum Shown {
     /// The Task has no checkout, so there is nothing to merge.
     Nothing,
-    /// `base..head` is what a squash into the branch `into` takes, and `work` names what no
-    /// commit in the checkout holds ([`git_service::GitService::work_id`]).
+    /// `base..head` is what a merge of the Task's `branch` takes, and `work` names what no commit
+    /// in its checkout at `path` holds ([`git_service::GitService::work_id`]).
     Checkout {
+        path: String,
+        branch: String,
         base: String,
         head: String,
+        /// The project's branch a squash lands on, where the merge is made here.
         into: Option<String>,
+        /// The branch on origin an open pull request merges into, where GitHub makes it. The two
+        /// Approves do different things, so one is never taken as the other.
+        pull_request: Option<String>,
         work: String,
     },
     /// GitHub has merged this pull request, so nothing is merged here.
@@ -3900,9 +3905,14 @@ pub struct TaskChange {
     pub files: Vec<git_service::FileDiff>,
 }
 
-/// What an Approve of a Task's own work would merge. Reads git and writes nothing.
+/// What an Approve of a Task's own work would merge, here or into `pull_request`, the branch an
+/// open one is for. Reads git and writes nothing.
 #[tauri::command]
-pub async fn task_change(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskChange> {
+pub async fn task_change(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    pull_request: Option<String>,
+) -> Result<TaskChange> {
     let (board, git, root) = (state.work.clone(), state.git.clone(), state.project_root());
     let threads = state.thread_worktrees();
     blocking(move || {
@@ -3911,14 +3921,19 @@ pub async fn task_change(state: State<'_, Arc<AppState>>, task_id: String) -> Re
         if task.worktree.is_some() {
             crate::commands::review_root(task.worktree.clone(), &root, &threads)?;
         }
-        read_change(&git, &root, &task)
+        read_change(&git, &root, &task, pull_request.as_deref())
     })
     .await
 }
 
 /// The body of [`task_change`], for a checkout Review may read.
-pub fn read_change(git: &git_service::GitService, root: &Path, task: &Task) -> Result<TaskChange> {
-    let shown = shown_now(git, root, task)?;
+pub fn read_change(
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    pull_request: Option<&str>,
+) -> Result<TaskChange> {
+    let shown = shown_now(git, root, task, pull_request)?;
     let files = match &shown {
         Shown::Checkout { base, head, .. } => {
             let range = git_service::DiffMode::Range {
@@ -3933,19 +3948,39 @@ pub fn read_change(git: &git_service::GitService, root: &Path, task: &Task) -> R
     Ok(TaskChange { shown, files })
 }
 
-/// What Review would show of `task`'s own work now.
-pub fn shown_now(git: &git_service::GitService, root: &Path, task: &Task) -> Result<Shown> {
-    let Some((path, branch)) = own_checkout(task)? else {
+/// What Review would show of `task`'s own work now. With `pull_request` it is compared with that
+/// branch on origin, as this clone last saw it: the project may be on another, or ahead of it with
+/// commits GitHub would merge too.
+pub fn shown_now(
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    pull_request: Option<&str>,
+) -> Result<Shown> {
+    let Some((recorded, branch)) = own_checkout(task)? else {
         return Ok(Shown::Nothing);
     };
     let unread = |e: git_service::GitError| CommandError::new("git", e);
     let repo = project_repo(git, root)?;
-    let (path, _, head) = task_checkout(git, &repo, path, branch)?;
-    let base = git.merge_base(&repo, "HEAD", &head).map_err(unread)?;
+    let (path, _, head) = task_checkout(git, &repo, recorded, branch)?;
+    let (target, into) = match pull_request {
+        None => ("HEAD".into(), git.status(&repo).map_err(unread)?.branch),
+        Some(base) => {
+            let seen = git.resolve_commit(&repo, &format!("refs/remotes/origin/{base}"));
+            let target = seen.map_err(|_| CommandError::new(
+                "verdict_base",
+                format!("This clone has not seen {base} on origin, which the pull request merges into. Run git fetch origin, then refresh Review."),
+            ))?;
+            (target, None)
+        }
+    };
     Ok(Shown::Checkout {
-        base,
+        path: recorded.into(),
+        branch: branch.into(),
+        base: git.merge_base(&repo, &target, &head).map_err(unread)?,
         head,
-        into: git.status(&repo).map_err(unread)?.branch,
+        into,
+        pull_request: pull_request.map(str::to_owned),
         work: git.work_id(&path).map_err(unread)?,
     })
 }
@@ -3964,7 +3999,11 @@ fn still_shown(
             "This Approve does not say what Review showed, so nothing was merged. Refresh Review and read it again.",
         ));
     };
-    let now = shown_now(git, root, task)?;
+    let pull_request = match shown {
+        Shown::Checkout { pull_request, .. } => pull_request.as_deref(),
+        _ => None,
+    };
+    let now = shown_now(git, root, task, pull_request)?;
     if *shown == now {
         return Ok(());
     }
@@ -3973,44 +4012,53 @@ fn still_shown(
     let moved = match (shown, &now) {
         (
             Shown::Checkout {
-                head, into, work, ..
+                path,
+                branch,
+                head,
+                into,
+                work,
+                ..
             },
             Shown::Checkout {
+                path: path_now,
+                branch: branch_now,
                 head: head_now,
                 into: into_now,
                 work: work_now,
                 ..
             },
         ) => {
-            if head != head_now {
+            if (path, branch) != (path_now, branch_now) {
+                "The Task has another checkout than the one Review showed".into()
+            } else if head != head_now {
                 format!(
-                    "The Task's branch has moved from {} to {}",
+                    "The Task's branch has moved from {} to {} since Review was read",
                     short(head),
                     short(head_now)
                 )
             } else if into != into_now {
                 format!(
-                    "The project's checkout has moved from {} to {}",
+                    "The project's checkout has moved from {} to {} since Review was read",
                     on(into),
                     on(into_now)
                 )
             } else if work != work_now {
-                "The uncommitted changes in the Task's checkout have changed".into()
+                "The uncommitted changes in the Task's checkout have changed since Review was read"
+                    .into()
             } else {
-                "The commit the Task's branch is compared with has moved".into()
+                "The commit the Task's branch is compared with has moved since Review was read"
+                    .into()
             }
         }
         (Shown::Merged { number }, _) => {
             format!("Pull request #{number} is not recorded as merged")
         }
-        (_, Shown::Nothing) => "The Task no longer has a checkout".into(),
+        (_, Shown::Nothing) => "The Task no longer has the checkout Review showed".into(),
         _ => "The Task has a checkout that Review did not show".into(),
     };
     Err(CommandError::new(
         "verdict_moved",
-        format!(
-            "{moved} since Review was read. Nothing was merged. Refresh Review and read it again."
-        ),
+        format!("{moved}. Nothing was merged. Refresh Review and read it again."),
     ))
 }
 
@@ -4021,6 +4069,76 @@ enum OnGithub {
     /// Merged, so there is nothing to squash.
     Merged,
     No,
+}
+
+/// Which Approve this is, or why it is not the one Review drew.
+fn route(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    head: Option<&str>,
+    shown: Option<&Shown>,
+) -> Result<OnGithub> {
+    let pr = board
+        .pull_request(&task.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let refused = |why: String| {
+        Err(CommandError::new(
+            "pull_request_moved",
+            format!("{why} Refresh Review and read it again."),
+        ))
+    };
+    let state = pr.as_ref().map(|pr| pr.state);
+    let is_open = state == Some(PullRequestState::Open);
+    match (&pr, shown) {
+        (Some(pr), Some(Shown::Merged { number })) if state == Some(PullRequestState::Merged) => {
+            if pr.number != *number {
+                return refused(format!(
+                    "Review showed pull request #{number}, and this Task's is #{}.",
+                    pr.number
+                ));
+            }
+        }
+        (Some(pr), Some(_)) if state == Some(PullRequestState::Merged) => {
+            return refused(format!(
+                "GitHub has merged pull request #{}, which Review did not show.",
+                pr.number
+            ))
+        }
+        (_, Some(Shown::Checkout { pull_request, .. })) if pull_request.is_some() != is_open => {
+            return refused(if is_open {
+                "This Task has an open pull request that Review did not show.".into()
+            } else {
+                "The pull request is no longer open.".into()
+            })
+        }
+        // The commit a pull request's or an arena's Approve names is the one that was drawn.
+        (_, Some(Shown::Checkout { head: drawn, .. }))
+            if head.is_some_and(|named| named != drawn) =>
+        {
+            return refused("This Approve names another commit than the one Review showed.".into())
+        }
+        _ => still_shown(git, root, task, shown)?,
+    }
+    match (state, head) {
+        (Some(PullRequestState::Open), None) => refused(
+            "This Task has an open pull request, so an Approve names the commit it is of.".into(),
+        ),
+        (Some(PullRequestState::Open), Some(_)) => Ok(OnGithub::Open),
+        // An arena's Approve names the commit too: the lane was compared with others at it.
+        (Some(PullRequestState::Closed) | None, head)
+            if arena::open_arena(board, &task.id)?.is_some() =>
+        {
+            match head {
+                Some(_) => Ok(OnGithub::No),
+                None => refused("An arena's Approve names the commit it is of.".into()),
+            }
+        }
+        (_, Some(_)) => refused("The pull request is no longer open.".into()),
+        (Some(PullRequestState::Merged), None) => Ok(OnGithub::Merged),
+        (Some(PullRequestState::Closed) | None, None) => Ok(OnGithub::No),
+    }
 }
 
 async fn approve_commit(
@@ -4038,67 +4156,21 @@ async fn approve_commit(
         shown.cloned(),
     );
     blocking(move || {
-        let pr = board
-            .pull_request(&task.id)
-            .map_err(|e| CommandError::new("board_unreadable", e))?;
-        let state = pr.as_ref().map(|pr| pr.state);
-        let moved = |why: &str| Err(CommandError::new("pull_request_moved", why));
-        match (&pr, &shown) {
-            // Its worktree may be gone, and nothing is merged from it.
-            (Some(pr), Some(Shown::Merged { number }))
-                if pr.state == PullRequestState::Merged && pr.number == *number => {}
-            (Some(pr), Some(_)) if pr.state == PullRequestState::Merged => {
-                return moved(
-                    "GitHub has merged this Task's pull request since Review was read. Refresh Review and read it again.",
-                )
-            }
-            // The commit an arena's or a pull request's Approve names is the one that was drawn.
-            (_, Some(Shown::Checkout { head: drawn, .. }))
-                if head.as_ref().is_some_and(|named| named != drawn) =>
-            {
-                return moved("The branch has moved since it was shown. Refresh Review and read it again.")
-            }
-            _ => still_shown(&git, &root, &task, shown.as_ref())?,
+        let found = route(&board, &git, &root, &task, head.as_deref(), shown.as_ref())?;
+        if matches!(found, OnGithub::Open) {
+            board
+                .record_verdict(&tervin_work::VerdictRecord {
+                    id: tervin_work::mint_id("vd"),
+                    task_id: task.id.clone(),
+                    verdict: Verdict::Approve,
+                    note,
+                    head,
+                    actor: MoveActor::Person,
+                    created_at: tervin_core::now(),
+                })
+                .map_err(|e| CommandError::new("verdict_failed", e))?;
         }
-        match (state, head) {
-            (Some(PullRequestState::Open), None) => moved(
-                "This Task has an open pull request, so an Approve names the commit it is of. Refresh Review and approve from there.",
-            ),
-            (Some(PullRequestState::Open), Some(head)) => {
-                if crate::pull_request::branch_tip(&git, &root, &task).as_ref() != Some(&head) {
-                    return moved("The branch has moved since it was shown. Refresh Review and read it again.");
-                }
-                board
-                    .record_verdict(&tervin_work::VerdictRecord {
-                        id: tervin_work::mint_id("vd"),
-                        task_id: task.id.clone(),
-                        verdict: Verdict::Approve,
-                        note,
-                        head: Some(head),
-                        actor: MoveActor::Person,
-                        created_at: tervin_core::now(),
-                    })
-                    .map_err(|e| CommandError::new("verdict_failed", e))?;
-                Ok(OnGithub::Open)
-            }
-            // An arena's Approve names the commit too: the lane was compared with others at it.
-            // `squash_for_verdict` asks whether it still is that, once the agent has stopped.
-            (Some(PullRequestState::Closed) | None, head)
-                if arena::open_arena(&board, &task.id)?.is_some() =>
-            {
-                match head {
-                    Some(_) => Ok(OnGithub::No),
-                    None => moved(
-                        "An arena's Approve names the commit it is of. Refresh Review and approve from there.",
-                    ),
-                }
-            }
-            (_, Some(_)) => moved(
-                "The pull request is no longer open. Refresh Review and read it again.",
-            ),
-            (Some(PullRequestState::Merged), None) => Ok(OnGithub::Merged),
-            (Some(PullRequestState::Closed) | None, None) => Ok(OnGithub::No),
-        }
+        Ok(found)
     })
     .await
 }
@@ -4207,7 +4279,7 @@ fn squash_for_verdict(
     cut: Option<&orbit::Cut>,
     spec_slug: Option<&str>,
     runtime_id: &str,
-    reviewed: Option<&str>,
+    shown: Option<&Shown>,
 ) -> Result<Option<VerdictMerge>> {
     let own = match cut {
         Some(_) => None,
@@ -4221,8 +4293,9 @@ fn squash_for_verdict(
         Some((path, branch)) => Some(task_checkout(git, &repo, path, branch)?),
         None => None,
     };
-    if let (Some((_, _, tip)), Some(commit)) = (&source, reviewed) {
-        if commit != tip {
+    // Compared once more with what is handed to git, which the last look was a moment before.
+    if let (Some((_, _, tip)), Some(Shown::Checkout { head, .. })) = (&source, shown) {
+        if head != tip {
             return Err(CommandError::new(
                 "verdict_checkout",
                 "The branch has moved since it was shown, so nothing was merged. Refresh Review and read it again.",
@@ -4231,9 +4304,8 @@ fn squash_for_verdict(
     }
     let target = destination(git, &repo)?;
     // Stopping a Thread and asking Unknot take time, and a checkout can be switched in it.
-    if cut.is_some_and(|c| {
-        target != c.into || !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)
-    }) {
+    lands_where_shown(&target, cut, shown)?;
+    if cut.is_some_and(|c| !orbit::meets_at_base(git, &repo, &c.base, &c.candidate)) {
         return Err(CommandError::new("verdict_destination", "The project's checkout has moved since Review was read. Nothing was merged. Refresh Review and read it again."));
     }
     let merged = match (source, cut) {
@@ -4281,8 +4353,33 @@ fn squash_for_verdict(
     Ok(Some(merged))
 }
 
+/// Refuse a merge into another branch than the one Review named.
+fn lands_where_shown(target: &str, cut: Option<&orbit::Cut>, shown: Option<&Shown>) -> Result<()> {
+    let named = match (cut, shown) {
+        (Some(cut), _) => Some(cut.into.as_str()),
+        (None, Some(Shown::Checkout { into, .. })) => into.as_deref(),
+        _ => None,
+    };
+    if named == Some(target) {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "verdict_destination",
+        format!(
+            "Review named {}, and the project's checkout is on {target}. Nothing was merged. Refresh Review and read it again.",
+            named.unwrap_or("no branch")
+        ),
+    ))
+}
+
 /// The branch a squash lands on, where the project's checkout is ready to take one.
 fn destination(git: &git_service::GitService, repo: &Path) -> Result<String> {
+    if git
+        .replaces_commits(repo)
+        .map_err(|e| CommandError::new("git", e))?
+    {
+        return Err(CommandError::new("verdict_destination", "This repository replaces or grafts commits, so what git merges can differ from what Review showed. Remove the replacements, or merge it in a terminal."));
+    }
     let status = git.status(repo).map_err(|e| CommandError::new("git", e))?;
     status
         .branch

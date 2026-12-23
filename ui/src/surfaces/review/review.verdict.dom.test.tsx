@@ -46,6 +46,11 @@ async function choose(view: ReturnType<typeof render>, id = "task_a") {
   fireEvent.click(picker);
   fireEvent.click(await view.findByRole("option", { name: `${id}: Review ${id}` }));
 }
+const committedTo = (head: string, path: string, branch: string): api.TaskChange => ({
+  shown: { kind: "checkout", path, branch, base: "c".repeat(40), head: head.repeat(40), into: "main", pull_request: null, work: `work-${head}` },
+  files: [{ path: `src/${head}.rs`, old_path: null, kind: "modified", binary: false, hunks: [], added_lines: 1, removed_lines: 0, raw_header: [] }],
+});
+
 /** Approve waits for Review to have read what it is of. */
 async function approvable(view: ReturnType<typeof render>) {
   const button = view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
@@ -126,6 +131,7 @@ it("approve_is_not_offered_for_work_review_could_not_read_and_says_why", async (
   const first = new Promise<api.FileDiff[]>((_, reject) => { refuse = reject; });
   vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: owned, branch: "task/exact" }))]);
   vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => (root === owned ? first : []));
+  vi.mocked(api.taskChange).mockResolvedValue(committedTo("1", "/repo/.worktrees/exact", "task/exact"));
   const view = render(<ReviewSurface />);
   await choose(view);
   const approve = () => view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement;
@@ -165,6 +171,7 @@ it("a_task_s_change_that_was_read_is_drawn_when_the_project_s_own_could_not_be",
     if (root !== owned) throw new Error("No Git repository");
     return [];
   });
+  vi.mocked(api.taskChange).mockResolvedValue(committedTo("1", "/repo/.worktrees/exact", "task/exact"));
   const view = render(<ReviewSurface />);
   await waitFor(() => expect(view.getByTestId("review-empty").textContent).toContain("could not be read"));
   await choose(view);
@@ -680,6 +687,8 @@ it("an_unpicked_arena_takes_a_pick_before_an_approval_and_the_verdict_is_then_ab
   expect(bar.textContent).not.toContain("The lanes converged");
 
   vi.mocked(api.gateList).mockResolvedValue([reviewTask(picked, false, false, { arena: arenaReview({ picked: "b" }, true) })]);
+  const lane = committedTo("b", "/repo/.worktrees/a-b", "tervin/a-b");
+  vi.mocked(api.taskChange).mockResolvedValue(lane);
   fireEvent.click(press("Pick Lane B"));
   await waitFor(() => expect(api.arenaPick).toHaveBeenCalledExactlyOnceWith("task_a", "b"));
   // Made once: the presses go, and an approval is about the lane picked.
@@ -692,12 +701,7 @@ it("an_unpicked_arena_takes_a_pick_before_an_approval_and_the_verdict_is_then_ab
   expect(api.prStatus).toHaveBeenCalledTimes(2);
   fireEvent.click(press("Approve and merge"));
   await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledExactlyOnceWith("task_a", "approve", "A note", "b".repeat(40),
-    undefined, undefined, undefined, NOTHING));
-});
-
-const committedTo = (head: string): api.TaskChange => ({
-  shown: { kind: "checkout", base: "c".repeat(40), head: head.repeat(40), into: "main", work: `work-${head}` },
-  files: [{ path: `src/${head}.rs`, old_path: null, kind: "modified", binary: false, hunks: [], added_lines: 1, removed_lines: 0, raw_header: [] }],
+    undefined, undefined, undefined, lane.shown));
 });
 
 it("a_task_s_committed_change_is_drawn_and_approve_sends_the_identity_it_was_read_at", async () => {
@@ -713,7 +717,7 @@ it("a_task_s_committed_change_is_drawn_and_approve_sends_the_identity_it_was_rea
   expect(bar.textContent).toContain("Reading this Task's change");
   expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
 
-  await act(async () => { answer(committedTo("1")); });
+  await act(async () => { answer(committedTo("1", "/repo/.worktrees/exact", "task/exact")); });
   const approve = await approvable(view);
   // What changes between the two reads is then newer than what Approve names.
   expect(order.slice(0, 2)).toEqual(["task_a", "uncommitted"]);
@@ -722,7 +726,32 @@ it("a_task_s_committed_change_is_drawn_and_approve_sends_the_identity_it_was_rea
   expect(view.container.textContent).toContain("ccccccc..1111111");
   fireEvent.click(approve);
   await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledExactlyOnceWith("gate_task_a", "approve", undefined,
-    undefined, undefined, undefined, undefined, committedTo("1").shown));
+    undefined, undefined, undefined, undefined, committedTo("1", "/repo/.worktrees/exact", "task/exact").shown));
+});
+
+it("a_checkout_attached_while_review_was_reading_is_not_offered_until_the_listing_names_it", async () => {
+  const at = "/repo/.worktrees/late";
+  vi.mocked(api.taskChange).mockResolvedValue(committedTo("1", at, "task/late"));
+  const view = render(<ReviewSurface />); await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  await waitFor(() => expect(bar.textContent).toContain("checkout changed while Review was reading it"));
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: at, branch: "task/late" }))]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await approvable(view);
+});
+
+it("the_branch_named_beside_approve_is_the_one_it_sends_and_not_the_listings", async () => {
+  const change = committedTo("1", "/repo/.worktrees/exact", "task/exact");
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: "/repo/.worktrees/exact", branch: "task/exact" }))]);
+  vi.mocked(api.taskChange).mockResolvedValue({ ...change, shown: { ...change.shown, into: "release" } as api.Shown });
+  const view = render(<ReviewSurface />); await choose(view);
+  await approvable(view);
+  const said = view.getByRole("region", { name: "Task verdict" }).textContent;
+  expect(said).toContain("Squash into release");
+  expect(said).not.toContain("Squash into main");
+  // Its commits are on screen, so nothing may say they are not.
+  expect(view.container.textContent).not.toContain("is not shown here");
 });
 
 it("a_task_s_change_that_could_not_be_compared_holds_approve_with_the_reason", async () => {
@@ -737,14 +766,14 @@ it("a_lane_picked_in_review_is_read_again_and_its_own_change_is_what_approve_sen
   const owned = "/repo/.worktrees/a-b";
   const picked = task("task_a", { worktree: owned, branch: "tervin/a-b" });
   vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
-  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => [{ ...committedTo("2").files[0]!, path: root ? "lane.rs" : "mine.rs" }]);
+  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => [{ ...committedTo("2", "", "").files[0]!, path: root ? "lane.rs" : "mine.rs" }]);
   vi.mocked(api.arenaPick).mockImplementation(async () => {
     // As slow as the host is: the listing does not name the lane's checkout until it answers.
     vi.mocked(api.gateList).mockImplementation(async () => {
       await new Promise((done) => setTimeout(done, 20));
       return [reviewTask(picked, false, false, { arena: arenaReview({ picked: "b" }) })];
     });
-    vi.mocked(api.taskChange).mockResolvedValue(committedTo("b"));
+    vi.mocked(api.taskChange).mockResolvedValue(committedTo("b", "/repo/.worktrees/a-b", "tervin/a-b"));
     return picked;
   });
   const view = render(<ReviewSurface />); await choose(view);
@@ -755,7 +784,7 @@ it("a_lane_picked_in_review_is_read_again_and_its_own_change_is_what_approve_sen
   expect(view.container.textContent).toContain("src/b.rs");
   fireEvent.click(approve);
   await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledExactlyOnceWith("task_a", "approve", undefined, "b".repeat(40),
-    undefined, undefined, undefined, committedTo("b").shown));
+    undefined, undefined, undefined, committedTo("b", "/repo/.worktrees/a-b", "tervin/a-b").shown));
 });
 
 it("a_picked_lane_whose_branch_could_not_be_read_is_not_approved", async () => {
@@ -767,7 +796,7 @@ it("a_picked_lane_whose_branch_could_not_be_read_is_not_approved", async () => {
   const view = render(<ReviewSurface />); await choose(view);
   await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("The picked lane's branch could not be read"));
   expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(view.getByTestId("lane-a").textContent).toContain("2 files outside this project's directory, which the diff here does not show and an approval merges");
+  expect(view.getByTestId("lane-a").textContent).toContain("2 files outside this project's directory, which an approval merges too");
 });
 
 it("a_lanes_committed_change_is_read_from_the_base_to_its_own_tip_on_a_press", async () => {

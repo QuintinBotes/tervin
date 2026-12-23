@@ -2619,6 +2619,11 @@ pub fn review_diff(
             }
         }
         None => {
+            // Two commits are what a merge takes, and a merge is of the whole repository.
+            let within = match mode {
+                DiffMode::Range { .. } => String::new(),
+                _ => within,
+            };
             let mut diffs = git.diff(&repo, mode, &within).map_err(CommandError::from)?;
             if untracked {
                 diffs.extend(
