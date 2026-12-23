@@ -5,10 +5,10 @@
 //! other verdict, removes the row in that verdict's own transaction.
 
 use super::{
-    add_column_if_missing, parse_ts, rfc3339, task_row, unwire, wire, writing, Result, Store,
-    WorkError,
+    add_column_if_missing, findings, parse_ts, rfc3339, task_row, unwire, wire, writing, Result,
+    Store, WorkError,
 };
-use crate::model::{MergeState, QueuedMerge, Task};
+use crate::model::{KeptFinding, MergeState, QueuedMerge, Task};
 use crate::status::TaskStatus;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tervin_core::{TaskId, Timestamp, Verdict};
@@ -307,14 +307,16 @@ impl Store {
     }
 
     /// [`Self::decide_verdict`] for a queued approval: refused before `before_commit` runs unless
-    /// `step` still holds the row, so a Send back given meanwhile is never merged over.
+    /// `step` still holds the row, so a Send back given meanwhile is never merged over. It is
+    /// handed the Task's findings as [`Self::findings`] reads them, inside the transaction, so
+    /// none can be kept or dropped between that read and the merge.
     pub fn land_merge(
         &self,
         expected: &Task,
         step: &str,
         note: Option<&str>,
         at: Timestamp,
-        before_commit: impl FnOnce(&Task) -> Result<()>,
+        before_commit: impl FnOnce(&Task, Result<Vec<KeptFinding>>) -> Result<()>,
     ) -> Result<Task> {
         self.settle(
             expected,
@@ -325,7 +327,7 @@ impl Store {
             at,
             true,
             Some(step),
-            before_commit,
+            |tx, task| before_commit(task, findings::of(tx, &task.id)),
         )
     }
 }
@@ -502,7 +504,7 @@ mod tests {
             .unwrap();
         store.begin_merge("/p", "one", now).unwrap().unwrap();
         // No other step can land it either.
-        let other = store.land_merge(&a, "two", None, now, |_| panic!("squashed"));
+        let other = store.land_merge(&a, "two", None, now, |_, _| panic!("squashed"));
         assert!(other.is_err());
         assert_eq!(store.merge_queue("/p").unwrap().len(), 1, "rolled back");
         store
@@ -511,7 +513,7 @@ mod tests {
             })
             .unwrap();
         assert!(store.merge_queue("/p").unwrap().is_empty());
-        let landed = store.land_merge(&a, "one", None, now, |_| panic!("squashed"));
+        let landed = store.land_merge(&a, "one", None, now, |_, _| panic!("squashed"));
         assert!(landed.is_err());
     }
 
@@ -524,13 +526,13 @@ mod tests {
             .queue_merge(&a, &at(None, "x", "1"), false, now)
             .unwrap();
         store.begin_merge("/p", "one", now).unwrap().unwrap();
-        let refused = store.land_merge(&a, "one", None, now, |_| {
+        let refused = store.land_merge(&a, "one", None, now, |_, _| {
             Err(WorkError::Invalid("git said no".into()))
         });
         assert!(refused.is_err());
         assert!(store.verdicts(&a.id).unwrap().is_empty());
         assert_eq!(store.merge_queue("/p").unwrap().len(), 1);
-        let done = store.land_merge(&a, "one", Some("fine"), now, |_| Ok(()));
+        let done = store.land_merge(&a, "one", Some("fine"), now, |_, _| Ok(()));
         assert_eq!(done.unwrap().status, TaskStatus::Done);
         assert_eq!(store.verdicts(&a.id).unwrap().len(), 1);
         assert!(store.merge_queue("/p").unwrap().is_empty());

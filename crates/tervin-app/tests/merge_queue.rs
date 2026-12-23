@@ -1619,6 +1619,54 @@ async fn a_review_that_ends_while_the_checks_run_still_stops_the_merge() {
     );
 }
 
+/// The board is held by another writer from the moment the checks have passed, so the landing waits
+/// on it after its last look at the reviews, and that writer keeps the finding meanwhile.
+#[tokio::test]
+async fn a_review_that_ends_between_the_last_look_and_the_merge_still_stops_it() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let (tip, base, main) = (f.tip(&task), f.base_of(&task), f.git.head_commit(&f.root()));
+    f.check_with("sh -c 'exit 0'");
+    // Of another commit, which stops nothing until the writer says it is of the approved one.
+    let finding = serde_json::json!([found("blocking", 7)]);
+    f.reviewed(&task, &base, &base, finding, |_| {});
+
+    let (board, file) = (f.board.clone(), f.dir.path().join("board.sqlite3"));
+    let (id, held) = (task.id.clone(), std::sync::atomic::AtomicBool::new(false));
+    let mut checks = f.checks();
+    checks.changed = Box::new(move || {
+        let passed = board.task_gates(&id).unwrap();
+        if passed.iter().all(|gate| gate.result != GateResult::Pass)
+            || held.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let writer = rusqlite::Connection::open(&file).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let tip = tip.clone();
+        std::thread::spawn(move || {
+            // Past the last look, and inside the five seconds the board waits for a writer.
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            writer
+                .execute("UPDATE findings SET head = ?1", [tip])
+                .unwrap();
+            writer.execute_batch("COMMIT").unwrap();
+        });
+    });
+    let ended = merge_queue::step(&f.host(), checks, no_cb())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        !ended.merged && ended.said.contains("at source:7."),
+        "{}",
+        ended.said
+    );
+    assert_eq!(f.git.head_commit(&f.root()), main);
+    assert_eq!(f.status(&task), TaskStatus::InReview);
+    assert_eq!(f.queue().rows[0].voice, None, "said once, as the reason");
+}
+
 #[tokio::test]
 async fn a_squash_that_fails_after_the_rebase_does_not_lose_the_approved_commit() {
     let Some(f) = Fixture::new() else { return };

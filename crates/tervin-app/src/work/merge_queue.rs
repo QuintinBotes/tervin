@@ -1261,8 +1261,26 @@ fn land(
         }
         let at = tervin_core::now();
         board
-            .land_merge(&task, step, row.note.as_deref(), at, |current| {
+            .land_merge(&task, step, row.note.as_deref(), at, |current, findings| {
                 if !ready.landed {
+                    // Asked last, where nothing can be kept until this commits (#829).
+                    match findings {
+                        Ok(found) => review_voice_run::still_unblocked(
+                            &ledger.rows().store,
+                            row,
+                            &ready.tip,
+                            &found,
+                        )
+                        .map_err(|why| {
+                            said(id, started, |said| said.voice = None);
+                            WorkError::Invalid(why)
+                        })?,
+                        Err(e) => {
+                            said(id, started, |said| {
+                                said.voice = Some(format!("not read: {e}"))
+                            });
+                        }
+                    }
                     fast_forward(git, ready).map_err(|e| WorkError::Invalid(e.why))?;
                 }
                 committed = true;

@@ -38,7 +38,7 @@ use tauri::Emitter;
 use tervin_core::binaries::{self, Located};
 use tervin_core::{RunId, TaskId, Timestamp};
 use tervin_work::findings::{read_findings, FindingsRead};
-use tervin_work::QueuedMerge;
+use tervin_work::{KeptFinding, QueuedMerge};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::review_voice::{self, Bundle, Ended, Identity, Output};
@@ -848,6 +848,33 @@ fn approved_line(
     Ok(line.commits)
 }
 
+/// Refuse where one of `findings` is a blocking one of a commit in `line`.
+fn unblocked(line: &[String], findings: &[KeptFinding]) -> Result<(), String> {
+    let blocking = findings.iter().find_map(|f| {
+        let head = line.iter().find(|commit| f.head.as_ref() == Some(commit))?;
+        (f.reviewer == REVIEWER && f.finding.severity.as_deref() == Some(BLOCKING))
+            .then_some((head, &f.finding))
+    });
+    let Some((head, found)) = blocking else {
+        return Ok(());
+    };
+    Err(format!(
+        "review-voice has a blocking finding on the approved work, read at {}, at {}:{}. Have it fixed and approve the new commit, or drop the finding under From reviewers and press Merge next.",
+        head.chars().take(8).collect::<String>(), found.path, found.line
+    ))
+}
+
+/// The part of [`standing`] that stops a merge, asked again of the `findings` the transaction that
+/// lands it read: a review can end after `standing` answered.
+pub(crate) fn still_unblocked(
+    store: &block_engine::Store,
+    row: &QueuedMerge,
+    tip: &str,
+    findings: &[KeptFinding],
+) -> Result<(), String> {
+    unblocked(&approved_line(store, row, tip)?, findings)
+}
+
 /// What is on record of review-voice about the commit `tip` of `row`'s approval, which `onto` is
 /// under or is about to be. An `Err` stops the merge: a blocking finding of it that nobody dropped,
 /// or Tervin could not keep which commit was approved.
@@ -870,17 +897,7 @@ pub(crate) fn standing(
         Ok(findings) => findings,
         Err(e) => return Ok(format!("not read: {e}")),
     };
-    let blocking = findings.iter().find_map(|f| {
-        let head = line.iter().find(|commit| f.head.as_ref() == Some(commit))?;
-        (f.reviewer == REVIEWER && f.finding.severity.as_deref() == Some(BLOCKING))
-            .then_some((head, &f.finding))
-    });
-    if let Some((head, found)) = blocking {
-        return Err(format!(
-            "review-voice has a blocking finding on the approved work, read at {}, at {}:{}. Have it fixed and approve the new commit, or drop the finding under From reviewers and press Merge next.",
-            short(head), found.path, found.line
-        ));
-    }
+    unblocked(&line, &findings)?;
     let last = match store.kv_get(&format!("{LAST_PREFIX}{}", row.task_id)) {
         Ok(None) => None,
         Ok(Some(json)) => match serde_json::from_str::<Last>(&json) {

@@ -87,6 +87,19 @@ fn insert(conn: &Connection, f: &KeptFinding) -> Result<()> {
     Ok(())
 }
 
+/// [`Store::findings`], for a caller already inside a transaction.
+pub(super) fn of(conn: &Connection, task: &TaskId) -> Result<Vec<KeptFinding>> {
+    let mut stmt =
+        conn.prepare("SELECT * FROM findings WHERE task_id = ?1 AND state <> ?2 ORDER BY rowid")?;
+    let rows = stmt.query_map(
+        params![task.as_str(), wire(FindingState::Dropped)?],
+        |row| Ok(row_of(row)),
+    )?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect()
+}
+
 impl Store {
     /// Keep a run's findings, all of them or none.
     pub fn save_findings(&self, findings: &[KeptFinding]) -> Result<()> {
@@ -139,16 +152,7 @@ impl Store {
 
     /// A Task's findings that nobody dropped, in the order they were kept.
     pub fn findings(&self, task: &TaskId) -> Result<Vec<KeptFinding>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare("SELECT * FROM findings WHERE task_id = ?1 AND state <> ?2 ORDER BY rowid")?;
-        let rows = stmt.query_map(
-            params![task.as_str(), wire(FindingState::Dropped)?],
-            |row| Ok(row_of(row)),
-        )?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .collect()
+        of(&self.conn.lock(), task)
     }
 
     /// Verify or drop one of a Task's findings, and answer it as it then stands: a dropped one
