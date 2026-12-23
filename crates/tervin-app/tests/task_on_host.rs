@@ -641,6 +641,10 @@ fn a_launch_with_a_flag_that_disables_the_hosts_permission_prompts_is_refused() 
         &["-c", "approval_policy=\"never\""],
         &["--config", "approval_policy=never"],
         &["--allow-all-tools"],
+        &["--allow-all"],
+        &["--allow-tool", "shell"],
+        &["--approve-for-me"],
+        &["-c", "profiles.fast={approval_policy=\"never\"}"],
         // A short flag's value attached to it, and a key inside a profile.
         &["-anever"],
         &["-a=never"],
@@ -2424,6 +2428,19 @@ fn a_connection_lost_before_the_part_that_starts_anything_releases_the_claim() {
     assert_eq!(card_task(&board).thread_id, None);
     assert_eq!(board.board.remote_run(&board.task).unwrap(), None);
     assert!(!host.repo.join(".git/tervin-worktrees").exists());
+}
+
+#[test]
+fn a_host_whose_shell_startup_leaves_a_line_open_still_launches_the_agent() {
+    let host = host_or_return!(Options::default());
+    stand_in(
+        &host,
+        "sh",
+        "#!/bin/sh\n[ \"$1\" = -s ] && printf 'welcome'\nexec /bin/sh \"$@\"\n",
+    );
+    let board = host.board();
+    launch(&host, &board).unwrap();
+    assert!(board.board.remote_run(&board.task).unwrap().is_some());
 }
 
 #[test]

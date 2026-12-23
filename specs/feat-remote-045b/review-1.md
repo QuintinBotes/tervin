@@ -38,3 +38,17 @@ The review refuted four suspicions itself, and nothing was changed for them: tag
   earlier step that stopped is known only rebased, so the host's worktree is kept and named.
 - Codex's `-s danger-full-access` is not refused. No finding named it: it lifts the sandbox and leaves
   the prompt.
+
+# Second look, at `99333084`
+
+Verdict: GO, by reading only. Two P2s and two of the P3s were fixed afterwards:
+
+| Finding | What was done | Test |
+|---|---|---|
+| **P2** Codex's `--approve-for-me` was not refused | Refused | `a_launch_with_a_flag_that_disables_the_hosts_permission_prompts_is_refused` |
+| **P2** Shell startup text with no newline hid `ready`, and the launch waited for ever | Both scripts begin by ending that line | `a_host_whose_shell_startup_leaves_a_line_open_still_launches_the_agent` |
+| **P3** `approval_policy` in an inline table, `--allow-all` and `--allow-tool` passed | Refused | the same test as the first row |
+
+Open, all P3: a connection that stalls after connecting has no limit (`ServerAliveInterval` is not set);
+two fetches at one moment share `FETCH_HEAD`; Claude Code's `auto` mode is accepted on a host; a crash
+during the send leaves the Task in Ready with its claim.

@@ -971,11 +971,15 @@ const UNPROMPTED: &[&str] = &[
     "--yolo",
     "-y",
     "--allow-all-tools",
+    "--allow-all",
+    // Codex answers its own requests.
+    "--approve-for-me",
     // These grant what the prompt would have asked about, in words or in a file Tervin does not
     // read.
     "--settings",
     "--allowedTools",
     "--allowed-tools",
+    "--allow-tool",
 ];
 
 /// Flags whose value turns the prompts off: Gemini's approval mode and Codex's approval policy.
@@ -988,13 +992,9 @@ const UNPROMPTED_VALUES: &[(&str, &str)] = &[
 /// Why a launch with these arguments may not run on a host, or `None`.
 pub fn unprompted(args: &[String], permission_mode: Option<&str>) -> Option<String> {
     let bypass = |mode: &str| mode == "bypassPermissions";
-    // `-c approval_policy=never`, a profile's own or not, the value quoted as TOML or not.
-    let never = |config: &str| {
-        config.split_once('=').is_some_and(|(key, value)| {
-            key.trim().rsplit('.').next() == Some("approval_policy")
-                && value.trim().trim_matches(['"', '\'']) == "never"
-        })
-    };
+    // `-c approval_policy=never`, in any TOML spelling: quoted, in a profile's key, or in an
+    // inline table. One that only names both words is refused too, which is the safe mistake.
+    let never = |config: &str| config.contains("approval_policy") && config.contains("never");
     let named = args
         .iter()
         .enumerate()
@@ -1219,7 +1219,8 @@ pub fn resume(
         _ => String::new(),
     };
     let stdin = format!(
-        "set -u\n\
+        "echo\n\
+         set -u\n\
          worktree={worktree}\n\
          start={start}\n\
          session={session}\n\
@@ -1390,7 +1391,10 @@ pub fn preview(
     let stdin = format!(
         // Nothing is made on the host above `ready`, and Tervin sends the rest only once it has read
         // that word (`send`), so a connection lost before it is one that started nothing.
-        "set -u\n\
+        // The first `echo` ends a line the host's shell startup may have left open, which would
+        // otherwise run into the first thing said here.
+        "echo\n\
+         set -u\n\
          repo={repo}\n\
          sha={sha}\n\
          worktree={worktree}\n\
