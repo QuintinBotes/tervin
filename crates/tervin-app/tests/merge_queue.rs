@@ -1366,6 +1366,15 @@ impl Fixture {
         review_voice_run::keep(&self.board, store, &task.id, &sheet, &done)
     }
 
+    fn hook(&self, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = self.root().join(".git/hooks").join(name);
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        hook
+    }
+
     fn tip(&self, task: &Task) -> String {
         self.git.head_commit(&self.worktree(task)).unwrap()
     }
@@ -1699,11 +1708,7 @@ async fn a_squash_that_fails_after_the_rebase_does_not_lose_the_approved_commit(
     let task = f.waiting().await;
     let (tip, base) = (f.tip(&task), f.base_of(&task));
     commit(&f.root(), "other", "other\n", "main moved");
-    let hook = f.root().join(".git/hooks/pre-commit");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let hook = f.hook("pre-commit", "exit 1");
     let ended = f.next().await;
     assert!(
         ended.said.contains("could not be made one"),
@@ -1898,4 +1903,210 @@ async fn an_archive_of_a_run_on_a_host_answers_that_it_was_not_stopped() {
             "{said}"
         );
     }
+}
+
+/// What a formatter's hook does: it rewrites a file, adds one, and stages both.
+const FORMATS: &str = "sed 's/SEVEN/Seven/' source > .new && cat .new > source && rm .new
+echo made > made && git add source made";
+
+/// The step stopped for a hook's change, and everything but the row is as it was.
+fn stopped_for_a_hook(f: &Fixture, task: &Task, ended: &merge_queue::Ended, main: &str) {
+    assert!(!ended.merged, "{}", ended.said);
+    for words in [
+        "commit hook changed",
+        "approve it again",
+        "Nothing was merged",
+    ] {
+        assert!(ended.said.contains(words), "{}", ended.said);
+    }
+    assert_eq!(git(&f.root(), &["rev-parse", "main"]), main);
+    assert_eq!(git(&f.root(), &["status", "--porcelain"]), "");
+    let row = &f.queue().rows[0];
+    assert_eq!(row.state, MergeState::Stopped);
+    assert!(ended.said.contains(row.reason.as_ref().unwrap()));
+    assert_eq!(f.status(task), TaskStatus::InReview);
+    assert!(f.board.verdicts(&task.id).unwrap().is_empty());
+    let worktree = f.worktree(task);
+    assert_eq!(git(&worktree, &["status", "--porcelain"]), "");
+    assert!(!worktree.join("made").exists());
+    let source = std::fs::read_to_string(worktree.join("source")).unwrap();
+    assert!(source.contains("SEVEN"), "{source}");
+    assert_eq!(
+        git(&worktree, &["log", "-1", "--format=%s"]),
+        "Second",
+        "its own commit, and not the queue's"
+    );
+}
+
+#[tokio::test]
+async fn a_commit_hook_that_changes_the_files_stops_the_queue_until_the_branch_holds_them() {
+    // A hook that stages, and one that rewrites the commit once it is made.
+    for (name, body) in [
+        ("pre-commit", FORMATS.to_string()),
+        (
+            "post-commit",
+            format!(
+                "[ -n \"$IN\" ] && exit; export IN=1\n{FORMATS} && git commit -q --amend --no-edit"
+            ),
+        ),
+    ] {
+        let Some(f) = Fixture::new() else { return };
+        let task = f.waiting().await;
+        let main = git(&f.root(), &["rev-parse", "main"]);
+        // Rebased first, so only the queue's own commit is left for the hook.
+        git(&f.worktree(&task), &["rebase", "main"]);
+        commit(&f.worktree(&task), "note", "note\n", "Second");
+        f.sql("DELETE FROM merge_queue");
+        commit(&f.root(), "other", "other\n", "main moved");
+        let task = f.board.task(&task.id).unwrap().unwrap();
+        assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+        git(&f.root(), &["reset", "--hard", &main]);
+        let ran = f.dir.path().join("ran");
+        f.check_with(&format!("sh -c 'touch {}'", ran.display()));
+        f.hook(name, &body);
+
+        let tip = f.tip(&task);
+        let ended = f.next().await;
+        stopped_for_a_hook(&f, &task, &ended, &main);
+        assert!(ended.said.contains("made and source"), "{}", ended.said);
+        assert_eq!(f.tip(&task), tip);
+        assert!(!ran.exists(), "a check ran on what cannot land");
+        // What the hook wrote is where the sentence says it is.
+        let kept = ended.said.split("commit ").last().unwrap();
+        let kept = kept.trim_end_matches('.');
+        assert_eq!(git(&f.root(), &["show", &format!("{kept}:made")]), "made");
+
+        // Asked again with nothing changed, it is the same answer.
+        stopped_for_a_hook(&f, &task, &f.next().await, &main);
+
+        // The person does what it says, and the target has moved meanwhile.
+        let worktree = f.worktree(&task);
+        git(&worktree, &["checkout", kept, "--", "made", "source"]);
+        git(&worktree, &["commit", "-m", "What the hook wants"]);
+        commit(&f.root(), "other", "other\n", "main moved");
+        assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+        let ended = f.next().await;
+        assert!(ended.merged, "{name}: {}", ended.said);
+        assert_eq!(f.status(&task), TaskStatus::Done);
+        assert!(f.source().contains("Seven"));
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_changes_the_files_during_the_rebase_stops_the_queue_too() {
+    for (name, body) in [
+        ("prepare-commit-msg", FORMATS.to_string()),
+        (
+            "post-commit",
+            format!(
+                "[ -n \"$IN\" ] && exit; export IN=1\n{FORMATS} && git commit -q --amend --no-edit"
+            ),
+        ),
+        (
+            "post-rewrite",
+            format!("[ $1 = rebase ] || exit 0\n{FORMATS} && git commit -q --amend --no-edit"),
+        ),
+    ] {
+        let Some(f) = Fixture::new() else { return };
+        let task = f.waiting().await;
+        // Two commits, so what is staged during the first is in the second.
+        commit(&f.worktree(&task), "note", "note\n", "Second");
+        assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+        let (tip, main) = (f.tip(&task), git(&f.root(), &["rev-parse", "main"]));
+        f.hook(name, &body);
+        let ended = f.next().await;
+        stopped_for_a_hook(&f, &task, &ended, &main);
+        assert_eq!(f.tip(&task), tip, "{name}: the branch is where it was");
+
+        let worktree = f.worktree(&task);
+        let source = std::fs::read_to_string(worktree.join("source")).unwrap();
+        std::fs::write(worktree.join("made"), "made\n").unwrap();
+        git(&worktree, &["add", "made"]);
+        let hooked = source.replace("SEVEN", "Seven");
+        commit(&worktree, "source", &hooked, "What the hook wants");
+        assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+        let ended = f.next().await;
+        assert!(ended.merged, "{name}: {}", ended.said);
+        assert!(f.source().contains("Seven"));
+        assert!(f.root().join("made").exists());
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_only_rewrites_the_message_does_not_stop_the_queue() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    f.hook("prepare-commit-msg", "echo 'Ticket: ABC-1' >> \"$1\"");
+    f.hook(
+        "commit-msg",
+        "echo 'Signed-off-by: A Person <a@localhost>' >> \"$1\"",
+    );
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.status(&task), TaskStatus::Done);
+    let message = git(&f.root(), &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains("ABC-1") && message.contains("Signed-off-by"),
+        "{message}"
+    );
+}
+
+/// Several commits, one of them on the target already and one that renames what another changes.
+#[tokio::test]
+async fn a_rebase_no_hook_touched_is_never_taken_for_one() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let worktree = f.worktree(&task);
+    commit(&worktree, "shared", "same\n", "on the target too");
+    git(&worktree, &["mv", "source", "moved"]);
+    git(&worktree, &["commit", "-m", "renamed"]);
+    let moved = std::fs::read_to_string(worktree.join("moved")).unwrap();
+    commit(
+        &worktree,
+        "moved",
+        &moved.replace("four", "FOUR"),
+        "changed",
+    );
+    git(&worktree, &["commit", "--allow-empty", "-m", "empty"]);
+    commit(&f.root(), "shared", "same\n", "the same change");
+    let task = f.board.task(&task.id).unwrap().unwrap();
+    assert_eq!(f.approve(&task).await, TaskStatus::InReview);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    let landed = std::fs::read_to_string(f.root().join("moved")).unwrap();
+    assert_eq!(
+        landed,
+        BASE.replace("one", "ONE")
+            .replace("four", "FOUR")
+            .replace("seven", "SEVEN")
+    );
+}
+
+/// A step of an older Tervin left the commit a hook changed on the branch and on the row.
+#[tokio::test]
+async fn a_commit_a_hook_changed_in_an_earlier_step_is_not_taken_for_what_was_approved() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let worktree = f.worktree(&task);
+    let main = git(&f.root(), &["rev-parse", "main"]);
+    git(&worktree, &["rebase", "main"]);
+    commit(
+        &worktree,
+        "made",
+        "made\n",
+        "one commit, a hook's file in it",
+    );
+    git(&worktree, &["reset", "--soft", "main"]);
+    git(&worktree, &["commit", "-m", "one commit"]);
+    let landing = f.tip(&task);
+    f.sql(&format!(
+        "UPDATE merge_queue SET onto = '{main}', landing = '{landing}'"
+    ));
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("approve it again"),
+        "{}",
+        ended.said
+    );
+    assert_eq!(git(&f.root(), &["rev-parse", "main"]), main);
 }

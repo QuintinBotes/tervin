@@ -39,7 +39,7 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// The `.invalid` rule `merge_squash` follows, so a machine with no identity still records one.
-const AUTHOR: [(&str, &str); 4] = [
+pub(crate) const AUTHOR: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Tervin"),
     ("GIT_AUTHOR_EMAIL", "checkpoint@tervin.invalid"),
     ("GIT_COMMITTER_NAME", "Tervin"),

@@ -2696,6 +2696,38 @@ async fn a_candidate_the_target_moved_past_waits_and_lands_rebased_and_checked()
     assert_eq!(check.worktree, Some(at.display().to_string()));
 }
 
+/// Its checkout is Tervin's, so the words are not to commit there (#825).
+#[tokio::test]
+async fn a_hook_that_changes_a_candidate_stops_it_and_says_to_send_it_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let main = git(f.root(), &["rev-parse", "HEAD"]);
+    let hook = f.root().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho hooked > hooked && git add hooked\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let ended = f.next().await;
+
+    assert!(!ended.merged, "{}", ended.said);
+    assert!(
+        ended.said.contains("commit hook changed hooked"),
+        "{}",
+        ended.said
+    );
+    assert!(ended.said.contains("Send it back"), "{}", ended.said);
+    assert_eq!(git(f.root(), &["rev-parse", "HEAD"]), main);
+    // Still Tervin's own to replace and to remove.
+    let at = f.waiting_in();
+    f.approve(&cut).await;
+    assert_eq!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
+    f.decide(Verdict::SendBack, Some("Hold hooked too"), None, None)
+        .await
+        .unwrap();
+    assert!(!at.exists());
+}
+
 #[tokio::test]
 async fn a_check_that_fails_on_a_candidate_merges_nothing_and_send_back_removes_its_checkout() {
     let Some(f) = Fixture::new() else { return };

@@ -483,9 +483,17 @@ pub(crate) fn spec_operation(board: &Board) -> Result<SpecOperation> {
     }
 }
 
-/// Every Task this process holds, by lock file, with how many holds are on it.
-static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, (std::fs::File, usize)>> =
+/// Every Task this process holds, by lock file.
+static TASK_HOLDS: parking_lot::Mutex<std::collections::BTreeMap<PathBuf, Held>> =
     parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+struct Held {
+    file: std::fs::File,
+    /// How many holds are on it.
+    count: usize,
+    /// What the one hold is for, where it lets no other beside it ([`hold_task_alone`]).
+    alone: Option<String>,
+}
 
 /// This process's hold on a Task: while one exists no other Tervin on the same board can launch,
 /// delete, or give a verdict on it (#786). The kernel ends it with the process, however that dies.
@@ -500,7 +508,7 @@ impl Drop for TaskHold {
     fn drop(&mut self) {
         let Some(path) = &self.file else { return };
         let mut holds = TASK_HOLDS.lock();
-        let Some((file, count)) = holds.get_mut(path) else {
+        let Some(Held { file, count, .. }) = holds.get_mut(path) else {
             return;
         };
         *count -= 1;
@@ -513,11 +521,24 @@ impl Drop for TaskHold {
     }
 }
 
-/// Hold `task` for this process, or refuse because another Tervin does. A process never refuses
-/// itself, so what a window may do to its own agents is decided where it always was.
+/// Hold `task` for this process, or refuse because another Tervin does. A process refuses itself
+/// only while it has a [`hold_task_alone`], so what a window may do to its own agents is decided
+/// where it always was.
 ///
 /// The lock file is never unlinked, for [`SpecOperation`]'s reason.
 pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
+    hold_task_for(board, task, None)
+}
+
+/// [`hold_task`] for one act that a verdict, a launch or a second act of its kind must not come
+/// between: until it is dropped this process refuses itself too, saying that Tervin is `doing` it,
+/// and it is itself refused while anything here holds the Task. Nobody waits for it, so an act as
+/// long as a connection to a host keeps no other action waiting.
+pub(crate) fn hold_task_alone(board: &Board, task: &TaskId, doing: &str) -> Result<TaskHold> {
+    hold_task_for(board, task, Some(doing))
+}
+
+fn hold_task_for(board: &Board, task: &TaskId, alone: Option<&str>) -> Result<TaskHold> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = |file| TaskHold {
         file,
@@ -536,8 +557,21 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     dir.push(".task-locks");
     let path = PathBuf::from(dir).join(task.as_str());
     let mut holds = TASK_HOLDS.lock();
-    if let Some((_, count)) = holds.get_mut(&path) {
-        *count += 1;
+    if let Some(here) = holds.get_mut(&path) {
+        if let Some(doing) = &here.alone {
+            return Err(CommandError::new(
+                "task_busy",
+                format!("Tervin is {doing} now. Try again when that has finished."),
+            ));
+        }
+        if alone.is_some() {
+            return Err(CommandError::new(
+                "task_busy",
+                "Tervin is changing this Task or running an agent on it now. Try again when that \
+                 has finished.",
+            ));
+        }
+        here.count += 1;
         return Ok(held(Some(path)));
     }
     if let Some(dir) = path.parent() {
@@ -566,7 +600,9 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
             if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {}
         Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
     }
-    holds.insert(path.clone(), (file, 1));
+    let alone = alone.map(str::to_owned);
+    let count = 1;
+    holds.insert(path.clone(), Held { file, count, alone });
     Ok(held(Some(path)))
 }
 
@@ -579,7 +615,7 @@ pub(crate) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
     let alone = TASK_HOLDS
         .lock()
         .get(path)
-        .is_some_and(|(file, holds)| *holds == 1 && file.try_lock().is_ok());
+        .is_some_and(|here| here.count == 1 && here.file.try_lock().is_ok());
     alone.then_some(hold)
 }
 
@@ -3918,7 +3954,11 @@ pub async fn decide_verdict(
                     .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
             }
             Ok(())
-        }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        }).map_err(|e| CommandError::new("verdict_failed", match onto.is_some() && git.head_commit(&root) == onto {
+            // The target is where it was, so there is no commit to look for.
+            true => e.to_string(),
+            false => format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying."),
+        }))?;
         // What landed, or the branch GitHub merged.
         let tip = merged.as_ref().map(|merged| merged.source_tip.clone())
             .or_else(|| git.resolve_commit(&root, expected.branch.as_deref()?).ok());
@@ -4627,9 +4667,38 @@ fn squash_for_verdict(
                 tracing::warn!("Branch {} was left behind: {e}", merged.branch);
             }
         }
+        if let Some(why) = hook_changed(&e, cut.is_some()) {
+            return Err(CommandError::new("verdict_merge", why));
+        }
         return Err(CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")));
     }
     Ok(Some(merged))
+}
+
+/// What a person reads where a hook of the project changed the files of a merge (#825).
+fn hook_changed(e: &git_service::GitError, candidate: bool) -> Option<String> {
+    let git_service::GitError::HookChanged {
+        files,
+        commit,
+        restored,
+    } = e
+    else {
+        return None;
+    };
+    let then = match candidate {
+        // Its checkout is Tervin's, and what is approved is the commit Orbit made.
+        true => {
+            "Send it back with a note that names them, so that Orbit's next candidate holds them."
+        }
+        false => "Run the hook on the Task's branch, commit what it changes, and approve it again.",
+    };
+    let left = match restored {
+        true => "",
+        false => " The files on disk could not be put back, and are as the hook left them.",
+    };
+    Some(format!(
+        "A commit hook changed {files}, which is not what Review showed. Nothing was merged. {then}{left} What the hook wrote is in commit {commit}."
+    ))
 }
 
 /// Refuse a merge into another branch than the one Review named.

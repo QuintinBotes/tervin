@@ -1771,6 +1771,21 @@ moved to it by a fast-forward or not at all, only while the worktree is clean at
 target is where it was, the row is still that step's, and a pull request, Orbit, Unknot and a resumed
 Thread have each been asked again. A step that does not land puts the branch's own commits back.
 
+**A commit hook that changes the files stops the merge** (#825). The project's hooks run, and one can
+stage or amend what nobody was shown. So trees are compared, never messages: every commit of the
+squash with the tip it was made of (`GitService::commit_given`), and the rebase with the same commits
+replayed by `git merge-tree`, which runs no hook (`unhooked_rebase`), so a rebase alone never counts.
+Where they differ the branch goes back, and its files with it, the target has not moved, and the row
+names the files and the commit that holds what the hook wrote. Once the branch holds them, a hook that
+does the same again changes nothing; one that writes something new at every commit stops every try. An
+Approve that merges without the queue makes its commit on the target, so there the check comes after
+the commit and the target is put back.
+
+Not covered: hooks that run while a person settles a conflict, since that result is taken as theirs; a
+rebase where every file that differs has a merge driver of the project's own, or where either side
+changes a `.gitattributes`, since the replay can differ there with no hook; and what a `post-merge`
+hook does once the target has moved.
+
 The checks run without `AppState::verdicts`, so a person can answer meanwhile, and a Send back or a
 Reject withdraws a check that waits for a person. One file lock per repository, keyed on the git
 directory its worktrees share and let go by the system when a process ends, keeps two steps, or a
@@ -2392,6 +2407,19 @@ confirm that the agent started. No host is contacted, and the claim is never rel
 A session's name ends in its launch's Thread id, so a run is the claim's only where the two agree.
 While a Task is launched again the board names the earlier run for a moment under the new claim, and
 Resume and Fetch refuse that run (#863).
+
+What this process heard of a run is not enough to act on, since another Tervin can have resumed it
+since (#884). Resume and Fetch take `hold_task_alone`: another Tervin is refused the Task as by any
+hold, and until they are done so are this window's verdict, launch and delete of it, in words and
+without waiting. Under it the host is asked again. Fetch goes on only where tmux calls every pane of
+the session dead or has no such session. Resume's script has tmux ask and start in one: `if-shell -F`
+tests that every pane of the session is dead and opens the agent's window in the same command, so no
+other client comes between and two scripts, however late one is, start one agent. A session that is
+gone is made again, and tmux gives its name once. Where tmux does not say, nothing starts. The agent's
+own `sh` enters the worktree before it starts the CLI, since tmux falls back to the home directory.
+A resume that started writes `last_seen_at`, and a report of an end from before that write is no longer
+drawn or acted on (`RemoteRun::seen_since`). A Reconnect's writes carry the run they are about and are
+refused where the board names another, or saw this one since (`set_task_last_seen`, `end_host_run`).
 
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
