@@ -428,4 +428,19 @@ describe("the audit log (spec 016 E9)", () => {
     expect(marks).toHaveLength(1);
     expect(marks[0]!.textContent).toBe("Touch ID");
   });
+
+  it("the_answer_time_is_drawn_only_where_both_audit_rows_exist", async () => {
+    vi.mocked(api.auditRecent).mockResolvedValue([
+      decided({ id: "answered", ts: "2026-12-17T10:00:42Z", asked_at: "2026-12-17T10:00:30Z" }),
+      // The host found no single request to pair it with.
+      decided({ id: "unpaired", ts: "2026-12-17T10:00:40Z" }),
+      // An answer the person did not give.
+      decided({ id: "undelivered", decision: "undelivered", asked_at: "2026-12-17T10:00:30Z" }),
+    ]);
+    const view = await open();
+    await waitFor(() => expect(view.getAllByText("sudo ls")).toHaveLength(3));
+    const times = view.getAllByTestId("audit-answer-time");
+    expect(times).toHaveLength(1);
+    expect(times[0]!.textContent).toBe("answered in 12s");
+  });
 });
