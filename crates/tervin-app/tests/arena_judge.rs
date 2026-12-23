@@ -325,6 +325,28 @@ async fn only_an_agent_tervin_can_refuse_may_judge_and_an_older_claude_may_not()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_judge_runs_only_as_the_profile_shown_and_only_where_one_can() {
+    let Some(b) = Bench::new().await else { return };
+    let sheet = b.sheet().unwrap();
+    b.state.profiles.write().profiles[0]
+        .args
+        .push("--resume".into());
+    assert_eq!(code(b.start(&sheet.id).await), "stale_preview");
+
+    b.state
+        .profiles
+        .write()
+        .profiles
+        .retain(|profile| profile.id != "claude");
+    let refused = b.sheet().unwrap_err();
+    assert!(
+        refused.message.contains("No profile runs Claude Code"),
+        "{refused:?}"
+    );
+    assert!(b.nothing_sent());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_lane_that_moved_after_the_sheet_was_read_is_not_sent() {
     let Some(b) = Bench::new().await else { return };
     let sheet = b.sheet().unwrap();

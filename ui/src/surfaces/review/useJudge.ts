@@ -80,7 +80,9 @@ export function useJudge({ task, review, open, here, reread }: {
     try {
       await api.arenaJudgeRun(sheet.id);
     } catch (error) {
-      problem = t("judge.notStarted", { reason: describeError(error) });
+      // The agent started and only its record was not saved: it is running, and its end will be said.
+      problem = (error as { code?: string } | null)?.code === "launch_persistence" ? describeError(error)
+        : t("judge.notStarted", { reason: describeError(error) });
     }
     if (mine !== turn.current) return;
     setHeld({ key, sheet: null, problem, busy: null });

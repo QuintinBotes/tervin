@@ -28,8 +28,8 @@ fail, not seen, names no test. None is called met and none is counted.
 - **Claude Code only.** It is the one runtime whose tool calls Tervin can refuse before they run.
   Any other profile is refused with the sentence naming what to use instead.
 - **No tools at all**, which is stricter than the spec's "read tool only": a diff could tell a
-  reader to open a file nobody attached. Held twice (`--disallowed-tools`, and the hook, which
-  refuses MCP too), plus the Plan level, which makes the launch refuse a Claude Code whose hook
+  reader to open a file nobody attached. Held twice (`--tools ""` with
+  `--strict-mcp-config`, so none is offered, and the hook, which refuses any call, an MCP one too), plus the Plan level, which makes the launch refuse a Claude Code whose hook
   cannot fail closed. It starts in an empty directory of Tervin's, so no project file is loaded.
 - **What it is sent** is composed by the host and shown whole on the sheet: the Task, its criteria
   and each lane's committed diff. Run consumes that ticket. Every diff line is prefixed, so no line
@@ -39,8 +39,8 @@ fail, not seen, names no test. None is called met and none is counted.
   model and the commits it was shown. Nothing parses it. A verdict and a pick never read it.
 - One judge per Task at a time. A verdict stops it and does not wait on it.
 
-Step 24 only creates a table, so it does not depend on 23. It must merge after 23: a board opened
-by a build with 24 and not 23 is never offered 23.
+Step 24 only creates a table. #857's step 23 was merged into this branch before this was finished, so
+no build of it stamps 24 without 23.
 
 ## Review
 
