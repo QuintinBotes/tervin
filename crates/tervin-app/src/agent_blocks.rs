@@ -46,7 +46,7 @@ use tervin_core::{BlockId, EventPayload, PaneId, SessionId, ThreadId};
 ///
 /// Generous next to a single excerpt and far below the inline cap, so a chatty command
 /// cannot make a Thread's Blocks the largest rows in the database.
-const MAX_OUTPUT: usize = 64 * 1024;
+pub(crate) const MAX_OUTPUT: usize = 64 * 1024;
 
 /// Commands in flight.
 #[derive(Default)]

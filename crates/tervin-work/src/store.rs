@@ -48,7 +48,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Twenty-three since #857's two `base` columns (twenty-two was spec 031's handoff arena,
+/// Twenty-four since #850's `arena_opinions` (twenty-three was #857's two `base` columns, twenty-two was spec 031's handoff arena,
 /// twenty-one spec 043's `findings`, twenty was spec 013's `merge_queue`, nineteen spec
 /// 030's `routines`, eighteen spec 031's `arenas` and `arena_lanes`,
 /// seventeen spec 043's `line_comments`, sixteen spec 032's `decisions`, fifteen spec
@@ -70,7 +70,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 23;
+const SCHEMA_VERSION: i64 = 24;
 
 /// What one numbered step does.
 ///
@@ -1589,6 +1589,7 @@ impl Store {
         line_comments_step(&tx)?;
         arena::step(&tx)?;
         arena::maker_step(&tx)?;
+        arena::opinion_step(&tx)?;
         routines_step(&tx)?;
         merge_queue::step(&tx)?;
         findings::step(&tx)?;

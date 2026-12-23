@@ -1021,7 +1021,7 @@ fn drain(
     (read, ended)
 }
 
-fn lock(read: &Mutex<Vec<u8>>) -> std::sync::MutexGuard<'_, Vec<u8>> {
+fn lock<T>(read: &Mutex<Vec<T>>) -> std::sync::MutexGuard<'_, Vec<T>> {
     read.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1180,6 +1180,33 @@ pub fn usable_key(value: &[u8]) -> Result<String, &'static str> {
     Ok(text.to_string())
 }
 
+/// The children [`run_briefly_bounded`] is waiting for, none of them reaped.
+static ASKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// End `id`, a child in a session of its own, when this process exits before its deadline: nobody
+/// is left to keep that, and one asking a daemon that hangs would wait for ever (#867). A process
+/// that is killed or aborts runs no exit handler and still leaves its children.
+fn end_at_exit(id: u32) {
+    #[cfg(unix)]
+    {
+        extern "C" fn end_asked() {
+            let Ok(asked) = ASKED.try_lock() else { return };
+            for id in asked.iter() {
+                // SAFETY: only sends a signal, to a group whose leader is not reaped.
+                unsafe { libc::killpg(*id as libc::pid_t, libc::SIGKILL) };
+            }
+            // Kept to the end of the process, so no other thread reaps one meanwhile.
+            std::mem::forget(asked);
+        }
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: registers a function that allocates nothing and cannot panic.
+        ONCE.call_once(|| unsafe {
+            libc::atexit(end_asked);
+        });
+    }
+    lock(&ASKED).push(id);
+}
+
 /// Run a command under one deadline for its exit and its output together, reading at most
 /// `max_bytes` of standard output.
 ///
@@ -1210,6 +1237,11 @@ pub fn run_briefly_bounded(
         Some(Err(e)) => return Err(format!("could not be started: {e}")),
         None => return Err(COULD_NOT_CHECK_IN_TIME.to_string()),
     };
+    end_at_exit(child.id());
+    let end_whole = |child: &mut std::process::Child| {
+        lock(&ASKED).retain(|id| *id != child.id());
+        end_whole(child);
+    };
     let Some(pipe) = child.stdout.take() else {
         end_whole(&mut child);
         return Err("could not be started: no output pipe".to_string());
@@ -1227,11 +1259,19 @@ pub fn run_briefly_bounded(
             return Err(format!("printed more than {} KiB", max_bytes / 1024));
         }
         if exited.is_none() {
+            // Held over the reaping, after which the id can be another process's.
+            let mut asked = lock(&ASKED);
             match child.try_wait() {
-                Ok(Some(status)) => exited = Some(status),
+                Ok(Some(status)) => {
+                    asked.retain(|id| *id != child.id());
+                    exited = Some(status);
+                }
                 Ok(None) => {}
-                // Its id may no longer be its own, so nothing is signalled.
-                Err(e) => return Err(format!("could not be waited on: {e}")),
+                // Its id may no longer be its own, so nothing is signalled, at exit either.
+                Err(e) => {
+                    asked.retain(|id| *id != child.id());
+                    return Err(format!("could not be waited on: {e}"));
+                }
             }
         }
         if let Some(status) = exited {
@@ -1293,6 +1333,52 @@ mod tests {
     /// A search path that deliberately contains nothing interesting.
     fn bare_path() -> OsString {
         OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    }
+
+    /// This test binary again, as a process that exits with a question open.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_still_open_when_the_process_exits_is_ended_with_it() {
+        use std::time::{Duration, Instant};
+        const NAME: &str =
+            "binaries::tests::a_question_still_open_when_the_process_exits_is_ended_with_it";
+        let wait = |until: &dyn Fn() -> bool| {
+            let by = Instant::now() + Duration::from_secs(20);
+            while !until() && Instant::now() < by {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            until()
+        };
+        if let Some(at) = std::env::var_os("TERVIN_TEST_ASKS") {
+            let said = PathBuf::from(&at);
+            std::thread::spawn(move || {
+                let mut ask = std::process::Command::new("/bin/sh");
+                ask.args(["-c", "echo $$ > \"$0\"; exec sleep 300"]).arg(at);
+                let _ = run_briefly_bounded(&mut ask, Instant::now() + Duration::from_secs(60), 64);
+            });
+            let asked = || std::fs::read_to_string(&said).is_ok_and(|id| id.ends_with('\n'));
+            assert!(wait(&asked) && wait(&|| !lock(&ASKED).is_empty()));
+            std::process::exit(0);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("id");
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env("TERVIN_TEST_ASKS", &at)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(ran.success(), "{ran}");
+        let id: libc::pid_t = std::fs::read_to_string(&at)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        let gone = wait(&|| unsafe { libc::kill(id, 0) } == -1);
+        // SAFETY: the `sleep` this test started, where the claim does not hold.
+        unsafe { libc::kill(id, libc::SIGKILL) };
+        assert!(gone, "it outlived the process that asked");
     }
 
     /// The bound covers the spawn too, which can wait on a pipe an unrelated child holds. Stood in

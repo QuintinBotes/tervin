@@ -785,6 +785,7 @@ two design reviews"), with the round 1 finding that took it out. A deferred task
 its entry. Nothing here is closed: each is a known gap, said where the product would otherwise
 imply it.
 
+- *Built 2026-12-23 (#850), see `specs/feat-arena-judge/plan.md`: D1, D2 and D5.*
 - **D1. Per-lane criterion evidence** (US3's per-criterion states, FR-007, SC-003's "observed
   passing"; the `arena_lane_criteria` table; T028 and the evidence tests of T025; research R6;
   plan Q9). B8 (P2): `set_criteria` deletes and reinserts every criterion (`store.rs:2125-2147`),

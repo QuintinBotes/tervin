@@ -1582,6 +1582,8 @@ pub fn run() -> anyhow::Result<()> {
             work::arena::arena_preview,
             work::arena::arena_launch,
             work::arena::arena_pick,
+            work::judge::arena_judge_sheet,
+            work::judge::arena_judge_run,
             work::route_rate,
             work::route_show,
             work::isolation_probe,

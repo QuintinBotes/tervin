@@ -618,11 +618,11 @@ answer says the run was not stopped and gives the `tmux kill-session` command th
 ### Two to four agents on one Task: an arena
 
 **Start arena run**, in a card's menu, gives a Task that was never launched to two, three or four
-agents at once. You choose each lane's profile, model and effort; the Role and the base are the
-same for all. Each lane is a separate agent using its own quota, in a worktree of its own on
+agents at once. You choose each lane's profile, model and effort; the Role, the base and the
+isolation are the same for all. Each lane is a separate agent using its own quota, in a checkout of its own on
 `task/<key>-a`, `-b` and so on, and each is sent the same prompt, which the window shows once.
-Lanes are worktrees only, so a Task or a project set to
-launch in a container is refused one.
+Lanes in containers run what a single launch in one can: not
+Claude Code, and nothing there can commit, so commit each lane's work yourself before you judge it.
 
 **Launch handoff** can go to several agents too: choose two or more lanes in its window. The Task is
 taken from the Thread that holds it, which has to have ended with its work committed, and every lane
@@ -643,7 +643,23 @@ that lane's work. Reject needs no pick.
 - **Send back and Reject remove nothing.** Archiving the Task then takes the worktrees with
   nothing uncommitted.
 
-The project's checks run on the lane you pick, once you pick it. Until then no check has run on any
+Under each lane, each acceptance criterion says what was seen of the test it names: seen to pass or
+seen to fail, in which command and when, or not seen. Tervin reads that from the output of `cargo`,
+`jest` and `pytest` run by that lane's agent. It does not say the criterion is met, and does not
+look again after a later change. A line that also runs something else that prints, `npm test` and a
+script are not read, so their tests are "not seen".
+
+**Ask a judge**, below the lanes, gives you another agent's opinion before you pick. The sheet shows
+the whole message first: the Task's title, its criteria and each lane's committed diff. Nothing is
+sent until you press Send. A judge has no tools, so it can read nothing else and change nothing, and
+only a profile that runs Claude Code can be one, because that is the only agent whose calls Tervin
+can refuse before they run. It runs under that profile's account, settings and model, without its
+extra arguments. Claude Code adds its own system prompt, your user-level `CLAUDE.md` and
+your hooks' output, which the sheet says and does not show. The answer is drawn with who gave it and
+the commits it was sent. It picks nothing.
+
+The project's checks run on the lane you pick, once you pick it, and not at all for lanes in
+containers, whose code is not run on this Mac. Until then no check has run on any
 lane, and no lane's agent is held to one.
 
 If Tervin quit while an arena was starting, its card may be back in To do. **Move to In progress**, in

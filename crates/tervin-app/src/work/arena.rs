@@ -43,8 +43,8 @@ pub struct LaneDraft {
     pub effort: Option<String>,
 }
 
-/// Lanes differ in who runs them and in nothing else: one Role, one base, one prompt, and a
-/// worktree each.
+/// Lanes differ in who runs them and in nothing else: one Role, one base, one prompt, one
+/// isolation tier, and a worktree each.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArenaDraft {
@@ -52,6 +52,9 @@ pub struct ArenaDraft {
     pub lanes: Vec<LaneDraft>,
     pub role_id: Option<String>,
     pub base_branch: Option<String>,
+    /// Where every lane runs (T050). Absent is what the Task and the project launch in.
+    #[serde(default)]
+    pub isolation: Option<Isolation>,
     pub preview_id: Option<String>,
     /// Take the Task from the Thread that holds it, and send every lane that Thread's packet
     /// (T044). Absent is a Task nobody holds.
@@ -168,6 +171,7 @@ pub fn preview_arena(
             effort: lane.effort.clone(),
             role_id: draft.role_id.clone(),
             base_branch: draft.base_branch.clone(),
+            isolation: draft.isolation,
             purpose: match draft.handoff {
                 true => LaunchPurpose::Handoff,
                 false => LaunchPurpose::Work,
@@ -229,19 +233,7 @@ pub fn preview_arena(
         false => (had || task.branch.is_some() || task.worktree.is_some() || task.port.is_some())
             .then_some(tervin_work::store::ARENA_LAUNCHED),
     };
-    // Asked for no tier above, so this is what the project and the Task launch in. Naming the
-    // worktree for them would be the person's own act of lowering it, which nobody made.
-    let contained = lanes
-        .iter()
-        .any(|lane| lane.view.isolation != Isolation::Worktree)
-        .then(|| {
-            "This Task launches in a container by its own setting or the project's saved default, \
-             and an arena's lanes are worktrees only. Use Start agent run, or change that setting \
-             first."
-                .to_string()
-        });
-    let unmet = contained
-        .or(unmet)
+    let unmet = unmet
         .or_else(|| spent.map(String::from))
         .or_else(|| {
             // Each lane was read on its own, and the Role is what holds its agent to a permission
@@ -249,12 +241,13 @@ pub fn preview_arena(
             let odd = lanes.iter().find(|lane| {
                 lane.view.prompt != first.view.prompt
                     || lane.view.base_sha != first.view.base_sha
+                    || lane.view.isolation != first.view.isolation
                     || lane.role != first.role
             })?;
             Some(named(
                 odd,
-                "its prompt, Role or base differs from lane A's, so the two would not be compared \
-                 on the same work. A skill this Role names may resolve for one agent only, or the \
+                "its prompt, Role, base or isolation differs from lane A's, so the two would not be \
+                 compared on the same work. A skill this Role names may resolve for one agent only, or the \
                  Task or Role changed while it was being read. Preview again.",
             ))
         });
@@ -421,11 +414,12 @@ where
         let (letter, thread) = (lane.view_letter().to_string(), lane.thread_id.clone());
         let _serial = serial.lock().await;
         let failed = launch(lane).await.err();
-        // Its process may still work in the lane, so the lane stays claimed and the Task is not
-        // given back beside it.
-        let unseen = failed
-            .as_ref()
-            .is_some_and(|e| e.code == super::PROCESS_UNCONFIRMED);
+        // Its process or its container may still work in the lane, so the lane stays claimed and
+        // the Task is not given back beside it. The reaper ends the lane of a container it then
+        // confirms removed.
+        let unseen = failed.as_ref().is_some_and(|e| {
+            e.code == super::PROCESS_UNCONFIRMED || e.code == "container_unconfirmed"
+        });
         unsure |= unseen;
         let mut said = failed.map(|e| e.message);
         // An agent this window holds did start, whatever failed after it.
@@ -484,6 +478,7 @@ where
 pub async fn pick_lane(host: VerdictHost<'_>, id: &TaskId, letter: &str) -> Result<Task> {
     let _serial = host.serial.lock().await;
     let (board, project) = (host.board.clone(), project_key(&host.root));
+    let records = host.containers.dir.clone();
     let (id, letter) = (id.clone(), letter.to_string());
     blocking(move || {
         let task = task_row(&board, &project, &id)?;
@@ -499,6 +494,10 @@ pub async fn pick_lane(host: VerdictHost<'_>, id: &TaskId, letter: &str) -> Resu
                         lane.worktree
                     ),
                 ));
+            }
+            // Its launch may yet be found to have failed, which ends the lane.
+            if lane.outcome == LaneOutcome::Claimed {
+                crate::containers::lane_quarantine(&records, &task.id, &lane.thread_id)?;
             }
         }
         board
@@ -528,6 +527,7 @@ pub(super) fn refuse_unpicked(board: &Board, task: &TaskId) -> Result<()> {
 /// Stop every lane this window holds that nobody picked, before the verdict that ends them. One
 /// that cannot be confirmed stopped refuses the verdict: its checkout is about to be removed.
 pub(super) async fn stop_losers(host: &VerdictHost<'_>, task: &Task) -> Result<()> {
+    super::judge::stop(host.threads, &task.id);
     let Some(arena) = open_arena(&host.board, &task.id)? else {
         return Ok(());
     };
@@ -551,7 +551,15 @@ pub(super) async fn stop_losers(host: &VerdictHost<'_>, task: &Task) -> Result<(
             })?;
         host.threads.write().remove(&lane.thread_id);
     }
-    Ok(())
+    // A Send back to a live agent asks nothing of the Task's containers, and ends these lanes too.
+    let records = host.containers.dir.clone();
+    blocking(move || {
+        for lane in arena.unpicked() {
+            crate::containers::lane_quarantine(&records, &arena.task_id, &lane.thread_id)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Remove the checkouts nobody picked, once an Approve closed the arena, and keep every branch.
@@ -687,6 +695,9 @@ pub struct ArenaReview {
     pub lanes: Vec<LaneReview>,
     /// Two or more lanes committed the same content, and it is not the base's.
     pub converged: bool,
+    /// What each judge said, newest first (T033 to T035). Nothing here reads one.
+    pub opinions: Vec<tervin_work::ArenaOpinion>,
+    pub judging: bool,
 }
 
 /// One lane as git and its own Blocks report it now. `None` is "could not be read".
@@ -703,10 +714,12 @@ pub struct LaneReview {
     pub uncommitted: Option<usize>,
     pub tests: Option<block_engine::model::TestSummary>,
     pub tests_command: Option<String>,
+    /// What was seen of the test each of the Task's criteria names, on this lane alone.
+    pub criteria: Vec<super::evidence::CriterionSeen>,
 }
 
 /// The branch and nothing else of its name: a tag spelled the same would answer first.
-fn branch_ref(lane: &ArenaLane) -> String {
+pub(super) fn branch_ref(lane: &ArenaLane) -> String {
     format!("refs/heads/{}", lane.branch)
 }
 
@@ -742,6 +755,7 @@ pub fn describe(
             row.task = task;
         }
         let root = Path::new(&row.task.project_root);
+        let criteria = board.criteria(&row.task.id)?;
         let lanes = arena
             .lanes
             .iter()
@@ -757,6 +771,7 @@ pub fn describe(
                     uncommitted: git.status(checkout).ok().map(|status| status.files.len()),
                     tests_command: block.as_ref().map(|block| block.command.clone()),
                     tests: block.and_then(|block| block.tests),
+                    criteria: super::evidence::of_lane(store, &lane.thread_id, &criteria),
                 }
             })
             .collect();
@@ -773,6 +788,8 @@ pub fn describe(
             && ran[0] != base
             && ran.iter().all(|tree| tree == &ran[0]);
         row.arena = Some(ArenaReview {
+            opinions: board.arena_opinions(&row.task.id)?,
+            judging: super::judge::running(&row.task.id),
             arena,
             lanes,
             converged,

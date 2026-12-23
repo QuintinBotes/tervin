@@ -944,15 +944,39 @@ it("an_arena_shows_each_lanes_agent_and_one_prompt_and_its_press_launches_exactl
   const dialog = screen.getByRole("dialog").textContent!;
   for (const said of ["Tools of lane a", "Tools of lane b", "Tools of lane c", "task/parser-c", "/repo/.worktrees/parser-b", "own quota"]) expect(dialog).toContain(said);
   expect(dialog.split("One prompt for every lane.")).toHaveLength(2);
-  // Nothing the arena cannot do is offered: a branch of one's own, or a container.
+  // Nothing the arena cannot do is offered: a branch of one's own.
   expect(screen.queryByLabelText("Branch")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Container/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Launch 3 agents" })); await act(async () => {});
   const sent = launch.mock.calls[0]![0];
   expect(sent).toMatchObject({ taskId: "task-a", previewId: "arena-1" });
   expect(sent.lanes.map((lane) => lane.model)).toEqual([undefined, undefined, "model-b"]);
   expect(launched).toHaveBeenCalledExactlyOnceWith(task, lanes);
   expect(single).not.toHaveBeenCalled();
+});
+
+it("an_arenas_isolation_is_one_choice_for_every_lane_and_each_lane_shows_what_its_own_is", async () => {
+  const detail = (image: string): api.IsolationDetail => ({
+    image, digest: "sha256:1", destination: "this machine", network: "none", agent: "Codex", agent_in_image: null,
+    git: "no .git", gate_note: null, widened: [], level: { level: "partial", note: "n" }, evidence: null,
+  } as unknown as api.IsolationDetail);
+  const read = vi.spyOn(api, "arenaPreview").mockImplementation(async (draft) => {
+    const answer = arenaPreview(draft.lanes.length);
+    answer.lanes.forEach((row, i) => {
+      row.preview.isolation_options = [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: null }];
+      if (draft.isolation === "container") Object.assign(row.preview, { isolation: "container", isolation_detail: detail(`image-${i}`) });
+    });
+    return answer;
+  });
+  const launch = vi.spyOn(api, "arenaLaunch").mockResolvedValue({ task: { id: "task-a" } as api.Task, lanes: [] });
+  mountArena(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Container" })); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ isolation: "container" });
+  expect(screen.getByRole("region", { name: "Lane A" }).textContent).toContain("Image: image-0");
+  expect(screen.getByRole("region", { name: "Lane B" }).textContent).toContain("Image: image-1");
+  // Said under its lane and nowhere as if it were every lane's.
+  expect(screen.getByRole("dialog").textContent!.split("image-0")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Launch 2 agents" })); await act(async () => {});
+  expect(launch.mock.calls[0]![0]).toMatchObject({ isolation: "container" });
 });
 
 it("a_handoff_goes_to_several_agents_only_once_a_person_adds_them", async () => {
