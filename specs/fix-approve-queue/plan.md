@@ -55,7 +55,22 @@ repository at the same path, after which it is read.
 
 ## Tests
 
-Real repositories, real SQLite. Each refusal is run once with its fix taken out, and the result noted below.
+Real repositories, real SQLite. Each refusal was run once with its fix taken out, and these failed:
+
+| Taken out | Failed |
+| --- | --- |
+| the queue's comparison of bases | the two `a_target_moved_back_below_...` tests in `merge_queue.rs` |
+| `onto` as the base after a rebase | 11 in `merge_queue.rs`, ordinary retries among them |
+| the queue's refusal of a row with no base | `an_approval_an_older_tervin_queued_...` |
+| Merge's comparison of the pull request's base | `an_approve_does_not_stand_for_...` in `pr_loop.rs` |
+| Merge's refusal of an Approve with no base | `an_approve_an_older_tervin_recorded_...` |
+| the same comparison before a Task finishes by itself | `an_approve_does_not_stand_for_...` |
+| the Task's record, its branch, or git's listing, each alone | `a_worktree_no_task_of_this_project_...` in `review_outside_checkout.rs` |
+| git's word that it is still a checkout of the repository | `another_repository_or_a_link_...` |
+| `outside` in the window | `a_checkout_tervin_did_not_cut_...` in `review.verdict.dom.test.tsx` |
+
+An Orbit candidate whose target moved back is stopped by an older refusal, "not where its candidate meets the current
+branch", before this one is reached.
 
 ## Review
 
