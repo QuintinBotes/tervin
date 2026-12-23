@@ -20,23 +20,42 @@ const ANSWER_LIMIT: usize = 256 * 1024;
 /// URLs are parsed with the client's own parser, so a host checked here is the host sent to.
 pub(crate) use reqwest::Url;
 
-/// `GET url` with `token` as a bearer, marked sensitive so the client never prints it, and
-/// `headers`, which are the connector's own fixed values.
+/// `GET url` with `token` as a bearer and `headers`, which are the connector's own fixed values.
 pub(crate) async fn get(
     url: &str,
     token: &str,
     headers: &[(&'static str, &'static str)],
     within: Duration,
 ) -> Reply {
+    let bearer = format!("Bearer {token}");
+    send_with(url, ("Authorization", &bearer), headers, None, within).await
+}
+
+/// One request with the `secret` header, marked sensitive so the client never prints it, and
+/// `headers`: a `POST` of the JSON `body` when there is one, and a `GET` when there is none.
+pub(crate) async fn send_with(
+    url: &str,
+    secret: (&'static str, &str),
+    headers: &[(&'static str, &'static str)],
+    body: Option<&'static str>,
+    within: Duration,
+) -> Reply {
     let client = match client() {
         Ok(client) => client,
         Err(why) => return Reply::Unreached(why),
     };
-    let Ok(mut auth) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) else {
+    let Ok(mut value) = reqwest::header::HeaderValue::from_str(secret.1) else {
         return Reply::Unreached("the token cannot be sent as a header".into());
     };
-    auth.set_sensitive(true);
-    let mut request = client.get(url).header(reqwest::header::AUTHORIZATION, auth);
+    value.set_sensitive(true);
+    let mut request = match body {
+        Some(body) => client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body),
+        None => client.get(url),
+    }
+    .header(secret.0, value);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }

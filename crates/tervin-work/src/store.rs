@@ -4313,6 +4313,21 @@ impl Store {
         Ok(row)
     }
 
+    /// Forget what `kind`'s last test observed: the host it was asked at is no longer the one
+    /// named, so the answer is not the new one's.
+    pub fn forget_integration_test(&self, kind: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        tx.execute(
+            "UPDATE integrations SET last_test_at = NULL, last_test_words = NULL, last_test_ok = NULL
+              WHERE kind = ?1",
+            params![kind],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Record what a test of `kind` observed, against the variable it read. Refused when
     /// another variable was saved while the test was out: its answer is not that one's.
     pub fn record_integration_test(

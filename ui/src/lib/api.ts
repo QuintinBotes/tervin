@@ -1918,6 +1918,11 @@ export interface IntegrationTest {
 export interface IntegrationRow {
   kind: string;
   display: string;
+  /** One of the seven outside trackers, which are drawn under Board sync. */
+  tracker: boolean;
+  /** The host the person named, `""` while there is none; `null` where the host is fixed. */
+  host: string | null;
+  host_example: string | null;
   hosts: string[];
   sends: string[];
   variable: string;
@@ -2274,9 +2279,12 @@ export const notificationSettingsSave = (prefs: NotificationPrefs) =>
 /** Opening Settings must be able to show the last answer without sending a request. */
 export const integrationList = () => invoke<IntegrationRow[]>("integration_list");
 
-/** The host resolves the variable so its value never has to pass through the window. */
-export const integrationSave = (kind: string, variable: string) =>
-  invoke<IntegrationRow>("integration_save", { kind, variable });
+/**
+ * The host resolves the variable so its value never has to pass through the window. `host` is
+ * for a service reached at a host the person names, and `null` for the rest.
+ */
+export const integrationSave = (kind: string, variable: string, host: string | null) =>
+  invoke<IntegrationRow>("integration_save", { kind, variable, host });
 
 /** Only an explicit test press authorises a request to the connector's host. */
 export const integrationTest = (kind: string) => invoke<IntegrationRow>("integration_test", { kind });

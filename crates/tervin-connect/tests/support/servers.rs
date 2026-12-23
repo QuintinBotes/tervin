@@ -32,6 +32,8 @@ pub struct Reply {
     pub delay: Duration,
     /// Declare this length and send only `body`, then close: an answer cut off.
     pub declared: Option<usize>,
+    /// Sent as a `Location` header, for a test of a redirect.
+    pub location: Option<String>,
 }
 
 impl Reply {
@@ -41,6 +43,7 @@ impl Reply {
             body: body.to_string(),
             delay: Duration::ZERO,
             declared: None,
+            location: None,
         }
     }
 
@@ -58,6 +61,15 @@ impl Reply {
             body: body.to_string(),
             delay: Duration::ZERO,
             declared: None,
+            location: None,
+        }
+    }
+
+    /// A 302 that points at `location`.
+    pub fn redirect(location: &str) -> Self {
+        Self {
+            location: Some(location.to_string()),
+            ..Self::status(302, "")
         }
     }
 
@@ -67,6 +79,7 @@ impl Reply {
             body: "{}".to_string(),
             delay,
             declared: None,
+            location: None,
         }
     }
 }
@@ -123,9 +136,13 @@ impl Http {
                         body,
                     });
                     thread::sleep(reply.delay);
+                    let location = reply
+                        .location
+                        .map(|to| format!("location: {to}\r\n"))
+                        .unwrap_or_default();
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        "HTTP/1.1 {} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n{location}\r\n{}",
                         reply.status,
                         reply.declared.unwrap_or(reply.body.len()),
                         reply.body

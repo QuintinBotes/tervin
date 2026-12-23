@@ -12626,6 +12626,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
+    (crate::connect::HOST_PREFIX, "integration_save"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (
@@ -20303,6 +20304,16 @@ mod tests {
             let refused = write_setting(&store, setting, url).expect_err(setting);
             assert_eq!(refused.code, "reserved_setting", "{setting}");
         }
+    }
+
+    #[test]
+    fn settings_set_refuses_a_trackers_host() {
+        // #842: a host written here would skip the check `integration_save` makes.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let key = format!("{}gitlab", crate::connect::HOST_PREFIX);
+        let refused = write_setting(&store, &key, "evil.example").expect_err("refused");
+        assert_eq!(refused.code, "reserved_setting");
+        assert_eq!(store.kv_get(&key).expect("a read"), None);
     }
 
     #[test]

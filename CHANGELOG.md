@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Test a connection to seven trackers
+
+- **Settings, Integrations, Board sync** has a row each for Jira, Linear, Asana, Monday, ClickUp,
+  Trello and GitLab. Name the variable that holds the credential, and the host for Jira and
+  GitLab, and **Test connection** asks that service whose credential it is. The row then says
+  which account answered and when. No issue is read or written, and nothing is sent without a press.
+
 ### Make a Task from a command that failed
 
 - The command palette's **Make a Task from this pane's last Block**, and **Make a Task** on a

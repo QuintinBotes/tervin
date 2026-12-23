@@ -188,7 +188,7 @@ crates/file-index         gitignore-aware walk, fzf-style fuzzy matching, full-t
 crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/tervin-work        specs, tasks, the transition table, the board's columns, roles, gates, verdicts
-crates/tervin-connect     connectors to outside services: GitHub, Slack, their tests and observations
+crates/tervin-connect     connectors to outside services: GitHub, Slack, seven trackers, their tests and observations
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace

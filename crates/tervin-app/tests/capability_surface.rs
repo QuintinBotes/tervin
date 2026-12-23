@@ -807,8 +807,10 @@ fn every_connector_the_app_registers_declares_partial_with_a_note_until_observed
     for connector in connectors {
         match tervin_connect::declared(connector, None) {
             tervin_core::CapabilityLevel::Partial { note } => {
+                // A service at a host of the person's own has none to name before they do.
+                let place = connector.hosts.first().copied().unwrap_or("you name");
                 assert!(
-                    note.contains("Not tested") && note.contains(connector.hosts[0]),
+                    note.contains("Not tested") && note.contains(place),
                     "{}'s note does not say what is unproven and where: {note:?}",
                     connector.id
                 );

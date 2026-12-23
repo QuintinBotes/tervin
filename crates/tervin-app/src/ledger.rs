@@ -47,7 +47,7 @@
 //!     refused, failed, possibly sent or only queued has no row, as it has no receipt.
 //!
 //! 10. **A person's press tests a connector** (`test_with` in `connect.rs`, spec 015). One
-//!     row once the one request to GitHub or Slack has an answer or ran out of time,
+//!     row once the one request to GitHub, Slack or a tracker has an answer or ran out of time,
 //!     `Actor::Human` and `ungated` because the press is the consent, naming the host and the
 //!     path (Slack's host alone: its path is the secret). A variable that is not set sent
 //!     nothing and has no row. A notification posted to Slack is not a moment here: its

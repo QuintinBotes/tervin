@@ -39,6 +39,9 @@ function slackRow(set: boolean): api.IntegrationRow {
   return {
     kind: "slack",
     display: "Slack",
+    tracker: false,
+    host: null,
+    host_example: null,
     hosts: ["hooks.slack.com"],
     sends: ["the event", "the Thread's title", "the Task's key", "what the request waits on", "the time"],
     variable: "SLACK_WEBHOOK_URL",

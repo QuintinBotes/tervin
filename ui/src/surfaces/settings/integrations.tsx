@@ -3,8 +3,8 @@
  *
  * Every word on a row is the host's: `Connected` only from a stored answer that succeeded,
  * a variable's state from the host's read of it, and nothing sent until Test connection is
- * pressed. The seven trackers are named on one row and none is built in this tree, which is
- * what that row says.
+ * pressed. The seven trackers sit under one Board sync row that always names all seven and
+ * says which answered.
  */
 import { useContext, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -41,10 +41,17 @@ function subFor(row: api.IntegrationRow): string {
   return result ? `${unset} · ${result}` : unset;
 }
 
-function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
+function ConnectorRow({
+  initial,
+  onChange,
+}: {
+  initial: api.IntegrationRow;
+  onChange?: (row: api.IntegrationRow) => void;
+}) {
   const notifications = useContext(NotificationContext);
   const [row, setRow] = useState(initial);
   const [variable, setVariable] = useState(initial.variable);
+  const [host, setHost] = useState(initial.host);
   const [pending, setPending] = useState<"save" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pill = pillFor(row.last_test);
@@ -56,11 +63,15 @@ function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
     try {
       const answer =
         action === "save"
-          ? await api.integrationSave(row.kind, variable)
+          ? await api.integrationSave(row.kind, variable, host)
           : await api.integrationTest(row.kind);
       setRow(answer);
+      onChange?.(answer);
       if (answer.kind === "slack") notifications?.setSlack(answer);
-      if (action === "save") setVariable(answer.variable);
+      if (action === "save") {
+        setVariable(answer.variable);
+        setHost(answer.host);
+      }
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -105,14 +116,32 @@ function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
             onChange={(event) => setVariable(event.target.value)}
           />
         </label>
+        {host !== null && (
+          <label className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1">
+            <span className={NOTE}>{t("integrations.host", { name: row.display })}</span>
+            <Input
+              className="font-mono"
+              data-testid="integration-host"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder={row.host_example ?? undefined}
+              value={host}
+              readOnly={pending !== null}
+              onChange={(event) => setHost(event.target.value)}
+            />
+          </label>
+        )}
         <Button type="submit" variant="outline" size="sm" data-testid="integration-save" disabled={pending !== null}>
           {pending === "save" ? t("integrations.saving") : t("integrations.save")}
         </Button>
-        {/* Test reads the saved variable, so an edited name is saved first. */}
+        {/* Test reads the saved variable and host, so an edited one is saved first. */}
         {variable !== row.variable && (
           <span className={NOTE}>{t("integrations.saveFirst", { variable })}</span>
         )}
-        {row.variable_set && variable === row.variable && (
+        {host !== row.host && variable === row.variable && (
+          <span className={NOTE}>{t("integrations.hostFirst", { name: row.display })}</span>
+        )}
+        {row.variable_set && row.host !== "" && host === row.host && variable === row.variable && (
           <Button
             type="button"
             variant="outline"
@@ -127,6 +156,41 @@ function ConnectorRow({ initial }: { initial: api.IntegrationRow }) {
       </form>
       {error && <span role="alert" className="text-xs text-destructive select-text">{error}</span>}
     </div>
+  );
+}
+
+/** The seven trackers (#842): which answered and when, the rest named as not connected. */
+function BoardSync({ initial }: { initial: api.IntegrationRow[] }) {
+  const [rows, setRows] = useState(initial);
+  const names = (of: api.IntegrationRow[]) => of.map((row) => row.display).join(", ");
+  const answered = rows.filter((row) => row.connected && row.last_test);
+  const rest = rows.filter((row) => !answered.includes(row));
+  const line =
+    answered.length === 0
+      ? t("integrations.board.none", { trackers: names(rows) })
+      : [
+          ...answered.map((row) =>
+            t("integrations.board.answered", { name: row.display, time: clock(row.last_test!.at) }),
+          ),
+          ...(rest.length > 0 ? [t("integrations.board.rest", { trackers: names(rest) })] : []),
+        ].join(". ") + ".";
+  return (
+    <>
+      <SettingRow
+        testId="integration-row-board-sync"
+        label={t("integrations.board")}
+        why={`${line} ${t("integrations.board.scope")}`}
+      />
+      <div className="flex min-w-0 flex-col pl-4">
+        {rows.map((row) => (
+          <ConnectorRow
+            key={row.kind}
+            initial={row}
+            onChange={(next) => setRows((now) => now.map((r) => (r.kind === next.kind ? next : r)))}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -271,12 +335,8 @@ export function IntegrationsPanel() {
   if (!rows) return <SettingsNote>{t("integrations.reading")}</SettingsNote>;
   return (
     <div className="flex min-w-0 flex-col">
-      {rows.map((row) => <ConnectorRow key={row.kind} initial={row} />)}
-      <SettingRow
-        testId="integration-row-board-sync"
-        label={t("integrations.board")}
-        why={t("integrations.board.line")}
-      />
+      {rows.filter((row) => !row.tracker).map((row) => <ConnectorRow key={row.kind} initial={row} />)}
+      <BoardSync initial={rows.filter((row) => row.tracker)} />
       <ScfRow />
       <McpRow />
     </div>

@@ -11,6 +11,8 @@ tervin-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+# Jira takes its email and token as HTTP Basic, which is base64.
+base64.workspace = true
 # The same client, version and features `agent-runtime` already uses for the provider test, so
 # the workspace holds one HTTP stack. No default features: no system proxy lookup, no
 # native-tls, no compression a test would have to account for.
