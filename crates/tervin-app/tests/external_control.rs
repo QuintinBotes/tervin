@@ -5348,6 +5348,89 @@ fn tervin_ctl_browser_act_reads_its_token_from_its_environment() {
     assert_eq!(b.told().len(), 1, "{:?}", b.told());
 }
 
+/// The agent of a Thread that stays running, for the application's own `drive_context` to find.
+/// Everything this suite does not ask of it refuses.
+struct RunningAgent;
+
+#[async_trait::async_trait]
+impl agent_runtime::AgentSession for RunningAgent {
+    async fn send_input(
+        &self,
+        _: String,
+        _: Vec<agent_runtime::Attachment>,
+    ) -> Result<agent_runtime::runtime::Sent, agent_runtime::RuntimeError> {
+        Err(agent_runtime::RuntimeError::not_sent(
+            agent_runtime::RuntimeError::SessionEnded,
+        ))
+    }
+    async fn interrupt(&self) -> Result<(), agent_runtime::RuntimeError> {
+        Ok(())
+    }
+    async fn set_permission_mode(&self, _: &str) -> Result<(), agent_runtime::RuntimeError> {
+        Err(agent_runtime::RuntimeError::SessionEnded)
+    }
+    fn session_metadata(&self) -> agent_runtime::SessionMetadata {
+        agent_runtime::SessionMetadata::default()
+    }
+    fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+        agent_runtime::runtime::PermissionState {
+            mode: "ask".into(),
+            tervin_can_intercept: true,
+            explanation: String::new(),
+            denials: Vec::new(),
+        }
+    }
+    fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+        Vec::new()
+    }
+    fn capabilities(&self) -> tervin_core::Capabilities {
+        tervin_core::Capabilities::unknown(tervin_core::Tier::Structured)
+    }
+    fn is_running(&self) -> bool {
+        true
+    }
+    async fn shutdown(&self) -> Result<(), agent_runtime::RuntimeError> {
+        Ok(())
+    }
+}
+
+/// The other tests here put a stand-in where the application judges the Thread, and the
+/// application's own judgement waited on itself for ever (#823): no act was answered, and no
+/// agent's next question to Tervin Rules was either.
+#[test]
+fn an_act_judged_by_the_applications_own_state_is_answered() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let thread = "thr_drive_app_state";
+    ws.state.threads.write().insert(
+        tervin_core::ThreadId::from_external(thread.to_string()),
+        tervin_app::state::ThreadRuntime {
+            session: Arc::new(RunningAgent),
+            profile_id: "fixture".into(),
+            runtime_id: "fixture".into(),
+            identity: tervin_core::AgentIdentity::new(
+                "fixture",
+                "Fixture",
+                tervin_core::Tier::Structured,
+            ),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: std::env::temp_dir(),
+                reason: "fixture".into(),
+            },
+            task_hold: None,
+        },
+    );
+    let mut b = ws.serve_browsing_as(thread, ws.deps().driver);
+    for act in [
+        json!({ "kind": "console" }),
+        json!({ "kind": "wait-for-text", "text": "ready" }),
+    ] {
+        let said = b.act(act, None);
+        assert_eq!(said["ok"], json!(true), "{said}");
+    }
+    assert_eq!(b.told().len(), 2, "{:?}", b.told());
+}
+
 #[test]
 fn a_refused_address_or_field_is_not_kept_in_full() {
     let _lock = one_at_a_time();

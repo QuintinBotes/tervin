@@ -3953,6 +3953,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // element it built. Reparenting rather than reopening: `term.open` would build a
       // second element and leave the buffer's renderer attached to the first.
       if (term.element) host.replaceChildren(term.element);
+      // Taking a focused element out of the document fires no `blur`, so xterm went on
+      // drawing a focused cursor in a pane the keyboard had left (#188). Told here; where
+      // this pane is still the active one, the effect below focuses it again.
+      if (term.textarea && document.activeElement !== term.textarea) {
+        term.textarea.dispatchEvent(new FocusEvent("blur"));
+      }
       // The same check the fresh path makes below, for the same class of mistake.
       if (host.childElementCount !== 1) {
         api.uiLog(

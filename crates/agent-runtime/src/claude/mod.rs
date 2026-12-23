@@ -655,7 +655,7 @@ impl ClaudeCodeRuntime {
                 }))
                 .observing_events(observe),
         );
-        let dir = tervin_core::paths::runtime_dir();
+        let dir = tervin_core::paths::socket_dir();
 
         match hooks::start_gate(
             &dir,

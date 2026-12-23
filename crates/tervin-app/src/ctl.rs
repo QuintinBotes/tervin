@@ -3475,6 +3475,21 @@ fn call(request: &Value) -> i32 {
     }
 }
 
+/// Why no answer was read. A wait that ran out is said in words, not as the system's "Resource
+/// temporarily unavailable", and says nothing of the act: Tervin may have done it, or yet do it.
+fn unanswered(e: &std::io::Error, waited: std::time::Duration) -> String {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    if matches!(e.kind(), WouldBlock | TimedOut) {
+        format!(
+            "Tervin did not answer within {} seconds. Whether it did what was asked, or still \
+             will, is not known: look in Tervin before asking again.",
+            waited.as_secs()
+        )
+    } else {
+        format!("no answer arrived: {e}")
+    }
+}
+
 /// One request over the socket: the server's line and what it says when it said `ok: true`, or
 /// the exit code, with the reason already on stderr.
 fn exchange(request: &Value) -> Result<(String, Value), i32> {
@@ -3490,9 +3505,8 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
             .unwrap_or(0)
             .min(MOST_WAIT_S),
     );
-    if stream
-        .set_read_timeout(Some(REPLY_TIMEOUT + waits))
-        .is_err()
+    let wait = REPLY_TIMEOUT + waits;
+    if stream.set_read_timeout(Some(wait)).is_err()
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
@@ -3513,7 +3527,7 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
             Err(crate::cli::EXIT_FAILED)
         }
         Err(e) => {
-            eprintln!("tervin: no answer arrived: {e}");
+            eprintln!("tervin: {}", unanswered(&e, wait));
             Err(crate::cli::EXIT_FAILED)
         }
         Ok(_) => match serde_json::from_str::<Value>(answer.trim()) {
@@ -3539,6 +3553,19 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_that_ran_out_is_said_in_words_and_claims_nothing_of_the_act() {
+        use std::io::Read;
+        let (mut ours, _silent) = std::os::unix::net::UnixStream::pair().unwrap();
+        ours.set_read_timeout(Some(std::time::Duration::from_millis(20)))
+            .unwrap();
+        let ran_out = ours.read(&mut [0u8; 1]).unwrap_err();
+        let said = unanswered(&ran_out, std::time::Duration::from_secs(50));
+        assert!(said.contains("did not answer within 50 seconds"), "{said}");
+        assert!(said.contains("is not known"), "{said}");
+        assert!(!said.contains("unavailable"), "{said}");
+    }
 
     #[test]
     fn browser_act_reads_its_flags_only_after_the_acts_own_words() {

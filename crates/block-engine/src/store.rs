@@ -3192,8 +3192,16 @@ impl Store {
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            r#"SELECT id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail
-               FROM audit ORDER BY rowid DESC LIMIT ?1"#,
+            // `asked_at` by the `audit_call` index, over the whole table and not only the rows
+            // listed, so a second request outside the page still makes the pair ambiguous.
+            r#"SELECT a.id, a.ts, a.thread_id, a.actor, a.action, a.phase, a.decision, a.authority,
+                      a.scope, a.risk, a.detail,
+                      CASE WHEN a.phase = 'decided' THEN
+                          (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(q.ts) END FROM audit q
+                           WHERE q.thread_id = a.thread_id AND q.call_id = a.call_id
+                             AND q.phase = 'requested' AND q.rowid < a.rowid)
+                      END
+               FROM audit a ORDER BY a.rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(AuditRecord {
@@ -3210,6 +3218,7 @@ impl Store {
                 detail: r.get(10)?,
                 unrecorded: None,
                 call_id: None,
+                asked_at: r.get(11)?,
             })
         })?;
         let mut out = Vec::new();
@@ -3812,6 +3821,10 @@ pub struct AuditRecord {
     /// The host's id for the call this row is about (#303). Written, never read back here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// On a `decided` row: when its request was written, where exactly one `requested` row
+    /// before it has its Thread and call id (spec 016 T025). Read, never written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers

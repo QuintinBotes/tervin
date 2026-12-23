@@ -287,8 +287,9 @@ those folders still works, because opening `~/Documents/project` is an explicit 
 
 ## Local attack surface
 
-**The hook socket.** Tervin's `PreToolUse` gate listens on a Unix socket in its runtime directory.
-Filesystem permissions are the authentication: the directory is `0700` and the socket `0600`, set
+**The hook socket.** Tervin's `PreToolUse` gate listens on a Unix socket in its runtime directory,
+or in a private one in the temporary folder where the home folder is too deep for a socket's path
+(`claude_code_is_gated_under_a_home_too_deep_for_a_socket`). Filesystem permissions are the authentication: the directory is `0700` and the socket `0600`, set
 explicitly rather than left to the umask. Anything running as your user can reach it, so the
 payload is bounded and input Tervin cannot parse is *refused* rather than allowed.
 
