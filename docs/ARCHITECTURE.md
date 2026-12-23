@@ -765,7 +765,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -992,7 +992,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 23 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 24 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1655,7 +1655,7 @@ where the label read back equals the digest consented to, never "built from".
 ### An arena is several launches and one ordinary Task
 
 `tervin-app/src/work/arena.rs` gives one Task to two, three or four agents at once (spec 031). Each
-lane goes through the launch every Task gets, in a worktree on `task/<key>-<letter>`, and the
+lane goes through the launch every Task gets, in a checkout on `task/<key>-<letter>`, and the
 verdict is the one every Task gets. What an arena adds is what happens between those two.
 
 **A lane carries its own claim.** `tasks.thread_id` names one Thread, so while nobody has picked it
@@ -1695,8 +1695,37 @@ registration, and a verdict holds it throughout, so a verdict finds every starte
 and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
 window holds first, and refuses when a stop cannot be confirmed.
 
-`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents, and
-`handoff_launch.rs` beside it drives the handoff.
+**A lane in a container keeps the container's own rules.** One tier is chosen for all lanes and each
+is contained by the launch a single Task gets, so each has a record and a mark of its own, named by
+its lane's Thread. The reaper ends a failed lane on the arena's row before it takes the record away,
+and never touches the Task's claim, which is not that lane's. A lane whose container was not seen to
+end stays claimed, cannot be picked, and holds every verdict, a Send back to a live agent included:
+the arena such a verdict closes is the last thing that names it.
+
+**What was seen of a criterion's test is computed, not kept.** `tervin-app/src/work/evidence.rs`
+reads the lane's own Blocks each time Review does. It looks for the runner's result line for the one
+test a criterion names, in a line that ran that runner and nothing else that prints: a command that
+only names the test, a saved log printed again, what a test itself printed and a passing summary are
+none of them that. A newer run whose output was cut hides an older pass, since it may have failed. The answers are
+seen to pass, seen to fail, not seen, and names no test, and nothing says a criterion is met. A
+stored answer would outlive the criterion, which a save writes again, and the Block, which is pruned.
+
+**A judge is an agent held to nothing at all, whose words decide nothing.** `tervin-app/src/work/judge.rs`
+starts one from Review while no lane is picked. A diff is text an agent wrote, so a judge that could
+read files could be talked into reading one nobody attached; it gets no tool rather than a read-only
+set. Only Claude Code can be held to that before a call runs, so any other profile is refused, and so
+is a Claude Code whose hook could not fail closed. The profile's own arguments are left out, and
+nothing more can be sent to its Thread. The host composes the message, the sheet shows all
+of it, and Send starts that ticket or nothing: a lane that moved since makes it stale. Every line of
+a diff carries its lane's letter, so none can pass for Tervin's, and `@` is written as `＠`, so
+Claude Code attaches no file of that name. The answer is one row of `arena_opinions`, written once
+with its author and the commits it was sent, and neither the pick nor a verdict reads that table.
+A running judge is known to its own window only: another Tervin on the same board can start a second,
+its verdict does not stop this one, and a quit loses the answer.
+
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents,
+`handoff_launch.rs` beside it drives the handoff, `container_records.rs` a container lane's record,
+and `arena_judge.rs` a judge, with a stand-in `claude` over real pipes.
 
 ### An approval waits as a row, and is not a verdict until it lands
 

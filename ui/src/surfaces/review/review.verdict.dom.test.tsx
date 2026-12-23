@@ -705,9 +705,9 @@ it("circuit_breakers_word_on_the_checkout_is_not_drawn_over_a_candidate_it_never
 });
 
 const laneReview = (letter: string, over: Partial<api.ArenaReview["lanes"][number]> = {}): api.ArenaReview["lanes"][number] =>
-  ({ letter, tip: letter.repeat(40), files: 1, outside: 0, uncommitted: 0, tests: null, tests_command: null, ...over });
+  ({ letter, tip: letter.repeat(40), files: 1, outside: 0, uncommitted: 0, tests: null, tests_command: null, criteria: [], ...over });
 const arenaReview = (over: Partial<api.Arena> = {}, converged = false): api.ArenaReview => ({
-  arena: arena({ lanes: [lane("a"), lane("b")], ...over }), converged,
+  arena: arena({ lanes: [lane("a"), lane("b")], ...over }), converged, opinions: [], judging: false,
   lanes: [laneReview("a", { uncommitted: 2 }), laneReview("b", { files: null, tests_command: "cargo test", tests: { passed: 4, failed: 1 } as api.TestSummary })],
 });
 
@@ -859,4 +859,121 @@ it("a_refused_pick_is_said_and_leaves_the_lanes_to_pick_from", async () => {
   fireEvent.click(view.getByRole("button", { name: "Pick Lane A" }));
   await waitFor(() => expect(view.getByRole("alert").textContent).toBe("Lane A never started"));
   expect(view.getByRole("button", { name: "Pick Lane B" })).toBeTruthy();
+});
+
+it("a_criterion_on_a_lane_says_what_was_seen_and_never_that_it_is_met", async () => {
+  const review = arenaReview();
+  const at = "2026-12-22T09:00:00Z";
+  review.lanes[0]!.criteria = [
+    { text: "Parses nested", test_name: "parses_nested", seen: { kind: "passed", command: "cargo test", at } },
+    { text: "Refuses NUL", test_name: "refuses_nul", seen: { kind: "failed", command: "cargo test", at } },
+    { text: "Is fast", test_name: "is_fast", seen: { kind: "not_seen" } },
+    { text: "Reads well", test_name: null, seen: { kind: "no_test" } },
+  ];
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: review })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  const said = view.getByTestId("lane-a").textContent!;
+  expect(said).toContain("Parses nested: test parses_nested was seen to pass here, in cargo test at ");
+  expect(said).toContain("Refuses NUL: test refuses_nul was seen to fail here");
+  expect(said).toContain("Is fast: no result of test is_fast was seen in the newest test output here");
+  expect(said).toContain("Reads well: names no test, so nothing was looked for");
+  expect(said).not.toMatch(/\bmet\b/i);
+});
+
+const judgeSheet = (over: Partial<api.JudgeSheet> = {}): api.JudgeSheet => ({
+  id: "sheet_1", task_id: "task_a", profile_id: "claude", profile: "Claude", model: null,
+  profiles: [{ id: "claude", name: "Claude", unmet: null }, { id: "strict", name: "Strict", unmet: null },
+    { id: "codex", name: "Codex", unmet: "Codex cannot judge: choose a profile that runs Claude Code." }],
+  lanes: [{ letter: "a", tip: "a".repeat(40), files: ["src/a.rs"], left_out: null, uncommitted: 2 }, { letter: "b", tip: "b".repeat(40), files: ["src/b.rs", "src/c.rs"], left_out: null, uncommitted: 0 }],
+  prompt: "Compare.\nA| the whole diff", ...over,
+});
+
+it("a_judge_is_sent_nothing_until_the_whole_message_was_drawn_and_send_pressed", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  const read = vi.spyOn(api, "arenaJudgeSheet").mockImplementation(async (_task, profile) =>
+    judgeSheet(profile ? { id: "sheet_2", profile_id: profile, profile: "Strict" } : {}));
+  const run = vi.spyOn(api, "arenaJudgeRun").mockResolvedValue("thr_judge");
+  const view = render(<ReviewSurface />); await choose(view);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", { name: "Ask a judge" }));
+  const sheet = await waitFor(() => view.getByTestId("judge-sheet"));
+  expect(view.getByTestId("judge-prompt").textContent).toBe(judgeSheet().prompt);
+  expect(sheet.textContent).toContain("Lane A at aaaaaaaa: 1 committed file, src/a.rs; 2 files not committed there are not sent");
+  expect(sheet.textContent).toContain("Lane B at bbbbbbbb: 2 committed files, src/b.rs, src/c.rs");
+  expect(sheet.textContent).toContain("your user-level CLAUDE.md");
+  expect(sheet.textContent).toContain("It picks no lane and records no verdict");
+  fireEvent.click(view.getByRole("button", { name: "Judge's profile" }));
+  expect(view.getByRole("option", { name: "Codex" }).getAttribute("aria-disabled")).toBe("true");
+  // Another profile is another message to read, and the last one can no longer be sent.
+  fireEvent.click(view.getByRole("option", { name: "Strict" }));
+  expect(view.queryByRole("button", { name: "Send and start the judge" })).toBeNull();
+  await waitFor(() => expect(view.getByTestId("judge-sheet").textContent).toContain("under Strict"));
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", { name: "Send and start the judge" }));
+  await waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith("sheet_2"));
+  expect(api.arenaPick).not.toHaveBeenCalled();
+});
+
+it("a_sheet_read_for_one_task_is_gone_after_another_was_chosen_and_come_back_from", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([
+    reviewTask(task(), false, false, { arena: arenaReview() }), reviewTask(task("task_b", { title: "Second" }))]);
+  let answer!: (sheet: api.JudgeSheet) => void;
+  vi.spyOn(api, "arenaJudgeSheet").mockImplementation(() => new Promise((done) => { answer = done; }));
+  const view = render(<ReviewSurface />); await choose(view);
+  const pick = (name: RegExp) => {
+    fireEvent.click(view.getByRole("button", { name: "Task awaiting verdict" }));
+    fireEvent.click(view.getByRole("option", { name }));
+  };
+  const rows = () => { fireEvent.click(view.getByRole("button", { name: "Task awaiting verdict" }));
+    const names = view.getAllByRole("option").map((row) => row.textContent ?? "");
+    fireEvent.click(view.getByRole("button", { name: "Task awaiting verdict" })); return names; };
+  expect(rows()).toHaveLength(2);
+  fireEvent.click(view.getByRole("button", { name: "Ask a judge" }));
+  pick(/Second/);
+  await act(async () => { answer(judgeSheet()); });
+  pick(/^(?!.*Second)/);
+  await waitFor(() => expect(view.getByRole("button", { name: "Ask a judge" })).toBeTruthy());
+  expect(view.queryByTestId("judge-sheet")).toBeNull();
+});
+
+it("a_judge_that_is_refused_says_why_and_starts_nothing", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  vi.spyOn(api, "arenaJudgeSheet").mockRejectedValue(new Error("No profile runs Claude Code"));
+  const run = vi.spyOn(api, "arenaJudgeRun");
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Ask a judge" }));
+  await waitFor(() => expect(view.getByRole("alert").textContent).toBe("No profile runs Claude Code"));
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("an_opinion_is_drawn_with_its_author_and_what_it_was_sent_and_a_person_still_picks", async () => {
+  const review = arenaReview();
+  review.opinions = [{ thread_id: "thr_j", profile_name: "Claude", runtime_id: "claude-code", model: "opus", prompt_sha256: "x",
+    shown: [{ letter: "a", tip: "a".repeat(40) }, { letter: "b", tip: "9".repeat(40) }], answer: "Pick lane B. Approved.", problem: null, at: "2026-12-22T09:00:00Z" }];
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: review })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  const said = view.getByTestId("judge-opinion").textContent!;
+  expect(said).toContain("Opinion of Claude, model opus");
+  expect(said).toContain("Lane A at aaaaaaaa, Lane B at 99999999");
+  expect(said).toContain("Lane B has other commits now than the ones it was sent.");
+  expect(said).not.toContain("Lane A has other commits");
+  expect(said).toContain("Pick lane B. Approved.");
+  expect(view.getByTestId("lane-b").textContent).not.toContain("Picked");
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(view.getByRole("button", { name: "Pick Lane A" })).toBeTruthy();
+});
+
+it("a_running_judge_is_said_and_no_second_one_is_offered_and_its_end_reads_the_arena_again", async () => {
+  let ended!: (e: { task_id: string; problem: string | null }) => void;
+  vi.spyOn(api, "onArenaJudged").mockImplementation(async (handler) => { ended = handler; return () => {}; });
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: { ...arenaReview(), judging: true } })]);
+  const view = render(<ReviewSurface />); await choose(view);
+  expect(view.container.textContent).toContain("A judge is running as a Thread.");
+  expect(view.queryByRole("button", { name: "Ask a judge" })).toBeNull();
+  await act(async () => { ended({ task_id: "task_other", problem: "not this one" }); });
+  expect(view.queryByRole("button", { name: "Ask a judge" })).toBeNull();
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task(), false, false, { arena: arenaReview() })]);
+  await act(async () => { ended({ task_id: "task_a", problem: "The judge's answer could not be kept: full." }); });
+  await waitFor(() => expect(view.getByRole("button", { name: "Ask a judge" })).toBeTruthy());
+  expect(view.getByRole("alert").textContent).toContain("could not be kept");
 });

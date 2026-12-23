@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DiffView } from "@/design/tervin/DiffView";
+import { JudgePanel } from "@/design/tervin/Judge";
 import { LaneRows } from "@/design/tervin/Lanes";
 import { Picker } from "@/design/tervin/Picker";
 import { MapHeader } from "@/design/tervin/UnknotMap";
@@ -266,6 +267,7 @@ function ArenaPanel({ arena }: { arena: NonNullable<ReturnType<typeof useVerdict
           </>;
         }}
       </LaneRows>
+      {arena.judge && <JudgePanel judge={arena.judge} />}
     </div>
   );
 }

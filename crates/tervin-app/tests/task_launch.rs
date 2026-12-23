@@ -5493,3 +5493,136 @@ fn a_task_with_no_spec_refuses_a_grill_with_its_reason() {
         "Grill needs a Spec to hang its questions on."
     );
 }
+
+// ------------------------------------------------ An arena in containers (spec 031 T050)
+
+fn container_arena(
+    f: &Fixture,
+    docker: &LaunchIsolation,
+    second: AgentProfile,
+) -> tervin_app::work::arena::PreparedArena {
+    use tervin_app::work::arena::{preview_arena, ArenaDraft, LaneDraft};
+    let single = f.draft();
+    let profiles = [fixture_profile(serde_json::json!({})), second];
+    let draft = ArenaDraft {
+        task_id: single.task_id,
+        lanes: profiles
+            .iter()
+            .map(|profile| LaneDraft {
+                profile_id: Some(profile.id.clone()),
+                ..Default::default()
+            })
+            .collect(),
+        isolation: Some(Isolation::Container),
+        ..Default::default()
+    };
+    preview_arena(&f.board, &draft, |lane| {
+        preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.root(),
+            &f.root().join("trees"),
+            &profiles,
+            &HashMap::from([("fixture".into(), fixture_options())]),
+            lane,
+            docker,
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+fn each_lane_of_a_container_arena_mounts_its_own_checkout_and_a_claude_lane_is_refused_by_name() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let docker = injected(ready_probe(), f.dir.path());
+    let other = AgentProfile {
+        id: "other".into(),
+        ..fixture_profile(serde_json::json!({}))
+    };
+    let view = container_arena(&f, &docker, other).view;
+    assert_eq!(view.launch_unmet, None);
+    for (lane, beside) in [(0, 1), (1, 0)] {
+        let (lane, beside) = (&view.lanes[lane].preview, &view.lanes[beside].preview);
+        assert_eq!(lane.isolation, Isolation::Container);
+        assert!(lane.mounts.iter().any(|m| m.contains(&lane.worktree)));
+        assert!(!lane.mounts.iter().any(|m| m.contains(&beside.worktree)));
+    }
+
+    let f = Fixture::new();
+    let claude = serde_json::from_value(serde_json::json!({
+        "id": "work", "name": "Work", "runtime_id": "claude-code",
+        "binary": "/opt/agents/claude-work", "model": "fixture-model",
+    }))
+    .unwrap();
+    let refused = container_arena(&f, &docker, claude).view.launch_unmet;
+    assert_eq!(
+        refused,
+        Some(format!("Lane B: {}", isolation::CLAUDE_HELD_BACK))
+    );
+}
+
+#[test]
+fn a_container_lane_that_was_not_seen_to_end_leaves_its_record_for_the_reaper_and_the_other_runs() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let other = AgentProfile {
+        id: "other".into(),
+        ..fixture_profile(serde_json::json!({}))
+    };
+    let prepared = container_arena(&f, &docker, other);
+    assert_eq!(prepared.view.launch_unmet, None);
+    let task = prepared.view.lanes[0].preview.task_id.clone();
+    let git = git_service::GitService::new();
+    let (_held, lanes) =
+        tervin_app::work::arena::reserve(&f.board, &git, &docker, prepared).unwrap();
+    let mut sizes = Vec::new();
+    for lane in &lanes {
+        let fails = lane.view.branch.ends_with("-b");
+        let attempt = attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git,
+            lane,
+            &fixture_options(),
+            &docker,
+            |config| match fails {
+                true => Err(unconfirmed(config)),
+                false => Ok(()),
+            },
+        );
+        sizes.push(attempt.map(|a| a.tier).map_err(|e| e.code));
+        let record = isolation::read_record(&isolation::record_path(
+            &docker.records,
+            task.as_str(),
+            lane.thread_id.as_str(),
+        ))
+        .unwrap();
+        assert_eq!(record.branch, lane.view.branch);
+        assert_eq!(
+            record.outcome,
+            Some(match fails {
+                true => isolation::Outcome::Failed,
+                false => isolation::Outcome::Launched,
+            })
+        );
+    }
+    assert_eq!(
+        sizes,
+        [
+            Ok(Isolation::Container),
+            Err("container_unconfirmed".to_string())
+        ]
+    );
+    let row = f.board.task(&task).unwrap().unwrap();
+    assert_eq!((row.isolation, row.thread_id), (Isolation::Container, None));
+    assert!(
+        tervin_app::containers::lane_quarantine(&docker.records, &task, &lanes[1].thread_id)
+            .is_err()
+    );
+}

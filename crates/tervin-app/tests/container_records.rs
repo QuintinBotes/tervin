@@ -18,7 +18,7 @@ use parking_lot::RwLock;
 use tervin_app::containers::{self, Reaper};
 use tervin_app::work::{self, TaskDraft, VerdictHost};
 use tervin_core::{ThreadId, Verdict};
-use tervin_work::{Store, Task, TaskStatus};
+use tervin_work::{LaneOutcome, Store, Task, TaskStatus};
 
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -994,4 +994,229 @@ async fn a_failed_stop_with_a_linked_records_directory_reads_no_record_through_i
         f.threads.read().contains_key(&thread),
         "A1: the registration is kept"
     );
+}
+
+// ------------------------------------------------------- An arena's lanes (spec 031 T050)
+
+/// A Task in Review with an open arena of two lanes, each with a real checkout. Lane A's agent
+/// started; lane B's launch wrote a container record and nothing more is known of it.
+fn arena(f: &Fixture) -> (Task, [Task; 2]) {
+    let root = f.root();
+    let draft = TaskDraft {
+        spec_id: None,
+        title: "Compare".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let task = work::create_task(&f.board, root.to_str().unwrap(), &draft)
+        .unwrap()
+        .task;
+    let lanes = ["a", "b"].map(|letter| {
+        let thread = ThreadId::new();
+        let path = f.dir.path().join(thread.as_str());
+        let branch = format!("task/{}-{letter}", task.key.to_lowercase());
+        f.git
+            .add_worktree_from(&root, &path, &branch, "HEAD")
+            .unwrap();
+        tervin_work::ArenaLane {
+            letter: letter.into(),
+            thread_id: thread,
+            profile_id: "fixture".into(),
+            profile_name: "Fixture".into(),
+            runtime_id: "fixture".into(),
+            model: None,
+            effort: None,
+            branch,
+            worktree: path.canonicalize().unwrap().display().to_string(),
+            port: None,
+            prompt_sha256: "0".repeat(64),
+            outcome: LaneOutcome::Claimed,
+            claimed_at: tervin_core::now(),
+            ended_at: None,
+            note: None,
+        }
+    });
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    f.board
+        .reserve_arena(&task, &[], None, None, &base, &lanes, None)
+        .unwrap();
+    for lane in &lanes {
+        f.board
+            .allocate_arena_lane_port(&lane.thread_id, 50200..=50299)
+            .unwrap();
+    }
+    f.board
+        .finish_arena_lane(
+            &lanes[0].thread_id,
+            &lanes[0].worktree,
+            None,
+            tervin_core::Isolation::Container,
+        )
+        .unwrap();
+    work::move_task(
+        &f.board,
+        root.to_str().unwrap(),
+        &task.id,
+        TaskStatus::InReview,
+        None,
+    )
+    .unwrap();
+    // As `record` reads a launch: the Task with the lane's own columns.
+    let as_task = lanes.map(|lane| Task {
+        thread_id: Some(lane.thread_id),
+        branch: Some(lane.branch),
+        worktree: Some(lane.worktree),
+        ..task.clone()
+    });
+    (f.now(&task), as_task)
+}
+
+fn outcomes(f: &Fixture, task: &Task) -> Vec<LaneOutcome> {
+    let arena = f.board.arena(&task.id).unwrap().unwrap();
+    arena.lanes.iter().map(|lane| lane.outcome).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lane_whose_container_is_unconfirmed_cannot_be_picked_and_holds_every_verdict() {
+    let Some(f) = Fixture::new() else { return };
+    let (task, [a, b]) = arena(&f);
+    assert_eq!(task.isolation, tervin_core::Isolation::Container);
+    f.record(&b, Some(Outcome::Failed), None);
+    let refused = work::arena::pick_lane(f.host(), &task.id, "b")
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "container_unconfirmed", "{refused:?}");
+    assert!(verdict(&f, &task, Verdict::Reject).await.is_err());
+
+    // Lane A is picked and its agent can still take a prompt: a Send back reads no container of
+    // the Task's own, and the arena it closes has this one.
+    work::arena::pick_lane(f.host(), &task.id, "a")
+        .await
+        .unwrap();
+    let Some((session, record, _events)) = container_session(&f, &a).await else {
+        return;
+    };
+    let lane_b = b.thread_id.as_ref().unwrap().as_str();
+    let tip = git(&f.root(), &["rev-parse", a.branch.as_ref().unwrap()]);
+    for (v, head) in [
+        (Verdict::SendBack, None),
+        (Verdict::Approve, Some(tip.as_str())),
+    ] {
+        let drawn = shown(&f.host(), &task.id);
+        let note = head.is_none().then_some("a note");
+        let said = work::give_verdict_on(f.host(), &task.id, None, v, note, head, drawn.as_ref())
+            .await
+            .unwrap_err()
+            .message;
+        assert!(said.contains(lane_b), "{v:?}: {said}");
+        assert_eq!(f.now(&task).status, TaskStatus::InReview);
+    }
+    session.shutdown_and_wait().await.unwrap();
+    std::fs::remove_file(record).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reaper_ends_a_failed_lane_on_its_own_row_and_leaves_the_tasks_claim_alone() {
+    let Some(f) = Fixture::new() else { return };
+    let (task, [a, b]) = arena(&f);
+    let (path, _) = f.record(&b, Some(Outcome::Failed), None);
+    let mut mine = isolation::read_record(&path).unwrap();
+    mine.owner_pid = std::process::id();
+    isolation::write_record(&path, &mine).unwrap();
+    work::arena::pick_lane(f.host(), &task.id, "a")
+        .await
+        .unwrap();
+    let reaper = f.reaper();
+    reaper.hand(b.thread_id.as_ref().unwrap());
+    f.docker_down(true);
+    reaper.pass();
+    assert_eq!(
+        outcomes(&f, &task),
+        [LaneOutcome::Running, LaneOutcome::Claimed],
+        "ended before its container was seen gone"
+    );
+    f.docker_down(false);
+    // Work the failed launch left behind: git keeps the checkout, and the lane says so.
+    std::fs::write(
+        Path::new(b.worktree.as_ref().unwrap()).join("untracked"),
+        "x",
+    )
+    .unwrap();
+    reaper.pass();
+    assert!(!path.exists());
+    assert_eq!(
+        outcomes(&f, &task),
+        [LaneOutcome::Running, LaneOutcome::Failed]
+    );
+    assert!(Path::new(b.worktree.as_ref().unwrap()).exists());
+    let lanes = f.board.arena(&task.id).unwrap().unwrap().lanes;
+    let said = lanes[1].note.as_deref().unwrap();
+    assert!(
+        said.contains("confirmed removed") && said.contains("Worktree kept"),
+        "{said}"
+    );
+    let now = f.now(&task);
+    assert_eq!((now.thread_id, now.branch), (a.thread_id, a.branch));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lane_that_may_have_started_keeps_its_mark_until_its_arena_is_decided() {
+    let Some(f) = Fixture::new() else { return };
+    let (task, [a, b]) = arena(&f);
+    let mut gone = kernel(std::process::id());
+    gone.pid = dead_pid();
+    let (path, _) = f.record(&b, None, Some(gone.clone()));
+    // And one whose row says running, from a Tervin that ended with it.
+    let (ran, _) = f.record(&a, None, Some(gone));
+    let reaper = f.reaper();
+    for _ in 0..3 {
+        reaper.pass();
+    }
+    assert!(
+        path.exists() && ran.exists(),
+        "a mark went while its lane was claimed"
+    );
+    assert_eq!(outcomes(&f, &task)[1], LaneOutcome::Claimed);
+    assert!(Path::new(b.worktree.as_ref().unwrap()).exists());
+    verdict(&f, &task, Verdict::Reject).await.unwrap();
+    reaper.pass();
+    assert!(!path.exists() && !ran.exists(), "a mark outlived its arena");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_turn_whose_container_was_not_seen_to_go_still_refuses_a_stop() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let (path, record) = f.record(&task, Some(Outcome::Launched), None);
+    f.docker_down(true);
+    // Its path holds a tab, which a record refuses, so the turn fails after its client started.
+    let client = f.dir.path().join("client\there");
+    std::fs::copy(std::env::current_exe().unwrap(), &client).unwrap();
+    let thread = task.thread_id.clone().unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), task.worktree.clone().unwrap());
+    config.binary = Some(client.display().to_string());
+    config.permission_mode = Some("exec".into());
+    config.container = Some(isolation::ContainerIdentity {
+        name: record.container.clone(),
+        thread,
+        docker: record.pinned(),
+        record: path,
+    });
+    // As a handoff starts: the first prompt comes once the Thread is registered.
+    let launched = agent_runtime::codex::CodexRuntime::new()
+        .launch(config)
+        .await
+        .unwrap();
+    let sent = launched.session.send_input("go".into(), Vec::new()).await;
+    let Err(refused) = sent else {
+        panic!("the turn ran");
+    };
+    assert!(
+        refused.to_string().contains("could not be recorded"),
+        "{refused}"
+    );
+    let stopped = launched.session.shutdown_and_wait().await;
+    assert!(stopped.is_err(), "a Stop said the container is gone");
 }
