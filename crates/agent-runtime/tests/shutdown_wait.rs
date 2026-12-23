@@ -1,7 +1,7 @@
 //! A cleanup caller needs a reaped child, not a shutdown request or a state bit.
 #![cfg(unix)]
 
-use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+use agent_runtime::runtime::{AgentRuntime, LaunchConfig, Reached, RuntimeError};
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
 use tervin_core::ThreadId;
 
@@ -219,6 +219,146 @@ async fn a_claude_launch_is_not_reported_failed_while_its_process_runs() {
 #[tokio::test]
 async fn a_codex_launch_is_not_reported_failed_while_its_process_runs() {
     a_failed_start_leaves_nothing_running("codex").await;
+}
+
+/// Larger than any pipe's buffer, so its write waits on the reader.
+fn more_than_a_pipe_holds() -> String {
+    "word ".repeat(200_000)
+}
+
+/// An agent that answers until it is asked for a turn and never reads again, its pipe left open.
+/// `None` where Python is not installed.
+fn stops_reading(dir: &Path, claude: bool) -> Option<Box<dyn AgentRuntime>> {
+    let python = tervin_core::binaries::locate("python3")
+        .path()?
+        .to_path_buf();
+    let (script, protocol) = (dir.join("agent"), dir.join("agent.py"));
+    let source = r#"import json,os,sys,time
+open('agent.pid','w').write(str(os.getpid()))
+# A byte at a time, so that no part of the prompt is read ahead.
+def line():
+ got=b''
+ while not got.endswith(b'\n'): got+=os.read(0,1)
+ return json.loads(got)
+for _ in range(ANSWERS):
+ r=line()
+ if r.get('type')=='control_request':
+  said={'type':'control_response','response':{'subtype':'success','request_id':r['request_id'],'response':{}}}
+ else:
+  result={'protocolVersion':1,'agentCapabilities':{}} if r['method']=='initialize' else {'sessionId':'s'}
+  said={'jsonrpc':'2.0','id':r['id'],'result':result}
+ print(json.dumps(said),flush=True)
+while True: time.sleep(1)
+"#;
+    let answers = if claude { "1" } else { "2" };
+    std::fs::write(&protocol, source.replace("ANSWERS", answers)).unwrap();
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nexec {} {} \"$@\"\n",
+            shell_words::quote(python.to_str().unwrap()),
+            shell_words::quote(protocol.to_str().unwrap())
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let limit = Duration::from_millis(500);
+    Some(if claude {
+        Box::new(agent_runtime::claude::ClaudeCodeRuntime::new().with_prompt_limit(limit))
+    } else {
+        Box::new(
+            agent_runtime::acp::AcpRuntime::custom(
+                "reads-nothing",
+                "Reads nothing",
+                script.display().to_string(),
+                Vec::new(),
+            )
+            .with_prompt_limit(limit),
+        )
+    })
+}
+
+/// Whether the fixture in `dir` still runs, which is then ended.
+fn left_running(dir: &Path) -> bool {
+    let pid = std::fs::read_to_string(dir.join("agent.pid")).expect("the agent never ran");
+    let running = process_exists(&pid);
+    if running {
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+    }
+    running
+}
+
+#[tokio::test]
+async fn a_claude_launch_fails_when_its_agent_never_reads_the_first_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(runtime) = stops_reading(dir.path(), true) else {
+        return;
+    };
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string());
+    config.binary = Some(dir.path().join("agent").display().to_string());
+    config.prompt = Some(more_than_a_pipe_holds());
+    let answered = tokio::time::timeout(Duration::from_secs(20), runtime.launch(config)).await;
+    let running = left_running(dir.path());
+    let failed = answered
+        .expect("the launch waited on an agent that reads nothing")
+        .err()
+        .expect("the launch was meant to fail");
+    assert!(!running, "reported failed while its process ran on");
+    // How much of it was read is not known, so it is never said that it was not sent.
+    assert!(
+        matches!(
+            &failed,
+            RuntimeError::Dispatch {
+                reached: Reached::PossiblySent,
+                ..
+            }
+        ),
+        "{failed}"
+    );
+}
+
+/// As a handoff's is, after the launch: the write ends, and so does the agent.
+async fn a_prompt_nobody_reads_ends_the_session(claude: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(runtime) = stops_reading(dir.path(), claude) else {
+        return;
+    };
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string());
+    config.binary = Some(dir.path().join("agent").display().to_string());
+    let launched = tokio::time::timeout(Duration::from_secs(20), runtime.launch(config))
+        .await
+        .unwrap()
+        .unwrap();
+    let session = &launched.session;
+    let sent = session.send_input(more_than_a_pipe_holds(), Vec::new());
+    let sent = tokio::time::timeout(Duration::from_secs(20), sent).await;
+    let ended = tokio::time::timeout(Duration::from_secs(20), session.shutdown_and_wait()).await;
+    let running = left_running(dir.path());
+    let failed = sent.expect("the send waited on an agent that reads nothing");
+    assert!(
+        matches!(
+            &failed,
+            Err(RuntimeError::Dispatch {
+                reached: Reached::PossiblySent,
+                ..
+            })
+        ),
+        "{failed:?}"
+    );
+    ended.expect("the stop did not answer").unwrap();
+    assert!(!running, "its process ran on");
+    // The rest of a line may be missing, so nothing is written after it.
+    assert!(!session.is_running());
+}
+
+#[tokio::test]
+async fn a_claude_session_ends_when_its_agent_never_reads_a_prompt() {
+    a_prompt_nobody_reads_ends_the_session(true).await;
+}
+
+#[tokio::test]
+async fn an_acp_session_ends_when_its_agent_never_reads_a_prompt() {
+    a_prompt_nobody_reads_ends_the_session(false).await;
 }
 
 struct DelayedPermission {

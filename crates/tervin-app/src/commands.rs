@@ -8002,10 +8002,6 @@ fn task_held_by_session(
     ))
 }
 
-/// How long a continued session has to take its first prompt: past the 60s Codex and Muse are
-/// given to acknowledge one, so it only ends a wait on an agent that stopped reading (#516).
-const FIRST_PROMPT: std::time::Duration = std::time::Duration::from_secs(90);
-
 /// Resume a session Tervin launched under a new Thread: held before the agent exists, and sent
 /// its prompt only once its adapter reports the mode it ran in, which an agent may load it out of.
 async fn continue_session(
@@ -8041,7 +8037,7 @@ async fn continue_session(
         }
         let sent =
             agent_runtime::runtime::dispatch_prompt(launched.session.as_ref(), prompt, attachments);
-        match tokio::time::timeout(FIRST_PROMPT, sent).await {
+        match tokio::time::timeout(agent_runtime::runtime::FIRST_PROMPT, sent).await {
             Ok(sent) => sent
                 .map(|_| unchecked)
                 .map_err(|e| CommandError::new("launch", e)),
@@ -8050,7 +8046,7 @@ async fn continue_session(
                 format!(
                     "The agent did not take the first prompt within {}s, so it was stopped. It may \
                      have read some of it.",
-                    FIRST_PROMPT.as_secs()
+                    agent_runtime::runtime::FIRST_PROMPT.as_secs()
                 ),
             )),
         }

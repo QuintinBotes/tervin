@@ -223,6 +223,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
 pub struct AcpRuntime {
     spec: AcpAgentSpec,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
+    /// [`crate::runtime::FIRST_PROMPT`], except in a test.
+    prompt_limit: std::time::Duration,
 }
 
 impl AcpRuntime {
@@ -230,6 +232,7 @@ impl AcpRuntime {
         Self {
             spec,
             arbiter: None,
+            prompt_limit: crate::runtime::FIRST_PROMPT,
         }
     }
 
@@ -252,6 +255,12 @@ impl AcpRuntime {
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
         self.arbiter = Some(arbiter);
+        self
+    }
+
+    /// How long the agent has to read what it is sent, for a test that will not wait 90 s.
+    pub fn with_prompt_limit(mut self, limit: std::time::Duration) -> Self {
+        self.prompt_limit = limit;
         self
     }
 
@@ -743,6 +752,7 @@ impl AcpRuntime {
                 stop: Mutex::new(None),
                 reaped: reaped_rx,
                 runtime_id: self.spec.runtime_id.clone(),
+                prompt_limit: self.prompt_limit,
             };
 
             // An initial mode, where the agent offers modes at all.
@@ -764,10 +774,9 @@ impl AcpRuntime {
                         sent?;
                     }
                     Err(_) => {
-                        return Err(RuntimeError::Protocol(format!(
-                            "the agent did not read the first prompt within {}s",
-                            HANDSHAKE_TIMEOUT.as_secs()
-                        )))
+                        return Err(RuntimeError::possibly_sent(
+                            crate::runtime::prompt_not_taken(HANDSHAKE_TIMEOUT),
+                        ))
                     }
                 }
             }
@@ -1457,6 +1466,8 @@ pub struct AcpSession {
     reaped: crate::runtime::Reaped,
     /// The agent this session is, for the one capability that differs per agent (`skills`).
     runtime_id: String,
+    /// [`crate::runtime::FIRST_PROMPT`], except in a test.
+    prompt_limit: std::time::Duration,
 }
 
 impl AcpSession {
@@ -1533,14 +1544,20 @@ impl AgentSession for AcpSession {
         };
         shared.emit(events);
 
-        let response = match self
-            .conn
-            .dispatch_request(
-                agent_method::SESSION_PROMPT,
-                json!({ "sessionId": session_id, "prompt": blocks }),
-            )
-            .await
-        {
+        // Bounded here as well as at the start: a handoff's first prompt is sent after it.
+        let sent = self.conn.dispatch_request(
+            agent_method::SESSION_PROMPT,
+            json!({ "sessionId": session_id, "prompt": blocks }),
+        );
+        let sent = match tokio::time::timeout(self.prompt_limit, sent).await {
+            Ok(sent) => sent,
+            Err(_) => {
+                // Part of a line may be in the pipe, so nothing more is written to this agent.
+                let _ = self.shutdown().await;
+                Err(crate::runtime::prompt_not_taken(self.prompt_limit))
+            }
+        };
+        let response = match sent {
             Ok(response) => response,
             Err(error) => {
                 shared.turn_active.store(false, Ordering::SeqCst);
