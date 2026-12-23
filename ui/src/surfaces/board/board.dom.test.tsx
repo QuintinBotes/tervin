@@ -1728,10 +1728,18 @@ describe("a Task on a host (spec 045)", () => {
   });
 
   it("a_missing_session_offers_the_branch_for_fetching", async () => {
-    const fetched = vi.spyOn(api, "remoteFetch").mockResolvedValue(onHost("m", "x").task);
+    const fetched = vi.spyOn(api, "remoteFetch").mockResolvedValue({ ...onHost("m", "x").task, left: null });
     await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
     fireEvent.click(within(screen.getByTestId("board-card-m")).getByRole("button", { name: "Fetch branch" }));
     await waitFor(() => expect(fetched).toHaveBeenCalledExactlyOnceWith("m"));
+  });
+
+  it("a_fetch_that_left_files_on_the_host_says_which", async () => {
+    const left = "Files on build-box in /srv/app that no commit holds were not fetched: notes.txt.";
+    vi.spyOn(api, "remoteFetch").mockResolvedValue({ ...onHost("m", "x").task, left });
+    await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
+    fireEvent.click(within(screen.getByTestId("board-card-m")).getByRole("button", { name: "Fetch branch" }));
+    await waitFor(() => expect(useWorkspace.getState().notices).toContain(left));
   });
 
   it("fetch_is_offered_only_for_a_run_tmux_listed_as_ended_or_a_missing_session", async () => {

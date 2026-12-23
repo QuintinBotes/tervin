@@ -301,6 +301,7 @@ impl Host {
             args: Vec::new(),
             disconnect: remote::Disconnect::default(),
             runtime: "fixture",
+            mode: None,
         };
         let task = create_task(
             &board.board,
@@ -361,6 +362,7 @@ impl Host {
         let profile: AgentProfile = serde_json::from_value(serde_json::json!({
             "id": "fixture", "name": "Fixture", "runtime_id": board.runtime,
             "binary": "fake-agent", "args": board.args, "model": "fixture-model",
+            "permission_mode": board.mode,
         }))
         .unwrap();
         let options = HashMap::from([(
@@ -414,6 +416,8 @@ pub struct Board {
     pub disconnect: remote::Disconnect,
     /// The profile's runtime: the stand-in agent answers to any of them.
     pub runtime: &'static str,
+    /// The profile's own permission mode.
+    pub mode: Option<&'static str>,
 }
 
 macro_rules! host_or_return {
@@ -637,6 +641,18 @@ fn a_launch_with_a_flag_that_disables_the_hosts_permission_prompts_is_refused() 
         &["-c", "approval_policy=\"never\""],
         &["--config", "approval_policy=never"],
         &["--allow-all-tools"],
+        // A short flag's value attached to it, and a key inside a profile.
+        &["-anever"],
+        &["-a=never"],
+        &["-capproval_policy=never"],
+        &["-c=approval_policy=\"never\""],
+        &["-c", "profiles.fast.approval_policy=never"],
+        &["--config=profiles.fast.approval_policy=never"],
+        // What the prompt would ask about, granted in words or in a file Tervin does not read.
+        &["--settings", "/srv/settings.json"],
+        &["--settings={}"],
+        &["--allowedTools", "Bash"],
+        &["--allowed-tools=Bash"],
     ] {
         let board = board_with(&host, flags);
         let prepared = host.preview(&board).unwrap();
@@ -838,7 +854,14 @@ fn a_reattached_run_is_called_live_only_when_the_hosts_supervisor_lists_it() {
     let cc = TmuxCc::new();
     let back = reconnect(&host, &board, &cc, &Events::default()).unwrap();
     assert_eq!(back.heard, remote::Heard::Live);
-    assert_eq!(back.report, format!("live on {}", run.alias));
+    // Dated: the card keeps the sentence for as long as nothing else is heard.
+    assert!(
+        back.report
+            .starts_with(&format!("live on {} when Tervin asked at 20", run.alias))
+            && back.report.ends_with(" UTC (this machine's clock)"),
+        "{}",
+        back.report
+    );
     assert_eq!(reach(&board), back.report);
 }
 
@@ -1065,6 +1088,15 @@ fn work_and_end(host: &Host, run: &tervin_work::RemoteRun) -> String {
 }
 
 fn fetch(host: &Host, board: &Board, trees: &Path) -> Result<tervin_work::Task, String> {
+    fetched(host, board, trees).map(|fetched| fetched.task)
+}
+
+/// The removal an approval ends with, where what landed holds whatever the host is at.
+fn remove(host: &Host, board: &Board) -> Result<(), tervin_app::commands::CommandError> {
+    remote::remove_after_merge(&board.board, &board.task, &host.conn(), |_| true)
+}
+
+fn fetched(host: &Host, board: &Board, trees: &Path) -> Result<remote::Fetched, String> {
     remote::fetch(
         &board.board,
         &git_service::GitService::new(),
@@ -1126,14 +1158,12 @@ fn an_approve_removes_the_remote_worktree_only_after_the_merge_landed_and_never_
     work_and_end(&host, &run);
     // Before the merge landed: In review, not Done.
     reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
-        .unwrap_err()
-        .message;
+    let refused = remove(&host, &board).unwrap_err().message;
     assert!(refused.contains("merge"), "{refused}");
     assert!(Path::new(&run.worktree).exists());
     // The approval recorded and the Task Done, as `task_verdict` leaves it after the squash.
     approve(&board);
-    remote::remove_after_merge(&board.board, &board.task, &host.conn()).unwrap();
+    remove(&host, &board).unwrap();
     assert!(!Path::new(&run.worktree).exists());
 }
 
@@ -1145,9 +1175,7 @@ fn uncommitted_work_on_the_host_is_named_and_left_there() {
     std::fs::write(Path::new(&run.worktree).join("not-committed.txt"), "left\n").unwrap();
     reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
     approve(&board);
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
-        .unwrap_err()
-        .message;
+    let refused = remove(&host, &board).unwrap_err().message;
     assert!(refused.contains("not-committed.txt"), "{refused}");
     assert!(refused.contains(&run.alias), "{refused}");
     assert!(
@@ -1713,9 +1741,7 @@ fn every_later_connection(host: &Host, board: &Board) -> Vec<String> {
         remote::resume(&board.board, &board.ledger, &board.task, &host.conn())
             .unwrap_err()
             .message,
-        remote::remove_after_merge(&board.board, &board.task, &host.conn())
-            .unwrap_err()
-            .message,
+        remove(host, board).unwrap_err().message,
     ]
 }
 
@@ -1820,9 +1846,7 @@ fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
         )
         .unwrap();
     approve(&board);
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
-        .unwrap_err()
-        .message;
+    let refused = remove(&host, &board).unwrap_err().message;
     assert!(refused.contains("still running"), "{refused}");
     assert!(Path::new(&run.worktree).exists());
 
@@ -1860,9 +1884,7 @@ fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
         ],
     );
     std::fs::write(tree.join(".env"), "SECRET=kept\n").unwrap();
-    let refused = remote::remove_after_merge(&board.board, &board.task, &host.conn())
-        .unwrap_err()
-        .message;
+    let refused = remove(&host, &board).unwrap_err().message;
     assert!(refused.contains(".env"), "{refused}");
     assert!(tree.join(".env").exists(), "an ignored file was deleted");
 }
@@ -2402,4 +2424,375 @@ fn a_connection_lost_before_the_part_that_starts_anything_releases_the_claim() {
     assert_eq!(card_task(&board).thread_id, None);
     assert_eq!(board.board.remote_run(&board.task).unwrap(), None);
     assert!(!host.repo.join(".git/tervin-worktrees").exists());
+}
+
+#[test]
+fn a_profiles_permission_mode_reaches_claude_on_a_host_and_is_refused_for_any_other_cli() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        runtime: "claude-code",
+        mode: Some("plan"),
+        ..host.board()
+    };
+    launch(&host, &board).unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let shown = host.pane_shows(&run.session, "arg: plan");
+    assert!(
+        shown.contains("arg: --permission-mode\narg: plan"),
+        "{shown}"
+    );
+    clear(&host, &board);
+    for runtime in ["codex", "fixture"] {
+        let board = Board {
+            runtime,
+            mode: Some("plan"),
+            ..host.board()
+        };
+        let prepared = host.preview(&board).unwrap();
+        let why = prepared.view.launch_unmet.clone().unwrap_or_default();
+        assert!(
+            why.contains("permission mode plan") && why.contains("not be sent"),
+            "{why}"
+        );
+        let e = remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).unwrap_err();
+        assert_eq!(e.message, why);
+    }
+}
+
+#[test]
+fn the_preview_says_that_the_clis_own_settings_on_the_host_were_not_checked() {
+    let host = host_or_return!(Options::default());
+    let prepared = host.preview(&host.board()).unwrap();
+    let crosses = prepared.view.host.unwrap().crosses.join("\n");
+    assert!(
+        crosses.contains(&format!("does not check the CLI's settings on {ALIAS}")),
+        "{crosses}"
+    );
+    let waits = remote::disconnect_note(Disconnect::Wait);
+    assert!(
+        waits.contains("does not read that CLI's settings"),
+        "{waits}"
+    );
+}
+
+#[test]
+fn what_this_tervin_heard_is_not_said_of_a_run_another_tervin_launched_since() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    // The board as the other window's launch leaves it. This process hears nothing of it.
+    let next = tervin_work::RemoteRun {
+        session: "tervin-next".into(),
+        ..run
+    };
+    board.board.set_task_remote(&board.task, &next).unwrap();
+    let card = card_of(&board);
+    assert_eq!((card.heard, card.resume), (None, None));
+    let trees = tempfile::tempdir().unwrap();
+    let refused = fetch(&host, &board, trees.path()).unwrap_err();
+    assert!(refused.contains("Reconnect"), "{refused}");
+    let resumed = remote::resume(&board.board, &board.ledger, &board.task, &host.conn());
+    assert_eq!(resumed.unwrap_err().code, "resume_unheard");
+    let stop = remote::not_stopped(&board.board, &board.task).unwrap();
+    assert!(stop.unwrap_or_default().contains("tervin-next"));
+}
+
+#[test]
+fn a_run_is_live_while_any_window_of_its_session_has_a_process() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    // A second window, on show, whose own process ends.
+    let made = host.tmux(&[
+        "new-window",
+        "-t",
+        &format!("={}:", run.session),
+        "sh",
+        "-c",
+        "sleep 1; exit 3",
+        ";",
+        "set-option",
+        "-w",
+        "remain-on-exit",
+        "on",
+    ]);
+    assert!(made.status.success(), "{made:?}");
+    wait_for("the second window to end", || {
+        let out = host.tmux(&[
+            "list-panes",
+            "-t",
+            &format!("={}:", run.session),
+            "-F",
+            "#{pane_dead}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim() == "1"
+    });
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live, "{}", back.report);
+}
+
+#[test]
+fn an_edit_made_while_a_branch_is_fetched_is_kept() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "git-upload-pack",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' upload-pack \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.git.display()
+        ),
+    );
+    let trees = tempfile::tempdir().unwrap();
+    std::thread::scope(|scope| {
+        let fetching = scope.spawn(|| fetch(&host, &board, trees.path()));
+        wait_for("the fetch to reach the host", || reached.exists());
+        let mut task = card_task(&board);
+        task.title = "Renamed meanwhile".into();
+        board.board.update_task(&task).unwrap();
+        std::fs::write(&go, "").unwrap();
+        fetching.join().unwrap().unwrap();
+    });
+    let task = card_task(&board);
+    assert_eq!(task.title, "Renamed meanwhile");
+    assert!(task.worktree.is_some());
+}
+
+#[test]
+fn a_fetch_names_the_files_no_commit_holds_and_ends_the_offer_to_resume() {
+    let host = host_or_return!(Options::default());
+    let board = ended_run(&host, "claude-code");
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    assert!(card_of(&board).resume.unwrap().available);
+    std::fs::write(Path::new(&run.worktree).join("left-behind.txt"), "x\n").unwrap();
+    let trees = tempfile::tempdir().unwrap();
+    let answer = fetched(&host, &board, trees.path()).unwrap();
+    let left = answer.left.clone().unwrap_or_default();
+    assert!(
+        left.contains("left-behind.txt") && left.contains(ALIAS) && left.contains("not fetched"),
+        "{left}"
+    );
+    // The Task as it always answered, and the sentence beside it.
+    let said = serde_json::to_value(&answer).unwrap();
+    assert_eq!(said["id"], board.task.as_str());
+    assert_eq!(said["left"], left.as_str());
+
+    let offer = card_of(&board).resume.expect("an offer with its reason");
+    assert!(!offer.available, "{offer:?}");
+    let e = remote::resume(&board.board, &board.ledger, &board.task, &host.conn()).unwrap_err();
+    assert!(e.message.contains("fetched once"), "{}", e.message);
+    assert_eq!(offer.note, Some(e.message));
+}
+
+#[test]
+fn a_host_worktree_at_a_commit_the_merge_does_not_hold_is_kept() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    let made = work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let trees = tempfile::tempdir().unwrap();
+    fetch(&host, &board, trees.path()).unwrap();
+    // Committed there after the fetch, by whatever: Review never saw it.
+    let tree = Path::new(&run.worktree);
+    let who = ["-c", "user.name=A", "-c", "user.email=a@example.invalid"];
+    host.git_in(
+        tree,
+        &[&who[..], &["commit", "-q", "--allow-empty", "-m", "later"]].concat(),
+    );
+    let later = host.git_in(tree, &["rev-parse", "HEAD"]);
+    approve(&board);
+    // As `task_verdict` asks it, of the branch that was merged.
+    let git = git_service::GitService::new();
+    let holds = |commit: &str| git.contains(&host.local, &made, commit);
+    let removed = || remote::remove_after_merge(&board.board, &board.task, &host.conn(), holds);
+    let refused = removed().unwrap_err().message;
+    assert!(refused.contains(&later), "{refused}");
+    assert!(tree.exists(), "removed work nobody reviewed");
+    host.git_in(tree, &["reset", "-q", "--hard", &made]);
+    removed().unwrap();
+    assert!(!tree.exists());
+}
+
+#[test]
+fn a_host_worktree_is_kept_when_tmux_does_not_say_what_still_runs_in_it() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    approve(&board);
+    stand_in(
+        &host,
+        "tmux",
+        "#!/bin/sh\necho 'protocol version mismatch' >&2\nexit 1\n",
+    );
+    let refused = remove(&host, &board).unwrap_err().message;
+    assert!(refused.contains("protocol version mismatch"), "{refused}");
+    assert!(Path::new(&run.worktree).exists());
+}
+
+/// A new key as a `known_hosts` line for the fixture, and its fingerprint.
+fn another_key(host: &Host) -> (String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("key");
+    let made = Command::new("ssh-keygen")
+        .args(["-q", "-t", "ecdsa", "-N", "", "-f"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let public = path.with_extension("pub");
+    let listed = Command::new("ssh-keygen").arg("-lf").arg(&public).output();
+    let listed = String::from_utf8(listed.unwrap().stdout).unwrap();
+    let held = std::fs::read_to_string(known_hosts(host)).unwrap();
+    let name = held.split(' ').next().unwrap();
+    (
+        format!("{name} {}", std::fs::read_to_string(&public).unwrap()),
+        listed.split(' ').nth(1).unwrap().to_string(),
+    )
+}
+
+fn known_hosts(host: &Host) -> PathBuf {
+    host.sshd.client_config().with_file_name("known_hosts")
+}
+
+#[test]
+fn a_host_that_gained_or_retired_a_key_is_still_the_host_of_the_run() {
+    let host = host_or_return!(Options::default());
+    let (board, mut run) = launched(&host);
+    let first = std::fs::read_to_string(known_hosts(&host)).unwrap();
+    let (line, print) = another_key(&host);
+    // What `UpdateHostKeys` does on a connection.
+    std::fs::write(known_hosts(&host), format!("{first}{line}")).unwrap();
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Live);
+    // The other way: recorded with both, and one of them gone since.
+    let one = run.host_key_fingerprint.clone().unwrap();
+    run.host_key_fingerprint = Some(format!("{print} {one}"));
+    board.board.set_task_remote(&board.task, &run).unwrap();
+    std::fs::write(known_hosts(&host), &first).unwrap();
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+}
+
+#[test]
+fn a_server_whose_key_is_not_the_known_one_is_not_connected_to_whatever_the_ssh_config_says() {
+    let host = host_or_return!(Options {
+        record: true,
+        ..Options::default()
+    });
+    // The fixture's config says `StrictHostKeyChecking no`, which connects past a changed key.
+    let config = std::fs::read_to_string(host.sshd.client_config()).unwrap();
+    assert!(config.contains("StrictHostKeyChecking no"));
+    let (board, mut run) = launched(&host);
+    work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    approve(&board);
+    // The key this machine knows, recorded at launch, is one the server does not have.
+    let (line, print) = another_key(&host);
+    std::fs::write(known_hosts(&host), line).unwrap();
+    run.host_key_fingerprint = Some(print);
+    board.board.set_task_remote(&board.task, &run).unwrap();
+    let before = host.recorded().len();
+    every_later_connection(&host, &board);
+    launch(&host, &host.board()).unwrap_err();
+    assert_eq!(host.recorded().len(), before, "a connection was made");
+}
+
+#[test]
+fn a_repository_path_that_tmux_or_a_git_url_would_expand_means_itself() {
+    let mut host = host_or_return!(Options::default());
+    let odd = host.repo.with_file_name("re%41po#{pid}#S");
+    std::fs::rename(&host.repo, &odd).unwrap();
+    host.repo = odd;
+    let (board, run) = launched(&host);
+    let shown = host.pane_shows(&run.session, "agent started in");
+    assert!(
+        shown.contains(&format!("agent started in {}", run.worktree)),
+        "{shown}"
+    );
+    let made = work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let trees = tempfile::tempdir().unwrap();
+    let task = fetch(&host, &board, trees.path()).unwrap();
+    let checkout = PathBuf::from(task.worktree.unwrap());
+    assert_eq!(host.git_in(&checkout, &["rev-parse", "HEAD"]), made);
+}
+
+#[test]
+fn an_argument_ending_in_a_semicolon_reaches_the_agent_and_ends_no_tmux_command() {
+    let host = host_or_return!(Options::default());
+    let board = board_with(&host, &["one;", "two\\;", ";", "last"]);
+    launch(&host, &board).unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    let shown = host.pane_shows(&run.session, "arg: last");
+    assert!(
+        shown.contains("arg: one;\narg: two\\;\narg: ;\narg: last"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_fetch_from_a_host_reaches_no_submodules_own_remote() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    let there = host.repo.with_file_name("module");
+    host.git_in(
+        host.repo.parent().unwrap(),
+        &["clone", "-q", "origin.git", "module"],
+    );
+    let there_is = there.display().to_string();
+    let add = ["submodule", "add", "-q", &there_is, "module"];
+    host.git_in(
+        &host.local,
+        &[&["-c", "protocol.file.allow=always"], &add[..]].concat(),
+    );
+    host.git_in(&host.local, &["config", "fetch.recurseSubmodules", "true"]);
+    let module = host.local.join("module");
+    host.git_in(&module, &["config", "protocol.file.allow", "always"]);
+    let known = host.git_in(&module, &["rev-parse", "origin/main"]);
+    let who = ["-c", "user.name=A", "-c", "user.email=a@example.invalid"];
+    host.git_in(
+        &there,
+        &[&who[..], &["commit", "-q", "--allow-empty", "-m", "new"]].concat(),
+    );
+    let trees = tempfile::tempdir().unwrap();
+    fetch(&host, &board, trees.path()).unwrap();
+    assert_eq!(host.git_in(&module, &["rev-parse", "origin/main"]), known);
+}
+
+#[test]
+fn a_launch_names_its_host_and_session_on_the_board_before_the_host_starts_anything() {
+    let host = host_or_return!(Options::default());
+    let work = host.repo.parent().unwrap();
+    let (reached, go) = (work.join("reached"), work.join("go"));
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nexec '{}' \"$@\"\n",
+            reached.display(),
+            go.display(),
+            host.tmux.display()
+        ),
+    );
+    let board = Arc::new(host.board());
+    let prepared = host.preview(&board).unwrap();
+    let session = prepared.view.host.as_ref().unwrap().session.clone();
+    let recorded = std::thread::scope(|scope| {
+        let launching = scope
+            .spawn(|| remote::launch(&board.board, &board.ledger, &prepared, &host.conn()).is_ok());
+        wait_for("the launch to reach tmux", || reached.exists());
+        let recorded = board.board.remote_run(&board.task).unwrap();
+        std::fs::write(&go, "").unwrap();
+        assert!(launching.join().unwrap());
+        recorded
+    });
+    assert_eq!(recorded.map(|run| run.session), Some(session));
 }

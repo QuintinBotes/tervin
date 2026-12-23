@@ -717,7 +717,8 @@ export function useBoard(): BoardView {
   async function fetchCard(id: string) {
     if (!stillThisProject()) return;
     try {
-      await api.remoteFetch(id);
+      const { left } = await api.remoteFetch(id);
+      if (left) pushNotice(left);
     } catch (error) {
       pushNotice(describeError(error));
     }

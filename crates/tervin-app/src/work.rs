@@ -3724,12 +3724,15 @@ pub async fn decide_verdict(
             }
             Ok(())
         }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        // What landed, or the branch GitHub merged.
+        let tip = merged.as_ref().map(|merged| merged.source_tip.clone())
+            .or_else(|| git.resolve_commit(&root, expected.branch.as_deref()?).ok());
         if let Some(merged) = merged {
             cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
         }
         // A run on a host leaves its worktree there until the merge has landed here (spec 045).
         if verdict == Verdict::Approve {
-            crate::remote::after_merge(&board, &expected.id, &crate::remote::Ssh::default())
+            crate::remote::after_merge(&board, &expected.id, &crate::remote::Ssh::default(), |commit| tip.as_ref().is_some_and(|tip| git.contains(&root, tip, commit)))
                 .map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {}", e.message)))?;
         }
         Ok(result)
@@ -8693,6 +8696,8 @@ pub fn preview_launch(
             let effort_words = effort.as_deref().map_or(Ok(Vec::new()), |effort| {
                 crate::remote::effort_words(&profile.runtime_id, effort)
             });
+            let mode_words =
+                crate::remote::mode_words(&profile.runtime_id, profile.permission_mode.as_deref());
             if let Some(why) =
                 crate::remote::unprompted(&profile.args, profile.permission_mode.as_deref())
             {
@@ -8719,6 +8724,8 @@ pub fn preview_launch(
                 ));
             } else if let Some(why) = crate::remote::unheld(launched, limited) {
                 unmet = Some(why.into());
+            } else if let Err(why) = &mode_words {
+                unmet = Some(why.clone());
             } else if let Err(why) = &effort_words {
                 unmet = Some(why.clone());
             } else if isolation != Isolation::Worktree && unmet.is_none() {
@@ -8736,7 +8743,11 @@ pub fn preview_launch(
                 &profile.binary,
                 &profile.args,
                 model.as_deref(),
-                &effort_words.unwrap_or_default(),
+                &[
+                    mode_words.unwrap_or_default(),
+                    effort_words.unwrap_or_default(),
+                ]
+                .concat(),
                 &prompt,
             )?;
             if let Some(why) = crate::remote::unsendable(&shown) {
@@ -10343,7 +10354,7 @@ pub async fn remote_disconnect_setting_save(
 pub async fn remote_fetch(
     state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
     task_id: String,
-) -> Result<Task> {
+) -> Result<crate::remote::Fetched> {
     let state = state.inner().clone();
     blocking(move || {
         let root = state.project_root();
@@ -10361,9 +10372,9 @@ pub async fn remote_fetch(
             &crate::remote::Ssh::default(),
         )?;
         if let (Some(thread), Some(path), Some(branch), Some(repo)) = (
-            &fetched.thread_id,
-            &fetched.worktree,
-            &fetched.branch,
+            &fetched.task.thread_id,
+            &fetched.task.worktree,
+            &fetched.task.branch,
             state.git.repo_root(&root),
         ) {
             state.worktrees.write().insert(

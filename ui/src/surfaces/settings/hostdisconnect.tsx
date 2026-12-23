@@ -45,7 +45,7 @@ export function HostDisconnectSection() {
             <SettingRow label={`While no one is attached to a run on ${alias}`} why={
                 value === "pause"
                   ? "Stops the agent with SIGSTOP when the last client detaches and continues it on attach; a request in flight may be lost. A closed lid counts only once the host notices: hours, maybe."
-                  : "Tervin sets nothing there: the agent's own permission prompt waits in its pane until you re-attach."
+                  : "Tervin sets nothing there: where the agent's CLI asks, its prompt waits in its pane until you re-attach. Its own settings on the host, which Tervin does not read, can let it act without asking."
               }>
               <ChoiceRow
                 label={`While no one is attached to a run on ${alias}`}

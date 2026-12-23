@@ -7859,7 +7859,10 @@ export interface RemoteReconnected {
  * Fetch a run's branch from its host into a worktree here, once tmux listed it as ended or
  * its session as gone: review, diff and verdict then read it as a local launch's (spec 045).
  */
-export const remoteFetch = (taskId: string) => invoke<Task>("remote_fetch", { taskId });
+export const remoteFetch = (taskId: string) => invoke<RemoteFetched>("remote_fetch", { taskId });
+
+/** Mirrors `remote::Fetched`: the Task, and the files left on the host that no commit holds. */
+export type RemoteFetched = Task & { left: string | null };
 
 /** What a host's run does while no one is attached (spec 045). Deny-only is never saved. */
 export type RemoteDisconnect = "wait" | "pause" | "deny_only";

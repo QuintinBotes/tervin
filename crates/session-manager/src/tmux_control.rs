@@ -825,7 +825,8 @@ fn control_argv(
 }
 
 /// `ssh`'s arguments for running `words` on the host `alias` names: `-T`, a 10 s connect
-/// limit, the alias, and the words quoted into one line for the account's login shell.
+/// limit, only a host key this machine already knows, the alias, and the words quoted into one
+/// line for the account's login shell.
 /// Refused before anything is sent where the alias is not a plain config alias or a word
 /// could be read two ways by a login shell that is not POSIX.
 pub fn host_argv(
@@ -866,7 +867,17 @@ pub fn host_argv(
         }
         remote.push(sh_quote(word));
     }
-    let mut args: Vec<OsString> = ["-T", "-o", "ConnectTimeout=10"].map(OsString::from).into();
+    // Given here, so a config that accepts any key (`StrictHostKeyChecking no`) does not carry a
+    // launch or a session to a machine whose key is not the one this machine knows.
+    let mut args: Vec<OsString> = [
+        "-T",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+    ]
+    .map(OsString::from)
+    .into();
     if let Some(config) = ssh_config {
         args.extend(["-F".into(), config.into()]);
     }
@@ -960,6 +971,8 @@ mod tests {
                 "-T",
                 "-o",
                 "ConnectTimeout=10",
+                "-o",
+                "StrictHostKeyChecking=yes",
                 "build-box",
                 "'tmux' '-C' 'attach-session' '-t' '=tervin-t1'"
             ]

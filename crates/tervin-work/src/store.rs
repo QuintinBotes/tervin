@@ -2890,6 +2890,34 @@ impl Store {
         Ok(())
     }
 
+    /// Write only the worktree a run's branch was fetched to, for the launch `thread` claims, as
+    /// [`Store::set_task_branch`] writes the branch.
+    pub fn set_fetched_worktree(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        worktree: &str,
+        at: Timestamp,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET worktree = ?3, updated_at = ?4
+              WHERE id = ?1 AND thread_id = ?2 AND worktree IS NULL AND host_alias IS NOT NULL",
+            params![id.as_str(), thread.as_str(), worktree, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(format!(
+                "The Task changed while its branch was fetched, so {worktree} was not recorded on it."
+            )));
+        }
+        let task = tx.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+            Ok(task_from_row(row))
+        })??;
+        tx.commit()?;
+        Ok(task)
+    }
+
     /// Record that a Task runs on a host. Its own writer, as [`Store::set_task_branch`] is,
     /// so a whole-row [`Store::update_task`] from the window never erases it.
     pub fn set_task_remote(&self, id: &TaskId, run: &RemoteRun) -> Result<()> {

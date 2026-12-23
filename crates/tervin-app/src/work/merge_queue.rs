@@ -1028,7 +1028,15 @@ fn land(
                 left.push(format!("Its cleanup is incomplete: {e}"));
             }
             // A run on a host leaves its worktree there until the merge has landed here (spec 045).
-            if let Err(e) = crate::remote::after_merge(board, id, &crate::remote::Ssh::default()) {
+            // As it was approved, or as this step rebased it.
+            let holds = |commit: &str| {
+                [&row.tip, &ready.tip]
+                    .iter()
+                    .any(|tip| git.contains(&ready.merge.repo, tip, commit))
+            };
+            if let Err(e) =
+                crate::remote::after_merge(board, id, &crate::remote::Ssh::default(), holds)
+            {
                 left.push(format!(
                     "Its cleanup on its host is incomplete: {}",
                     e.message

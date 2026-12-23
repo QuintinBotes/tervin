@@ -1430,9 +1430,17 @@ impl GitService {
         branch: &str,
         env: &[(std::ffi::OsString, std::ffi::OsString)],
     ) -> Result<String> {
-        let url = format!("ssh://{alias}{path}");
+        // git decodes `%41` in a URL's path, which would name another directory there.
+        let url = format!("ssh://{alias}{}", path.replace('%', "%25"));
         let source = format!("refs/heads/{branch}");
-        let args = ["fetch", "--no-tags", &url, &source];
+        // Nor a submodule's: that would reach whatever remote its own configuration names.
+        let args = [
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &url,
+            &source,
+        ];
         let output = git(root)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))

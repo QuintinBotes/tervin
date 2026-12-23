@@ -584,19 +584,23 @@ tmux session that outlives the connection. Tervin pushes nothing to get that com
 
 The run is **not gated by Tervin**, and the card, the preview and the Ledger say so. Tervin Rules
 evaluate in this process, and an agent working while Tervin is not connected is outside it. The
-CLI's own permission prompt is the only gate there, so a profile that turns it off is refused for
-a host. What happens while no one is attached is your choice per host, under Settings, Advanced,
-Hosts: *Wait* (the default: the prompt holds in its pane) or *Pause the run* (SIGSTOP when the
+CLI's own permission prompt is the only gate there, so a profile whose arguments turn it off, or can
+(`--settings`, `--allowedTools`), is refused for a host. Tervin does not read the CLI's own settings on
+the host, and one there can let the agent act without asking. A profile's permission mode is passed to
+Claude Code, and refused for any other CLI. What happens while no one is attached is your choice per
+host, under Settings, Advanced, Hosts: *Wait* (the default: a prompt holds in its pane) or *Pause the run* (SIGSTOP when the
 last client detaches, SIGCONT when one attaches; a request in flight may be lost). A standing
 deny-only policy is not built: it needs a reviewed design.
 
 Nothing contacts the host again until you press Reconnect on the card. Tervin then says what the
-host's tmux lists, in tmux's words: live, ended with the status tmux recorded, or the session gone
-with no exit observed. Fetch branch brings the work back as a local worktree for Review; an
-approve removes the host's worktree after the merge, never with `--force`, and names any
-uncommitted file it leaves there. Where the CLI can resume (Claude Code, Codex), *Resume on
-`<alias>`* starts its own resume in the same worktree, and the card says only which command it
-started there.
+host's tmux lists, in tmux's words: live, with the time it was asked, ended with the status tmux
+recorded, or the session gone with no exit observed. It connects only while this Mac still holds one of
+the host keys recorded at launch, and never to a server with a key it does not know. Fetch branch brings
+the committed work back as a local worktree for Review and names the files on the host that no commit
+holds; an approve removes the host's worktree after the merge, never with `--force`, and keeps it, saying
+why, where it is at a commit the merge does not hold or has an uncommitted file. Where the CLI can resume
+(Claude Code, Codex), *Resume on `<alias>`* starts its own resume in the same worktree, and the card says
+only which command it started there. A branch is fetched once, so Resume is refused after Fetch branch.
 
 What needs a Thread on this Mac is not offered on a host: a Grill, a handoff to or from such a run,
 an arena, and a Task made from an Unknot slice, whose confinement is a Claude Code hook here. Approve

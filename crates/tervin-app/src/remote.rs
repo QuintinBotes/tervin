@@ -12,7 +12,8 @@
 //!
 //! Nothing here gates the agent on the host: Tervin Rules evaluate in this process, and an
 //! agent running while Tervin is not connected is outside it. The host CLI's own permission
-//! prompt is the only gate there, so a launch with a flag that turns it off is refused.
+//! prompt is the only gate there, so a launch with a flag that turns it off is refused. That
+//! CLI's settings on the host can turn it off too; Tervin does not read them, and says so.
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -90,8 +91,9 @@ const DISCONNECT_KEY: &str = "remote.disconnect:";
 pub fn disconnect_note(choice: Disconnect) -> &'static str {
     match choice {
         Disconnect::Wait => {
-            "Tervin sets nothing on the session: the agent's own permission prompt waits in its \
-             pane until you re-attach."
+            "Tervin sets nothing on the session: where the agent's CLI asks, its own permission \
+             prompt waits in its pane until you re-attach. Tervin does not read that CLI's \
+             settings on the host, which can let it act without asking."
         }
         Disconnect::Pause => {
             "Tervin sets a tmux hook on the session: when its last client detaches, the agent's \
@@ -274,6 +276,8 @@ pub enum Heard {
 /// One report: what was heard, its sentence, and the connection it was heard on.
 #[derive(Debug, Clone)]
 struct Report {
+    /// The tmux session it is about: another Tervin on this board can launch the Task again.
+    session: String,
     heard: Heard,
     sentence: String,
     connection: Option<String>,
@@ -285,6 +289,12 @@ struct Report {
 static HEARD: std::sync::LazyLock<
     parking_lot::Mutex<std::collections::HashMap<tervin_core::TaskId, Report>>,
 > = std::sync::LazyLock::new(Default::default);
+
+/// What this process last heard of `run`, and nothing it heard of another run of the Task.
+fn heard_of(task: &tervin_core::TaskId, run: &RemoteRun) -> Option<Report> {
+    let report = HEARD.lock().get(task).cloned();
+    report.filter(|report| report.session == run.session)
+}
 
 /// Keep `report` as what the host said of `run`, unless the Task has been launched again since
 /// `run` was read: the report is then another run's, and is dropped.
@@ -316,7 +326,14 @@ pub fn card(
     let Some(run) = board.remote_run(&task.id)? else {
         return Ok(None);
     };
-    let report = HEARD.lock().get(&task.id).cloned();
+    let mut report = heard_of(&task.id, &run);
+    if let (Some(offer), Some(local)) = (
+        report.as_mut().and_then(|report| report.resume.as_mut()),
+        &task.worktree,
+    ) {
+        offer.available = false;
+        offer.note = Some(fetched_already(&run.alias, local));
+    }
     let reach = match &report {
         Some(report) => report.sentence.clone(),
         None => match run.last_seen_at {
@@ -340,6 +357,46 @@ pub fn card(
     }))
 }
 
+/// Why a run whose branch is here is not resumed there.
+fn fetched_already(alias: &str, local: &str) -> String {
+    format!(
+        "This run's branch was fetched to {local}, and a branch is fetched once, so what a resumed \
+         agent commits on {alias} would not reach Review. Send the Task back and launch it again."
+    )
+}
+
+/// A fetched Task, and what the fetch left on the host.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fetched {
+    #[serde(flatten)]
+    pub task: Task,
+    /// The files there that no commit holds, or that Tervin could not read whether there are any.
+    pub left: Option<String>,
+}
+
+/// The paths in `git status --porcelain`'s answer, for a sentence.
+fn named(status: &str) -> String {
+    // Enough to recognise the work by; a build directory can list thousands.
+    const SHOWN: usize = 20;
+    let files: Vec<&str> = status
+        .lines()
+        .map(|line| line.get(3..).unwrap_or(line))
+        .collect();
+    let more = files.len().saturating_sub(SHOWN);
+    let shown = files[..files.len() - more].join(", ");
+    match more {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+/// What tmux says of a session it does not have, which is an answer; anything else is not one.
+fn session_gone(said: &str) -> bool {
+    ["can't find session", "no server running", "no sessions"]
+        .iter()
+        .any(|m| said.contains(m))
+}
+
 /// Fetch a run's branch from its host into this repository, in a worktree of its own, so
 /// review, diff and verdict proceed as they do for a local launch (US4). Only once tmux on
 /// this process's last connection listed the run as ended or its session as gone: a live
@@ -352,15 +409,15 @@ pub fn fetch(
     worktrees: &Path,
     task: &tervin_core::TaskId,
     ssh: &Ssh,
-) -> Result<Task> {
+) -> Result<Fetched> {
+    // A verdict in another Tervin reads and removes the checkout this records (#786).
+    let _held = crate::work::hold_task(board, task)?;
     let run = board
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
-    // A verdict in another Tervin reads and removes the checkout this records (#786).
-    let _held = crate::work::hold_task(board, task)?;
     check_host_key(&run, ssh)?;
     let alias = &run.alias;
-    let heard = HEARD.lock().get(task).map(|r| r.heard);
+    let heard = heard_of(task, &run).map(|r| r.heard);
     if !matches!(heard, Some(Heard::Ended | Heard::Missing)) {
         return Err(CommandError::new(
             "fetch_unheard",
@@ -390,12 +447,12 @@ pub fn fetch(
         CommandError::new("not_a_repository", "This project has no Git repository.")
     })?;
     let mut env = ssh_env(std::env::vars_os());
+    // The same terms as `host_argv`: a key the config would accept unseen is not one to fetch by.
+    let mut through = "ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10".to_string();
     if let Some(config) = &ssh.config {
-        env.push((
-            "GIT_SSH_COMMAND".into(),
-            format!("ssh -F '{}'", config.display()).into(),
-        ));
+        through.push_str(&format!(" -F {}", sh_quote(&config.display().to_string())));
     }
+    env.push(("GIT_SSH_COMMAND".into(), through.into()));
     let sha = git
         .fetch_from_host(&repo, alias, &run.worktree, &branch, &env)
         .map_err(|e| {
@@ -411,18 +468,49 @@ pub fn fetch(
     let checkout = git
         .add_worktree_from(&repo, &worktrees.join(thread.as_str()), &branch, &sha)
         .map_err(|e| CommandError::new("git", e))?;
-    let mut updated = current;
-    updated.worktree = Some(checkout.path.clone());
-    updated.updated_at = tervin_core::now();
-    board.update_task(&updated)?;
-    Ok(board.task(task)?.unwrap_or(updated))
+    // That column alone: the fetch takes as long as the network does, and an edit made since the
+    // Task was read stands.
+    let task = board.set_fetched_worktree(task, &thread, &checkout.path, tervin_core::now())?;
+    let status = ssh
+        .command(
+            alias,
+            &["git", "-C", &run.worktree, "status", "--porcelain"],
+        )?
+        .stdin(Stdio::null())
+        .output();
+    let left = match status {
+        Ok(out) if out.status.success() => {
+            let dirty = String::from_utf8_lossy(&out.stdout);
+            (!dirty.trim().is_empty()).then(|| {
+                format!(
+                    "Files on {alias} in {} that no commit holds were not fetched: {}.",
+                    run.worktree,
+                    named(dirty.trim_end())
+                )
+            })
+        }
+        other => Some(format!(
+            "Tervin could not read whether files that no commit holds are left on {alias} in {}: {}",
+            run.worktree,
+            match other {
+                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                Err(e) => e.to_string(),
+            }
+        )),
+    };
+    Ok(Fetched { task, left })
 }
 
 /// What every path that lands a Task's merge does about its host: nothing for a Task on this
 /// machine, else [`remove_after_merge`]. The caller holds the Task. Blocking.
-pub fn after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) -> Result<()> {
+pub fn after_merge(
+    board: &Board,
+    task: &tervin_core::TaskId,
+    ssh: &Ssh,
+    merged: impl Fn(&str) -> bool,
+) -> Result<()> {
     match board.remote_run(task)? {
-        Some(_) => remove_after_merge(board, task, ssh),
+        Some(_) => remove_after_merge(board, task, ssh, merged),
         None => Ok(()),
     }
 }
@@ -443,7 +531,7 @@ pub fn not_stopped(board: &Board, task: &tervin_core::TaskId) -> Result<Option<S
         return Ok(None);
     };
     let alias = &run.alias;
-    let heard = HEARD.lock().get(task).map(|report| report.heard);
+    let heard = heard_of(task, &run).map(|report| report.heard);
     let known = match heard {
         Some(Heard::Ended | Heard::Missing) => return Ok(None),
         Some(Heard::Live) => "Tervin last heard it live there",
@@ -459,8 +547,14 @@ pub fn not_stopped(board: &Board, task: &tervin_core::TaskId) -> Result<Option<S
 
 /// Remove a run's worktree on its host once its merge has landed here: the Task is Done,
 /// which only an approval that squashed it makes it. `git worktree remove` without
-/// `--force`, after naming any uncommitted work, which stays on the host. Blocking.
-pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) -> Result<()> {
+/// `--force`, after naming any uncommitted work, which stays on the host. `merged` says whether
+/// what landed holds a commit; a worktree at one it does not is left too. Blocking.
+pub fn remove_after_merge(
+    board: &Board,
+    task: &tervin_core::TaskId,
+    ssh: &Ssh,
+    merged: impl Fn(&str) -> bool,
+) -> Result<()> {
     let run = board
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
@@ -494,6 +588,18 @@ pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) 
         "-F",
         "#{pane_dead}",
     ])?;
+    let said = String::from_utf8_lossy(&panes.stderr);
+    if !panes.status.success() && !session_gone(&said) {
+        return Err(CommandError::new(
+            "host_unreached",
+            format!(
+                "tmux on {alias} did not say whether a process is still running in {}, so the \
+                 worktree is left there: {}",
+                run.worktree,
+                said.trim()
+            ),
+        ));
+    }
     if String::from_utf8_lossy(&panes.stdout)
         .lines()
         .any(|dead| dead == "0")
@@ -504,6 +610,24 @@ pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) 
                 "A process in tmux session {} on {alias} is still running in {}, so the worktree \
                  is left there.",
                 run.session, run.worktree
+            ),
+        ));
+    }
+    // Work committed there after the fetch, or on another branch, never came here.
+    let head = ask(&["git", "-C", &run.worktree, "rev-parse", "--verify", "HEAD"])?;
+    let commit = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    if !head.status.success() || !merged(&commit) {
+        let at = if commit.is_empty() {
+            String::from_utf8_lossy(&head.stderr).trim().to_string()
+        } else {
+            format!("it is at {commit}")
+        };
+        return Err(CommandError::new(
+            "host_ahead",
+            format!(
+                "The worktree {} on {alias} is not at a commit the merge holds, so it is left \
+                 there: {at}.",
+                run.worktree
             ),
         ));
     }
@@ -526,16 +650,16 @@ pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) 
             ),
         ));
     }
-    let dirty = String::from_utf8_lossy(&status.stdout).trim().to_string();
+    let dirty = String::from_utf8_lossy(&status.stdout);
+    let dirty = dirty.trim_end();
     if !dirty.is_empty() {
-        let files: Vec<&str> = dirty.lines().map(|l| l.get(3..).unwrap_or(l)).collect();
         return Err(CommandError::new(
             "host_uncommitted",
             format!(
                 "Uncommitted or ignored files on {alias} in {} are not in the merge, so the \
                  worktree is left there: {}.",
                 run.worktree,
-                files.join(", ")
+                named(dirty)
             ),
         ));
     }
@@ -553,8 +677,9 @@ pub fn remove_after_merge(board: &Board, task: &tervin_core::TaskId, ssh: &Ssh) 
     Ok(())
 }
 
-/// Refuse before the first connection to `run`'s host unless the host key this machine holds
-/// for the alias is the one recorded at launch.
+/// Refuse before the first connection to `run`'s host unless this machine still holds, for the
+/// alias, one of the keys recorded at launch. One and not all: `ssh` learns a host's other keys as
+/// it goes (`UpdateHostKeys`), and drops one the host retired.
 fn check_host_key(run: &RemoteRun, ssh: &Ssh) -> Result<()> {
     let alias = &run.alias;
     let Some(recorded) = &run.host_key_fingerprint else {
@@ -567,11 +692,12 @@ fn check_host_key(run: &RemoteRun, ssh: &Ssh) -> Result<()> {
         ));
     };
     let now = host_key(alias, ssh);
-    if now.as_deref() != Some(recorded.as_str()) {
+    let held: Vec<&str> = now.as_deref().unwrap_or_default().split(' ').collect();
+    if !recorded.split(' ').any(|key| held.contains(&key)) {
         return Err(CommandError::new(
             "host_key_changed",
             format!(
-                "The host key this machine holds for {alias} ({}) is not the one recorded when \
+                "The host key this machine holds for {alias} ({}) is not one recorded when \
                  this Task launched there ({recorded}). Tervin did not connect. If {alias} was \
                  rebuilt or now names another machine, check it before trusting it.",
                 now.as_deref().unwrap_or("none")
@@ -669,10 +795,7 @@ pub fn reconnect(
         Ok(attached) => attached,
         Err(e) => {
             let said = e.to_string();
-            if !["can't find session", "no server running", "no sessions"]
-                .iter()
-                .any(|m| said.contains(m))
-            {
+            if !session_gone(&said) {
                 return Err(CommandError::new(
                     "host_unreached",
                     format!("Tervin could not reach {alias}: {said}"),
@@ -693,6 +816,7 @@ pub fn reconnect(
                 task,
                 &run,
                 Report {
+                    session: run.session.clone(),
                     heard: Heard::Missing,
                     sentence: sentence.clone(),
                     connection: None,
@@ -710,12 +834,13 @@ pub fn reconnect(
         &attached.connection_id,
         &format!(
             // Separated, because tmux leaves the status and the signal empty where they do not apply.
-            "list-panes -t ={}: -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}\"",
+            // Every window's: a resume runs in one of its own, and the person can look at another.
+            "list-panes -s -t ={} -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}|#{{window_active}}\"",
             run.session
         ),
     );
     let listed = match listed {
-        Ok(reply) => reply.text().lines().next().unwrap_or_default().to_string(),
+        Ok(reply) => reply.text().to_string(),
         Err(e) => {
             let _ = cc.detach(&attached.connection_id);
             return Err(CommandError::new(
@@ -724,11 +849,23 @@ pub fn reconnect(
             ));
         }
     };
-    let fields: Vec<&str> = listed.trim().split('|').collect();
-    let number = |i: usize| fields.get(i).and_then(|f| f.parse::<u64>().ok());
+    let panes: Vec<Vec<&str>> = listed
+        .trim()
+        .lines()
+        .map(|line| line.trim().split('|').collect())
+        .collect();
+    // A pane with a process is the run going on; with none, the newest window's is how it ended.
+    let fields = panes
+        .iter()
+        .find(|pane| pane.first() == Some(&"0"))
+        .or(panes.last())
+        .cloned()
+        .unwrap_or_default();
+    let number = |of: &[&str], i: usize| of.get(i).and_then(|f| f.parse::<u64>().ok());
+    let now = tervin_core::now();
     // tmux's own word for the signal, a number or a name by version.
     let signal = fields.get(4).copied().filter(|f| !f.is_empty());
-    let (heard, mut sentence) = match (fields.first(), number(3), signal) {
+    let (heard, mut sentence) = match (fields.first(), number(&fields, 3), signal) {
         (Some(&"1"), Some(status), _) => (
             Heard::Ended,
             format!("ended on {alias} with status {status}, as tmux recorded it"),
@@ -737,7 +874,14 @@ pub fn reconnect(
             Heard::Ended,
             format!("ended on {alias} by signal {signal}, as tmux recorded it"),
         ),
-        (Some(&"0"), _, _) => (Heard::Live, format!("live on {alias}")),
+        // Dated, because the card keeps it for as long as the connection stays open.
+        (Some(&"0"), _, _) => (
+            Heard::Live,
+            format!(
+                "live on {alias} when Tervin asked at {} (this machine's clock)",
+                now.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
+            ),
+        ),
         _ => {
             let _ = cc.detach(&attached.connection_id);
             return Err(CommandError::new(
@@ -749,7 +893,10 @@ pub fn reconnect(
     if let Some(tree) = missing_tree {
         sentence = format!("{sentence}; {tree}");
     }
-    let gap = match (number(1), number(2)) {
+    // What is replayed is the window on show.
+    let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
+    let drawn = drawn.map_or(&[][..], Vec::as_slice);
+    let gap = match (number(drawn, 1), number(drawn, 2)) {
         (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
             "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
              shown]"
@@ -763,8 +910,8 @@ pub fn reconnect(
             marker: format!("[replayed from tmux's history on {alias}; live from here]"),
         },
     );
-    let now = tervin_core::now();
     let report = Report {
+        session: run.session.clone(),
         heard,
         sentence: sentence.clone(),
         connection: Some(attached.connection_id.clone()),
@@ -824,6 +971,11 @@ const UNPROMPTED: &[&str] = &[
     "--yolo",
     "-y",
     "--allow-all-tools",
+    // These grant what the prompt would have asked about, in words or in a file Tervin does not
+    // read.
+    "--settings",
+    "--allowedTools",
+    "--allowed-tools",
 ];
 
 /// Flags whose value turns the prompts off: Gemini's approval mode and Codex's approval policy.
@@ -836,18 +988,25 @@ const UNPROMPTED_VALUES: &[(&str, &str)] = &[
 /// Why a launch with these arguments may not run on a host, or `None`.
 pub fn unprompted(args: &[String], permission_mode: Option<&str>) -> Option<String> {
     let bypass = |mode: &str| mode == "bypassPermissions";
-    // `-c approval_policy=never`, the value quoted as TOML or not.
+    // `-c approval_policy=never`, a profile's own or not, the value quoted as TOML or not.
     let never = |config: &str| {
         config.split_once('=').is_some_and(|(key, value)| {
-            key.trim() == "approval_policy" && value.trim().trim_matches(['"', '\'']) == "never"
+            key.trim().rsplit('.').next() == Some("approval_policy")
+                && value.trim().trim_matches(['"', '\'']) == "never"
         })
     };
     let named = args
         .iter()
         .enumerate()
         .find_map(|(i, arg)| {
-            let (flag, inline) = match arg.split_once('=') {
-                Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
+            // A short flag's value can be attached: `-anever`, `-a=never`.
+            let attached = ["-a", "-c", "-y"].iter().find_map(|flag| {
+                let value = arg.strip_prefix(flag).filter(|value| !value.is_empty())?;
+                Some((*flag, value.strip_prefix('=').unwrap_or(value)))
+            });
+            let (flag, inline) = match (attached, arg.split_once('=')) {
+                (Some((flag, value)), _) => (flag, Some(value)),
+                (None, Some((flag, value))) if flag.starts_with("--") => (flag, Some(value)),
                 _ => (arg.as_str(), None),
             };
             if UNPROMPTED.contains(&flag) {
@@ -871,8 +1030,8 @@ pub fn unprompted(args: &[String], permission_mode: Option<&str>) -> Option<Stri
                 .map(|mode| format!("permission mode {mode}"))
         })?;
     Some(format!(
-        "This profile turns off the agent's own permission prompts ({named}). On a host they \
-         are the only gate while Tervin is not connected, so it cannot launch there."
+        "This profile turns off, or can turn off, the agent's own permission prompts ({named}). \
+         On a host they are the only gate while Tervin is not connected, so it cannot launch there."
     ))
 }
 
@@ -893,6 +1052,25 @@ pub fn effort_words(runtime_id: &str, effort: &str) -> std::result::Result<Vec<S
              not be sent. Leave the effort at its default, or launch it on this machine."
                 .into(),
         ),
+    }
+}
+
+/// The words that give `mode`, a profile's permission mode, to `runtime_id`'s CLI, as its launch
+/// on this machine does, or why it cannot be given there.
+pub fn mode_words(
+    runtime_id: &str,
+    mode: Option<&str>,
+) -> std::result::Result<Vec<String>, String> {
+    match mode.map(str::trim).filter(|mode| !mode.is_empty()) {
+        None => Ok(Vec::new()),
+        Some(mode) if runtime_id == "claude-code" => {
+            Ok(vec!["--permission-mode".into(), mode.into()])
+        }
+        Some(mode) => Err(format!(
+            "This profile sets the permission mode {mode}, which Tervin can pass on a host only to \
+             Claude Code, so it would not be sent. Take it off the profile, or launch it on this \
+             machine."
+        )),
     }
 }
 
@@ -956,6 +1134,20 @@ fn delimiter(prompt: &str) -> String {
     delim
 }
 
+/// One word of a command tmux is given, quoted for the `sh` that gives it: tmux takes an argument
+/// ending in `;` as the end of its command, unless a backslash stands before it.
+fn tmux_word(word: &str) -> String {
+    match word.strip_suffix(';') {
+        Some(rest) => sh_quote(&format!("{rest}\\;")),
+        None => sh_quote(word),
+    }
+}
+
+/// `path` as tmux's `-c` takes it: tmux expands formats there, and `#(...)` in one is a command.
+fn tmux_dir(path: &str) -> String {
+    sh_quote(&path.replace('#', "##"))
+}
+
 /// The agent's command name on the host: the profile binary's last component, which the
 /// host's own `PATH` resolves.
 fn cli_name(binary: &str) -> Result<&str> {
@@ -978,14 +1170,17 @@ pub fn resume(
     ssh: &Ssh,
 ) -> Result<Task> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
+    // A verdict in another Tervin removes the worktree this starts an agent in (#786).
+    let _held = crate::work::hold_task(board, task)?;
     let run = board
         .remote_run(task)?
         .ok_or_else(|| CommandError::new("not_remote", "This Task does not run on a host."))?;
-    // A verdict in another Tervin removes the worktree this starts an agent in (#786).
-    let _held = crate::work::hold_task(board, task)?;
-    check_host_key(&run, ssh)?;
     let alias = &run.alias;
-    let report = HEARD.lock().get(task).cloned();
+    if let Some(local) = board.task(task)?.and_then(|task| task.worktree) {
+        return Err(CommandError::new("fetched", fetched_already(alias, &local)));
+    }
+    check_host_key(&run, ssh)?;
+    let report = heard_of(task, &run);
     let Some(report) = report.filter(|r| matches!(r.heard, Heard::Ended | Heard::Missing)) else {
         return Err(CommandError::new(
             "resume_unheard",
@@ -1015,7 +1210,7 @@ pub fn resume(
     let argv = ["sh", "-c", "\"$@\"; exit $?", "sh", cli.as_str()]
         .into_iter()
         .chain(words.iter().copied())
-        .map(sh_quote)
+        .map(tmux_word)
         .collect::<Vec<_>>()
         .join(" ");
     // A session tmux no longer lists is made again, with the hooks this host's setting asks for.
@@ -1026,16 +1221,18 @@ pub fn resume(
     let stdin = format!(
         "set -u\n\
          worktree={worktree}\n\
+         start={start}\n\
          session={session}\n\
          if [ ! -d \"$worktree\" ]; then echo 'tervin: no worktree'; exit 0; fi\n\
          {READY}\
          if tmux has-session -t \"=$session\" 2>/dev/null; then\n\
-         tmux new-window -t \"=$session:\" -c \"$worktree\" {argv} \\; set-option -w remain-on-exit on || {{ echo 'tervin: unsure'; exit 0; }}\n\
+         tmux new-window -t \"=$session:\" -c \"$start\" {argv} \\; set-option -w remain-on-exit on || {{ echo 'tervin: unsure'; exit 0; }}\n\
          else\n\
-         tmux new-session -d -s \"$session\" -c \"$worktree\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks} || {{ if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi; exit 0; }}\n\
+         tmux new-session -d -s \"$session\" -c \"$start\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks} || {{ if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi; exit 0; }}\n\
          fi\n\
          echo 'tervin: launched'\n",
         worktree = sh_quote(&run.worktree),
+        start = tmux_dir(&run.worktree),
         session = sh_quote(&run.session),
     );
     let shown = HostPreview {
@@ -1062,6 +1259,7 @@ pub fn resume(
             HEARD.lock().insert(
                 task.clone(),
                 Report {
+                    session: run.session.clone(),
                     heard: Heard::Resumed,
                     sentence: format!("may have started {cli} on {alias}; Tervin lost the answer"),
                     connection: None,
@@ -1110,6 +1308,7 @@ pub fn resume(
     HEARD.lock().insert(
         task.clone(),
         Report {
+            session: run.session.clone(),
             heard: Heard::Resumed,
             sentence: format!("started {cli} {} on {alias}", words.join(" ")),
             connection: None,
@@ -1141,7 +1340,7 @@ pub fn preview(
     binary: &str,
     args: &[String],
     model: Option<&str>,
-    effort: &[String],
+    chosen: &[String],
     prompt: &str,
 ) -> Result<HostPreview> {
     let alias = draft.alias.trim();
@@ -1185,8 +1384,8 @@ pub fn preview(
     if let Some(model) = model {
         argv.extend(["--model".to_string(), model.to_string()]);
     }
-    argv.extend(effort.iter().cloned());
-    let quoted_argv: Vec<String> = argv.iter().map(|w| sh_quote(w)).collect();
+    argv.extend(chosen.iter().cloned());
+    let quoted_argv: Vec<String> = argv.iter().map(|w| tmux_word(w)).collect();
     let delim = delimiter(prompt);
     let stdin = format!(
         // Nothing is made on the host above `ready`, and Tervin sends the rest only once it has read
@@ -1195,6 +1394,7 @@ pub fn preview(
          repo={repo}\n\
          sha={sha}\n\
          worktree={worktree}\n\
+         start={start}\n\
          branch={branch}\n\
          session={session}\n\
          missing=\n\
@@ -1207,13 +1407,14 @@ pub fn preview(
          cat > \"$prompt\" <<'{delim}'\n\
          {prompt}\n\
          {delim}\n\
-         if ! tmux new-session -d -s \"$session\" -c \"$worktree\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then\n\
+         if ! tmux new-session -d -s \"$session\" -c \"$start\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then\n\
          if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi\n\
          exit 0; fi\n\
          echo 'tervin: launched'\n",
         repo = sh_quote(repo),
         sha = sh_quote(sha),
         worktree = sh_quote(&worktree),
+        start = tmux_dir(&worktree),
         branch = sh_quote(branch),
         session = sh_quote(&session),
         cli = sh_quote(cli),
@@ -1232,7 +1433,8 @@ pub fn preview(
         ),
         format!(
             "Nothing else: no key, no environment variable, no file from this machine. The run \
-             there is {NOT_GATED}; the agent's own permission prompt waits in its pane."
+             there is {NOT_GATED}. Its only gate is the CLI's own permission prompt, and Tervin \
+             does not check the CLI's settings on {alias}, which can turn that off."
         ),
         format!(
             "While no one is attached, as your setting for {alias} says: {}",
