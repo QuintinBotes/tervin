@@ -393,6 +393,23 @@ it("an_empty_list_with_no_sentence_keeps_the_generic_one", async () => {
   );
 });
 
+it("no_form_offers_the_row_that_names_no_model_and_an_unnamed_model_says_one_must_be_picked", async () => {
+  const profile = { ...preview().profiles[0]!, default_model: null, models: [{ value: "", label: "Profile default" }, ...preview().profiles[0]!.models] };
+  const unnamed = preview({ model: null, profiles: [profile], launch_unmet: "Pick a model to launch." });
+  vi.spyOn(api, "launchPreview").mockResolvedValue(unnamed);
+  vi.spyOn(api, "arenaPreview").mockResolvedValue({ preview_id: "arena-1", max_lanes: 4, prompt: "", launch_unmet: "Lane A: Pick a model to launch.",
+    lanes: ["a", "b"].map((letter) => ({ letter, preview: unnamed })) });
+  for (const purpose of [undefined, "grill", "handoff", "arena"] as const) {
+    render(<LaunchModal taskId="task-a" purpose={purpose} returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />); await flush();
+    const picker = screen.getAllByRole("button", { name: /^Model/ })[0]!;
+    expect(picker.textContent).toContain("Select a model");
+    expect(screen.getByRole("dialog").textContent).toContain("Pick a model to launch.");
+    fireEvent.click(picker);
+    expect(optionNames()).toEqual(["Model A", "Model B"]);
+    cleanup();
+  }
+});
+
 it("opening_reads_docker_without_a_container_and_previews_again_once_it_answers", async()=>{
   // Spec 008: the tiers are drawn from what docker answers now, read when the modal opens.
   const answered=deferred<api.IsolationStatus>();
