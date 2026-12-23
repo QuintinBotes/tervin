@@ -276,6 +276,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
     const hunk = patch === null ? undefined : file?.hunks.find((h) => hunkPatch(h) === patch);
     return {
       key: held.f.id,
+      reviewer,
       where: `${f.path}:${f.line}${f.end_line ? `-${f.end_line}` : ""} (${f.side})`,
       severity: f.severity,
       text: f.text,
@@ -304,6 +305,12 @@ export function useFindings({ here, tree, filesOf, propose }: {
   /** Kept on a Task that no longer holds the change set it is about. */
   const elsewhere = (key: string, task: string) => holder[key] !== undefined && holder[key] !== task;
   const drawn = found.filter((h) => h.tree === tree && h.f.state !== "dropped" && !(h.kept && elsewhere(h.tree, h.f.task_id)));
+  /** The findings whose own hunk is this drawn one: one that has changed since is in the panel only. */
+  const onHunk = (file: api.FileDiff) => (hunk: api.Hunk) => {
+    if (drawn.length === 0) return [];
+    const patch = hunkPatch(hunk);
+    return drawn.filter(({ f }) => f.patch === patch && (f.finding.path === file.path || f.finding.path === file.old_path)).map(findingRow);
+  };
   const mine = runs.filter((r) => r.tree === tree);
   /** Runs of an earlier visit, newest first: what is left of each is its findings. */
   const earlier = [...new Set(drawn.map((h) => h.f.run_id))].filter((id) => !mine.some((r) => r.id === id)).reverse();
@@ -316,6 +323,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
   const reviewers = list?.reviewers ?? [];
   const tools = list?.tools ?? [];
   return {
+    onHunk,
     /** The reviewers that are MCP tools, for `useCheck` to run through an agent. */
     tools,
     /** Whether a finding of a check is drawn: Ponytail's, an MCP tool's or a partner's, not a program's. */

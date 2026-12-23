@@ -248,6 +248,9 @@ struct Shared {
     bridge_confirmed: AtomicBool,
     permission_mode: Mutex<String>,
     running: AtomicBool,
+    /// Set as the process's end is announced: what a helper writes to its output after that is
+    /// read, so the helper is not stopped by a closed pipe, and ends nothing a second time.
+    over: AtomicBool,
     /// Pending control requests, keyed by request id.
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// The runtime's own requests Tervin has yet to answer, by request id. `None` once the
@@ -935,6 +938,7 @@ impl ClaudeCodeRuntime {
                     .unwrap_or_else(|| "auto".into()),
             ),
             running: AtomicBool::new(true),
+            over: AtomicBool::new(false),
             control_waiters: Mutex::new(HashMap::new()),
             asks: Mutex::new(Some(HashMap::new())),
             gate,
@@ -954,7 +958,7 @@ impl ClaudeCodeRuntime {
         let stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
 
         // Reader task: the protocol's only consumer.
-        {
+        let read = {
             let shared = shared.clone();
             let stdin = stdin.clone();
             let arbiter = self.arbiter.clone();
@@ -964,8 +968,8 @@ impl ClaudeCodeRuntime {
                 read_stream(stdout, shared.clone(), stdin, arbiter, cwd, thread_id).await;
                 shared.running.store(false, Ordering::SeqCst);
                 shared.end_asks();
-            });
-        }
+            })
+        };
 
         // stderr is diagnostics about the runtime, not about the user's code.
         {
@@ -1016,7 +1020,11 @@ impl ClaudeCodeRuntime {
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
+                // A result written just before the exit is still in the pipe, and is what ended
+                // it (#829). Bounded as stderr's read is, for a helper that holds the pipe open.
+                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, read).await;
                 shared.publish(|n| {
+                    shared.over.store(true, Ordering::SeqCst);
                     if ended {
                         n.ended(&detail)
                     } else {
@@ -1639,7 +1647,11 @@ async fn read_stream(
             }
 
             _ => {
-                shared.publish(|n| n.ingest(&value));
+                // Looked at under the normalizer's lock, which the end is announced under.
+                shared.publish(|n| match shared.over.load(Ordering::SeqCst) {
+                    true => Vec::new(),
+                    false => n.ingest(&value),
+                });
             }
         }
     }

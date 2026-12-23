@@ -44,7 +44,8 @@ export function DiffView({ hunks, onLine, hunkActions, hunkNotes }: {
   onLine?: (hunk: Hunk, side: DiffSide, line: number) => void;
   /** Drawn after each hunk's `@@` line: Review's Accept and Reject for that hunk. */
   hunkActions?: (hunk: Hunk) => ReactNode;
-  /** Drawn under each hunk's `@@` line: what Proofmesh says of what the hunk deletes (#344). */
+  /** Drawn under each hunk's `@@` line: what Proofmesh says of what the hunk deletes (#344),
+   * and what a reviewer said of a line in it (#829). */
   hunkNotes?: (hunk: Hunk) => ReactNode;
 }) {
   /** A line's number on its own side, as a button when lines take comments. */

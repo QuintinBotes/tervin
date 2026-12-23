@@ -46,7 +46,6 @@ pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
     check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
-use block_engine::run::spec_hash;
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
@@ -731,7 +730,7 @@ fn seal(
     gate: block_engine::Gate,
 ) {
     let run = block_engine::Run {
-        id: tervin_core::RunId::new(),
+        id: shared.session.lock().run.clone(),
         parent_id: None,
         actor: block_engine::Actor::Sidecar {
             name: shared.name.clone(),
@@ -1543,7 +1542,7 @@ impl Finding {
         state: &AppState,
         root: &Path,
         name: &str,
-        nonce: &str,
+        run: &tervin_core::RunId,
     ) -> Result<KeptFinding, String> {
         let filter = tervin_work::TaskFilter {
             project_root: Some(crate::work::project_key(root)),
@@ -1567,8 +1566,8 @@ impl Finding {
         Ok(KeptFinding {
             id: tervin_work::mint_id("fnd"),
             task_id: task.id,
-            // One launch's findings are drawn together. A digest, as the nonce is a credential.
-            run_id: format!("{name}-{}", &spec_hash(nonce)[..12]),
+            // One launch's findings are drawn together, and its Run names them (#829).
+            run_id: run.to_string(),
             // The words Rules and the audit call it by, which `reviewers.toml` may not take.
             reviewer: actor(name),
             head: None,
@@ -1853,6 +1852,8 @@ impl Group {
 #[derive(Default)]
 struct Session {
     nonce: Option<String>,
+    /// The id its Run is sealed under when it ends, and its findings are kept under until then.
+    run: tervin_core::RunId,
     process: Option<ChildProcess>,
     group: Option<Group>,
     answers: VecDeque<(String, FormAnswer)>,
@@ -1993,7 +1994,8 @@ pub(crate) fn request(
             return live()?.read_form(id);
         }
         if fields.word("kind")? == "finding" {
-            let found = Finding::read(&fields)?.on_its_task(state, &root, name, nonce)?;
+            let run = live()?.run.clone();
+            let found = Finding::read(&fields)?.on_its_task(state, &root, name, &run)?;
             // Held over the write, so a launch that has ended adds nothing to the board.
             let session = live()?;
             let kept = state.work.add_finding(&found, findings::MAX_FINDINGS);

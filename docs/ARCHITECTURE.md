@@ -3609,7 +3609,9 @@ Tervin on the same database leaves it alone.
 `keep` files a whole review's findings on the Task under `review-voice`, and leaves the head, the merge
 base and the count under `review_voice.last.<task>` in the Ledger's key and value rows. `standing` is
 the merge queue's read of them, before the rebase: a `blocking` finding on the approved commit that nobody
-dropped stops the step, and anything else is words on the row. A review sends code and costs
+dropped stops the step, and anything else is words on the row. It is read again after the checks, and its
+blocking half once more inside the board transaction that moves the target, where no finding can be kept
+meanwhile. A review whose process has ended and whose findings are not on the board by then is missed. A review sends code and costs
 allowance, so the queue starts none, and having none is said and never drawn as a pass.
 
 An Approve is checked against `policy show` first, because review-voice's own `policy approve` accepts a

@@ -1197,6 +1197,22 @@ fn a_sidecars_finding_is_a_candidate_on_its_hunk_under_its_name_and_outlives_it(
     let left = board.findings(&task.id).unwrap();
     assert_eq!(left.len(), 100, "a finding is a record and stays");
     assert!(left[5].patch.is_none(), "that line is in no hunk");
+
+    // Its own Run names them, the dropped one too, and none another reviewer filed under its id.
+    let mut another = left[0].clone();
+    another.id = "fnd_another".into();
+    another.reviewer = "partner".into();
+    board.save_findings(&[another]).unwrap();
+    until("its Run to be sealed", || !project.runs().is_empty());
+    let run = project.runs().remove(0);
+    let trace = tervin_app::work::read_run_trace_on(&project.state.store, board, &run.id).unwrap();
+    let named = trace.findings.as_deref().unwrap();
+    assert_eq!(named.len(), 101);
+    assert_eq!(named[0].id, found[0].id);
+    assert_eq!(named[0].state, tervin_work::FindingState::Dropped);
+    assert!(named.iter().all(|f| f.reviewer == "sidecar “speaks”"));
+    let copied = tervin_app::work::render_run_trace_markdown(&trace).unwrap();
+    assert!(copied.contains("the sidecar's claims, kept on a Task's board outside the seal"));
 }
 
 #[test]
