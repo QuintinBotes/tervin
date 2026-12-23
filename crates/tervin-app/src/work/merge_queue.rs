@@ -1214,6 +1214,8 @@ fn land(
     checked: Timestamp,
 ) -> Stepped<Option<String>> {
     let mut committed = ready.landed;
+    // Every commit this approval is of, for the last look at the reviews.
+    let mut line = Vec::new();
     let mut left = Vec::new();
     let recorded = (|| {
         let task = task_row(board, &project_key(root), id).map_err(|e| stop(e.message))?;
@@ -1248,6 +1250,10 @@ fn land(
             SAID.lock()
                 .entry(id.clone())
                 .and_modify(|said| said.voice = None);
+            // The branch is at the commit that lands while the checks run, so a review started
+            // then is of that one, and is still found where a refusal puts the branch back.
+            line = review_voice_run::approved_line(&ledger.rows().store, row, ready.commit())?;
+            line.push(ready.tip.clone());
             let words = review_voice_run::standing(
                 &ledger.rows().store,
                 board,
@@ -1265,13 +1271,7 @@ fn land(
                 if !ready.landed {
                     // Asked last, where nothing can be kept until this commits (#829).
                     match findings {
-                        Ok(found) => review_voice_run::still_unblocked(
-                            &ledger.rows().store,
-                            row,
-                            &ready.tip,
-                            &found,
-                        )
-                        .map_err(|why| {
+                        Ok(found) => review_voice_run::unblocked(&line, &found).map_err(|why| {
                             said(id, started, |said| said.voice = None);
                             WorkError::Invalid(why)
                         })?,

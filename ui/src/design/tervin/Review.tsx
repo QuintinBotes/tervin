@@ -103,7 +103,7 @@ function HunkFindings({ findings }: { findings: ReturnType<NonNullable<Detail["f
     <div data-testid="hunk-findings" className="flex flex-col gap-0.5 px-3.5 py-1 font-sans text-xs text-terminal-muted [overflow-wrap:anywhere] whitespace-normal">
       {findings.map((f) => (
         <span key={f.key}>
-          {`Per ${f.reviewer}, ${f.where}${f.severity ? `, ${f.severity}` : ""}: ${f.text} ${f.state}.`}
+          {`Per ${f.reviewer}, ${f.where}${f.severity ? `, ${f.severity}` : ""}: ${f.text} ${f.cut ? `${f.cut} ` : ""}${f.state}.`}
         </span>
       ))}
     </div>

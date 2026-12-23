@@ -578,7 +578,9 @@ async fn codex_shutdown_closes_an_idle_resumable_session_without_spawning_again(
 /// Launch an agent that answers the handshake, reads the prompt and does what `then` says, with
 /// the runtime's threads held up, and answer with the event that ended its Thread. `None` where
 /// Python is not installed.
-async fn how_it_ended(then: &str) -> Option<EventPayload> {
+async fn how_it_ended(
+    then: &str,
+) -> Option<(EventPayload, agent_runtime::runtime::LaunchedSession)> {
     let python = tervin_core::binaries::locate("python3")
         .path()?
         .to_path_buf();
@@ -626,7 +628,8 @@ sys.stdin.readline()
     };
     // Below the ten seconds a helper below holds the pipe for.
     let ended = tokio::time::timeout(Duration::from_secs(8), ended).await;
-    Some(ended.expect("nothing said that the session ended"))
+    let ended = ended.expect("nothing said that the session ended");
+    Some((ended, launched))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -637,7 +640,7 @@ say({'type':'result','subtype':'success','is_error':False,'result':'the answer'}
 os._exit(0)"#;
     // A race, which one launch could win by luck.
     for run in 0..5 {
-        let Some(ended) = how_it_ended(then).await else {
+        let Some((ended, _)) = how_it_ended(then).await else {
             return;
         };
         assert!(
@@ -650,10 +653,35 @@ os._exit(0)"#;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_that_exits_is_said_to_have_ended_while_a_helper_holds_its_output() {
     let then = "subprocess.Popen(['/bin/sleep','10'],stdin=subprocess.DEVNULL)\nos._exit(0)";
-    if let Some(ended) = how_it_ended(then).await {
+    if let Some((ended, _)) = how_it_ended(then).await {
         assert!(
             matches!(ended, EventPayload::ThreadFailed { .. }),
             "{ended:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_result_a_helper_writes_after_the_end_was_announced_is_not_a_second_end() {
+    // Past the two seconds the reader is waited for.
+    let then = r#"late=json.dumps({'type':'result','subtype':'success','is_error':False,'result':'late'})
+subprocess.Popen(['/bin/sh','-c','sleep 4; echo "$1"; touch written','sh',late],stdin=subprocess.DEVNULL)
+os._exit(0)"#;
+    let Some((ended, mut launched)) = how_it_ended(then).await else {
+        return;
+    };
+    assert!(
+        matches!(ended, EventPayload::ThreadFailed { .. }),
+        "{ended:?}"
+    );
+    // The channel closes only with the session, so what comes in the meantime is all there is.
+    let later = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(event) = launched.events.recv().await {
+            if matches!(event.payload, EventPayload::ThreadCompleted { .. }) {
+                return;
+            }
+        }
+        std::future::pending::<()>().await
+    });
+    assert!(later.await.is_err(), "it ended a second time");
 }

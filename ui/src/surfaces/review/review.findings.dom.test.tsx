@@ -310,13 +310,14 @@ describe("outside reviewers", () => {
     const sidecar = { reviewer: "sidecar “lint”", run_id: "run_1", diff_mark: "" };
     const elsewhere = { ...held("x").finding, path: "src/other.rs" };
     vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
-      held("fnd_s", { ...sidecar, finding: { ...held("x").finding, severity: "blocking", text: "Two where one was meant." } }),
+      held("fnd_s", { ...sidecar, finding: { ...held("x").finding, severity: "blocking", text: "Two where one was meant.", cut: ["text"] } }),
       held("fnd_o", { ...sidecar, patch: null }), held("fnd_e", { ...sidecar, finding: elsewhere })] });
     const view = await mounted();
     const note = await view.findByTestId("hunk-findings");
     expect(view.getByTestId("diff").contains(note)).toBe(true);
     // One of the three: the others are on no hunk of this file. It is judged in the panel only.
     expect(note.textContent).toBe("Per sidecar “lint”, src/lib.rs:1 (new), blocking: Two where one was meant. "
+      + "Shortened by Tervin: text. "
       + "Candidate: the reviewer's claim, not verified.");
     expect(within(note).queryByRole("button")).toBeNull();
     expect(view.getAllByTestId("reviewer-finding")).toHaveLength(3);
@@ -330,6 +331,16 @@ describe("outside reviewers", () => {
     vi.mocked(api.findingJudge).mockResolvedValue(held("fnd_s", { ...sidecar, state: "dropped" }));
     fireEvent.click(within(view.getAllByTestId("reviewer-finding")[0]!).getByRole("button", { name: "Drop" }));
     await waitFor(() => expect(view.queryByTestId("hunk-findings")).toBeNull());
+  });
+
+  it("a_finding_is_drawn_on_a_hunk_that_ends_without_a_newline", async () => {
+    // As the host sends it: the marker's own space is in the content.
+    diff.hunks[0]!.lines.push(line("no_newline", " No newline at end of file", null, null));
+    vi.mocked(api.findingList).mockResolvedValue({ task_id: "tsk_1", findings: [
+      held("fnd_s", { reviewer: "sidecar “lint”", diff_mark: "", patch: `${HUNK}\n\\ No newline at end of file` })] });
+    const view = await mounted();
+    await view.findByTestId("hunk-findings");
+    expect(view.queryByText("The hunk it is on has changed since the review.")).toBeNull();
   });
 
   it("a_failing_case_that_is_one_line_is_typed_into_the_pane_and_never_run", async () => {

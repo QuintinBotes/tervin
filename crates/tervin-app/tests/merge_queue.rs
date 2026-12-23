@@ -1619,6 +1619,32 @@ async fn a_review_that_ends_while_the_checks_run_still_stops_the_merge() {
     );
 }
 
+#[tokio::test]
+async fn a_review_of_the_commit_that_lands_made_while_the_checks_run_stops_the_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.waiting().await;
+    let main = f.git.head_commit(&f.root());
+    f.check_that_waits("", "");
+    let review = async {
+        f.started().await;
+        // The branch is one commit by now, which is neither the approved one nor its rebase.
+        let landing = f.tip(&task);
+        let finding = serde_json::json!([found("blocking", 7)]);
+        f.reviewed(&task, &landing, &f.base_of(&task), finding, |_| {});
+        f.go();
+    };
+    let (ended, ()) = tokio::join!(f.next(), review);
+    assert!(
+        !ended.merged && ended.said.contains("at source:7."),
+        "{}",
+        ended.said
+    );
+    // Pressed again, the branch is made another commit, and the finding still stands.
+    let ended = f.next().await;
+    assert!(!ended.merged, "{}", ended.said);
+    assert_eq!(f.git.head_commit(&f.root()), main);
+}
+
 /// The board is held by another writer from the moment the checks have passed, so the landing waits
 /// on it after its last look at the reviews, and that writer keeps the finding meanwhile.
 #[tokio::test]

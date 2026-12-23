@@ -100,6 +100,11 @@ pub(super) fn of(conn: &Connection, task: &TaskId) -> Result<Vec<KeptFinding>> {
         .collect()
 }
 
+/// The most findings of one run that are read at once. A sidecar may leave a hundred on each of any
+/// number of Tasks, each with a hunk of up to 64 KiB: two full Tasks is past what anyone reads
+/// under one Run, and is a trace the window can still hold.
+const RUN_FINDINGS: u32 = 200;
+
 impl Store {
     /// Keep a run's findings, all of them or none.
     pub fn save_findings(&self, findings: &[KeptFinding]) -> Result<()> {
@@ -155,13 +160,15 @@ impl Store {
         of(&self.conn.lock(), task)
     }
 
-    /// What `reviewer` said in its run `run`, on every Task, dropped ones too. Both, because a
-    /// reviewer may choose its own run's id and Tervin gives it its name.
+    /// What `reviewer` said in its run `run`, on every Task, dropped ones too: the first
+    /// [`RUN_FINDINGS`]. Both, because a reviewer may choose its own run's id and Tervin gives it
+    /// its name.
     pub fn findings_of_run(&self, reviewer: &str, run: &str) -> Result<Vec<KeptFinding>> {
         let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare("SELECT * FROM findings WHERE reviewer = ?1 AND run_id = ?2 ORDER BY rowid")?;
-        let rows = stmt.query_map([reviewer, run], |row| Ok(row_of(row)))?;
+        let mut stmt = conn.prepare(
+            "SELECT * FROM findings WHERE reviewer = ?1 AND run_id = ?2 ORDER BY rowid LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![reviewer, run, RUN_FINDINGS], |row| Ok(row_of(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()

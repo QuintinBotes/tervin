@@ -8,7 +8,7 @@ that is minted earlier. No schema step, no new command, no change to the rules, 
 
 The reaper announced the exit while the reader still had the result to read. It now waits for the
 reader to reach the end of the output, for at most the two seconds stderr is given, and announces the
-end after it. `reaped` is still published first, so a caller that waits for the process waits no longer.
+end after it. What a helper writes later is read and is not a second end. `reaped` is still published first, so a caller that waits for the process waits no longer.
 
 ## 2. 020 T016: a review that ends between the queue's last check and the merge
 
@@ -20,6 +20,8 @@ end after it. `reaped` is still published first, so a caller that waits for the 
   the merge is recorded. Nothing slow is added under it: git's fast-forward was in it already.
 - **It can only be stricter.** Everything asked before is still asked. Findings that cannot be read stop
   nothing, as before, and the words say so.
+- **The commit that lands counts too.** A review started while the checks run reads the squash, which is
+  neither the approved commit nor its rebase. That commit joins the ones the approval is of.
 - **What is left.** A review whose process has ended, and whose findings Tervin has not yet written to
   the board: its Ledger row and the reading of its report come first. One in that moment, like one still
   running, is not waited for, and its findings are kept on a Task that has merged.

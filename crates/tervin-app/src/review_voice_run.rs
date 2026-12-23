@@ -820,7 +820,7 @@ struct Line {
 
 /// Every commit `row`'s approval is of, `tip` among them, kept before git is written: a step that
 /// ends between its rebase and its squash leaves only the rebased commit on the row.
-fn approved_line(
+pub(crate) fn approved_line(
     store: &block_engine::Store,
     row: &QueuedMerge,
     tip: &str,
@@ -848,8 +848,10 @@ fn approved_line(
     Ok(line.commits)
 }
 
-/// Refuse where one of `findings` is a blocking one of a commit in `line`.
-fn unblocked(line: &[String], findings: &[KeptFinding]) -> Result<(), String> {
+/// Refuse where one of `findings` is a blocking one of a commit in `line`, an approval's
+/// [`approved_line`]. The part of [`standing`] that stops a merge, asked again of what the
+/// transaction that lands it read: a review can end after `standing` answered.
+pub(crate) fn unblocked(line: &[String], findings: &[KeptFinding]) -> Result<(), String> {
     let blocking = findings.iter().find_map(|f| {
         let head = line.iter().find(|commit| f.head.as_ref() == Some(commit))?;
         (f.reviewer == REVIEWER && f.finding.severity.as_deref() == Some(BLOCKING))
@@ -862,17 +864,6 @@ fn unblocked(line: &[String], findings: &[KeptFinding]) -> Result<(), String> {
         "review-voice has a blocking finding on the approved work, read at {}, at {}:{}. Have it fixed and approve the new commit, or drop the finding under From reviewers and press Merge next.",
         head.chars().take(8).collect::<String>(), found.path, found.line
     ))
-}
-
-/// The part of [`standing`] that stops a merge, asked again of the `findings` the transaction that
-/// lands it read: a review can end after `standing` answered.
-pub(crate) fn still_unblocked(
-    store: &block_engine::Store,
-    row: &QueuedMerge,
-    tip: &str,
-    findings: &[KeptFinding],
-) -> Result<(), String> {
-    unblocked(&approved_line(store, row, tip)?, findings)
 }
 
 /// What is on record of review-voice about the commit `tip` of `row`'s approval, which `onto` is

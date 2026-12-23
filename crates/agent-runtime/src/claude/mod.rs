@@ -248,6 +248,9 @@ struct Shared {
     bridge_confirmed: AtomicBool,
     permission_mode: Mutex<String>,
     running: AtomicBool,
+    /// Set as the process's end is announced: what a helper writes to its output after that is
+    /// read, so the helper is not stopped by a closed pipe, and ends nothing a second time.
+    over: AtomicBool,
     /// Pending control requests, keyed by request id.
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// The runtime's own requests Tervin has yet to answer, by request id. `None` once the
@@ -935,6 +938,7 @@ impl ClaudeCodeRuntime {
                     .unwrap_or_else(|| "auto".into()),
             ),
             running: AtomicBool::new(true),
+            over: AtomicBool::new(false),
             control_waiters: Mutex::new(HashMap::new()),
             asks: Mutex::new(Some(HashMap::new())),
             gate,
@@ -1020,6 +1024,7 @@ impl ClaudeCodeRuntime {
                 // it (#829). Bounded as stderr's read is, for a helper that holds the pipe open.
                 let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, read).await;
                 shared.publish(|n| {
+                    shared.over.store(true, Ordering::SeqCst);
                     if ended {
                         n.ended(&detail)
                     } else {
@@ -1642,7 +1647,11 @@ async fn read_stream(
             }
 
             _ => {
-                shared.publish(|n| n.ingest(&value));
+                // Looked at under the normalizer's lock, which the end is announced under.
+                shared.publish(|n| match shared.over.load(Ordering::SeqCst) {
+                    true => Vec::new(),
+                    false => n.ingest(&value),
+                });
             }
         }
     }

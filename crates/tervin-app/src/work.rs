@@ -1240,7 +1240,8 @@ pub struct Trace {
     pub warden: Option<crate::warden::PipelineTrace>,
     /// The seal covers the name in the intent. The file is Orbit's own report.
     pub reported: Option<Vec<orbit::TimelineLine>>,
-    /// What a sidecar's own Run kept on a Task (#829), from the board and so outside the seal.
+    /// What a sidecar's own Run kept on a Task (#829), from the board and so outside the seal:
+    /// the first 200.
     /// Absent for any other actor's Run, and where the board was not asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<tervin_work::KeptFinding>>,
@@ -1469,7 +1470,7 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
         .is_some_and(|found| !found.is_empty())
     {
         text.push_str(
-            "The findings are the sidecar's claims, kept on a Task's board outside the seal.\n",
+            "The findings are the sidecar's claims, kept on a Task's board outside the seal. This read includes at most the first 200.\n",
         );
     }
     text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\

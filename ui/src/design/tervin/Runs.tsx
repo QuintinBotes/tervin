@@ -329,7 +329,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
       {trace.findings && trace.findings.length > 0 && (
         <section data-testid="run-findings" className="flex min-w-0 flex-col gap-1">
           <h3 className="m-0 text-sm font-semibold">Findings it left on a Task</h3>
-          <p className={MUTED}>The sidecar's claims, kept on the Task under From reviewers in Review. The seal does not cover them.</p>
+          <p className={MUTED}>The sidecar's claims, kept on the Task under From reviewers in Review. The seal does not cover them.{trace.findings.length === 200 ? " Only the first 200 are read." : ""}</p>
           {trace.findings.map((kept) => (
             <p key={kept.id} className="m-0 text-xs [overflow-wrap:anywhere]">
               {`${kept.finding.path}:${kept.finding.line} (${kept.finding.side})${kept.finding.severity ? `, ${kept.finding.severity}` : ""}: ${kept.finding.text} ${kept.state}, on Task ${kept.task_id}.`}
