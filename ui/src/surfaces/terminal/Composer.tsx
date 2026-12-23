@@ -91,7 +91,8 @@ function Picker({
       <SelectTrigger size="sm" aria-label={label} title={title} className="max-w-56 min-w-0 text-xs">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent className="min-w-56">
+      {/* As wide as its rows: at the trigger's width a note ran under the tick. */}
+      <SelectContent className="w-auto min-w-56">
         {groups.map((group) => (
           <SelectGroup key={group.label}>
             <SelectLabel>{group.label}</SelectLabel>
@@ -104,9 +105,9 @@ function Picker({
                 title={row.unavailable}
               >
                 {row.label}
-                {row.note ? <span className="ml-auto text-xs text-muted-foreground">{row.note}</span> : null}
+                {row.note ? <span className="ml-auto max-w-64 text-right text-xs whitespace-normal text-muted-foreground">{row.note}</span> : null}
                 {row.unavailable ? (
-                  <span className="ml-auto text-xs text-muted-foreground">{row.unavailable}</span>
+                  <span className="ml-auto max-w-64 text-right text-xs whitespace-normal text-muted-foreground">{row.unavailable}</span>
                 ) : null}
               </SelectItem>
             ))}

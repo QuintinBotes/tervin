@@ -161,7 +161,10 @@ describe("the graph", () => {
       { id: "a", tag: "CC", caption: "a", state: "idle", dim: true },
       { id: "b", tag: "CC", caption: "b", state: "idle" },
     ];
-    const { container } = graph({ nodes, edges: [], clusters: [] });
+    const edges = [{ from: "b", to: "a", label: "calls" }];
+    const { container } = graph({ nodes, edges, clusters: [] });
+    // A dimmed body no longer hides the line behind it, so the line is as faint.
+    expect(container.querySelector('[data-slot="graph-edge"]')!.getAttribute("class")).toContain("opacity-15");
     const [dim, kept] = [...container.querySelectorAll('[data-slot="graph-node"]')];
     expect(dim!.getAttribute("class")).toContain("opacity-25");
     expect(kept!.getAttribute("class")).not.toContain("opacity-25");

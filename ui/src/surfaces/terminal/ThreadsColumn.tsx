@@ -278,12 +278,13 @@ export function ThreadsColumn() {
                     CARD_EDGE[card.card as Exclude<CardState, "disabled">],
                   )}
                 >
-                  <div className="flex min-w-0 items-start gap-2">
+                  {/* It wraps, so a long state takes a line of its own and not the Thread's name. */}
+                  <div className="flex min-w-0 flex-wrap items-start gap-2">
                     {/* The avatar, in the Role's colour; the name below says which Role.
                         Ruling R5: drawn only where the Thread's record has a glyph, so nothing here says what an agent is
                         for unless somebody said it. */}
                     {card.role.icon !== null && <RoleTile role={card.role.icon} colour={card.role.colour} />}
-                    <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="flex min-w-0 flex-1 basis-16 flex-col">
                       {card.renaming === null ? (
                         <span
                           className="min-w-0 overflow-hidden text-sm font-semibold text-ellipsis whitespace-nowrap"
@@ -350,23 +351,25 @@ export function ThreadsColumn() {
                         {card.where && <span className="font-mono">{card.where}</span>}
                       </span>
                     </div>
-                    {/* The state, at the head of the card beside the name: a column of six
-                        Threads is read by scanning one edge. The word is always drawn. The
-                        observed suffix stays on the state, where the five surfaces that
-                        draw it agree character for character, and `useThreads` composes it:
-                        a marker built at a call site is one a call site can leave off. */}
-                    <span data-testid="threads-state" title={card.gate.why} className="ml-auto flex-none">
-                      <StatusWord state={card.pill.state} label={card.pill.label} />
-                    </span>
-                    {/* The press that opens the menu must not also open the Thread: a
-                        card is pressable and the menu is inside it, so without this the
-                        act of asking what the actions are would perform one of them. */}
-                    <span
-                      onClick={(event) => event.stopPropagation()}
-                      onKeyDown={(event) => event.stopPropagation()}
-                    >
-                      <RowMenu items={card.kebab} disabledReason={card.kebabReason} footer={card.kebabNote} />
-                    </span>
+                    <div className="ml-auto flex flex-none items-start gap-2">
+                      {/* The state, at the head of the card beside the name: a column of six
+                          Threads is read by scanning one edge. The word is always drawn. The
+                          observed suffix stays on the state, where the five surfaces that
+                          draw it agree character for character, and `useThreads` composes it:
+                          a marker built at a call site is one a call site can leave off. */}
+                      <span data-testid="threads-state" title={card.gate.why} className="flex-none">
+                        <StatusWord state={card.pill.state} label={card.pill.label} />
+                      </span>
+                      {/* The press that opens the menu must not also open the Thread: a
+                          card is pressable and the menu is inside it, so without this the
+                          act of asking what the actions are would perform one of them. */}
+                      <span
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => event.stopPropagation()}
+                      >
+                        <RowMenu items={card.kebab} disabledReason={card.kebabReason} footer={card.kebabNote} />
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex min-w-0 flex-wrap items-center gap-2">

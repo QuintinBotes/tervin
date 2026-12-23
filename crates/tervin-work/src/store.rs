@@ -22,7 +22,7 @@ mod arena;
 pub mod findings;
 pub mod merge_queue;
 
-pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_UNPICKED};
+pub use arena::{ARENA_LAUNCHED, ARENA_OPEN, ARENA_SPENT, ARENA_UNPICKED};
 
 use crate::board_rules::{
     check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
@@ -69,7 +69,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 21;
+const SCHEMA_VERSION: i64 = 22;
 
 /// What one numbered step does.
 ///
@@ -270,6 +270,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
     (17, Upgrade::Shaped(line_comments_step)),
     (18, Upgrade::Shaped(arena::step)),
     (19, Upgrade::Shaped(routines_step)),
+    (22, Upgrade::Shaped(arena::maker_step)),
 ];
 
 /// Give every Role its permission level (#100), which is what the rules say until somebody
@@ -1581,6 +1582,7 @@ impl Store {
         decisions_step(&tx)?;
         line_comments_step(&tx)?;
         arena::step(&tx)?;
+        arena::maker_step(&tx)?;
         routines_step(&tx)?;
         merge_queue::step(&tx)?;
         findings::step(&tx)?;

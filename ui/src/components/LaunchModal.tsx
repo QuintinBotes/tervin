@@ -24,7 +24,7 @@ interface LaunchModalProps {
   /**
    * A Grill (spec 018): the same consent, a read-only Thread. An arena (spec 031): the same
    * prompt to two or more agents, each in its own worktree. A handoff (spec 012 US4): the next
-   * agent, sent the packet drawn here. Absent is a work launch.
+   * agent, sent the packet drawn here, or several, which is an arena. Absent is a work launch.
    */
   purpose?: "grill" | "arena" | "handoff";
   returnFocusTo: HTMLElement | null;
@@ -202,8 +202,9 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
 }
 
 export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
-  const arena = purpose === "arena";
   const opened = (id: string | null): api.LaunchDraft => ({ taskId: id ?? "", ...(purpose === "grill" || purpose === "handoff" ? { purpose } : {}) });
+  // A handoff is to one agent until the person adds another.
+  const seated = (): api.LaneDraft[] => (purpose === "handoff" ? [] : [{}]);
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   // Read from the person's ssh config, which contacts no host; a pattern stanza names none.
   const sshHosts = useWorkspace((s) => s.connections?.ssh_hosts);
@@ -213,7 +214,8 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const [openedAt, setOpenedAt] = useState({ taskId, purpose, scope });
   const [draft, setDraft] = useState<api.LaunchDraft>(() => opened(taskId));
   /** Lanes B on, an arena's: lane A is the draft's own agent, so every other field is one field. */
-  const [others, setOthers] = useState<api.LaneDraft[]>([{}]);
+  const [others, setOthers] = useState<api.LaneDraft[]>(seated);
+  const arena = purpose === "arena" || (purpose === "handoff" && others.length > 0);
   const [preview, setPreview] = useState<api.LaunchPreview | null>(null);
   /** Every lane's preview, lane A's first, and how many the host allows. */
   const [seats, setSeats] = useState<{ lanes: api.LaunchPreview[]; max: number }>({ lanes: [], max: 2 });
@@ -243,7 +245,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   if (taskId !== openedAt.taskId || purpose !== openedAt.purpose) {
     setOpenedAt({ taskId, purpose, scope });
     setDraft(opened(taskId));
-    setOthers([{}]);
+    setOthers(seated());
     setPreview(null);
     setPreviewKey(null);
     setProblem(null);
@@ -257,6 +259,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
   const asked = useMemo((): api.ArenaDraft => ({
     taskId: draft.taskId, roleId: draft.roleId, baseBranch: draft.baseBranch,
     lanes: [{ profileId: draft.profileId, model: draft.model, effort: draft.effort }, ...others],
+    ...(draft.purpose === "handoff" ? { handoff: true } : {}),
   }), [draft, others]);
   const key = JSON.stringify(arena ? asked : draft);
   const current = active && previewKey === key && preview !== null;
@@ -291,7 +294,7 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
         if (shown.current?.key === key && shown.current.terms !== terms) setTermsChanged(true);
         shown.current = { key, prompt: answer.prompt, tools, terms };
         setPreview(answer);
-        setSeats({ lanes: answers, max });
+        setSeats((before) => ({ lanes: answers, max: Math.max(before.max, max) }));
         setPreviewKey(key);
         setProblem(null);
       }).catch((error: unknown) => {
@@ -395,15 +398,16 @@ export function LaunchModal({ taskId, purpose, returnFocusTo, onClose, onLaunche
       {!preview && <TextField label="Base branch" value={draft.baseBranch ?? ""}
         onChange={(baseBranch) => change({ baseBranch })} placeholder="main or another local branch" />}
       {preview && <>
-        {arena && <Choice caption="Lanes">
+        {(arena || purpose === "handoff") && <Choice caption="Lanes">
           <ToggleGroup aria-label="Lanes" value={[String(others.length + 1)]} spacing={0} className="rounded-lg border bg-muted p-0.5"
             onValueChange={(next) => { if (next[0] !== undefined) seat(Number(next[0])); }}>
-            {Array.from({ length: seats.max - 1 }, (_, i) => String(i + 2)).map((count) => (
+            {Array.from({ length: seats.max }, (_, i) => String(i + 1)).slice(purpose === "handoff" ? 0 : 1).map((count) => (
               <ToggleGroupItem key={count} value={count} size="sm"
                 className="rounded-md px-3 text-xs data-[pressed]:bg-background data-[pressed]:text-foreground">{count}</ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <p className="text-xs text-muted-foreground">Each lane is a separate agent using its own quota, in its own worktree, sent the same prompt. You pick one in Review; the others are kept until your verdict.</p>
+          {purpose === "handoff" && <p className="text-xs text-muted-foreground">{t("launch.handoff.lanes")}</p>}
+          {arena && <p className="text-xs text-muted-foreground">Each lane is a separate agent using its own quota, in its own worktree, sent the same prompt. You pick one in Review; the others are kept until your verdict.</p>}
         </Choice>}
         <div ref={termsView} className="flex flex-col gap-4">
         {arena && asked.lanes.map((lane, at) => {

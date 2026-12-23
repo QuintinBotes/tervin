@@ -131,12 +131,17 @@ function text(payload: Record<string, unknown>, field: string): string | undefin
  *
  * The caption is the result and how long it took, and never an exit code: no event joins an
  * exit status to a tool call, and `is_error` is all either adapter reports.
+ *
+ * A call named by a request this window holds has not run: it is drawn waiting, as its gate is
+ * (#851). A held request that names no call leaves every open one plain, because Tervin cannot
+ * tell which of them is held, and while anything is held no call is the bottleneck: you are.
  */
 function toolCalls(
   thread: ThreadView,
   cluster: string | undefined,
   cut: number | null,
   now: number,
+  approvals: api.ApprovalRequest[],
 ): { nodes: GraphNodeInput[]; edges: GraphEdgeInput[] } {
   const seen = (ts: string) => cut === null || Date.parse(ts) <= cut;
   const ended = new Map<string, { failed: boolean; ms: number | null }>();
@@ -146,6 +151,8 @@ function toolCalls(
     const ms = event.payload.duration_ms;
     if (id) ended.set(id, { failed: event.payload.is_error === true, ms: typeof ms === "number" ? ms : null });
   }
+  const held = heldFor(thread, approvals, cut);
+  const heldCalls = new Set(held.map((request) => request.call_id));
   const nodes: GraphNodeInput[] = [];
   const edges: GraphEdgeInput[] = [];
   // The longest call that finished, which an open one has to outlast to be the bottleneck (T034).
@@ -196,13 +203,16 @@ function toolCalls(
     const parent = text(event.payload, "parent_tool_use_id");
     const summary = text(event.payload, "input_summary")?.trim() ?? "";
     const end = ended.get(callId);
-    const caption = !end
+    const waits = !end && heldCalls.has(callId);
+    const caption = waits
+      ? t("graph.tool.held")
+      : !end
       ? "still open"
       : `${end.failed ? "failed" : "succeeded"}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
     const tag = summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool");
     // Open on a working Thread, on the present, longer than the bound and than every call that
     // finished (T034). The ratio is named only where a finished span exists to divide by.
-    const open = !end && cut === null && inFlight(thread.state) ? now - Date.parse(event.ts) : 0;
+    const open = !end && cut === null && inFlight(thread.state) && held.length === 0 ? now - Date.parse(event.ts) : 0;
     const bottleneck =
       open > STALL_AFTER_MS && open > longest
         ? {
@@ -223,7 +233,9 @@ function toolCalls(
       ...bottleneck,
       // Open on a Thread still working is running; on one that stopped, or under a scrubbed
       // playhead, it is only open.
-      state: end ? (end.failed ? "failed" : "done") : inFlight(thread.state) && cut === null ? "running" : "idle",
+      state: end ? (end.failed ? "failed" : "done")
+        : waits ? "waiting"
+        : inFlight(thread.state) && cut === null && !heldCalls.has(undefined) ? "running" : "idle",
       cluster,
       at: Date.parse(event.ts),
     });
@@ -232,6 +244,13 @@ function toolCalls(
     edges.push({ from, to: id, label: "ran", kind: "calls" });
   }
   return { nodes, edges };
+}
+
+/** The requests this window holds for a Thread, which only the present has. */
+function heldFor(thread: ThreadView, approvals: api.ApprovalRequest[], cut: number | null): api.ApprovalRequest[] {
+  return cut === null
+    ? approvals.filter((request) => request.thread_id === thread.id && request.interceptable !== false)
+    : [];
 }
 
 /**
@@ -315,10 +334,16 @@ function gates(
  * Whether a Thread is stalled, and the sentence (spec 010 T033): working, on the present, and
  * silent for longer than `STALL_AFTER_MS` by its last event of any kind. The sentence blames a
  * tool only while one is open and no request is, because a request open is the Thread waiting
- * on a person, not on nothing.
+ * on a person, not on nothing. One this window holds a request for is not stalled at all: no
+ * event may say so, since Claude Code's sends none while it waits (#851).
  */
-function stall(thread: ThreadView, now: number, cut: number | null): Pick<GraphNodeInput, "flag" | "alert"> {
-  if (cut !== null || deckGroup(thread.state) !== "working") return {};
+function stall(
+  thread: ThreadView,
+  now: number,
+  cut: number | null,
+  approvals: api.ApprovalRequest[],
+): Pick<GraphNodeInput, "flag" | "alert"> {
+  if (cut !== null || deckGroup(thread.state) !== "working" || heldFor(thread, approvals, cut).length > 0) return {};
   const stamps = thread.events.map((event) => Date.parse(event.ts)).filter(Number.isFinite);
   if (stamps.length === 0) return {};
   const quiet = now - Math.max(...stamps);
@@ -499,7 +524,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
       : { caption: thread.title }),
     state: stateAt(thread, cut),
     meter: meter(costs[thread.id], now, cut),
-    ...stall(thread, now, cut),
+    ...stall(thread, now, cut, approvals),
     cluster: clusterOf(thread),
     // The head of its lane in Trace.
     at: firstAt(thread),
@@ -509,7 +534,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
   const edges: GraphEdgeInput[] = [];
   if (view === "trace") {
     for (const thread of shown) {
-      const calls = toolCalls(thread, clusterOf(thread), cut, now);
+      const calls = toolCalls(thread, clusterOf(thread), cut, now, approvals);
       const asked = gates(thread, clusterOf(thread), cut, now, approvals);
       nodes.push(...calls.nodes, ...asked.nodes);
       edges.push(...calls.edges, ...asked.edges);
@@ -632,9 +657,12 @@ function gateRows(thread: ThreadView, node: GraphNodeInput, approvals: api.Appro
   );
   const held = approvals.find((request) => request.id === requestId);
   const action = (asked && text(asked.payload, "action")) ?? held?.action;
-  const verdict = node.caption === t("graph.gate.open") || node.caption === t("graph.gate.unanswered")
-    ? { label: t("graph.inspector.verdict"), value: t("graph.inspector.ledger.pending"), absent: true }
-    : { label: t("graph.inspector.verdict"), value: node.caption };
+  // Only an open request is pending: one a rule let through has none recorded and is not waiting.
+  const verdict = {
+    label: t("graph.inspector.verdict"),
+    value: node.caption === t("graph.gate.open") ? t("graph.inspector.ledger.pending") : node.caption,
+    ...((node.caption === t("graph.gate.open") || node.caption === t("graph.gate.unanswered")) && { absent: true }),
+  };
   const took = asked && answer ? Date.parse(answer.ts) - Date.parse(asked.ts) : NaN;
   const authority = answer && text(answer.payload, "authority");
   return [

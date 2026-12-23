@@ -559,6 +559,19 @@ pub fn hold_task(board: &Board, task: &TaskId) -> Result<TaskHold> {
     Ok(TaskHold(Some(path)))
 }
 
+/// [`hold_task`] where nothing holds the Task, this process included, which that never says no to.
+pub(super) fn hold_if_free(board: &Board, task: &TaskId) -> Option<TaskHold> {
+    let hold = hold_task(board, task).ok()?;
+    let path = hold.0.as_ref()?;
+    // Asked of the file again: a file system with no flock lets `hold_task` through, and there
+    // nothing says that another Tervin is not at work on it.
+    let alone = TASK_HOLDS
+        .lock()
+        .get(path)
+        .is_some_and(|(file, holds)| *holds == 1 && file.try_lock().is_ok());
+    alone.then_some(hold)
+}
+
 /// One Spec, as a row in the list.
 ///
 /// Every count here is a count of something read from the file rather than of
@@ -711,6 +724,57 @@ pub struct SpecDetail {
     /// One row per requirement with an id: the criterion, Task and test hops that exist
     /// (spec 023 US1), from the same read as `findings`.
     pub trace: Vec<tervin_work::traceability::TraceRow>,
+    /// Every answer on record that this Spec's questions, and its Tasks' runs, were given, in the
+    /// order they were given (spec 032's "Decided on").
+    pub decided: Vec<DecidedRow>,
+}
+
+/// One answer on record, by the question as it was asked.
+#[derive(Debug, Clone, Serialize)]
+pub struct DecidedRow {
+    pub question: String,
+    pub source: DecisionSource,
+    pub decision: DecisionView,
+    /// The Task whose run asked it.
+    pub task_key: Option<String>,
+    /// Whether the file still asks it. `None` for a question that was never in a file, and where
+    /// the file could not be read.
+    pub asked: Option<bool>,
+}
+
+/// `of_spec`, each with whether the file still asks it, and what each of `tasks` was answered.
+pub(crate) fn decided_rows(
+    board: &Board,
+    of_spec: Vec<(Decision, Option<bool>)>,
+    tasks: &[(TaskId, String)],
+) -> Result<Vec<DecidedRow>> {
+    let mut held: Vec<(Decision, Option<String>, Option<bool>)> = of_spec
+        .into_iter()
+        .map(|(decision, asked)| (decision, None, asked))
+        .collect();
+    for (id, key) in tasks {
+        let given = board
+            .decisions_for_task(id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        for decision in given {
+            // One answer can be both the Spec's and its Task's.
+            match held.iter_mut().find(|(had, ..)| had.id == decision.id) {
+                Some((_, of, _)) => *of = Some(key.clone()),
+                None => held.push((decision, Some(key.clone()), None)),
+            }
+        }
+    }
+    held.sort_by_key(|(decision, ..)| decision.created_at);
+    Ok(held
+        .into_iter()
+        .map(|(decision, task_key, asked)| DecidedRow {
+            decision: DecisionView::from(&decision),
+            question: decision.question,
+            source: decision.source,
+            task_key,
+            asked,
+        })
+        .collect())
 }
 
 /// Something validation found, and whether it stands between this Spec and approval.
@@ -3692,7 +3756,7 @@ pub async fn decide_verdict(
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
     let runtime_id = match &cut {
-        Some(_) => "orbit".into(),
+        Some(_) => merge_queue::ORBIT.into(),
         None => live
             .as_ref()
             .map(|(_, runtime)| runtime.clone())
@@ -3701,15 +3765,15 @@ pub async fn decide_verdict(
     // Held until this returns: the squash below is inside it.
     let mut onto = None;
     let mut _merging = None;
-    if cut.is_some() {
-        let (board, git, root) = (host.board.clone(), host.git.clone(), host.root.clone());
-        _merging = blocking(move || merge_queue::alone(&board, &git, &root)).await?;
-    } else if verdict == Verdict::Approve && !merged_on_github {
-        match merge_queue::admit(&host, &task, note.as_deref(), &runtime_id, head).await? {
+    if verdict == Verdict::Approve && !merged_on_github {
+        let note = note.as_deref();
+        match merge_queue::admit(&host, &task, note, &runtime_id, head, cut.as_ref()).await? {
             merge_queue::Admitted::Queued => return Ok(task),
             merge_queue::Admitted::Now { target, held } => (onto, _merging) = (target, held),
         }
     }
+    let (rows, whose) = (host.board.clone(), task.clone());
+    let queued = blocking(move || merge_queue::row_of(&rows, &whose)).await?;
     let decided = blocking(move || {
         let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
             .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
@@ -3741,6 +3805,25 @@ pub async fn decide_verdict(
     // Whatever the answer: an approval whose own cleanup failed is still recorded.
     arena::retire_losers(&host, &task.id).await;
     let decided = decided?;
+    let released = match verdict {
+        Verdict::Approve => Ok(()),
+        Verdict::SendBack | Verdict::Reject => {
+            let (git, root) = (host.git.clone(), host.root.clone());
+            let (orbit, records) = (host.orbit.clone(), host.containers.dir.clone());
+            let id = task.id.clone();
+            blocking(move || {
+                merge_queue::release(&git, &orbit, &records, &root, &id, queued.as_ref()).map_err(
+                    |e| {
+                        CommandError::new(
+                            "verdict_cleanup",
+                            format!("The verdict is recorded. {e}"),
+                        )
+                    },
+                )
+            })
+            .await
+        }
+    };
     if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
             Verdict::SendBack if thread_live => {
@@ -3797,7 +3880,8 @@ pub async fn decide_verdict(
             Verdict::SendBack | Verdict::Reject | Verdict::Approve => {}
         }
     }
-    Ok(decided)
+    // Last, so a note that was to be delivered was.
+    released.map(|()| decided)
 }
 
 /// A Task's Thread and the id of its runtime, where one is registered.
@@ -4209,6 +4293,17 @@ pub fn retire_unowned_worktree(
             path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
             uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
             reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
+        });
+    }
+    // Its arena can still give the Task back, to this branch and this checkout.
+    let taken = board
+        .arena_took_from(thread, &worktree.path)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some(task) = taken.and_then(|id| tasks.iter().find(|task| task.id == id)) {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("{} was handed from here to an arena that is still open. That arena's verdict or the Task's archive decides when it can be removed.", task.key),
         });
     }
     // Only while its Task is on the board: archiving retires a lane's checkout itself.
@@ -4988,7 +5083,30 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
     if snapshot.problem.is_none() {
         findings.extend(traced);
     }
+    let of_spec = board
+        .decisions_for_spec(&spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|decision| {
+            let asked = questions.iter().any(|q| q.id == decision.question_ref);
+            // A file nobody could read has not stopped asking anything.
+            (decision, snapshot.problem.is_none().then_some(asked))
+        })
+        .collect();
+    // Archiving a Task files it away and takes back no answer given on its run.
+    let of_tasks: Vec<_> = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(spec.id.clone()),
+            include_archived: true,
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|t| (t.id, t.key))
+        .collect();
     Ok(SpecDetail {
+        decided: decided_rows(board, of_spec, &of_tasks)?,
         summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
         // The snapshot's own text, never a second read: what the editor shows and what
         // was parsed and hashed have to be one document.
@@ -7894,6 +8012,8 @@ pub struct ProofmeshRow {
 #[derive(Clone)]
 pub struct PreparedLaunch {
     pub view: LaunchPreview,
+    /// Every local branch there was, where the view offers a handoff only its maker's.
+    taken_branches: HashSet<String>,
     pub profile: agent_runtime::profile::AgentProfile,
     draft: LaunchDraft,
     pub(crate) task: Task,
@@ -8790,7 +8910,7 @@ pub fn preview_launch(
             .flatten(),
     })
     .collect();
-    Ok(PreparedLaunch { view: LaunchPreview {
+    Ok(PreparedLaunch { taken_branches: branch_names, view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
@@ -9125,6 +9245,25 @@ pub(crate) fn answers_still_shown(board: &Board, prepared: &PreparedLaunch) -> R
     Ok(())
 }
 
+/// Refuse a handoff its maker still works on, or whose last commit is not all of its work.
+fn refuse_handoff(
+    board: &Board,
+    git: &git_service::GitService,
+    prepared: &PreparedLaunch,
+    docker: &LaunchIsolation,
+) -> Result<()> {
+    if prepared.handoff.is_none() {
+        return Ok(());
+    }
+    let maker = prepared.maker_name(board)?;
+    let task = &prepared.task;
+    if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
+        return Err(CommandError::new("launch_unmet", why));
+    }
+    crate::containers::quarantine(&docker.records, &task.id, true)
+        .map_err(|e| CommandError::new("launch_unmet", e.message))
+}
+
 /// Blocking composition, independent of Tauri, with only the external runtime as
 /// a seam. The command runs the ENTIRE function on `blocking`, including SQLite,
 /// Git and the callback's async runtime bridge.
@@ -9189,20 +9328,17 @@ pub fn attempt_launch<T>(
     if prepared.lane.is_none() {
         fetch_and_check_base(git, prepared)?;
     }
+    // An arena asked the rest once, as it took the Task from its maker.
+    if prepared.lane.is_none() {
+        refuse_handoff(board, git, prepared, docker)?;
+    }
     if let Some(packet) = &prepared.handoff {
-        let maker = prepared.maker_name(board)?;
-        let task = &prepared.task;
-        if let Some(why) = handoff_refusal(git, &prepared.repo, task, maker.as_deref(), docker) {
-            return Err(CommandError::new("launch_unmet", why));
-        }
         if !ledger.thread_exists(&packet.from)? {
             return Err(CommandError::new(
                 "stale_preview",
                 "The Thread this handoff was built from was forgotten. Preview again.",
             ));
         }
-        crate::containers::quarantine(&docker.records, &prepared.task.id, true)
-            .map_err(|e| CommandError::new("launch_unmet", e.message))?;
     }
     answers_still_shown(board, prepared)?;
     if crate::knowledge::approved(board, &prepared.task.project_root)? != prepared.notes {
@@ -9897,6 +10033,18 @@ pub fn prepare_launch(
     root: &Path,
     draft: &LaunchDraft,
 ) -> Result<PreparedLaunch> {
+    prepare_beside(state, root, draft, None)
+}
+
+/// [`prepare_launch`], with the packet of the lane before it in an arena: its text says when it was
+/// built, so two lanes that built their own would never be sent the same bytes.
+pub(crate) fn prepare_beside(
+    state: &Arc<AppState>,
+    root: &Path,
+    draft: &LaunchDraft,
+    beside: Option<crate::commands::TaskPacket>,
+) -> Result<PreparedLaunch> {
+    arena::settle_abandoned(&state.work);
     // A host's disconnect setting is the person's, from the store, never the draft's.
     let mut draft = draft.clone();
     if let Some(host) = draft.host.as_mut() {
@@ -9932,12 +10080,15 @@ pub fn prepare_launch(
             let id = TaskId::from_external(&draft.task_id);
             let holder = task_row(&state.work, &project_key(root), &id)?.thread_id;
             if let Some(from) = holder {
+                let earlier = beside
+                    .or_else(|| state.launches.packet(&from))
+                    .or_else(|| state.arenas.packet(&from));
                 docker.packet = Some(crate::commands::task_packet(
                     &state.store,
                     &state.handoff_snapshots,
                     &from,
                     &crate::commands::runtime_display_names(&state.agents.read()),
-                    state.launches.packet(&from),
+                    earlier,
                 )?);
             }
         }
@@ -10506,12 +10657,13 @@ pub async fn launch_prepared(
     let current = runtime.launch_options();
     // A handoff is refused while its maker can still take a prompt, so no resume of the maker may
     // run between that reading and the claim, and a maker forgotten before the send is never sent.
-    // A person's resume, stop and forget take the same lock.
-    let ordered = match prepared.handoff {
-        Some(_) => Some(state.verdicts.lock().await),
-        None => None,
-    };
-    confirm_maker_ended(&state, &prepared).await?;
+    // A person's resume, stop and forget take the same lock. For a lane, whoever starts it holds
+    // that lock, and its maker was confirmed ended when the arena took the Task.
+    let mut ordered = None;
+    if prepared.handoff.is_some() && prepared.lane.is_none() {
+        ordered = Some(state.verdicts.lock().await);
+        confirm_maker_ended(&state, &prepared).await?;
+    }
     let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
@@ -10721,6 +10873,7 @@ mod tests {
             base,
             branch: "task/x".into(),
             into: "main".into(),
+            delivered: None,
         };
         let squash = || squash_for_verdict(&git, &root, &task, Some(&cut), None, "orbit", None);
         // Another branch with the same merge base, then `main` itself moved back.

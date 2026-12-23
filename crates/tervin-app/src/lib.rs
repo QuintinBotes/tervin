@@ -624,6 +624,7 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
     for signal in [
         THREAD_STATE_EVENT,
         commands::APPROVAL_RESOLVED_EVENT,
+        ctl::REQUESTS_EVENT,
         PANE_NOTIFICATION_EVENT,
     ] {
         let tray = tray.clone();
@@ -1310,6 +1311,20 @@ pub fn run() -> anyhow::Result<()> {
                 handle.clone(),
                 ctl_state.store.clone(),
             ));
+            // An agent's request, held whichever adapter it came through.
+            {
+                use tauri::Emitter;
+                let tell = handle.clone();
+                ctl_state.holds.set_tell(move || {
+                    let tell = tell.clone();
+                    // Off the decision: an emit takes the window's locks and runs its listeners,
+                    // and a hook's hold is counted in seconds.
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ =
+                            tell.emit(ctl::REQUESTS_EVENT, serde_json::json!({ "notice": null }));
+                    });
+                });
+            }
             // A held sidecar launch goes on the approval sheet, and contributions to the
             // window, through the same events the socket uses (spec 041).
             {

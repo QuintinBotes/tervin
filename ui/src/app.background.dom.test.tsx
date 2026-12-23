@@ -652,3 +652,17 @@ describe("closing the pane a command was running in", () => {
     expect(closed).toEqual([`backend-${FIRST_PANE}`]);
   });
 });
+
+describe("a merge that stopped", () => {
+  it("is_announced_without_the_dozen_lines_git_printed_which_its_row_holds", async () => {
+    backend();
+    await mountApp();
+    await panesReady(1);
+    await emit(api.MERGE_EVENT, {
+      said: "T-1 is not merged. Its rebase onto main stopped. Settle it under Conflicts, then press Merge next. Git said:\nCONFLICT (content)\nhint: git rebase --abort",
+    });
+    expect(useWorkspace.getState().notices.filter((said) => said.startsWith("T-1"))).toEqual([
+      "T-1 is not merged. Its rebase onto main stopped. Settle it under Conflicts, then press Merge next.",
+    ]);
+  });
+});

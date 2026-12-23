@@ -792,6 +792,9 @@ describe("gates (spec 010 T025)", () => {
     // Not waiting on you either: the Thread is working, so the record says only that no
     // verdict was written down.
     expect(gate).toMatchObject({ kind: "gate", caption: "no verdict recorded" });
+    // The inspector called it pending, which is a claim that somebody is still to answer.
+    const verdict = inspectorRows(threads[0]!, gate!, [], []).find((row) => row.label === "Verdict");
+    expect(verdict).toMatchObject({ value: "no verdict recorded", absent: true });
   });
 
   it("a_request_tervin_could_only_watch_reads_observed", () => {
@@ -916,6 +919,27 @@ describe("flags (spec 010 T033 to T035)", () => {
     expect(flagged(deriveFleet({ ...NONE, view: "trace", threads, now }))).toEqual([
       ["thr_one:tool:t1", "bottleneck", "cargo has been open for 3m 00s, and no call on this Thread has finished to compare it with."],
     ]);
+  });
+
+  it("a_call_held_at_a_gate_is_drawn_waiting_on_you_and_never_as_running_or_overdue", () => {
+    const now = start + 10 * 60_000;
+    // Claude Code sends no event while its request is held, so the call's own is the last one.
+    const threads = [
+      thread({ state: "executing", events: [event("thread.started"), requested("t1", "sleep 30", iso(0)), requested("t2", "git push", iso(1))] }),
+    ];
+    const drawn = (held: Parameters<typeof approval>[0][], cut: number | null = null) => {
+      const fleet = deriveFleet({ ...NONE, view: "trace", threads, approvals: held.map((one) => approval(one)), now, cut });
+      return { calls: fleet.nodes.filter((n) => n.kind === "tool").map((n) => [n.state, n.caption]), flags: flagged(fleet) };
+    };
+    // The one the request names waits; the other is a call nobody was asked about.
+    expect(drawn([{ call_id: "t2" }])).toEqual({ calls: [["running", "still open"], ["waiting", "waiting on you"]], flags: [] });
+    // A request that names no call is not matched to one by guess, and neither is called running.
+    expect(drawn([{}])).toEqual({ calls: [["idle", "still open"], ["idle", "still open"]], flags: [] });
+    // Another Thread's request, one that stops nothing, and a moment in the past change nothing.
+    for (const other of [{ call_id: "t2", thread_id: "thr_two" }, { call_id: "t2", interceptable: false }]) {
+      expect(drawn([other]).calls).toEqual([["running", "still open"], ["running", "still open"]]);
+    }
+    expect(drawn([{ call_id: "t2" }], now).calls).toEqual([["idle", "still open"], ["idle", "still open"]]);
   });
 
   it("a_held_request_is_flagged_with_the_time_its_own_holds_until_leaves", () => {

@@ -12,7 +12,8 @@ import { ipc, waitForWorkspace } from "./ipc";
 import { blockOutput, openTerminalSurface, paneIds, runInNamedPane, typeInNamedPane, waitForBlock } from "./pane";
 import { setCssWidth, settle } from "./visual";
 
-const HEIGHT = 800;
+/** The window's own minimum, and the tallest that CI's 768-point display shows. */
+const HEIGHT = 760;
 
 /** A ⌘ chord, dispatched in the page: a real key press needs the window to hold the keyboard. */
 const press = (key: string, code: string, shift = false) =>
@@ -26,10 +27,32 @@ const press = (key: string, code: string, shift = false) =>
     shift,
   );
 
+/** Close every pane but one: the specs share one window, and count its panes. */
+async function onePane(): Promise<void> {
+  for (let open = await paneIds(); open.length > 1; ) {
+    await press("w", "KeyW");
+    const had = open.length;
+    await browser.waitUntil(async () => {
+      // Asked first when something still runs in the pane, such as the stand-in agent's sleep.
+      const sure = $('[data-testid="close-confirm"]');
+      if (await sure.isExisting()) await sure.click();
+      return (open = await paneIds()).length < had;
+    }, {
+      timeoutMsg: `⌘W closed none of ${had} panes`,
+    });
+  }
+}
+
 describe("what the window draws, measured", () => {
   before(async () => {
     await waitForWorkspace();
     await openTerminalSurface();
+    await onePane();
+  });
+
+  after(async () => {
+    await press("1", "Digit1");
+    await onePane();
   });
 
   it("a_full_screen_programs_last_row_is_above_the_bars", async function () {
@@ -203,7 +226,38 @@ describe("what the window draws, measured", () => {
     expect(drawn.button).toBe(drawn.want);
   });
 
-  it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async () => {
+  it("a_note_in_the_composers_pickers_is_clear_of_the_tick_and_inside_the_menu", async () => {
+    // The menu was held to its trigger's width, so an endpoint's address ran under the tick.
+    await press("1", "Digit1");
+    await $('[data-testid="composer-box"]').click();
+    await $('[aria-label="Agent profile"]').waitForDisplayed();
+    await browser.execute(() => {
+      const button = document.querySelector('[aria-label="Agent profile"]')!;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const Kind = type.startsWith("p") ? PointerEvent : MouseEvent;
+        button.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, button: 0 }));
+      }
+    });
+    await $('[data-slot="select-item"]').waitForDisplayed();
+    await settle();
+    const past = await browser.execute(() =>
+      [...document.querySelectorAll('[data-slot="select-item"]')].flatMap((row) =>
+        // 28 is the tick's place at the end of a row: 16 wide, 8 from the edge, 4 clear.
+        [...row.querySelectorAll("span.text-xs")].map(
+          (note) => note.getBoundingClientRect().right - (row.getBoundingClientRect().right - 28),
+        ),
+      ),
+    );
+    await browser.execute(() =>
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(past.length).toBeGreaterThan(0);
+    expect(Math.max(...past)).toBeLessThanOrEqual(0.5);
+  });
+
+  it("a_tab_that_was_behind_while_the_window_got_shorter_still_draws_its_pane", async function () {
+    // It has to be taller than the minimum first, and CI's display shows no taller window.
+    if ((await browser.execute(() => window.screen.availHeight)) < 1000) return this.skip();
     // The pane came back blank, prompt and all, until the next resize. Last in the file: it leaves a second tab.
     await press("1", "Digit1");
     await setCssWidth(1280, 1000);

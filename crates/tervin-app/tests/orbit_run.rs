@@ -14,8 +14,10 @@ use std::sync::{Arc, Mutex};
 
 use block_engine::run::{Actor, Gate, Outcome};
 use std::collections::HashMap;
+use tervin_app::gates;
 use tervin_app::orbit::{self, Host, Orbit, Pill, Shown, TimelineLine};
-use tervin_app::work::{self, TaskDraft, VerdictHost};
+use tervin_app::review_voice_run;
+use tervin_app::work::{self, merge_queue, TaskDraft, VerdictHost};
 use tervin_core::binaries::Located;
 use tervin_core::TaskId;
 use tervin_core::Verdict;
@@ -71,6 +73,43 @@ struct Fixture {
     task: TaskId,
     /// Every command put to Rules.
     asked: Arc<Mutex<Vec<String>>>,
+}
+
+/// What a window holds that a verdict and a merge read.
+struct Window {
+    threads: parking_lot::RwLock<HashMap<tervin_core::ThreadId, tervin_app::state::ThreadRuntime>>,
+    worktrees:
+        parking_lot::RwLock<HashMap<tervin_core::ThreadId, tervin_app::state::ThreadWorktree>>,
+    serial: tokio::sync::Mutex<()>,
+    containers: tervin_app::containers::Reaper,
+}
+
+impl Window {
+    fn new(f: &Fixture) -> Self {
+        Self {
+            threads: Default::default(),
+            worktrees: Default::default(),
+            serial: Default::default(),
+            containers: tervin_app::containers::Reaper::new(
+                f.dir.path().join("records"),
+                f.host.board.clone(),
+                git_service::GitService::new(),
+            ),
+        }
+    }
+
+    fn host(&self, f: &Fixture) -> VerdictHost<'_> {
+        VerdictHost {
+            board: f.host.board.clone(),
+            git: git_service::GitService::new(),
+            root: f.host.root.clone(),
+            threads: &self.threads,
+            worktrees: &self.worktrees,
+            serial: &self.serial,
+            containers: &self.containers,
+            orbit: f.host.dir.clone(),
+        }
+    }
 }
 
 const CONFIG: &str = "version: 1\nmode: supervised\ndependencies:\n  install_command: [pnpm, install, --frozen-lockfile]\nchecks:\n  unit:\n    command: [cargo, test]\n  build:\n    command: \"make build && test -f out\"\n    shell: true\nproviders:\n  claude:\n    data_policy_eligible: true\n  codex:\n    data_policy_eligible: false\n";
@@ -313,25 +352,19 @@ impl Fixture {
         cut: Option<&orbit::Cut>,
         over: Option<&orbit::Override>,
     ) -> Result<tervin_work::Task, tervin_app::commands::CommandError> {
-        let threads = parking_lot::RwLock::new(HashMap::new());
-        let worktrees = parking_lot::RwLock::new(HashMap::new());
-        let serial = tokio::sync::Mutex::new(());
-        let containers = tervin_app::containers::Reaper::new(
-            self.dir.path().join("records"),
-            self.host.board.clone(),
-            git_service::GitService::new(),
-        );
-        let host = VerdictHost {
-            board: self.host.board.clone(),
-            git: git_service::GitService::new(),
-            root: self.host.root.clone(),
-            threads: &threads,
-            worktrees: &worktrees,
-            serial: &serial,
-            containers: &containers,
-            orbit: self.host.dir.clone(),
-        };
-        work::decide_verdict(host, &self.task, None, verdict, note, None, over, None, cut).await
+        let window = Window::new(self);
+        work::decide_verdict(
+            window.host(self),
+            &self.task,
+            None,
+            verdict,
+            note,
+            None,
+            over,
+            None,
+            cut,
+        )
+        .await
     }
 
     /// A candidate commit as Orbit leaves one: on no branch, held by a ref of Orbit's. The
@@ -377,6 +410,91 @@ impl Fixture {
         let answer = fixture("verify-fail.json").replace(TREE, tree);
         self.answer("verify", &answer, 14);
         orbit::verify(&self.host, &self.task).await.unwrap();
+    }
+
+    /// What runs the project's checks, with `effect` on a line that starts with `sh`.
+    fn checks(&self, effect: rules_engine::Effect) -> gates::Host {
+        let rules = Arc::new(rules_engine::RulesEngine::new());
+        let pattern = rules_engine::Pattern::Prefix {
+            prefix: "sh".into(),
+        };
+        rules.add_rule(rules_engine::PolicyRule::new("sh", pattern, effect));
+        gates::Host {
+            board: self.host.board.clone(),
+            recorder: Arc::new(
+                tervin_app::recorder::Recorder::new(self.host.store.clone()).unwrap(),
+            ),
+            rules,
+            holds: Arc::new(tervin_app::state::Holds::default()),
+            changed: Box::new(|| {}),
+            asked: Box::new(|_| {}),
+        }
+    }
+
+    fn check_with(&self, command: &str) {
+        let gate = tervin_work::ProjectGate {
+            name: "check".into(),
+            command: command.into(),
+        };
+        let project = self.root().display().to_string();
+        let known = self.host.board.project_gates(&project).unwrap();
+        self.host
+            .board
+            .save_project_gates(&project, &known, &[gate])
+            .unwrap();
+    }
+
+    /// Merge next, where no circuit-breaker session is open.
+    async fn next(&self) -> merge_queue::Ended {
+        let window = Window::new(self);
+        let checks = self.checks(rules_engine::Effect::Allow);
+        merge_queue::step(
+            &window.host(self),
+            checks,
+            Arc::new(|| panic!("no session is open")),
+        )
+        .await
+        .unwrap()
+        .expect("something is queued")
+    }
+
+    fn queue(&self) -> Vec<merge_queue::QueueRow> {
+        let git = git_service::GitService::new();
+        merge_queue::list_queue(&self.host.board, &git, self.root(), &self.host.dir)
+            .unwrap()
+            .rows
+    }
+
+    /// The checkout an approved candidate waits in.
+    fn waiting_in(&self) -> std::path::PathBuf {
+        let mut paths = orbit::merge_paths(&self.host.dir);
+        assert_eq!(paths.len(), 1);
+        let (task, path) = paths.remove(0);
+        assert_eq!(task, self.task);
+        path
+    }
+
+    /// A candidate approved after `file` was committed to main as `text`, so it waits.
+    async fn queued_behind(&self, file: &str, text: &str) -> orbit::Cut {
+        self.succeeded().await;
+        let cut = self.reported_cut().await;
+        self.commit(file, text);
+        self.approve(&cut).await;
+        assert_eq!(self.status(), TaskStatus::InReview);
+        assert_eq!(self.queue().len(), 1);
+        cut
+    }
+
+    fn commit(&self, file: &str, text: &str) {
+        std::fs::write(self.root().join(file), text).unwrap();
+        git(self.root(), &["add", file]);
+        git(self.root(), &["commit", "-q", "-m", file]);
+    }
+
+    async fn approve(&self, cut: &orbit::Cut) {
+        self.decide(Verdict::Approve, None, Some(cut), None)
+            .await
+            .unwrap();
     }
 
     fn tree(&self, commit: &str) -> String {
@@ -2302,6 +2420,7 @@ async fn approve_cuts_a_branch_at_orbits_candidate_squashes_it_and_deletes_the_b
             candidate: candidate.clone(),
             branch: f.cut_branch(),
             into: "main".into(),
+            delivered: None,
         }
     );
     assert_eq!(f.branches(), "main");
@@ -2467,32 +2586,535 @@ async fn a_candidate_tervin_cannot_name_or_find_or_that_orbit_delivered_is_refus
     let (base, _) = f.reported_candidate().await;
     f.reports(&base, &"a".repeat(40)).await;
     assert!(refused().await.contains("is not in this repository"));
-    let delivered = fixture("report-null-branch.json")
-        .replace("\"branch\":null", "\"branch\":\"orbit/delivered\"");
-    f.answer("report", &delivered, 0);
-    orbit::report(&f.host, &f.task).await.unwrap();
-    assert!(refused().await.contains("orbit/delivered"));
 }
 
 #[tokio::test]
-async fn a_squash_that_conflicts_records_no_verdict_and_leaves_no_branch() {
+async fn a_branch_orbit_left_is_merged_from_a_branch_of_tervins_and_is_kept() {
     let Some(f) = Fixture::new() else { return };
     f.succeeded().await;
-    let cut = f.reported_cut().await;
-    std::fs::write(f.root().join("source"), "moved on\n").unwrap();
-    git(f.root(), &["commit", "-q", "-am", "moved on"]);
+    let (base, candidate) = f.reported_candidate().await;
+    let reports = |pull: &str| {
+        let text = fixture("report-null-branch.json")
+            .replace("BASE", &base)
+            .replace("CANDIDATE", &candidate)
+            .replace("\"branch\":null", "\"branch\":\"orbit/delivered\"")
+            .replace("\"pull_request\":null", pull);
+        f.answer("report", &text, 0);
+        orbit::report(&f.host, &f.task)
+    };
+    let why = |view: orbit::ReportView| {
+        assert_eq!(view.cut, None);
+        view.cut_problem.unwrap()
+    };
+    let none = "\"pull_request\":null";
+    let absent = why(reports(none).await.unwrap());
+    assert!(absent.contains("no such branch"), "{absent}");
+    // Another commit of other files, which is not what Review shows.
+    git(f.root(), &["branch", "orbit/delivered", &base]);
+    let other = why(reports(none).await.unwrap());
+    assert!(other.contains("does not hold the files"), "{other}");
+    // A delivery commits the reviewed files again.
+    let tree = format!("{candidate}^{{tree}}");
+    let delivered = git(
+        f.root(),
+        &["commit-tree", &tree, "-p", &base, "-m", "delivered"],
+    );
+    assert_ne!(delivered, candidate);
+    git(f.root(), &["branch", "-f", "orbit/delivered", &delivered]);
+    let opened = why(reports("\"pull_request\":{\"number\":7,\"url\":null}")
+        .await
+        .unwrap());
+    assert!(opened.contains("has a pull request"), "{opened}");
+
+    let cut = reports(none).await.unwrap().cut.unwrap();
+    assert_eq!(cut.delivered.as_deref(), Some("orbit/delivered"));
+    assert_eq!(cut.branch, f.cut_branch());
+    f.approve(&cut).await;
+    assert_eq!(f.status(), TaskStatus::Done);
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "the candidate");
+    assert_eq!(f.branches(), "main\norbit/delivered");
+    assert_eq!(
+        git(f.root(), &["rev-parse", "orbit/delivered"]),
+        delivered,
+        "where Orbit left it"
+    );
+}
+
+// ------------------------------------------ the merge queue (spec 018 T029)
+
+#[tokio::test]
+async fn a_candidate_the_target_moved_past_waits_and_lands_rebased_and_checked() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    // Only what lands holds both.
+    f.check_with("sh -c 'test -f other && grep -q candidate source'");
+    let at = f.waiting_in();
+    assert_eq!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
+    let task = f.host.board.task(&f.task).unwrap().unwrap();
+    assert_eq!((task.worktree, task.thread_id), (None, None));
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "base");
+
+    let ended = f.next().await;
+
+    assert!(ended.merged, "{}", ended.said);
+    assert!(!ended.said.contains("cleanup"), "{}", ended.said);
+    assert_eq!(f.status(), TaskStatus::Done);
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "the candidate");
+    assert_eq!(git(f.root(), &["show", "HEAD:other"]), "main moved");
+    let message = git(f.root(), &["log", "-1", "--format=%B"]);
+    assert!(message.contains("Co-Authored-By: orbit"), "{message}");
+    assert_eq!(f.branches(), "main");
+    assert!(!at.exists());
+    let orbits = format!("refs/orbit/{RUN}/candidates/1");
+    assert_eq!(git(f.root(), &["rev-parse", &orbits]), cut.candidate);
+    // The check is on record where it ran, as no Thread's.
+    let runs = f.host.store.list_runs(Some(&f.task), None, 100, None);
+    let check = runs
+        .unwrap()
+        .into_iter()
+        .map(|sealed| sealed.run)
+        .find(|run| run.intent.starts_with("sh -c"))
+        .expect("the check ran");
+    assert_eq!(check.outcome, Outcome::Ok);
+    assert_eq!(check.thread_id, None);
+    assert_eq!(check.worktree, Some(at.display().to_string()));
+}
+
+#[tokio::test]
+async fn a_check_that_fails_on_a_candidate_merges_nothing_and_send_back_removes_its_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let main = git(f.root(), &["rev-parse", "HEAD"]);
+    f.check_with("sh -c 'exit 3'");
+
+    let ended = f.next().await;
+
+    assert!(!ended.merged && ended.said.contains("exit 3"), "{ended:?}");
+    assert_eq!(git(f.root(), &["rev-parse", "HEAD"]), main);
+    assert_eq!(f.status(), TaskStatus::InReview);
+    assert!(f.queue()[0].candidate);
+    // Approved again: the same row, from the candidate Review shows and not from the rebase.
+    let at = f.waiting_in();
+    assert_ne!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
+    f.approve(&cut).await;
+    assert_eq!((f.queue().len(), f.waiting_in()), (1, at.clone()));
+    assert_eq!(git(&at, &["rev-parse", "HEAD"]), cut.candidate);
+
+    f.decide(Verdict::SendBack, Some("Fix the check"), None, None)
+        .await
+        .unwrap();
+    assert!(f.queue().is_empty());
+    assert!(!at.exists());
+    assert_eq!(f.branches(), "main");
+}
+
+#[tokio::test]
+async fn a_candidate_that_conflicts_is_settled_in_review_and_then_lands() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("source", "moved on\n").await;
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("Settle it under Conflicts"),
+        "{ended:?}"
+    );
+    let at = f.waiting_in();
+    // Neither answer throws the half of a rebase away.
+    let again = f
+        .decide(Verdict::Approve, None, Some(&cut), None)
+        .await
+        .unwrap_err();
+    assert!(again.message.contains("Conflicts"), "{}", again.message);
+    let pressed = f.next().await;
+    assert!(pressed.said.contains("Finish it"), "{pressed:?}");
+
+    // Review lists it, or nobody could settle it there.
+    let seen = tervin_app::review_git::Seen {
+        merging: orbit::merge_paths(&f.host.dir),
+        ..Default::default()
+    };
+    let service = git_service::GitService::new();
+    let report =
+        tervin_app::review_git::conflicts(&service, &f.host.board, f.root(), &seen).unwrap();
+    assert_eq!(report.checkouts.len(), 1);
+    assert_eq!(report.checkouts[0].checkout.path, at);
+
+    std::fs::write(at.join("source"), "both\n").unwrap();
+    git(&at, &["add", "source"]);
+    git(&at, &["-c", "core.editor=true", "rebase", "--continue"]);
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "both");
+    assert_eq!(
+        (f.status(), f.branches()),
+        (TaskStatus::Done, "main".into())
+    );
+}
+
+#[tokio::test]
+async fn work_that_is_not_orbits_in_a_merges_checkout_is_neither_merged_nor_deleted() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let at = f.waiting_in();
+    std::fs::write(at.join("mine"), "a person's\n").unwrap();
+    git(&at, &["add", "mine"]);
+    git(&at, &["commit", "-q", "-m", "mine"]);
+
+    let ended = f.next().await;
+    assert!(!ended.merged && ended.said.contains("moved"), "{ended:?}");
     let refused = f
         .decide(Verdict::Approve, None, Some(&cut), None)
         .await
         .unwrap_err();
     assert!(
-        refused.message.contains("The squash did not complete"),
+        refused.message.contains(&at.display().to_string()),
         "{}",
         refused.message
     );
-    assert_eq!(f.status(), TaskStatus::InReview);
-    assert!(f.host.board.verdicts(&f.task).unwrap().is_empty());
+    let kept = f
+        .decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap_err();
+    assert!(
+        kept.message.contains("The verdict is recorded") && kept.message.contains("is kept"),
+        "{}",
+        kept.message
+    );
+    assert_eq!(f.status(), TaskStatus::ReadyForAgent);
+    assert!(at.join("mine").exists());
+    assert_eq!(f.branches(), format!("main\n{}", cut.branch));
+}
+
+#[tokio::test]
+async fn a_branch_that_is_not_tervins_in_a_merges_checkout_is_neither_merged_nor_deleted() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let at = f.waiting_in();
+    // Where Orbit's own delivery would leave it: at the candidate itself.
+    git(
+        f.root(),
+        &["branch", "orbit/delivered", cut.candidate.as_str()],
+    );
+    git(&at, &["switch", "-q", "orbit/delivered"]);
+    let ended = f.next().await;
+    assert!(!ended.merged && ended.said.contains("branch"), "{ended:?}");
+    let kept = f
+        .decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap_err();
+    assert!(kept.message.contains("is kept"), "{}", kept.message);
+    assert_eq!(
+        git(f.root(), &["rev-parse", "orbit/delivered"]),
+        cut.candidate
+    );
+}
+
+#[tokio::test]
+async fn a_conflict_a_person_settled_outlives_a_failed_check_and_a_send_back() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("source", "moved on\n").await;
+    f.check_with("sh -c 'exit 3'");
+    assert!(!f.next().await.merged);
+    let at = f.waiting_in();
+    std::fs::write(at.join("source"), "both\n").unwrap();
+    git(&at, &["add", "source"]);
+    git(&at, &["-c", "core.editor=true", "rebase", "--continue"]);
+    let ended = f.next().await;
+    assert!(ended.said.contains("exit 3"), "{ended:?}");
+    // Moved past again, so the queue rebases what the person made of it.
+    f.commit("later", "more\n");
+    let ended = f.next().await;
+    assert!(ended.said.contains("exit 3"), "{ended:?}");
+    let kept = f
+        .decide(Verdict::SendBack, Some("Again"), None, None)
+        .await
+        .unwrap_err();
+    assert!(kept.message.contains("is kept"), "{}", kept.message);
+    assert_eq!(git(&at, &["show", "HEAD:source"]), "both");
+}
+
+#[tokio::test]
+async fn a_candidate_approved_into_another_branch_takes_nothing_of_the_first_one_with_it() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    f.check_with("sh -c 'exit 3'");
+    assert!(!f.next().await.merged);
+    git(f.root(), &["switch", "-q", "-c", "release", &cut.base]);
+    let shown = f.reports(&cut.base, &cut.candidate).await.cut.unwrap();
+    assert_eq!(shown.into, "release");
+    f.approve(&shown).await;
+    f.check_with("sh -c 'exit 0'");
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(git(f.root(), &["show", "release:source"]), "the candidate");
+    let files = git(f.root(), &["ls-tree", "--name-only", "release"]);
+    assert!(!files.contains("other"), "{files}");
+}
+
+#[tokio::test]
+async fn an_approval_that_ends_before_its_checkout_is_cut_leaves_none_of_an_older_candidate() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("source", "moved on\n").await;
+    // A conflict that was called off, which leaves the row expecting a person's answer to it.
+    assert!(!f.next().await.merged);
+    git(&f.waiting_in(), &["rebase", "--abort"]);
+    let tree = format!("{}^{{tree}}", cut.candidate);
+    let newer = git(
+        f.root(),
+        &["commit-tree", &tree, "-p", &cut.base, "-m", "again"],
+    );
+    let shown = f.reports(&cut.base, &newer).await.cut.unwrap();
+    let taken = f.host.dir.join(format!("merges/{}.{newer}", f.task));
+    std::fs::create_dir_all(taken.join("a file is in it")).unwrap();
+    let refused = f
+        .decide(Verdict::Approve, None, Some(&shown), None)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("Nothing was approved"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        f.queue().is_empty(),
+        "the older approval is not of this one"
+    );
+}
+
+/// Run a step whose one check waits until `meanwhile` has ended.
+async fn while_it_is_checked(
+    f: &Fixture,
+    window: &Window,
+    meanwhile: impl std::future::Future<Output = ()>,
+) -> merge_queue::Ended {
+    let (began, go) = (f.dir.path().join("began"), f.dir.path().join("go"));
+    f.check_with(&format!(
+        "sh -c 'touch {}; until test -f {}; do sleep 0.05; done'",
+        began.display(),
+        go.display()
+    ));
+    let host = window.host(f);
+    let step = merge_queue::step(
+        &host,
+        f.checks(rules_engine::Effect::Allow),
+        Arc::new(|| panic!("no session is open")),
+    );
+    let beside = async {
+        while !began.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        meanwhile.await;
+    };
+    let both = async { tokio::join!(step, beside) };
+    tokio::time::timeout(std::time::Duration::from_secs(30), both)
+        .await
+        .expect("the step ended")
+        .0
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_approval_given_while_the_candidate_is_checked_changes_nothing_in_its_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    let window = Window::new(&f);
+    let ended = while_it_is_checked(&f, &window, async {
+        let refused = f
+            .decide(Verdict::Approve, None, Some(&cut), None)
+            .await
+            .unwrap_err();
+        assert!(refused.message.contains("Another merge"), "{refused:?}");
+        std::fs::write(f.dir.path().join("go"), "").unwrap();
+    })
+    .await;
+    assert!(ended.merged, "{}", ended.said);
+}
+
+#[tokio::test]
+async fn checks_recorded_since_the_candidates_own_do_not_let_it_merge() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("other", "main moved").await;
+    let window = Window::new(&f);
+    let ended = while_it_is_checked(&f, &window, async {
+        // Held, so the step stands between its checks and its merge.
+        let _serial = window.serial.lock().await;
+        std::fs::write(f.dir.path().join("go"), "").unwrap();
+        let board = &f.host.board;
+        while board.task_gates(&f.task).unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // What another window's run in an earlier attempt's checkout writes.
+        let mut passed = board.task_gates(&f.task).unwrap().remove(0);
+        passed.at = tervin_core::now();
+        board.begin_task_gates(&f.task, "another").unwrap();
+        assert!(board.record_task_gate(&f.task, "another", &passed).unwrap());
+    })
+    .await;
+    assert!(
+        !ended.merged && ended.said.contains("changed since they ran"),
+        "{ended:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_approval_of_a_candidate_orbit_has_replaced_merges_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    // The run went on in a terminal, and Review read its report again.
+    let tree = format!("{}^{{tree}}", cut.candidate);
+    let newer = git(
+        f.root(),
+        &["commit-tree", &tree, "-p", &cut.base, "-m", "again"],
+    );
+    let shown = f.reports(&cut.base, &newer).await.cut.unwrap();
+    assert_eq!(shown.candidate, newer);
+
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("not what was approved"),
+        "{ended:?}"
+    );
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "base");
+    // What Review shows now is approved in its place, and the first checkout goes.
+    f.approve(&shown).await;
+    assert!(f.waiting_in().display().to_string().ends_with(&newer));
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_verify_that_fails_after_the_approval_stops_a_queued_candidate() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    f.verify_fails_on(&f.tree(&cut.candidate)).await;
+    let ended = f.next().await;
+    assert!(!ended.merged && ended.said.contains("FAIL"), "{ended:?}");
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "base");
+}
+
+#[tokio::test]
+async fn a_check_of_a_candidate_waits_for_a_person_who_can_neither_edit_it_nor_allow_it_for_good() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("other", "main moved").await;
+    f.check_with("sh -c 'exit 0'");
+    let window = Window::new(&f);
+    let checks = f.checks(rules_engine::Effect::RequireApproval);
+    let rules = checks.rules.clone();
+    let host = window.host(&f);
+    let step = merge_queue::step(&host, checks, Arc::new(|| panic!("no session is open")));
+    let meanwhile = async {
+        while rules.pending_count() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let request = rules.pending_requests().remove(0);
+        assert_eq!(request.thread_id, None);
+        assert_eq!(
+            request.available_scopes,
+            [rules_engine::ApprovalScope::Once]
+        );
+        let edited = rules.resolve(
+            &request.id,
+            rules_engine::ApprovalOutcome::EditAndRun {
+                command: "sh -c 'exit 0' # mine".into(),
+            },
+        );
+        assert!(matches!(
+            edited,
+            rules_engine::ResolveResult::Refused { .. }
+        ));
+        // A Send back withdraws the question, and the step takes the checkout with it.
+        work::give_verdict(
+            window.host(&f),
+            &f.task,
+            None,
+            Verdict::SendBack,
+            Some("not yet"),
+        )
+        .await
+        .unwrap();
+    };
+    let both = async { tokio::join!(step, meanwhile) };
+    let (ended, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), both)
+        .await
+        .expect("the step let go of the repository");
+    assert!(!ended.unwrap().unwrap().merged);
+    assert_eq!(rules.pending_count(), 0);
     assert_eq!(f.branches(), "main");
+    assert!(orbit::merge_paths(&f.host.dir).is_empty());
+}
+
+#[tokio::test]
+async fn circuit_breaker_is_asked_about_a_session_in_a_candidates_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    f.queued_behind("other", "main moved").await;
+    std::fs::create_dir_all(f.root().join(".git/info")).unwrap();
+    std::fs::write(f.root().join(".git/info/exclude"), ".claude/\n").unwrap();
+    let open = f.waiting_in().join(".claude/circuit-breaker");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::write(open.join("state.json"), "{}").unwrap();
+    let window = Window::new(&f);
+    let ended = merge_queue::step(
+        &window.host(&f),
+        f.checks(rules_engine::Effect::Allow),
+        Arc::new(|| Err("`cb` was not found.".into())),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        ended.merged && ended.said.contains("not read: `cb` was not found."),
+        "{ended:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_blocking_finding_of_review_voices_on_a_candidate_stops_its_merge() {
+    let Some(f) = Fixture::new() else { return };
+    let cut = f.queued_behind("other", "main moved").await;
+    // Kept as the command keeps one, in the report shape `merge_queue.rs` names.
+    let sheet = review_voice_run::Sheet {
+        id: "sheet".into(),
+        command: "review-voice review".into(),
+        version: "1.30.0".into(),
+        claude: "/nowhere/claude".into(),
+        claude_config_dir: None,
+        repository: "local/project".into(),
+        base: "main".into(),
+        merge_base: cut.base.clone(),
+        head: cut.candidate.clone(),
+        diff: String::new(),
+        reviewed: vec!["source".into()],
+        left_out: vec![],
+        conventions: vec![],
+        unread: vec![],
+        store: "/nowhere".into(),
+    };
+    let report = serde_json::json!({
+        "exitCode": 0, "runId": "rv-1", "head": cut.candidate, "held": [],
+        "findings": [{"findingId": "rv_01", "severity": "blocking", "path": "source", "line": 1, "text": "wrong"}],
+    });
+    let done = review_voice_run::Reviewed {
+        output: tervin_app::review_voice::Output {
+            exit: Some(0),
+            stdout: report.to_string(),
+            ..Default::default()
+        },
+        as_shown: Some(true),
+        ledger: None,
+        kept: None,
+    };
+    review_voice_run::keep(&f.host.board, &f.host.store, &f.task, &sheet, &done);
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("blocking finding"),
+        "{ended:?}"
+    );
+    // Nor does approving the same candidate again.
+    f.approve(&cut).await;
+    let ended = f.next().await;
+    assert!(ended.said.contains("blocking finding"), "{ended:?}");
+    assert_eq!(git(f.root(), &["show", "HEAD:source"]), "base");
 }
 
 #[tokio::test]

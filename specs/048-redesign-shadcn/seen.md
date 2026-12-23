@@ -318,7 +318,8 @@ Claude Code Thread held on a permission, Return doing nothing in its pane, and t
 
 What a person should look at first, in this order:
 
-1. **A real Claude Code Thread held on a permission, in a pane.** The card at the pane's foot
+1. **A real Claude Code session Tervin launched, continued by hand in a pane, held on a permission.** (A launched
+   Thread alone has no pane and is the sheet's, #851.) The card at the pane's foot
    against `Approval.png`, Return and `y` doing nothing in that pane, Allow once and Deny
    answering, and the Ledger row in History. The pane loses rows while the card is drawn, so
    Claude Code's own screen redraws; watch that it recovers when the card goes.
@@ -1596,15 +1597,15 @@ real window (002 T034); jsdom holds them.
 
 ## Spec 032's open questions and decisions (2026-12-18)
 
-Composed, not drawn by the pack (032's owner decision 3, accepted as composed):
+Composed, not drawn by the pack (032's owner decision 3, whose recommendation it follows; the owner has not confirmed the Decided section):
 
 | Screen | Composed from |
 | --- | --- |
-| A decided question in Specs: "Decided here at HH:MM: <answer>" in place of the answer field | the Spec panel's question row and its muted text |
+| A decided question in Specs: a "decided on <slug>" section, each row the question over "Decided here at <date>: <answer>" (2026-12-22; the owner has not confirmed it) | the Spec panel's question row and its muted text |
 | A Board card's "N open questions on <slug>" line and its Clarifying word | one muted line under the card's facts; the design's amber is refused by the tailwind usage tests, so the line is muted |
 | An Orbit run's pending question answered in place on the Agents card | the card's question block, `Input` and `Button` |
 
-The Decided section and the spec-kit Save control were not built. None was opened in a running
+None was opened in a running
 Tervin; jsdom holds them (`specs.files.dom.test.tsx`, `board.dom.test.tsx`,
 `agents.dom.test.tsx`).
 
@@ -1666,3 +1667,40 @@ All twelve `pnpm screens` scenarios, before and after, compared row by row.
 
 Not seen: the real window, and the paste, open-path, scrollback, alternate-screen and clipboard
 furniture anywhere.
+
+## The real window, on a locked screen (2026-12-22)
+
+The e2e build (`pnpm e2e:build`) in its own window, driven over WebDriver with the Mac locked, on a scratch
+profile with real shells and stand-in agents. Each line below is a screenshot somebody read. What repeats is in
+`tests/e2e/window-walks.e2e.ts`. Not possible this way: VoiceOver, native surfaces, and the keyboard's real focus.
+
+### T116, the pack beside the app, dark and light
+
+- **Main, TerminalSplit.** Cards, headers, order and states match. Differs: exit words are muted, the fold is ten
+  lines, there are no "earlier steps" (Option A), the agent is named by its runtime id, the composer is always
+  drawn, the focused pane has a blue ring. A card with no output drew two lines at its foot; fixed.
+- **Narrow, Wide.** The rail and the pinned panel match. The rail's icons were beside its mark; fixed.
+- **Approval, ApprovalLight.** The sheet's words, risk and buttons match, as a modal and not the design's card in
+  the pane: a launched Thread has no pane to draw it in.
+- **Palette, Settings, Agents, Board, Review.** Match, after fixes: Settings scrolled sideways, an empty Board
+  column took no drop, a gated Thread's timeline had no height, Review called a conflicted file accepted.
+- **No design of their own:** Specs, History (Commands, Runs, Decisions, Prompts), Graph, Usage and Diagnostics
+  read well in both. History's Decisions needs a sideways scroll at 1280 to reach its Gate column.
+- **The terminal's own markup** after its move to Tailwind: finished, running and restored cards, the block
+  header, find and vi mode were read in both themes. The find bar covered the pane header; fixed. The approval
+  card in a pane was not seen.
+- **Renderers:** the same picture in both. The DOM one joined `--` and `</` with ligatures off; fixed.
+
+### T104, the overlays
+
+- **Dark and light:** paste history, command history, saved commands, Connections, the keys reference, search
+  everywhere, describe a command, the profile switcher, New Thread, Workflows, Notebooks, Explorer, the Threads
+  column, the graph dock, the key hint bar, the inspector, the repository beside Review, the project directory,
+  the tab menu, the pane menu.
+- **Dark only:** the workflow run and its consent list, completion, hint mode, the multi-line paste, the launch
+  dialog, a second window.
+- **Not opened:** the quick terminal, Sleepy Mode, Open a different project, the native paste question.
+
+### What was seen wrong and left
+
+In `docs/superpowers/TODO.md`, under "What the real window showed".

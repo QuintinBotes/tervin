@@ -484,13 +484,23 @@ would do with the second (T031): the branch `task/<key>`, with the run's id adde
 branch it is merged into. The press sends all of that back and the host refuses anything else
 (`orbit_candidate_moved`). It cuts the branch once the project's checkout is found clean and still
 where Review saw it, squashes it and deletes it; a squash that fails deletes it too, since Orbit's
-own ref keeps the candidate. Whose work is in Review is read from the board's moves: it is the last
+own ref keeps the candidate. Where another approval waits or the target has moved past the candidate
+it is a row in the merge queue like any other (T029), and the branch is cut in a worktree of its own,
+`orbit/merges/<task id>.<candidate>` under Tervin's data directory, whose name says whose it is and
+what was approved. A file beside it names the branch Tervin cut and each commit the queue made there,
+and nothing that is not in that file is deleted. An approval given again starts from the candidate. The step reads the Task with that checkout in place of its own,
+and Review lists it under Conflicts. A step goes on only for the candidate `orbit::cut` still names.
+Send back and Reject remove the worktree, without force, and the branch, and keep and name one that
+is on another branch or holds a commit neither Orbit nor the queue made, a settled conflict included. A project's checks run there as no Thread's work:
+Rules is asked, and a person's yes to one is for once and its line cannot be edited. Whose work is in Review is read from the board's moves: it is the last
 run's unless somebody else took the Task up again after that run's child began. A worktree an
 earlier attempt left is then neither merged nor removed. Approve is refused with the reason
 (`orbit_candidate_unmerged`) when no report was read or the run's record cannot be, when Git does
 not hold the candidate, when its base is not where it meets the current branch (a squash would
-bring commits Review did not show), when both branch names are taken, or when Orbit delivered a
-branch of its own; and `orbit_verify_refuses` asks for another verify when the failing one is of
+bring commits Review did not show), when both branch names are taken, or when the branch
+Orbit's report names is not in this repository, holds other files than the candidate or has a pull
+request. A branch it names that holds the same files is Orbit's: Tervin's own is merged and that one
+is kept; and `orbit_verify_refuses` asks for another verify when the failing one is of
 another tree than the candidate's. Each run or resume child gets one sealed Ledger row on
 exit, with the external actor `orbit` and the decision about the person's command. The seal
 covers the name of `<run_id>.ndjson` in the intent. The timeline beside the record is outside
@@ -741,7 +751,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -962,7 +972,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 21 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 22 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1628,6 +1638,19 @@ lane is sent the same bytes. Two lines of the ordinary prompt would differ, the 
 port, so an arena's prompt says where each agent finds its own. A preview whose lanes would be sent
 different prompts is refused: work done from two prompts is not a comparison.
 
+**A handoff arena takes the Task from its maker and can give it back.** The reservation moves the
+maker's Thread, branch and worktree from the Task to the arena row in the one write, under the
+verdict lock and after the maker is confirmed ended, so no resume of it runs between. When the last
+lane fails to start, the write that closes the arena puts the three back. A Tervin that ends in
+between leaves lanes that are claimed and have no port. A port is written before an agent is started,
+so those never were: `arena::settle_abandoned` fails them at the next start or preview, and only where
+the Task's lock is free, which the reserving process holds until its last lane is answered. A lane
+with a port and no answer may have an agent, so nothing is given back and a person decides. All lanes
+are sent the packet one read of the maker made, each by `send_task_handoff`, with a receipt and a Run
+of its own and one digest. A Task has one arena, so one given back is handed to a single agent next.
+While the arena is open the maker's checkout is not retired, since it may be given back, and a lane
+without a port cannot be picked. Where the Task's file cannot be locked there is no recovery.
+
 **The arena row keeps the verdict that closed it**, written in that verdict's transaction. The
 losing lanes' worktrees go only after reading an Approve back from the row, so a refused or
 unwritten verdict removes nothing. Removal is git's own and never forced: uncommitted work keeps
@@ -1639,7 +1662,8 @@ registration, and a verdict holds it throughout, so a verdict finds every starte
 and can stop it, or closes the arena before the next lane starts. Any verdict stops the lanes this
 window holds first, and refuses when a stop cannot be confirmed.
 
-`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents.
+`crates/tervin-app/tests/arena.rs` drives this over real repositories and ACP agents, and
+`handoff_launch.rs` beside it drives the handoff.
 
 ### An approval waits as a row, and is not a verdict until it lands
 
@@ -1867,6 +1891,18 @@ rather than as a second opinion.
 `a_thread_stopped_with_uncommitted_work_keeps_its_worktree_and_names_what_is_in_it` and
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
+
+### A worktree is readable again after a restart, on Tervin's own record
+
+`AppState::worktrees` is what lets a question reach a checkout outside the project, and a process
+starts with it empty. `commands::held_worktrees`, which the window asks before it reads any
+checkout, takes back what an earlier Tervin cut: a worktree git lists for the open project's
+repository, at `<worktrees_dir>/<thread-id>`, whose exact path Tervin recorded for that Thread or
+for the Task that holds it, and which git still says is a checkout of that repository. The record is
+what admits it, never the place or the name, because an agent can make both.
+`crates/tervin-app/tests/restored_worktrees.rs` holds each refusal. Where a Task's change still
+cannot be read, Review does not offer Approve and says why
+(`approve_is_not_offered_for_work_review_could_not_read_and_says_why`).
 
 ### One function removes a Thread's worktree
 

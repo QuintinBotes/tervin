@@ -1206,7 +1206,8 @@ pub struct AppState {
     ///
     /// An entry outlives its Thread when the worktree does. A Thread that stops with
     /// uncommitted work keeps its checkout, and the reason it was kept — there is
-    /// work in there — is also the reason Review must still be able to look at it.
+    /// work in there — is also the reason Review must still be able to look at it. After a
+    /// restart `commands::held_worktrees` takes it back, on Tervin's own record of it (#851).
     pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     /// The worktree of a Thread still being launched, for the rules alone: an ACP agent can ask
     /// while answering `session/new`, before [`Self::worktrees`] holds it (#625). Confinement
@@ -1555,6 +1556,7 @@ impl AppState {
             GitService::new(),
         ));
         crate::containers::start(containers.clone());
+        crate::work::arena::settle_abandoned(&work);
         let state = Arc::new(Self {
             holds: Arc::default(),
             thread_forms: Arc::default(),
@@ -3716,6 +3718,9 @@ pub struct Holds {
     /// What an approval sent to a waiter that reports delivery owes until that report (#687).
     /// `None` once Tervin is quitting: nothing reports in time then, so nothing is owed.
     owed: Mutex<Option<HashMap<RequestId, Owed>>>,
+    /// Tells the window to read the pending set. Set once at startup, and never where there is no
+    /// window.
+    tell: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// An approval's grant, put in force once its agent is known to have heard it, and the row that
@@ -3751,6 +3756,7 @@ impl Default for Holds {
         Self {
             waiting: Mutex::default(),
             owed: Mutex::new(Some(HashMap::new())),
+            tell: std::sync::OnceLock::new(),
         }
     }
 }
@@ -3762,6 +3768,12 @@ impl Waiter {
 }
 
 impl Holds {
+    /// What tells the window that a request is held. The first one given is kept. It is called
+    /// inside the decision, so it has to return at once.
+    pub fn set_tell(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let _ = self.tell.set(Box::new(tell));
+    }
+
     /// Register interest in `id` and hand back the end that will be woken.
     ///
     /// Called from the engine's `before_held`, so before anything can answer `id`.
@@ -4684,6 +4696,7 @@ impl TervinArbiter {
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
+                request.call_id = Some(call.to_string());
             }
             if reports {
                 self.holds.note_reports(&request.id);
@@ -4890,6 +4903,11 @@ impl TervinArbiter {
                     && self.rules.withdraw(&request.id)
                 {
                     self.holds.release(&request.id, HeldAnswer::AskAgain);
+                }
+                // Here and not from each adapter's `permission.requested`: Claude Code sends none
+                // while it is held, and the others send theirs before the request is listed.
+                if let Some(tell) = self.holds.tell.get() {
+                    tell();
                 }
                 // The one notification that is a question. An agent stopped waiting on
                 // a person is the product's central object, and until slice 18.1c it
@@ -5946,6 +5964,42 @@ mod tests {
         assert!(seen
             .windows(2)
             .all(|two| format!("{:?}", two[0]) == format!("{:?}", two[1])));
+    }
+
+    #[tokio::test]
+    async fn the_window_is_told_of_a_held_request_once_it_is_listed_and_before_an_answer() {
+        let (arbiter, _dir) = arbiter();
+        let listed = Arc::new(Mutex::new(Vec::new()));
+        let (rules, seen) = (Arc::clone(&arbiter.rules), Arc::clone(&listed));
+        arbiter
+            .holds
+            .set_tell(move || seen.lock().push(rules.pending_count()));
+        let thread = ThreadId::new();
+        let deny = rules_engine::ApprovalOutcome::Deny { reason: None };
+        // Held on the word of nobody but the arbiter: no adapter's event is involved.
+        for (runtime_id, tool_name) in [("claude-code", "Bash"), ("gemini-acp", "execute")] {
+            let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-tell-test" });
+            let decide = arbiter.decide(ArbiterRequest {
+                runtime_id,
+                wait: None,
+                answering: tervin_core::Answering::HumanOnce,
+                ..ask(&thread, tool_name, &input)
+            });
+            let person = async {
+                while listed.lock().is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                }
+                let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+                answer_the_first_held_request(rules, holds, deny.clone()).await
+            };
+            let (decision, _) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                tokio::join!(decide, person)
+            })
+            .await
+            .expect("the window was never told");
+            assert!(matches!(decision, ArbiterDecision::Deny { .. }));
+            assert_eq!(std::mem::take(&mut *listed.lock()), [1], "{runtime_id}");
+        }
     }
 
     #[tokio::test]

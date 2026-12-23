@@ -513,6 +513,7 @@ impl AcpRuntime {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
                 };
+                let ended = finished.is_none();
                 let status = match finished {
                     Some(status) => status,
                     None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
@@ -527,7 +528,14 @@ impl AcpRuntime {
                 let (published, detail) =
                     crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
                 let _ = reaped_tx.send(Some(published));
-                let events = shared.normalizer.lock().disconnected(&detail);
+                let events = {
+                    let mut normalizer = shared.normalizer.lock();
+                    if ended {
+                        normalizer.ended(&detail)
+                    } else {
+                        normalizer.disconnected(&detail)
+                    }
+                };
                 shared.emit(events);
                 shared.closing.send_replace(true);
                 // Nobody is left to wait on, read or release them, and their Blocks close

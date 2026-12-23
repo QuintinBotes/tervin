@@ -183,6 +183,9 @@ pub struct ReportRevision {
     pub branch: Option<String>,
     #[serde(default)]
     pub candidate_ref: Option<String>,
+    /// The pull request a delivery opened. Whether there is one is all that is read of it.
+    #[serde(default)]
+    pub pull_request: Option<serde_json::Value>,
 }
 
 /// The parts of `orbit report --json` (`src/controller/report.ts:69-136`) Tervin draws.
@@ -492,7 +495,7 @@ use std::time::Duration;
 use block_engine::run::{Actor, Gate, Run};
 use parking_lot::Mutex;
 use tervin_core::{binaries, paths, RunId, TaskId, Timestamp, Verdict};
-use tervin_work::{MoveActor, Task, TaskStatus};
+use tervin_work::{MoveActor, PullRequestState, Task, TaskStatus};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::work::{project_key, task_row};
@@ -2607,6 +2610,175 @@ pub struct Cut {
     pub base: String,
     pub branch: String,
     pub into: String,
+    /// The branch Orbit left the same files on, which is Orbit's and is kept.
+    #[serde(default)]
+    pub delivered: Option<String>,
+}
+
+/// The checkout an Approve in the merge queue rebases a candidate in (T029). Its directory's name
+/// says whose it is and which commit was approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeCheckout {
+    pub candidate: String,
+    pub path: PathBuf,
+    /// `None` while git has a rebase there under way.
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    /// `None` where Tervin has no record that it made this.
+    pub made: Option<Made>,
+}
+
+/// What Tervin made in a merge's checkout, kept beside it: a branch or a commit that is not here
+/// is somebody else's, whatever it holds, and is never deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub branch: String,
+    /// The candidate, and what the queue's own rebases and squashes made of it.
+    pub commits: Vec<String>,
+}
+
+impl MergeCheckout {
+    /// The branch and the commit it is at, where both are Tervin's own to delete.
+    pub fn ours(&self) -> Option<(&str, &str)> {
+        let made = self.made.as_ref()?;
+        let (branch, head) = (self.branch.as_deref()?, self.head.as_deref()?);
+        (branch == made.branch && made.commits.iter().any(|c| c == head)).then_some((branch, head))
+    }
+}
+
+fn made_file(checkout: &Path) -> PathBuf {
+    let mut name = checkout.as_os_str().to_owned();
+    name.push(".json");
+    name.into()
+}
+
+fn made(checkout: &Path) -> Option<Made> {
+    serde_json::from_slice(&fs::read(made_file(checkout)).ok()?).ok()
+}
+
+fn keep_made(checkout: &Path, made: &Made) -> CommandResult<()> {
+    let text = serde_json::to_vec(made).map_err(problem)?;
+    // Whole or not at all: half a record would leave Tervin's own branch as nobody's.
+    let part = made_file(checkout).with_extension("part");
+    fs::write(&part, text)?;
+    fs::rename(part, made_file(checkout))?;
+    Ok(())
+}
+
+/// Record that the queue made `to` out of `from` in a merge's checkout, where `from` was its own.
+/// One made of what a person settled holds their work, and stays theirs.
+pub(crate) fn made_from(checkout: &Path, from: &str, to: &str) {
+    let Some(mut made) = made(checkout) else {
+        return;
+    };
+    if made.commits.iter().any(|c| c == from) && made.commits.iter().all(|c| c != to) {
+        made.commits.push(to.to_string());
+        if let Err(e) = keep_made(checkout, &made) {
+            tracing::warn!("a commit of the merge queue's own could not be recorded, so its checkout will be kept: {}", e.message);
+        }
+    }
+}
+
+/// Forget that Tervin made `checkout`: it is gone, or no approval is of it any more.
+pub(crate) fn forget_made(checkout: &Path) {
+    let _ = fs::remove_file(made_file(checkout));
+}
+
+/// Whether an approved candidate of Orbit's waits for its merge on `task`.
+pub(crate) fn waits(dir: &Path, task: &TaskId) -> bool {
+    merge_paths(dir)
+        .iter()
+        .any(|(of, path)| of == task && made(path).is_some())
+}
+
+fn merges(dir: &Path) -> PathBuf {
+    dir.join("merges")
+}
+
+/// Every checkout there is for a merge, by its Task, whether or not git still lists it.
+pub fn merge_paths(dir: &Path) -> Vec<(TaskId, PathBuf)> {
+    let Ok(entries) = fs::read_dir(merges(dir)) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let (task, _) = name.to_str()?.rsplit_once('.')?;
+            let path = entry.path().canonicalize().ok()?;
+            // Beside each is its record, a file.
+            path.is_dir().then(|| (TaskId::from_external(task), path))
+        })
+        .collect()
+}
+
+/// `task`'s checkout for a merge, where git lists one.
+pub fn merge_checkout(
+    git: &git_service::GitService,
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+) -> CommandResult<Option<MergeCheckout>> {
+    let paths: Vec<_> = merge_paths(dir)
+        .into_iter()
+        .filter(|(of, _)| of == task)
+        .map(|(_, path)| path)
+        .collect();
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let listed = git
+        .worktrees(root)
+        .map_err(|e| CommandError::new("git", e))?;
+    Ok(listed.into_iter().find_map(|w| {
+        let path = paths.iter().find(|path| Path::new(&w.path) == *path)?;
+        let (_, candidate) = path.file_name()?.to_str()?.rsplit_once('.')?;
+        Some(MergeCheckout {
+            candidate: candidate.to_string(),
+            made: made(path),
+            path: path.clone(),
+            branch: w.branch,
+            head: w.head_sha,
+        })
+    }))
+}
+
+/// Cut `cut.branch` at the candidate in a checkout of its own. Git refuses a name or a directory
+/// that is taken, and only what it made is recorded as made here.
+pub fn add_merge_checkout(
+    git: &git_service::GitService,
+    dir: &Path,
+    root: &Path,
+    task: &TaskId,
+    cut: &Cut,
+) -> CommandResult<()> {
+    let dir = merges(dir);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{task}.{}", cut.candidate));
+    let refused = |e: String| {
+        CommandError::new(
+            "verdict_checkout",
+            format!(
+                "Orbit's candidate could not be checked out to wait for its merge: {e}. \
+                 Nothing was approved."
+            ),
+        )
+    };
+    git.add_worktree_from(root, &path, &cut.branch, &cut.candidate)
+        .map_err(|e| refused(e.to_string()))?;
+    let path = path.canonicalize()?;
+    let made = Made {
+        branch: cut.branch.clone(),
+        commits: vec![cut.candidate.clone()],
+    };
+    keep_made(&path, &made).map_err(|e| {
+        refused(format!(
+            "{} is made and Tervin could not record that it made it ({}). Remove it with git \
+             worktree remove",
+            path.display(),
+            e.message
+        ))
+    })
 }
 
 fn safe_branch(branch: &str) -> bool {
@@ -2775,12 +2947,6 @@ pub fn cut(
         );
     };
     let revision = parse_report(&report).map_err(problem)?.revision;
-    if let Some(branch) = revision.branch {
-        return refuse(format!(
-            "Orbit delivered this run as its own branch, {branch}. Merge that branch yourself, \
-             then Reject or Send back here."
-        ));
-    }
     let id = |name: Option<String>| name.filter(|n| git_service::is_object_id(n));
     let (Some(base), Some(candidate)) = (id(revision.base), id(revision.candidate)) else {
         return refuse("Orbit's report names no candidate commit to merge.".into());
@@ -2789,6 +2955,36 @@ pub fn cut(
         return refuse(format!(
             "Orbit's candidate {candidate} is not in this repository."
         ));
+    }
+    if let Some(branch) = &revision.branch {
+        let pull = board.pull_request(&task.id)?.map(|pr| pr.state);
+        if revision.pull_request.is_some()
+            || matches!(
+                pull,
+                Some(PullRequestState::Open | PullRequestState::Merged)
+            )
+        {
+            return refuse(format!(
+                "Orbit's branch {branch} has a pull request, which is where it is merged. Then \
+                 Reject or Send back here."
+            ));
+        }
+        // A delivery commits the reviewed files again, so its commit is another one. The files
+        // are what Review shows.
+        let at = format!("refs/heads/{branch}");
+        if !safe_branch(branch) || git.resolve_commit(root, &at).is_err() {
+            return refuse(format!(
+                "Orbit's report names branch {branch:?} for this run, and this repository has no \
+                 such branch."
+            ));
+        }
+        if !git.same_tree(root, &at, &candidate) {
+            return refuse(format!(
+                "Orbit's branch {branch} does not hold the files of its candidate {candidate}, \
+                 which are what Review shows. Merge that branch yourself, then Reject or Send \
+                 back here."
+            ));
+        }
     }
     let Some(into) = git.status(root).ok().and_then(|s| s.branch) else {
         return refuse("The project's checkout is not on a branch to merge into.".into());
@@ -2801,9 +2997,15 @@ pub fn cut(
         ));
     }
     let at = |name: &str| git.resolve_commit(root, &format!("refs/heads/{name}")).ok();
+    let waiting = merge_checkout(git, dir, root, &task.id)?
+        .filter(|waiting| waiting.candidate == candidate)
+        .and_then(|waiting| waiting.made);
     let mut branch = format!("task/{}", task.key);
-    if at(&branch).is_some() {
-        branch = format!("{branch}-{}", record.run_id);
+    let second = format!("{branch}-{}", record.run_id);
+    if let Some(waiting) = waiting {
+        branch = waiting.branch;
+    } else if at(&branch).is_some() {
+        branch = second;
         // Whoever made it, and an Approve that was cut short can have: what this deletes
         // after the merge is only ever a branch it made.
         if at(&branch).is_some() {
@@ -2820,6 +3022,7 @@ pub fn cut(
         base,
         branch,
         into,
+        delivered: revision.branch,
     }))
 }
 

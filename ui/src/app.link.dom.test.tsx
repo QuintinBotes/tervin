@@ -145,6 +145,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a request held for a person", () => {
+  const held: api.ApprovalRequest[] = [{
+    id: "req_1", action: "rm -rf build", kind: "command", cwd: "/tmp", host: "local", thread_id: "thr_1",
+    actor: "claude-code", reason: "Deletes files", interceptable: true, created_at: new Date().toISOString(),
+    risk: { level: "high", categories: [], reasons: [], side_effects: [], matched_rule: null, enforceable: true },
+    available_scopes: [{ scope: "once" }],
+  }];
+  const waiting = () => useWorkspace.getState().pendingApprovals.map((r) => r.id);
+
+  it("a_request_held_before_the_window_listened_is_read_when_it_starts", async () => {
+    // Asked only once the window listens, so nothing held in between is missed.
+    vi.mocked(api.rulesPending).mockImplementation(async () =>
+      listeners.has(api.CTL_REQUESTS_EVENT) ? held : [],
+    );
+    await mountApp();
+    await vi.waitFor(() => expect(waiting()).toEqual(["req_1"]));
+  });
+
+  it("a_request_the_host_says_it_holds_is_read_with_no_event_from_the_agent", async () => {
+    await mountApp();
+    expect(waiting()).toEqual([]);
+    vi.mocked(api.rulesPending).mockResolvedValue(held);
+    await emit("ctl://requests", { notice: null });
+    expect(waiting()).toEqual(["req_1"]);
+  });
+});
+
 describe("a tervin:// link that arrives while the window is open", () => {
   it("re_reads_every_surface_that_was_describing_the_previous_project", async () => {
     await mountApp();

@@ -44,7 +44,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 async function openWorkspace(): Promise<HTMLTextAreaElement> {
   const { container } = await mountApp();
@@ -63,6 +66,17 @@ function press(target: Element, key: string, mods: { meta?: boolean; shift?: boo
     code: /^[a-zA-Z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
     metaKey: mods.meta ?? false,
     shiftKey: mods.shift ?? false,
+  });
+}
+
+/** A command that ended with `out` as its output, and the next prompt, as the shell marks them. */
+const finished = (out: string) =>
+  `\x1b]133;D\x07\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07${out}\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07`;
+
+/** jsdom lays nothing out: the column is given a height, and each line a place in it or above it. */
+function layOut(top: (line: HTMLElement) => number) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.line === undefined ? new DOMRect(0, 0, 100, 200) : new DOMRect(0, top(this), 100, 20);
   });
 }
 
@@ -89,5 +103,29 @@ describe("hint mode", () => {
     press(input, "Escape");
     await waitFor(() => expect(labels()).toEqual([]));
     expect(copied).toEqual([]);
+  });
+
+  it("labels_a_link_in_a_finished_command_s_card_and_a_letter_copies_or_opens_it", async () => {
+    const input = await openWorkspace();
+    await act(async () => {
+      feed!(new TextEncoder().encode(finished("see https://example.com/card in src/main.rs:42\r\nbelow docs/old.md:7")));
+    });
+    const card = () => [...document.querySelectorAll<HTMLElement>('.history-column [role="link"]')];
+    await waitFor(() => expect(card().map((e) => e.textContent)).toContain("https://example.com/card"));
+    // Every other line, the earlier output's and this one's second, is out of the column's view.
+    layOut((line) => (line.textContent!.includes("example.com/card") ? 40 : -50));
+    const hinted = () => card().filter((e) => e.dataset.hint).map((e) => [e.textContent, e.dataset.hint]);
+
+    press(input, "u", { meta: true, shift: true });
+    await waitFor(() => expect(hinted()).toEqual([["https://example.com/card", "a"], ["src/main.rs:42", "s"]]));
+    press(input, "a");
+    await waitFor(() => expect(copied).toEqual(["https://example.com/card"]));
+    expect(hinted()).toEqual([]);
+
+    press(input, "u", { meta: true, shift: true });
+    await waitFor(() => expect(hinted()).toHaveLength(2));
+    press(input, "S", { shift: true });
+    await waitFor(() => expect(useWorkspace.getState().markdownFile).toMatch(/src\/main\.rs$/));
+    expect(vi.mocked(api.ptyWrite)).not.toHaveBeenCalled();
   });
 });

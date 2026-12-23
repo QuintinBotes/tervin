@@ -41,7 +41,7 @@ import { t } from "@/lib/strings";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
-import { SPEC_STATUS_WORD, TRACE_EMPTY, traceLine, unsavedAnswer, type ProposedPlan, type SpecsView } from "./useSpecs";
+import { SPEC_STATUS_WORD, TRACE_EMPTY, decidedLine, isDecided, traceLine, unsavedAnswer, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 function Campaign({ specs }: { specs: SpecsView }) {
   const { status, selected, choose, plan, problem, written, filed, write, file } = specs.campaign;
@@ -346,6 +346,7 @@ function TracePanel({ trace }: { trace: api.TraceRow[] }) {
  */
 function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
   const unsaved = detail.questions.filter(unsavedAnswer).length;
+  const open = detail.questions.filter((question) => !isDecided(question));
   return (
     <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
       {detail.findings.map((finding) => (
@@ -353,10 +354,10 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           {finding.message}
         </span>
       ))}
-      {detail.questions.length > 0 && (
+      {open.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>questions</div>
-          {detail.questions.map((question) => (
+          {open.map((question) => (
             <Question
               key={question.id}
               question={question}
@@ -388,6 +389,7 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           )}
         </div>
       )}
+      <Decided detail={detail} />
       {/* Spec 023 T014: FR lines are the requirements; a feature with none draws no panel. */}
       {detail.trace.length > 0 && <TracePanel trace={detail.trace} />}
       {detail.tasks_md && <TasksMd specs={specs} file={detail.tasks_md} />}
@@ -477,6 +479,7 @@ function SpecDetailPanel({
   const text = specs.draft ?? detail.text;
   const unchanged = text === detail.text;
   const blocking = detail.findings.filter((finding) => finding.blocks_approval);
+  const open = detail.questions.filter((question) => !isDecided(question));
   const approveRefusal =
     specs.notApprovable ??
     (blocking.length > 0 ? blocking.map((finding) => finding.message).join(" ") : null);
@@ -525,13 +528,13 @@ function SpecDetailPanel({
 
       <TracePanel trace={detail.trace} />
 
-      {detail.questions.length > 0 && (
+      {open.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>open questions</div>
-          {detail.questions.map((question, i) => (
+          {open.map((question, i) => (
             <Question
               // The second of two bullets with one text has the first one's id.
-              key={`${question.id} ${detail.questions.slice(0, i).filter((q) => q.id === question.id).length}`}
+              key={`${question.id} ${open.slice(0, i).filter((q) => q.id === question.id).length}`}
               question={question}
               doubled={detail.questions.some((q) => q !== question && q.text === question.text)}
               busy={specs.busy}
@@ -540,6 +543,8 @@ function SpecDetailPanel({
           ))}
         </div>
       )}
+
+      <Decided detail={detail} />
 
       {/* The lines the parser could not place, verbatim and in the file's order. */}
       {detail.raw.length > 0 && (
@@ -710,6 +715,24 @@ function SpecDetailPanel({
   );
 }
 
+/** The answers on record, with no control: changing one is asking it again in other words. */
+function Decided({ detail }: { detail: api.SpecDetail }) {
+  if (detail.decided.length === 0) return null;
+  return (
+    <div data-testid="spec-decided" className="flex min-w-0 flex-col gap-2">
+      <div className={`${LABEL} ${LINE_INSET}`}>decided on {detail.summary.slug}</div>
+      {detail.decided.map((row, i) => (
+        <div key={i} className={`flex min-w-0 flex-col gap-1 ${LINE_INSET}`}>
+          <span className="max-w-[76ch] select-text [text-wrap:pretty]">{row.question}</span>
+          <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
+            {decidedLine(row)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * One open question, with the box that answers it.
  *
@@ -740,11 +763,6 @@ function Question({
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
           Answered here at {clock(question.decision.decided_at)}: {question.decision.answer}. Still
           open; Save writes it into spec.md&apos;s Clarifications.
-        </span>
-      ) : question.decision &&
-        (question.source !== "speckit-marker" || question.decision.written_to_file) ? (
-        <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
-          Decided here at {clock(question.decision.decided_at)}: {question.decision.answer}
         </span>
       ) : question.resolution !== null ? (
         <span className="max-w-[76ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">

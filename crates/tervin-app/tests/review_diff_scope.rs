@@ -160,6 +160,10 @@ fn a_thread_worktree_of_a_subdirectory_project_is_diffed_as_the_project() {
     assert!(review_dir(tree.join("other"), &project, std::slice::from_ref(&thread)).is_err());
     // With the project's directory gone from the checkout, the top is not read instead.
     std::fs::remove_dir_all(tree.join("docs")).unwrap();
+    assert!(review_dir(tree.clone(), &project, std::slice::from_ref(&thread)).is_err());
+    // Nor what a link the agent put in its place leads to.
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), tree.join("docs")).unwrap();
     assert!(review_dir(tree.clone(), &project, &[thread]).is_err());
 }
 

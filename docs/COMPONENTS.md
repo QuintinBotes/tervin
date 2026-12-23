@@ -115,7 +115,9 @@ and is not an overlay: the pane refuses typing while it is drawn (`paneHoldsAppr
 answers it. It answers through `resolveApproval`, the same call the modal sheet makes, so one
 decision is one audit row. The design's "Agent's stated reason" column is not drawn, because
 `ApprovalRequest.reason` is Tervin's own sentence and not the agent's. `components/ApprovalSheet.tsx`
-draws the same card for a request no pane draws. `ui/src/app.approval.inline.dom.test.tsx` holds
+draws the same card for a request no pane draws, which is every request from a Thread Tervin
+launched: such a Thread is a child of the app and has no pane. The pane's card is for a launched
+session a person has continued by hand in one. `ui/src/app.approval.inline.dom.test.tsx` holds
 the card in its pane.
 
 **`EditImpact.tsx`: what a file edit reaches, in Proofmesh's words (#342).** Two lines on the

@@ -419,10 +419,7 @@ describe("a comment on a diff line", () => {
   it("send_back_carries_nothing_while_the_tray_is_not_on_screen", async () => {
     inReview();
     vi.mocked(api.commentList).mockResolvedValue(kept([stored(1, "Use a constant.")]));
-    vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => {
-      if (root === WORKTREE) return [diff];
-      throw new Error("not a git repository");
-    });
+    vi.mocked(api.gitDiff).mockRejectedValue(new Error("not a git repository"));
     const view = render(<ReviewSurface />);
     await chooseTask(view);
     await waitFor(() => expect(view.getByText("The diff could not be read.")).toBeTruthy());

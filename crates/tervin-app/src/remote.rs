@@ -1771,9 +1771,17 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
                 format!("Tervin could not check {alias}: ssh did not start: {e}"),
             ))
         })?;
-    let mut stdin = child.stdin.take().expect("stdin was piped");
-    let mut stderr = child.stderr.take().expect("stderr was piped");
-    let mut stdout = std::io::BufReader::new(child.stdout.take().expect("stdout was piped"));
+    let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
+        // All three were asked for above. Nothing was sent, so nothing started there.
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(Unsent::Refused(CommandError::new(
+            "host_unreached",
+            format!("Tervin could not check {alias}: ssh gave no pipe to speak through"),
+        )));
+    };
+    let mut stdout = std::io::BufReader::new(stdout);
     // Read beside stdout, so neither pipe fills while the other is waited for.
     let errors = std::thread::spawn(move || {
         let mut said = Vec::new();

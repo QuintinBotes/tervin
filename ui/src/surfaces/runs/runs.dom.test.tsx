@@ -266,7 +266,7 @@ describe("Runs and the observed trace", () => {
     expect(detail.getByText(/These are the Thread's events/)).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Copy as Markdown" }));
     await view.findByText("Trace copied as Markdown.");
-    expect(calls.at(-1)).toEqual({ command: "run_trace_markdown", args: { id: "alpha" } });
+    expect(calls).toContainEqual({ command: "run_trace_markdown", args: { id: "alpha" } });
     expect(writeText).toHaveBeenCalledWith(markdown);
     expect(pasteboard.entries()).toEqual([markdown]);
   });
@@ -288,7 +288,7 @@ describe("Runs and the observed trace", () => {
     await view.findByText(
       "Copied as an unsigned in-toto statement. This is not a signature: anyone who can rewrite the whole file can rewrite the chain with it.",
     );
-    expect(calls.at(-1)).toEqual({ command: "run_trace_statement", args: { id: "alpha" } });
+    expect(calls).toContainEqual({ command: "run_trace_statement", args: { id: "alpha" } });
     expect(writeText).toHaveBeenCalledWith(STATEMENT);
   });
 

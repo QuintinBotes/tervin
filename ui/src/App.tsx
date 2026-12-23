@@ -796,6 +796,10 @@ export default function App() {
       api.on<{ notice: string | null }>(api.CTL_REQUESTS_EVENT, (p) => {
         void store().refreshApprovals();
         if (p.notice) store().pushNotice(p.notice);
+      }).then((unlisten) => {
+        // One held before this window listened, or before it was reloaded, sends nothing more.
+        void store().refreshApprovals();
+        return unlisten;
       }),
       // A check may be waiting on a person, whichever surface is open.
       api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
@@ -805,7 +809,8 @@ export default function App() {
       // A merge from the queue runs those checks too, and ends whichever surface is open.
       api.on<{ said: string | null }>(api.MERGE_EVENT, (p) => {
         void store().refreshApprovals();
-        if (p.said) store().pushNotice(p.said);
+        // Git's own words are on the queue's row; a notice of a dozen lines covers the row.
+        if (p.said) store().pushNotice(p.said.split(/\s*Git said:/)[0]!);
       }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
@@ -3083,7 +3088,12 @@ function RecordingNote() {
 
   const note = altScreen
     ? running
-      ? `${running} owns the grid: not recording`
+      ? (
+          <>
+            {/* In its own case: a command in capitals is a different command. */}
+            <span className="tracking-normal normal-case">{running}</span> owns the grid: not recording
+          </>
+        )
       : "a program owns the grid: not recording"
     : noBlocks
       ? "not forming runs"

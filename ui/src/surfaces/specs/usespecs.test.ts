@@ -153,6 +153,7 @@ describe("the Specs hook", () => {
       task_count: 0,
       requirement_rows: [],
       trace: [],
+      decided: [],
     };
     vi.spyOn(api, "specList").mockResolvedValue([row]);
     vi.spyOn(api, "specRead").mockResolvedValue(detail);
@@ -311,6 +312,7 @@ function detailOf(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     task_count: 0,
     requirement_rows: [],
     trace: [],
+    decided: [],
     ...over,
   };
 }

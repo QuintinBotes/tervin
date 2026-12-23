@@ -9,9 +9,10 @@
 //! worktrees directory, and what a later call removes is read back from the lane's own row.
 
 use super::{
-    fetch_and_check_base, hold_task, launch_prepared, launch_prompt, newest_test_block,
-    prepare_launch, project_key, remove_thread_worktree, stop_confirmed, task_row, verdict_host,
-    GateReview, LaunchDraft, LaunchPreview, PreparedLaunch, TaskHold, VerdictHost,
+    confirm_maker_ended, fetch_and_check_base, hold_if_free, hold_task, launch_isolation,
+    launch_prepared, launch_prompt, newest_test_block, prepare_beside, project_key, refuse_handoff,
+    remove_thread_worktree, stop_confirmed, task_row, verdict_host, GateReview, LaunchDraft,
+    LaunchIsolation, LaunchPreview, LaunchPurpose, PreparedLaunch, TaskHold, VerdictHost,
 };
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
@@ -52,6 +53,10 @@ pub struct ArenaDraft {
     pub role_id: Option<String>,
     pub base_branch: Option<String>,
     pub preview_id: Option<String>,
+    /// Take the Task from the Thread that holds it, and send every lane that Thread's packet
+    /// (T044). Absent is a Task nobody holds.
+    #[serde(default)]
+    pub handoff: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,6 +87,26 @@ pub struct PreparedArena {
 pub struct Arenas(parking_lot::Mutex<Vec<PreparedArena>>);
 
 impl Arenas {
+    /// [`super::Launches::forget_packets`], for a handoff arena's.
+    pub fn forget_packets(&self, store: &block_engine::Store) {
+        self.0.lock().retain(|held| {
+            held.lanes[0]
+                .handoff
+                .as_ref()
+                .is_none_or(|packet| store.thread_exists(&packet.from).unwrap_or(false))
+        });
+    }
+
+    /// The packet the newest preview of an arena that takes a Task from `from` was drawn with.
+    pub(super) fn packet(&self, from: &ThreadId) -> Option<crate::commands::TaskPacket> {
+        let held = self.0.lock();
+        let mut packets = held
+            .iter()
+            .rev()
+            .filter_map(|a| a.lanes[0].handoff.as_ref());
+        packets.find(|packet| &packet.from == from).cloned()
+    }
+
     pub fn remember(&self, prepared: PreparedArena) {
         // The bound `Launches` keeps, for its reason.
         const MAX_PREVIEWS: usize = 32;
@@ -143,10 +168,14 @@ pub fn preview_arena(
             effort: lane.effort.clone(),
             role_id: draft.role_id.clone(),
             base_branch: draft.base_branch.clone(),
+            purpose: match draft.handoff {
+                true => LaunchPurpose::Handoff,
+                false => LaunchPurpose::Work,
+            },
             ..LaunchDraft::default()
         })?;
         let mut branch = format!("task/{}-{letter}", prepared.task.key.to_lowercase());
-        if prepared.view.base_choices.contains(&branch) {
+        if prepared.taken_branches.contains(&branch) {
             branch = format!("{branch}-{}", prepared.thread_id);
         }
         prepared.view.branch = branch;
@@ -160,11 +189,18 @@ pub fn preview_arena(
             "the number in the PORT environment variable; this is not a listening-socket \
              observation",
             prepared.review_note.as_deref(),
-            prepared.orbit_packet.as_deref(),
+            prepared
+                .handoff
+                .as_ref()
+                .map(|packet| packet.text.as_str())
+                .or(prepared.orbit_packet.as_deref()),
             &prepared.decisions,
             prepared.role.as_ref(),
             &prepared.skills.0,
         );
+        if draft.handoff {
+            prepared.view.purpose_note = Some(HANDED.into());
+        }
         prepared.lane = Some(Seat {
             letter: letter.to_string(),
             of,
@@ -187,10 +223,12 @@ pub fn preview_arena(
         })
     };
     let task = &first.task;
-    let launched_before = task.branch.is_some()
-        || task.worktree.is_some()
-        || task.port.is_some()
-        || board.arena(&task.id)?.is_some();
+    let had = board.arena(&task.id)?.is_some();
+    let spent = match draft.handoff {
+        true => had.then_some(tervin_work::store::ARENA_SPENT),
+        false => (had || task.branch.is_some() || task.worktree.is_some() || task.port.is_some())
+            .then_some(tervin_work::store::ARENA_LAUNCHED),
+    };
     // Asked for no tier above, so this is what the project and the Task launch in. Naming the
     // worktree for them would be the person's own act of lowering it, which nobody made.
     let contained = lanes
@@ -204,7 +242,7 @@ pub fn preview_arena(
         });
     let unmet = contained
         .or(unmet)
-        .or_else(|| launched_before.then(|| tervin_work::store::ARENA_LAUNCHED.into()))
+        .or_else(|| spent.map(String::from))
         .or_else(|| {
             // Each lane was read on its own, and the Role is what holds its agent to a permission
             // level and a tool set, neither of which the prompt has to say.
@@ -252,12 +290,23 @@ impl PreparedLaunch {
     }
 }
 
+/// What a handoff arena's preview says it is.
+const HANDED: &str =
+    "Handoff: this Task is taken from the Thread that holds it, and no Thread holds \
+     it until you pick a lane. The prompt below carries what Tervin recorded of that Thread, and \
+     every lane is sent the same one. Its worktree and branch are kept. Where no lane starts, that \
+     Thread holds the Task again.";
+
 /// Fetch once, check the base every lane was shown, and claim all of them in one write. The hold
 /// is the caller's to keep until every lane has started: a Task has one arena, so one whose lanes
-/// another Tervin then refused would have spent it (#786).
+/// another Tervin then refused would have spent it (#786). It is also what says to
+/// [`settle_abandoned`] that this launch is not over.
+///
+/// A handoff's caller holds the verdict lock, and has confirmed that its maker ended.
 pub fn reserve(
     board: &Board,
     git: &git_service::GitService,
+    docker: &LaunchIsolation,
     prepared: PreparedArena,
 ) -> Result<(TaskHold, Vec<PreparedLaunch>)> {
     if let Some(why) = prepared.view.launch_unmet {
@@ -265,6 +314,7 @@ pub fn reserve(
     }
     let first = &prepared.lanes[0];
     fetch_and_check_base(git, first)?;
+    refuse_handoff(board, git, first, docker)?;
     let held = hold_task(board, &first.task.id)?;
     let now = tervin_core::now();
     let rows: Vec<ArenaLane> = prepared
@@ -296,6 +346,7 @@ pub fn reserve(
             first.role.as_ref(),
             &first.view.base_sha,
             &rows,
+            first.handoff.as_ref().map(|packet| &packet.from),
         )
         .map_err(|e| match e {
             tervin_work::WorkError::RoleChanged => CommandError::new(
@@ -305,6 +356,28 @@ pub fn reserve(
             other => other.into(),
         })?;
     Ok((held, prepared.lanes))
+}
+
+/// Give each Task a handoff arena took back to its maker, where the Tervin that reserved it ended
+/// before any lane was started. One that is still launching holds the Task, and is left alone.
+///
+/// A failure is logged and tried again at the next preview: it is not a reason to refuse one.
+pub fn settle_abandoned(board: &Board) {
+    let settled = board.unstarted_handoffs().and_then(|tasks| {
+        for task in tasks {
+            // Read first and held second: whoever wrote the row held the Task before it did.
+            if let Some(_alone) = hold_if_free(board, &task) {
+                board.abandon_unstarted_lanes(
+                    &task,
+                    "Tervin ended before this lane's agent was started.",
+                )?;
+            }
+        }
+        Ok(())
+    });
+    if let Err(e) = settled {
+        tracing::warn!("a Task whose handoff was cut short could not be given back: {e}");
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -706,6 +779,37 @@ pub(super) fn seat_in(intent: &str) -> Option<(char, u64)> {
         .then_some((letter.to_ascii_uppercase(), of))
 }
 
+/// Every lane as this window would launch it, all of a handoff's from the one packet.
+pub fn compose(state: &Arc<AppState>, root: &Path, draft: &ArenaDraft) -> Result<PreparedArena> {
+    let packet = std::cell::RefCell::new(None);
+    preview_arena(&state.work, draft, |lane| {
+        let prepared = prepare_beside(state, root, lane, packet.borrow().clone())?;
+        *packet.borrow_mut() = prepared.handoff.clone();
+        Ok(prepared)
+    })
+}
+
+/// Reserve every lane, and for a handoff first see that its maker can no longer be prompted: a
+/// resume of it takes the lock this holds, and finds the Task is not its own any more after.
+pub async fn claim(
+    state: &Arc<AppState>,
+    prepared: PreparedArena,
+) -> Result<(TaskHold, Vec<PreparedLaunch>)> {
+    let mut ordered = None;
+    if prepared.lanes[0].handoff.is_some() {
+        ordered = Some(state.verdicts.lock().await);
+        confirm_maker_ended(state, &prepared.lanes[0]).await?;
+    }
+    let host = state.clone();
+    let reserved = blocking(move || {
+        let docker = launch_isolation(&host, &host.project_root());
+        reserve(&host.work, &host.git, &docker, prepared)
+    })
+    .await;
+    drop(ordered);
+    reserved
+}
+
 #[tauri::command]
 pub async fn arena_preview(
     state: State<'_, Arc<AppState>>,
@@ -714,11 +818,20 @@ pub async fn arena_preview(
     let state = state.inner().clone();
     blocking(move || {
         let root = state.project_root();
-        let prepared = preview_arena(&state.work, &draft, |lane| {
-            prepare_launch(&state, &root, lane)
-        })?;
+        let prepared = compose(&state, &root, &draft)?;
         let view = prepared.view.clone();
+        let from = prepared.lanes[0].handoff.as_ref().map(|p| p.from.clone());
         state.arenas.remember(prepared);
+        // Asked once it is kept, as `launch_preview` asks it.
+        if let Some(from) = from {
+            if !state.store.thread_exists(&from)? {
+                state.arenas.forget_packets(&state.store);
+                return Err(CommandError::new(
+                    "stale_preview",
+                    "The Thread this handoff was built from was forgotten.",
+                ));
+            }
+        }
         Ok(view)
     })
     .await
@@ -732,8 +845,7 @@ pub async fn arena_launch(
 ) -> Result<ArenaLaunched> {
     let state = state.inner().clone();
     let prepared = state.arenas.take(&draft, &state.project_root())?;
-    let host = state.clone();
-    let (_held, lanes) = blocking(move || reserve(&host.work, &host.git, prepared)).await?;
+    let (_held, lanes) = claim(&state, prepared).await?;
     launch_lanes(
         &state.work,
         &state.verdicts,

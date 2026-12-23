@@ -716,6 +716,17 @@ impl Normalizer {
         )]
     }
 
+    /// Record that Tervin ended the process, by a person's press or on its way out. Never
+    /// `disconnected`: "unexpectedly" over somebody's own End Thread is false.
+    pub fn ended(&mut self, detail: &str) -> Vec<TervinEvent> {
+        let mut events = self.disconnected(detail);
+        if let Some(event) = events.last_mut() {
+            self.state = ThreadState::Interrupted;
+            event.summary = "Ended from Tervin".to_string();
+        }
+        events
+    }
+
     /// Record the user's own turn.
     pub fn user_prompt(
         &mut self,

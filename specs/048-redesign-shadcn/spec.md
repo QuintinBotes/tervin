@@ -2,7 +2,7 @@
 
 **Feature Branch**: `048-redesign-shadcn`
 **Created**: 2026-11-14 (written against `b7f5fe6` on `wave-0-land-what-exists`, with 122 uncommitted paths in the tree)
-**Status**: Draft. Nothing is built. Plan and tasks are beside this file and wait for the owner's OK, which the brief asks for before any code.
+**Status**: Built, and seen in the real window on a locked screen. See "State on 2026-12-22" for what is owed.
 **Input**: Owner, 2026-11-14: `specs/048-redesign-shadcn/design/PROMPT.md` and the design pack beside it (`tervin-theme.css`, `tervin-logo.svg`, `tervin-icon-1024.png`, twelve screens in `screens/` as PNG and HTML). "A window where the terminal is the main thing and everything else is one step away. Replace the custom dark glass theme with shadcn/ui."
 
 ## Context
@@ -65,6 +65,11 @@ Screens: `Main.png`, `TerminalSplit.png`.
 4. **Given** `vim`, `less` or a shell prompt, **Then** every key they received before the redesign still reaches them.
 
 ### User Story 3 - An approval is answered in the pane it concerns (Priority: P1)
+
+**Corrected 2026-12-23 (#851).** A Thread Tervin launches is a child of the app on a pipe and has no pane, so its
+request is the sheet's, the waiting slot's and the Agents surface's (AS5). An agent started in a pane by hand is
+observed and sends Tervin no request. What is left for the card (AS1) is a launched session a person has continued by
+hand in a pane, which Tervin matches by its session id. The first text read as if every launched Thread sat in a pane.
 
 Screens: `Approval.png`, `ApprovalLight.png`, `Narrow.png`.
 
@@ -206,7 +211,7 @@ Screens: `Narrow.png`, `Wide.png`.
 - **FR-006**: Merged views read the same stored data through the same commands. No Tauri command is added, removed or reshaped by this spec, and `ipc.registered.test.ts` stays green without edits. No stored row, setting or file is deleted or rewritten except the appearance record's new `theme` and `readouts` fields.
 - **FR-007**: Each pane header shows the pane's own directory and, when `git_status` answers for that directory, its branch. A branch Tervin did not read is not drawn.
 - **FR-008**: A command card states its exit as glyph plus word and its duration. Under the default (Decision 1, Option A) cards remain xterm decorations and output is not folded.
-- **FR-009**: An approval for a Thread in a pane is drawn in that pane and takes no focus. Return never answers. ⌘↵ and ⌘. answer only the request drawn in the focused pane, only while it is interceptable and its hold has not expired. Every other scope the request offers stays reachable from the card.
+- **FR-009**: An approval for a Thread in a pane (US3 says which those are) is drawn in that pane and takes no focus. Return never answers. ⌘↵ and ⌘. answer only the request drawn in the focused pane, only while it is interceptable and its hold has not expired. Every other scope the request offers stays reachable from the card.
 - **FR-010**: "Observed" is the word wherever `interceptable` or `enforceable` is false. Such a row has no Allow and no Stop. Stop is drawn only where the Thread is live and its runtime declares `interrupt` supported, as today.
 - **FR-011**: Token use, cost, machine load and tool versions are off by default, switched in Settings under Readouts, and reachable from the palette's Show group.
 - **FR-012**: Two themes from `design/tervin-theme.css`, selected as System, Dark or Light. No component branches on the theme. No colour is written outside the theme file.
@@ -270,3 +275,20 @@ Each has the default the plan builds on. Items 1 to 4 came with the commission; 
 16. **The menu-bar mark** is drawn in Rust (`crates/tervin-app/src/macos.rs:1246`) and is the old mark. **Default: left alone.**
 17. **Specs with no task, and a plan awaiting approval.** **Default: Board gains a "Specs" view opened from the palette and from a card's link; a plan awaiting approval is a waiting item of kind "plan".**
 18. **Accept and Reject.** **Default: Accept file stages every hunk of the file and Reject file reverts them (`git_apply_hunks`); per-hunk actions stay in the diff; the task verdict keeps its own bar.**
+
+## State on 2026-12-22
+
+US1 to US11's screens are built and the old design system is gone. Every screen in the pack was put beside the
+real app at the pack's size in both themes; `seen.md`, "The real window, on a locked screen", has a line for each.
+
+**Less than the stories say:**
+
+- A command's card is made when it ends; a running one is drawn in the grid (Option A, 049 Q6). So there are no
+  nested steps, and a fold shows ten lines.
+- An approval from a launched Thread is a modal sheet and never the card in a pane: a launched Thread has no pane
+  (US3, corrected 2026-12-23).
+- An agent started outside Tervin has no row of its own on Agents.
+
+**Not observed:** VoiceOver on any screen, reduced motion, dragging the window by the sidebar's head, macOS
+changing its appearance under the System theme, the Dock icon and the built `.app`, the quick terminal, the
+approval card in a pane with Return, ⌘↵ and ⌘., a profile from before the redesign, and any real agent.

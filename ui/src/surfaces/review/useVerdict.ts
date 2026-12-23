@@ -108,10 +108,12 @@ function useCandidateDiff(cut: api.OrbitCut | null, here: string) {
 
 /**
  * Task identity and checkout identity are different; only gate_list joins them. `carry` is what
- * Send back takes of the comments on a Task's checkout, read at the press.
+ * Send back takes of the comments on a Task's checkout, read at the press. `unseen` is why the
+ * change in a checkout is not on screen to approve, or null once it was read.
  */
 export function useVerdict(chooseRoot: (path: string) => void,
-  carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null) {
+  carry: () => ((worktree: string | null, taskId: string) => Carried | null) | null = () => null,
+  unseen: (worktree: string) => string | null = () => null) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
   const switches = useWorkspace((state) => state.projectSwitches);
   const pushNotice = useWorkspace((state) => state.pushNotice);
@@ -273,6 +275,9 @@ export function useVerdict(chooseRoot: (path: string) => void,
     // The pick is the board's either way: read it rather than draw what was asked for.
     await read(failure);
   }
+  // Not where Approve is about something else: Orbit's candidate has a wait of its own, and what
+  // GitHub merged is merged whether or not its worktree is still here.
+  const unreadWork = chosen?.task.worktree && !cut && !merged ? unseen(chosen.task.worktree) : null;
   function disabled(verdict: api.Verdict): Disabled {
     if (verdict === "approve" && verifyingThis) return { disabled: true, disabledReason: t("orbit.verifying") };
     if (verdict === "approve" && orbit?.override === null) {
@@ -290,7 +295,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
     const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : unpicked && verdict !== "reject" ? "Pick a lane first" : verdict === "approve" && !cut && github.waiting ? github.waiting : verdict === "approve" && !cut && arena && !reviewed && !merged
         ? "The picked lane's branch could not be read" : verdict === "approve" && !cut && incompleteLaunch
-        ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
+        ? "Reconcile the incomplete launch before Approve and merge" : verdict === "approve" && unreadWork
+        ? unreadWork : verdict === "approve" && (chosen.queued === "queued" || chosen.queued === "merging")
         ? t("mergeQueue.approve.waits") : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;
     return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
@@ -391,6 +397,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     ...(cut ? [] : github.fact ?? []),
     ...(cut ? [
       t("orbit.cut", { branch: cut.branch, candidate: short(cut.candidate), target: cut.into }),
+      ...(cut.delivered ? [t("orbit.cut.delivered", { branch: cut.delivered })] : []),
       ...(chosen.task.worktree ? [t("orbit.cut.kept", { path: chosen.task.worktree })] : []),
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
     ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [incompleteLaunch
