@@ -1866,14 +1866,17 @@ impl AppState {
         if !running {
             return None;
         }
+        // A statement of its own, so its guard is gone before `at_token_limit` takes the same
+        // lock to write: inside the literal below it would live on, and wait on itself (#823).
+        let level = self
+            .launch_terms
+            .read()
+            .threads
+            .get(&id)
+            .map(|launched| launched.level)
+            .unwrap_or_default();
         let terms = rules_engine::Terms {
-            level: self
-                .launch_terms
-                .read()
-                .threads
-                .get(&id)
-                .map(|launched| launched.level)
-                .unwrap_or_default(),
+            level,
             limit: self.at_token_limit(&id),
             ..Default::default()
         };
