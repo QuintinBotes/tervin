@@ -70,7 +70,8 @@ It answers what Tervin Rules would decide if you submitted that line in that pan
 or `deny`, the reason, the rule that decided (`rule`) or the classifier's check that asks
 (`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
 says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
-would refuse. It is what the person sees under Settings, Approvals, "Try a command". Nothing is sent, held for
+would refuse. It is what the person sees under Settings, Approvals, "Try a command", except that a
+write outside the open project asks only for you. Nothing is sent, held for
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
 

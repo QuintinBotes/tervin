@@ -1287,7 +1287,8 @@ cannot disagree. It returns the rule that decided, an ask rule's included, which
 inspection, and both the Settings field (`rules_preview`, as the person, standing where
 `rules_evaluate` stands a line: a named pane's own directory and host, so a pane that ssh'd away is
 not met by this machine's project rules, #659) and `tervin ctl try-command` (as the context `send-text --submit` is decided
-under) answer through it, so an agent is told what the person is.
+under) answer through it, so an agent is told what the person is,
+except about a write outside the open project, which asks only for an agent (#521, below).
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
 (`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). The `.tervin/` panel lists
@@ -1349,7 +1350,22 @@ is a change. `RulesEngine::decide` applies the level after the deny rules and be
 allows, and an agent's `ActionContext` cannot be built without one, so the level can only make an
 answer stricter.
 
-`rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
+`rules-engine/src/writes.rs` says when an agent's action writes outside the open project (#521), which
+no level from `classify` can, because `classify` rates a line whoever typed it and knows no project.
+`RulesEngine::decide` asks it only where `ActionContext::by_agent` is true (a Thread's agent, or a
+caller on the control socket), and raises the rating to High as `write.outside_project`; it never
+lowers one, and a person's own line and a project's checks are not asked about. The project is the
+`Ground` the arbiter already gathers: the open project's root, the Thread's own worktree, and `.git`
+in the repository that worktree was cut from. The system's temporary folders are exempt, and so are two
+places of a Claude Code Thread's own, its plans and its memory of this project: the adapter tells the
+arbiter which config folder the launch uses (`PermissionArbiter::keeps_notes_in`), and the arbiter puts
+the two on the `Ground` for that runtime alone (`specs/writes-claude-notes-521/plan.md`). It reads the
+disk to follow links, on a thread given one second, after which the path's text decides. A
+destination only the shell knows (`> "$X"`, a glob) keeps the rating it had, unless what comes before
+the unknown part is already outside; `specs/writes-outside-521/plan.md` has the writers it reads and
+why an unknown one does not ask.
+
+`rules-engine/src/repository.rs` reads the disk too, and only a repository. For `git checkout
 <name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
 that name, by reading git's ref files the way git's files backend does: no process, since running git
 can run a repository's `core.fsmonitor`, opens that refuse a link or a FIFO, bounds on every read, and
