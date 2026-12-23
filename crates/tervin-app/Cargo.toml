@@ -49,7 +49,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # no binary asset in the repository whose contents a reviewer cannot see. The feature
 # pulls `tray-icon`, which the workspace lock file already resolves through Tauri's own
 # graph; this makes the edge direct rather than adding a crate.
-tauri = { version = "2.11.5", features = ["tray-icon"] }
+tauri = { version = "2.12.7", features = ["tray-icon"] }
 tauri-plugin-opener = "2.5.4"
 tauri-plugin-dialog = "2.7.2"
 # The global hotkey. Registration happens entirely in `crate::hotkey`, so none of
@@ -136,8 +136,8 @@ libc = "0.2"
 # them, so the page in it has no IPC to call. Both are in the lock file already at
 # these versions, as Tauri's own runtime, and the features are the ones it turns on, so
 # this names two edges and compiles nothing new.
-tao = { version = "0.35.3", default-features = false, features = ["rwh_06"] }
-wry = { version = "0.55.1", default-features = false, features = ["os-webview"] }
+tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57.4", default-features = false, features = ["os-webview"] }
 # The view's own delegates, proxy and content rules, which wry has no way to set. wry's
 # crate already, at wry's version: this names the edge.
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
@@ -193,7 +193,7 @@ e2e = ["dep:tauri-plugin-wdio-webdriver", "tauri/custom-protocol"]
 e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
-tauri-build = { version = "2.6.3", features = ["codegen"] }
+tauri-build = { version = "2.7.6", features = ["codegen"] }
 
 [dev-dependencies]
 # Real transcript files on disk: the reader follows a file the agent is writing,
