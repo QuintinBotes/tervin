@@ -27,7 +27,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
-import { TerminalPane, writeToPane } from "./TerminalPane";
+import { serialisePane, TerminalPane, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_local";
 /** The id the supervisor knows the session by, as `pty_spawn` answered with it. */
@@ -159,18 +159,26 @@ beforeEach(() => {
     integration_installed: true,
     integration_note: null,
   } as Awaited<ReturnType<typeof api.ptySpawn>>);
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
     attaches.push(paneId);
     const answer = onAttach();
     // `Terminals::attach` reconnects before it asks, so a supervisor that answered is
     // one this window can reach again — which is what stops the row saying otherwise.
     supervisor = { ...supervisor, lost: null };
     if (answer.alive) {
-      const replayed = `${REPLAYED_BY_DAEMON}\r\n`;
+      // Drawn from the top left, as the daemon's rebuilt screen is.
+      const replayed = `\x1b[H${REPLAYED_BY_DAEMON}\r\n`;
       onOutput(new TextEncoder().encode(replayed));
-      onReplayed({ kind: "replayed", pane_id: paneId, bytes: replayed.length, missing: null });
+      onReplayed({
+        kind: "replayed",
+        pane_id: paneId,
+        bytes: replayed.length,
+        missing: null,
+        alternate_screen: false,
+        size: [size.cols, size.rows],
+      });
     }
-    return { pane_id: paneId, alive: answer.alive };
+    return { pane_id: paneId, alive: answer.alive, secure_input: false };
   });
 
   useWorkspace.setState({
@@ -426,15 +434,24 @@ describe("Reattaching after a supervisor went away", () => {
       expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
     );
     expect(document.querySelector('[data-testid="supervisor-lost"]')).toBeNull();
-    // Waited on in the order the pane writes them, which is the reverse of the order
-    // they read in. `onOutput` carries the replayed bytes and `onReplayed` writes the
-    // banner after them, and both land in one xterm whose renderer flushes on its own
-    // schedule — so waiting for the bytes and then asserting the banner is asserting a
-    // write that may not have been flushed yet. It failed exactly that way once on a
-    // loaded machine and never on its own. Waiting for the *last* thing written is what
-    // makes the earlier one a fact rather than a hope.
-    await waitFor(() => expect(document.body.textContent).toContain("still running"));
-    expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON);
+    // Said once the replay has been read, so the replay is on the screen by then.
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.join()).toContain("its session is still running"),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON));
+  });
+
+  it("asks_once_however_often_it_is_pressed_before_the_answer", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    const button = document.querySelector('[data-testid="supervisor-lost"] button')!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
+    );
+    expect(attaches).toEqual([BACKEND]);
+    expect(serialisePane(PANE)!.split("asking for this session again")).toHaveLength(2);
   });
 
   it("marks_where_a_replay_of_output_already_on_screen_begins", async () => {
@@ -446,12 +463,29 @@ describe("Reattaching after a supervisor went away", () => {
 
     // The supervisor replays its buffer, which overlaps what this pane already drew
     // before the connection went. Without a line above it, the repeat reads as new
-    // output — a build that appears to have run its last few minutes twice.
-    const screen = document.body.textContent ?? "";
+    // output — a build that appears to have run its last few minutes twice. Read out of
+    // the history as well as the screen, because what was on screen is scrolled up into it:
+    // the replay is drawn from the top left, and drawn over the old screen it would leave a
+    // mixture of the two.
+    const screen = serialisePane(PANE) ?? "";
+    expect(screen).toContain("the connection to this pane's supervisor ended");
+    expect(screen.indexOf("nothing above is updating")).toBeLessThan(
+      screen.indexOf("asking for this session again"),
+    );
     expect(screen).toContain("asking for this session again");
     expect(screen.indexOf("asking for this session again")).toBeLessThan(
       screen.indexOf(REPLAYED_BY_DAEMON),
     );
+  });
+
+  it("gives_the_cursor_back_with_the_session_unless_the_replay_hides_it", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    expect(document.querySelector(".xterm-cursor")).toBeNull();
+    fireEvent.click(document.querySelector('[data-testid="supervisor-lost"] button')!);
+    // The line about the loss hid it. What the replay says about it comes afterwards, so a
+    // program that had hidden its own still has it hidden.
+    await waitFor(() => expect(document.querySelector(".xterm-cursor")).not.toBeNull());
   });
 
   it("says_in_the_supervisors_own_words_when_the_session_could_not_be_taken_back", async () => {

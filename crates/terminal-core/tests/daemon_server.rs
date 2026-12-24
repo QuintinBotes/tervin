@@ -257,6 +257,7 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
             pane_id: pane_id.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -270,6 +271,7 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
 fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
     client.send(&ControlMessage::Attach {
         pane_id: pane_id.clone(),
+        size: None,
     });
     let panes = client.expect_panes();
     let child = panes.first().and_then(|pane| pane.child);
@@ -283,6 +285,7 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
             pane_id: pane_id.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -308,10 +311,12 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 /// The pid a `tick <pid>` line reports.
+///
+/// Looked for anywhere in a line: a replay moves the cursor before it writes the first one.
 fn pid_in(text: &str) -> &str {
     text.lines()
-        .find_map(|line| line.strip_prefix("tick "))
-        .map(str::trim)
+        .find_map(|line| line.split_once("tick "))
+        .map(|(_, pid)| pid.trim())
         .unwrap_or_else(|| panic!("no `tick <pid>` line in: {text:?}"))
 }
 
@@ -428,12 +433,14 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             pane_id: pane.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "the daemon lost track of a pane it is still running"
     );
 
     client.send(&ControlMessage::Attach {
         pane_id: pane.clone(),
+        size: None,
     });
     assert_eq!(
         client.expect_panes(),
@@ -441,6 +448,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             pane_id: pane.clone(),
             alive: true,
             child,
+            secure_input: false,
         }]
     );
 
@@ -484,6 +492,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
     // never existed" — which a client cannot tell apart from a refusal.
     client.send(&ControlMessage::Attach {
         pane_id: pane.clone(),
+        size: None,
     });
     assert_eq!(
         client.expect_panes(),
@@ -491,6 +500,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
             pane_id: pane.clone(),
             alive: false,
             child: None,
+            secure_input: false,
         }]
     );
     match client.expect_control() {
@@ -723,6 +733,32 @@ fn an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood
 }
 
 #[test]
+fn an_app_from_the_release_before_screen_replays_is_refused_not_half_understood() {
+    // Protocol 7 made a replay a screen (#336). A v6 app would write its own lines over a
+    // full-screen program's, and its attach says no size to lay the screen out for. The
+    // literal 6 is the release this change leaves behind.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 6 });
+
+    let controls = client.drain_to_end();
+    match controls.last() {
+        Some(ControlMessage::Refused { reason, .. }) => assert!(
+            reason.contains("6") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
 fn an_app_from_the_release_before_program_status_is_refused_not_half_understood() {
     // Protocol 4 added `ShellSignal::ProgramStatus` to the chunk metadata. A v3 app
     // reading a v4 daemon's frames would fail to parse whole chunks the moment a
@@ -813,6 +849,7 @@ fn a_refusal_names_the_request_it_refuses() {
     });
     client.send(&ControlMessage::Attach {
         pane_id: pane.clone(),
+        size: None,
     });
 
     let named: Vec<Option<Request>> = (0..4)

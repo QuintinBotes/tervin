@@ -612,6 +612,7 @@ fn a_window_that_lost_its_supervisor_asks_a_live_one_rather_than_a_dead_connecti
         .terminals
         .attach(
             &pane_id,
+            None,
             Arc::new(|_| {}),
             Box::new(|_| panic!("a daemon that never had this pane announced a replay")),
         )

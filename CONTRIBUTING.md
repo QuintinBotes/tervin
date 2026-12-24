@@ -20,6 +20,7 @@ things that are genuinely unusual here: the honesty rule and the testing standar
 ```sh
 pnpm install --frozen-lockfile
 pnpm app                       # dev, hot reload
+sh scripts/libghostty-vt.sh    # once, before cargo is run on its own
 cargo test --workspace         # the Rust suite
 pnpm exec vitest run           # the UI suite
 ```
@@ -30,6 +31,11 @@ the install step is a real defect — `npm run app` and `npx vitest` do work aga
 tree — but one command shape that reproduces the lockfile is worth more than two that
 half do. `pnpm typecheck` needs it either way: the script body is `pnpm typecheck:ui &&
 pnpm typecheck:e2e`.
+
+`scripts/libghostty-vt.sh` downloads the terminal library the pane daemon links, checks its
+sha256 and does nothing when it is already in place. `pnpm app`, `pnpm app:build` and
+`pnpm e2e` run it. `cargo clean` removes it, and the build then says to run it again. To link
+a copy of your own, point `GHOSTTY_VT_LIB_DIR` at the folder holding `libghostty-vt.a`.
 
 Builds with Rust 1.90, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
 1.97.1 and Node 22, which is what CI runs. Rust 1.90 is exercised by `cargo +1.90 check
