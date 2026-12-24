@@ -74,8 +74,8 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 110 `disabled={…}` expressions,
-of which 1 is again a back-reference written into a comment, so 105 controls · 28 timers
+comments, so 38 live sites · 40 binding-free `catch {}` · 115 `disabled={…}` expressions,
+of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
 moved the three outward rows of the identity menu into `shell/MoreMenu.tsx` as one
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 110 expressions and 109 controls, all of them accounted for in
+the tree, and it is current: 115 expressions and 114 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -274,7 +274,7 @@ and the question each row answers is what the flag *shows* while it is set.
 | `SettingsPanel` | add an ACP agent | "Adding…" | present |
 | `SettingsPanel` | change help-parsing | the switch is put back if the write failed, rather than left describing a permission that was never granted | present |
 | `SettingsPanel` | require a fingerprint | the same shape as help-parsing, and for a stronger reason: the host reads the stored value on every decision, so a switch left on after a refused write would be claiming a gate that is not there | present, added by spec 18 and read by the re-run |
-| `TerminalPane` | take a session back | "asking for this session again; anything the supervisor still holds is replayed below", written into the pane's own scrollback *before* the request goes out — so the replay arrives under a line saying it is one rather than as a second copy of output already on screen. All three answers land there too: reattached and still running, the supervisor watched it finish, or the supervisor's own refusal verbatim | present — added by spec 17, read by the re-run |
+| `TerminalPane` | take a session back | "asking for this session again; anything the supervisor still holds is replayed below", written into the pane's own scrollback *before* the request goes out — so the replay arrives after a line saying it is one rather than as a second copy of output already on screen. When the replay comes, that line and the screen above it are scrolled up into the pane's history. That it was reattached and is still running is a notice, because words in the pane would land in what its program printed; the other two answers land in the pane: the supervisor watched it finish, or the supervisor's own refusal verbatim | present — added by spec 17, read by the re-run |
 | `Notebook` | run a cell | the button becomes Cancel | present |
 | `Workflows` | run a sequence | the footer states which of three conditions is unmet | present |
 | `ReviewSurface` | refresh | the button reads "…" | present |
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-110 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 110 are below: 109 controls and, as in §1's `.catch` count, one comment
+115 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 115 are below: 114 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -357,6 +357,7 @@ settles it, and nobody has done that hover.
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
 | `PlanSurface` · Run it in a new Thread | the plan is empty, or one is already being sent | a `title` saying the plan goes to the composer and that nothing is sent until Send. Dim only where there is no plan to run, which is a state this surface is almost never in | added by spec 39's follow-up |
 | `MarkdownView` · Save | nothing has been changed yet, or a save is in flight | the sentence beside it, which is drawn in both states rather than only in the dim one: "The file matches what is on screen." while there is nothing to write, "This edit is not in the file yet." while there is. Plus a `title` naming which of the two, and the label reads "Saving…" while it is. The sentence is deliberately the primary indication and the `title` the spare, which is this section's own caveat applied at the site that was written after it | added with the file panel's editor |
+| `Notebook` · Save, during a save | one save of a notebook runs at a time, and the next has to name the text this one writes | the label reads "Saving…" | #873: only Save waits; typing, cells and runs go on |
 | `Notebook` · New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button, *title only* | present, with the caveat above |
 | `Workflows` · Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
 | `surfaces/ledger/useLedger.ts` · Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present, and not one of the 49: the hook builds the whole `ButtonProps` and the grep reads JSX |
@@ -409,6 +410,9 @@ settles it, and nobody has done that hover.
 | `ScfApproval` · the answers SCF offers | the answer pressed is on its way to SCF | the pressed one's label changes to "Sending to SCF…", and all of them go once SCF answered or its answer was not seen. One expression | added by spec 042 US4 (#143) |
 | `StartScf` · Read SCF's board | a read of SCF is returning | the label changes to "Asking scf-cli…". One expression | added by spec 042 US4 (#143) |
 | `StartScf` · Send and start in SCF, Close | the one request is on its way to SCF | the label changes to "Sending to SCF…", and Close waits for SCF's answer so it is not missed. Two expressions | added by spec 042 US4 (#143) |
+| `ScfRunner` · Register | a request to SCF is on its way | the label changes to "Sending to SCF…". One expression | added by #328 |
+| `ScfRunner` · Look at this run | the same | the label changes to "Asking SCF…". One expression | added by #328 |
+| `ScfResult` · Ask SCF, Close | a request to SCF is on its way | the label changes to "Sending to SCF…", and Close waits for SCF's answer so it is not missed. Send to SCF and Give it back are not drawn meanwhile. Two expressions | added by #328 |
 | `settings/integrations.tsx` · SCF Save | the URL and variable name are being saved | the label changes to "Saving…". One expression | added by spec 042 (#143) |
 | `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | the button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
@@ -500,7 +504,7 @@ sweep ran, and the last four rows are the re-run's, marked as such:
 | `BlockSummary.warning_count` | the Block row, beside the errors chip | fixed here, in 20.1's re-run — see above |
 | `MacosStatus.on_macos`, `platform` | the macOS section's heading | recorded — `not_applicable` is the field that is drawn, and it is a sentence the host composes *with the platform name in it*: "This build is running on linux…". These two are that sentence's ingredients, and a second rendering from them would be the webview restating a claim Rust has already made in words. Only `on_macos` is what the name scan flags; `platform` is a name common enough elsewhere in the tree that the scan calls it read, and it is not. |
 | `ApprovalResolved.requestId` | nowhere, and that is the design | recorded — the handler for `rules://resolved` re-reads the whole pending set rather than removing the row it names, because an outcome can do more to that set than close one request: a scope wider than `once` leaves a grant behind. The two fields it *does* read are the ones that say something happened — `notice` reaches the rail, `result` triggers the re-read. A name the scan calls read, since `requestId` is a parameter across the store. |
-| `ReplayBoundary.bytes`, `pane_id` | the reattach banner | recorded — the banner is written from `missing`, which is the daemon's own sentence about a shortfall, and `null` there is the claim that nothing was lost. A byte count beside it would answer a question nobody reading a restored screen is asking, and the pane id is already the channel the boundary arrived on. Both look read to the scan; neither is. |
+| `ReplayBoundary.bytes`, `pane_id` | the reattach notice | recorded — the notice is written from `missing`, which is the daemon's own sentence about a shortfall, and `null` there is the claim that nothing was lost. A byte count beside it would answer a question nobody reading a restored screen is asking, and the pane id is already the channel the boundary arrived on. Both look read to the scan; neither is. |
 
 Two limits of the scan, stated because a scan whose blind spots are unwritten is worse
 than no scan. It matches by field *name* across the whole tree, so a field read only

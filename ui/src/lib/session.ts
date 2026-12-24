@@ -20,7 +20,7 @@
  * where two panes came back live and two did not is four separate facts, and saying one
  * thing about all of them would be wrong for half the screen. See `restoreClaim` for the
  * one sentence Settings is allowed to say in advance, and `TerminalPane`'s
- * `replayedBanner` and `reattachedBanner` for what a pane says once it knows.
+ * `replayedBanner` and `reattachedNotice` for what a pane says once it knows.
  *
  * ## Why the logic here is pure
  *

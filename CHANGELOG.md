@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Do an SCF run's work on this Mac
+
+- Board, SCF, Run: register Tervin as a runner of your SCF server, look at a run that has not started,
+  and lease it. It becomes a Task you launch like any other, from the commit SCF names. It needs a token
+  that may start runs and register runners, and SCF's admin must allow runners.
+- While the agent works, SCF is sent tool names, decisions and counts, and no text. When the work is
+  committed, the Task's menu shows the diff, and Send to SCF sends those commits. SCF checks and
+  delivers them.
+- SCF leases a run once. If Tervin closes before you send, the Task says the lease is lost, SCF ends the
+  run, and the work stays in its worktree. This has not been tried against a real SCF server yet.
+
 ### Answer an SCF approval, and start an SCF run from a Task
 
 - Board, SCF, Approvals: Open an approval to read what SCF says you must be shown, and answer it. SCF
@@ -32,6 +43,24 @@ marked superseded. Each entry below says what a person who used one of them does
   still running is recorded with the decision that let it run.
 - Your commands, their output and the Ledger are kept for ever, as before. An old refusal in
   History, Decisions stays and loses the reason beside it, which was the audit log's.
+
+### A reattached pane comes back whole
+
+- With the pane daemon running, a pane you come back to has its screen, its colours and its last
+  1,000 lines or more, and `vim`, `htop` or any other full-screen program is there as you left it, with
+  the shell under it. It used to be given its last 256 KiB of output, and nothing at all while a
+  full-screen program was open. A pane is sent at most 3 MiB, so one full of 24-bit colour can come
+  back with fewer lines, the newest ones. What could not be kept is still named: older lines, image or
+  file data, colours a program changed and a cursor position it saved.
+- That a pane was reattached is said in a notice, and no longer in lines written into the pane, which
+  could land on top of what a program had printed.
+- A program that asks the terminal a question is no longer answered a second time by a window that
+  reads the question in a replay, which typed the answer at your prompt.
+- A long log of short lines can come back shorter than it did: 256 KiB held about 2,800 lines of a
+  build log.
+- **A daemon from an earlier build is refused**, as after every change to how the two talk. Run
+  `tervin daemon stop` when you are ready to lose the panes it holds, then `tervin daemon start`.
+- Building from source downloads one more file the first time, the terminal library the daemon links.
 
 ### A pane that has run many commands
 

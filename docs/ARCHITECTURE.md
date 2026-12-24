@@ -574,6 +574,20 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
+`tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
+leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
+the run that was shown, and only where SCF's board task for it names one repository that a remote of the
+open project is. The lease becomes a Task: SCF's text is its body, the launch sheet shows it, the
+worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
+in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
+window and tells a lease whose window closed from one that is held. What is kept is a `scf.lease.` row
+in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
+lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
+kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the
+audit says Rules or a person decided. The result is a press on a sheet with the whole diff; the bundle
+is made in a scratch repository so that it names the one branch and nothing else of the project's, and
+only commits are in it. Tervin says "sent"; "delivered" is SCF's to say.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub
@@ -819,7 +833,9 @@ user's name that the user did not take. An actor kind this build cannot classify
 Tervin *observes* escape sequences (OSC 7 cwd, OSC 133 prompt marks, OSC 8 hyperlinks, DEC private
 modes) while passing the byte stream through to xterm.js untouched. A VT parser crate would consume
 the stream and hand back a screen model: the wrong shape, and a second source of truth about what
-the terminal shows.
+the terminal shows. The pane supervisor does keep a model, for a window that was not there to see
+the stream, and nothing live is drawn from it
+([below](#a-reattached-pane-is-given-its-screen-and-its-bytes-when-there-is-none)).
 
 The scanner handles CSI, DCS, APC and PM specifically so that `]` (0x5D, a legal CSI final byte) is
 not mistaken for the start of an OSC sequence. Getting that wrong corrupts output in a way that only
@@ -908,20 +924,82 @@ pane and its status before reaping, so a client attaching afterwards is told the
 rather than refused. A subscriber's queue is bounded, and a full one is not drained quietly: the
 backlog is discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
 
-### The replay is bytes, and there is no screen model behind it
+### A reattached pane is given its screen, and its bytes when there is none
 
-The supervisor keeps each live pane's most recent 256 KiB of output and replays it before any live
-frame, closing it with a control message that is the boundary. Without it, a pane that is live and
-blank cannot be told from a build that has said nothing.
+On macOS the supervisor keeps a terminal for each live pane, `daemon/screen.rs` over
+`daemon/vt.rs`, and an attach is sent that pane's screen and history out of it before any live
+frame, closed by a control message that is the boundary. Until #336 it was sent the pane's most
+recent 256 KiB of output, and a pane showing a full-screen program was sent nothing.
 
-Three constraints make that safe, and they are one constraint three times. The buffer holds *whole
-chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is from the
-front, because a suffix is the only shape that cannot paint a screen that never existed. And a chunk
-that changes the alternate screen is dropped whole and takes the buffer with it, because `1049h` and
-`1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh terminal
-a sequence with nothing to take it out. `Replay.missing` is `Option<String>`: `None` claims the
-daemon held all of it, and anything else names the bytes and the cause as observed when each loss
-happened.
+The terminal is libghostty-vt 1.1.0, linked from upstream's prebuilt static library. It is beside
+the stream and not in it: what the pane writes is broadcast first and exactly as written, and read
+into the model afterwards, so the window's own xterm is still what decides what a live pane shows
+and the scanner above is still what finds every signal. Five things follow from that:
+
+- **It is written back as escape sequences**, so a replay travels as ordinary output frames and the
+  window has no second decoder. The shell's screen comes first and the program's over it, so quitting
+  `vim` uncovers the shell (`vim_and_the_shell_under_it_both_come_back_while_another_pane_is_busy`).
+- **It is laid out for one size.** `Attach` carries the grid the window draws at, and the pane is
+  resized to it and written back under one hold of its lock, because the cursor is placed by row and
+  column. The boundary names the size it was laid out for, the window keeps its grid until it has read
+  that far, and if the window was meanwhile resized the pane is told its new size then.
+- **It never answers a program.** The library replies to a query only through a callback, and none is
+  installed (`a_program_that_asks_the_terminal_a_question_is_never_answered_by_the_daemon`). Nor does
+  the window's xterm, to anything in a replay: the replies it generates are dropped until the boundary
+  has been read, and what a person types meanwhile is held and then sent
+  (`answers_no_question_the_replay_asked_and_loses_nothing_typed_meanwhile`).
+- **A sequence the attach cuts is finished.** The half already written is sent as the first live
+  bytes, after the boundary, and the window writes nothing of its own between the two.
+- **It is bounded.** At least the last 1,000 lines are kept, which is about 1.6 MiB for a full pane
+  120 columns wide, and everything sent for one attach is at most 3 MiB: past that the newest history
+  that fits is sent, and the count of lines left out. The pane's output waits while it is made, about
+  20 ms for the heaviest pane that can be sent
+  (`the_heaviest_pane_holds_its_output_up_for_less_than_a_tenth_of_a_second`).
+
+What it cannot give back, `Replay.missing` says: history past a bound, image or file data the pane
+wrote, terminal colours a program changed, and a cursor position a program saved (`ESC 7`), which the
+library does not expose. `None` claims that nothing known was left out. One difference is not in it:
+xterm measures text by Unicode 11 and the library by a later version, so a character added since can
+take one cell in one and two in the other, and shift the rest of its line. The library's grapheme
+clustering (mode 2027) is kept off, because xterm has none
+(`an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for`).
+
+**The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
+1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from
+its most recent 256 KiB, and where something failed the boundary says what. A crash inside the library
+is not such a failure: it is in the daemon's process and would end it.
+
+Three constraints make the byte replay safe, and they are one constraint three times. The buffer
+holds *whole chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is
+from the front, because a suffix is the only shape that cannot paint a screen that never existed. And
+a chunk that changes the alternate screen is dropped whole and takes the buffer with it, because
+`1049h` and `1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh
+terminal a sequence with nothing to take it out.
+
+The tests are in two halves. `crates/terminal-core/src/daemon/screen/tests.rs` compares two of
+`vt.rs`'s terminals, one fed what a window that never left was sent and one fed what a window
+attaching was. `ui/src/components/terminal-replay.dom.test.tsx` draws the same replays, recorded, in
+the real pane and compares its xterm with one that was given everything, and
+`the_replays_recorded_for_the_window_are_the_ones_sent_today` fails when the recording is not what the
+daemon sends.
+
+**An attach and an exit take turns.** The answer, the resize, the replay and the boundary are queued
+under the pane's lock, and so is an exit, so a pane that ends during an attach is either answered as
+ended or ends after the boundary (`an_exit_never_lands_inside_a_replay`). The answer also says whether
+the pane is reading a password, which the window knows before anything typed is sent. A second attach
+from one client while the first is unanswered is refused.
+
+**The window says a pane came back in a notice, never in the pane.** The cursor is where the program
+left it, which may be inside what it printed, so a line of Tervin's there would overwrite output, move
+the cursor or split a sequence. The notice is raised for each pane on that pane's own boundary; panes
+that would say the same words share one. A pane reattached after it lost its supervisor first scrolls
+what it was showing up into its history, with the lines that say it was lost, because a screen is
+drawn from the top left.
+
+**The library is fetched, not built.** `scripts/libghostty-vt.sh` downloads the pinned release and
+checks it by sha256, `pnpm app` and the other scripts that compile Rust run it, and `build.rs` only
+links what is there: a build reaches no network, and a missing library is an error that names the
+script. Its licences are in `THIRD-PARTY-NOTICES.md`.
 
 ### The daemon is the same binary
 
@@ -971,6 +1049,12 @@ walks a control-socket caller's parent chain to one of these, asking the daemon 
 its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**A replay is a screen, and both halves have to know it.** Version 7 was taken for the size on
+`Attach`, the size and `alternate_screen` on `Replayed`, and `secure_input` on `PaneStatus` (#336). A
+version 6 app would write its lines over a full-screen program, and would be sent a screen for
+whatever size the pane was last given.
+`an_app_from_the_release_before_screen_replays_is_refused_not_half_understood` holds the refusal.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not
@@ -1008,9 +1092,9 @@ again.
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
   changes neither. Where neither is on record, as for a session stored before Tervin kept the
   reported one, the session goes on and a notice says its mode was not checked (#782).
-- **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
-  `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
-  captured. The line under the replay states that.
+- **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
+  fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
+  captured. The notice states that.
 - **A pane belongs to the window that opened it, and cannot move to another.** Workspace windows
   (#330) are webviews of one process, so there is one `AppState::panes`, keyed on ids `pty_spawn`
   mints and no two windows share, and one `BlockBuilder` per pane. `PaneState::window` records the
@@ -3295,8 +3379,8 @@ as described above, a pull request being opened or merged from Review, a project
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
 agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
-resume child (spec 018), an SCF read, an answer or a start sent to SCF,
-or a followed SCF run ending (spec 042), a circuit-breaker
+resume child (spec 018), an SCF read, an answer, a start, a registration, a lease or a result sent to
+SCF, a lease ending (#328), or a followed SCF run ending (spec 042), a circuit-breaker
 command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
 ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected

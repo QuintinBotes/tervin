@@ -21,6 +21,8 @@ pnpm install --frozen-lockfile
 pnpm app:build           # a .app and .dmg
 ```
 
+The first build downloads one file besides the packages: `scripts/libghostty-vt.sh` fetches the terminal library the pane daemon links, checks it against a pinned sha256 and keeps it under `target/`. The `pnpm` scripts run it for you.
+
 Rust 1.90 or later, the MSRV `Cargo.toml` declares, and Node 20 or later; verified on Rust 1.97.1 and Node 22, which is what CI runs, and type-checked on 1.90.
 
 The `tervin` command is the built binary, `target/release/tervin`, and the same binary sits inside the bundle at `Tervin.app/Contents/MacOS/tervin`. Nothing puts it on `PATH` or edits a shell rc file for you; make your own link if you want the short form:
@@ -125,6 +127,7 @@ pnpm app
 The suites, and the two type checks:
 
 ```sh
+sh scripts/libghostty-vt.sh             # once, before cargo is run on its own
 cargo test --workspace --no-fail-fast   # the Rust suite: real PTYs, real subprocesses
 pnpm exec vitest run                    # the UI suite
 pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig.json

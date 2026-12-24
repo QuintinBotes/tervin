@@ -142,7 +142,7 @@ beforeEach(() => {
   // `terminal-reattach.dom.test.tsx` established: the replayed bytes and then the
   // boundary, both in one task, which is the order the Tauri channel numbers them in.
   // Only reached by a pane the store gave an `attachId` to.
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
     feed = onOutput;
     const bytes = new TextEncoder().encode(replayed);
     onOutput(bytes);
@@ -151,11 +151,14 @@ beforeEach(() => {
       pane_id: paneId,
       bytes: bytes.length,
       missing: null,
+      alternate_screen: false,
+      size: [size.cols, size.rows],
     });
-    return { pane_id: BACKEND_PANE, alive: true };
+    return { pane_id: BACKEND_PANE, alive: true, secure_input: false };
   });
 
   useWorkspace.setState({
+    notices: [],
     appearance: DEFAULT_APPEARANCE,
     logLines: [],
     panes: {
@@ -182,6 +185,13 @@ afterEach(() => {
 /** PTY output, exactly as the backend delivers it: raw bytes, never JSON. */
 function output(text: string) {
   feed!(new TextEncoder().encode(text));
+}
+
+/** Wait until this pane's session has come back and its replay has been read. */
+async function reattached() {
+  await waitFor(() =>
+    expect(useWorkspace.getState().notices.join()).toContain("A pane was reattached"),
+  );
 }
 
 /** A mounted pane with nothing written into it yet. */
@@ -947,7 +957,7 @@ describe("a Block becoming a card in a mounted pane", () => {
       });
     });
     render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
-    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+    await reattached();
 
     // And now the live shell, which is the first command this window has evidence for.
     output(fastCommand("printf live", "live") + PROMPT_START + PROMPT + PROMPT_END);
@@ -962,8 +972,7 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(cards()[0]!.startLine).toBeGreaterThan(1);
 
     // And it is on its own prompt row, stated as the count a finished card reports rather
-    // than as a buffer index: the reattach banner is wider than the grid, so it is two
-    // buffer rows and one serialized line and every index after it is short by one. Two is
+    // than as a buffer index. Two is
     // the whole Block, its prompt row and its one row of output, and it stops there: the
     // row the next prompt is drawn on is that prompt's and not this Block's, which is what
     // the shell's own end mark says by sitting at the start of it. A card opened up in the
@@ -988,7 +997,7 @@ describe("a Block becoming a card in a mounted pane", () => {
       });
     });
     render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
-    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+    await reattached();
 
     // Two whole commands after it, each with both its marks and both its events.
     for (const [id, command, out] of [
@@ -1543,7 +1552,7 @@ describe("spec 049: the release in a mounted pane", () => {
       });
     });
     render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
-    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+    await reattached();
     // The replay's own marks made no card: no event is coming for them.
     expect(historyCards(PANE)).toEqual([]);
     output(fastCommand("printf live", "live") + PROMPT_START + PROMPT + PROMPT_END);
@@ -1552,7 +1561,8 @@ describe("spec 049: the release in a mounted pane", () => {
     const text = (row: { text: string }[]) => row.map((r) => r.text).join("");
     expect(replay!.source).toBe("replay");
     expect(replay!.lines.map(text).join("\n")).toContain("from-the-daemon");
-    expect(replay!.lines.map(text).join("\n")).toContain("reattached");
+    // Only what the session wrote: Tervin's own account of it is a notice.
+    expect(replay!.lines.map(text).join("\n")).not.toContain("reattached");
     expect(live!.lines.map(text)).toEqual(["live"]);
   });
 

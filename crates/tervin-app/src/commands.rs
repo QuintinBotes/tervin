@@ -275,7 +275,7 @@
 //!   test can drive.
 
 use crate::recorder::audit_row;
-use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
+use crate::state::{AppState, PaneState, TerminalError, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
@@ -709,14 +709,18 @@ pub struct ReplayBoundary {
     /// about the stream rather than more of it.
     pub kind: &'static str,
     pub pane_id: String,
-    /// Output bytes the daemon replayed, all of which were sent before this.
+    /// Bytes the daemon replayed, all of which were sent before this.
     pub bytes: u64,
     /// Why the replay is less than everything the pane has written, if it is.
     ///
-    /// The daemon's own words, carried across whole. `None` is a claim — it held all
-    /// of it — and this process observed none of the loss, so it has nothing of its
+    /// The daemon's own words, carried across whole. `None` is a claim — it left nothing
+    /// out — and this process observed none of the loss, so it has nothing of its
     /// own to add.
     pub missing: Option<String>,
+    /// Whether the replay ended on the alternate screen.
+    pub alternate_screen: bool,
+    /// The columns and rows it was laid out for, for a window that is another size.
+    pub size: (u16, u16),
 }
 
 /// What an attach found.
@@ -729,14 +733,20 @@ pub struct AttachResponse {
     /// still remembers it, which is a different fact from a pane it never had. Either
     /// way there is nothing to take over, and the caller opens a shell instead.
     pub alive: bool,
+    /// Whether the pane is reading input it does not echo.
+    ///
+    /// In the answer as well as in the event every change is announced by, because the
+    /// two travel separately and the window makes the pane writable on this one.
+    pub secure_input: bool,
 }
 
 /// Take over a pane a previous Tervin process opened, and stream it from where it is.
 ///
 /// The pane keeps the id the supervisor knows it by — that id is what a saved session
-/// carries, and asking for it is the whole of the request. What comes back on
-/// `on_output` is what the daemon buffered, then a [`ReplayBoundary`], then the pane
-/// speaking now.
+/// carries. `size` is the columns and rows this window draws it at, which the pane is
+/// resized to before its screen is sent; without it the pane keeps the size it has. What
+/// comes back on `on_output` is the pane as the daemon has it, then a [`ReplayBoundary`],
+/// then the pane speaking now.
 ///
 /// No shell integration is claimed here, and none can be: whether the hook is loaded is
 /// a fact about a shell that has been running since before this process started, and
@@ -749,6 +759,7 @@ pub async fn pty_attach(
     webview: tauri::Webview,
     pane_id: String,
     cwd: Option<String>,
+    size: Option<(u16, u16)>,
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<AttachResponse> {
     let id = PaneId::from_external(pane_id);
@@ -806,13 +817,14 @@ pub async fn pty_attach(
             pane_id: replay.pane_id.to_string(),
             bytes: replay.bytes,
             missing: replay.missing,
+            alternate_screen: replay.alternate_screen,
+            size: replay.size,
         });
         // Announced before the gate opens, so the two cannot be reordered even in
-        // principle: the line the user reads sits under the replay and above whatever
-        // the pane says next.
+        // principle: the window treats what is ahead of it as what was already there.
         //
         // A boundary that could not be serialised — which nothing here can produce,
-        // since every field is a string or a number — leaves the gate shut rather than
+        // since every field is a string, a number or a flag — leaves the gate shut rather than
         // opening it silently. A pane that is drawing and not recording is a pane the
         // rail can still be honest about; one recording from an unknown point is not.
         match announced {
@@ -824,13 +836,19 @@ pub async fn pty_attach(
         }
     });
 
-    let status = match state.terminals.attach(&id, sink, boundary) {
+    let status = match state.terminals.attach(&id, size, sink, boundary) {
         Ok(status) => status,
         Err(e) => {
             // Nothing will ever be delivered to it. Left behind, the builder would sit
             // in the map for the life of the window holding a spill directory for a
-            // pane that never opened.
-            state.panes.write().remove(&id);
+            // pane that never opened. Unless an earlier attach is still being answered,
+            // whose pane this is.
+            if !matches!(
+                &e,
+                TerminalError::Daemon(terminal_core::ClientError::AlreadyAttaching(_))
+            ) {
+                state.panes.write().remove(&id);
+            }
             return Err(CommandError::new("pty_attach", e));
         }
     };
@@ -842,6 +860,8 @@ pub async fn pty_attach(
     Ok(AttachResponse {
         pane_id: id.to_string(),
         alive: status.alive,
+        // As of now rather than as of the answer: the sink has had every change since.
+        secure_input: state.is_secure_input(&id),
     })
 }
 
@@ -8428,6 +8448,7 @@ pub(crate) async fn register_launched_thread(
                     raw.pointer = format!("{}@{nonce}", raw.pointer);
                 }
                 let _ = app.emit("thread://event", &event);
+                crate::scf_runner::observe(&app_state, &thread_id, &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your

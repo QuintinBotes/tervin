@@ -73,7 +73,12 @@ use tervin_core::PaneId;
 /// Part B). An app at 6 reading a 5 daemon's panes would see no child in any of them,
 /// which is a fact about the daemon's build and not about the panes, so the skew is
 /// refused at hello instead.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// 7 makes a replay a screen rather than a suffix of bytes (#336). [`ControlMessage::Attach`]
+/// says what size it will be drawn at, [`ControlMessage::Replayed`] says which size it was
+/// laid out for and whether it ends on the alternate screen, and [`PaneStatus`] says when
+/// the pane is reading a password. An app at 6 would draw its own lines over the screen it
+/// was sent, and would write to a password prompt it had not been told of yet.
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -154,7 +159,16 @@ pub enum ControlMessage {
     /// Open a pane. The daemon owns the PTY; the client never sees the fd.
     Spawn { config: SpawnConfig },
     /// Subscribe to a pane that already exists, after a reload or a crash.
-    Attach { pane_id: PaneId },
+    ///
+    /// `size` is the columns and rows the replay will be drawn at, and the pane is resized
+    /// to it first. In the request rather than in a [`ControlMessage::Resize`] after it,
+    /// because a screen is laid out for one size: sent for another, the cursor lands on
+    /// the wrong row and the pane's next output is drawn over its history. `None` leaves
+    /// the pane at the size it has.
+    Attach {
+        pane_id: PaneId,
+        size: Option<(u16, u16)>,
+    },
     /// The window changed size. Carried as a control message rather than in-band,
     /// because it is an ioctl on the master and not part of the byte stream.
     Resize {
@@ -183,12 +197,18 @@ pub enum ControlMessage {
     /// a pane whose fd lives in the daemon process is one this side could not read
     /// for itself, which is why it travels here at all.
     ///
-    /// Sent to every subscriber on the transition, and again to a client that
-    /// attaches while a pane is holding one, because the state is what decides
-    /// whether that client may persist the pane's screen or fan its keystrokes out.
+    /// Sent to every subscriber on the transition. A client that attaches while a pane is
+    /// holding one learns it from the answer, as [`PaneStatus::secure_input`]: the state
+    /// decides whether that client may persist the pane's screen or fan its keystrokes
+    /// out, so it cannot arrive after the pane is writable.
     SecureInput { pane_id: PaneId, active: bool },
     /// Where a pane's replay ends: everything sent for that pane before this is
-    /// output the daemon buffered, and everything after it is live.
+    /// the pane as it was, and everything after it is live.
+    ///
+    /// The first bytes after it can be the start of an escape sequence, or of a character,
+    /// that the pane had half written at the attach. They were written before it, and are
+    /// sent after it because the rest of them is still to come, and a window that acts only
+    /// on live output has to be given both halves of it.
     ///
     /// Sent once per [`ControlMessage::Attach`] that subscribes to a live pane,
     /// after the answer and before any live frame, so a client never has to guess
@@ -203,15 +223,23 @@ pub enum ControlMessage {
     /// every frame either side of it.
     Replayed {
         pane_id: PaneId,
-        /// Output bytes replayed before this message.
+        /// Bytes sent for the replay before this message.
         bytes: u64,
         /// Why the replay is less than everything the pane has written, if it is.
         ///
-        /// `None` is a claim and not a default: it says the daemon still held all
-        /// of it. Anything shorter has to say what is missing and why, because
+        /// `None` is a claim and not a default: it says the daemon knows of nothing it
+        /// left out. Anything shorter has to say what is missing and why, because
         /// "some output is gone" with no reason leaves a reader unable to tell a
         /// bounded buffer from a defect.
         missing: Option<String>,
+        /// Whether the replay leaves the terminal on the alternate screen.
+        ///
+        /// Says which screen is on display and not who is drawing it: a program can end
+        /// without leaving the alternate one, and the daemon would not know.
+        alternate_screen: bool,
+        /// The columns and rows the replay is laid out for, which are the ones the pane had
+        /// as it was made. Not the ones asked for if the pane would not take those.
+        size: (u16, u16),
     },
     /// The daemon declined, and this is why.
     ///
@@ -256,7 +284,7 @@ impl Request {
             ControlMessage::Spawn { config } => Some(Self::Spawn {
                 pane_id: config.pane_id.clone(),
             }),
-            ControlMessage::Attach { pane_id } => Some(Self::Attach {
+            ControlMessage::Attach { pane_id, .. } => Some(Self::Attach {
                 pane_id: pane_id.clone(),
             }),
             ControlMessage::Resize { pane_id, .. } => Some(Self::Resize {
@@ -336,6 +364,9 @@ pub struct PaneStatus {
     /// The pane's child, read by the daemon from the kernel when it spawned it, or `None` for
     /// a pane it holds only the exit of, or whose child it could not read (protocol 6).
     pub child: Option<ChildProcess>,
+    /// Whether the pane is reading input it does not echo. Everything said about it
+    /// later, in [`ControlMessage::SecureInput`], follows this answer.
+    pub secure_input: bool,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which

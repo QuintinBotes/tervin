@@ -22,7 +22,7 @@
  * New pane, which now has no default chord and is reached here as the palette reaches it.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
 import { runAction } from "./App";
@@ -38,6 +38,8 @@ function paneInput(container: HTMLElement): Element {
 beforeAll(installBrowserGaps);
 beforeEach(resetWorkspace);
 afterEach(cleanup);
+// xterm parses on a timer of its own, and one that fires once jsdom is gone fails the whole run.
+afterAll(() => new Promise((done) => setTimeout(done, 0)));
 
 describe("the New tab binding", () => {
   it("adds_a_tab_rather_than_a_pane_in_the_tab_already_open", async () => {
