@@ -667,6 +667,11 @@ interface Handles {
    */
   supervisorLost: string | null;
   /**
+   * OSC 133 payloads the host says this pane's shell signed and the parser has not reached
+   * yet, each with how many times (#161). A mark that is not in here is output.
+   */
+  signedMarks: Map<string, number>;
+  /**
    * Ask a supervisor for this pane's session again.
    *
    * Held here for the reason `respawn` is: the button that calls it is outside the mount
@@ -2679,6 +2684,30 @@ function missingMarkSentence(missing: api.MissingMark): string {
         "mark between them. Nothing in this pane is being recorded as a Block.";
 }
 
+/** What a pane says when it reads prompt marks and believes none of them (#161). */
+function unbelievedSentence(state: api.PaneUnbelievedEvent["state"]): string {
+  return state === "unsigned"
+    ? "The shell at this prompt marks its commands, but the marks do not carry this pane's " +
+        "signature, so Tervin does not record them. Open a new pane on this machine for Blocks."
+    : "This shell printed the secret that signs its marks, so Tervin records nothing more " +
+        "here. Open a new pane for Blocks.";
+}
+
+/** Add what the host accepted to what the parser has still to reach. */
+function noteSignedMarks(handles: Handles, marks: string[] = []): void {
+  for (const mark of marks) {
+    handles.signedMarks.set(mark, (handles.signedMarks.get(mark) ?? 0) + 1);
+  }
+}
+
+/** Whether the host accepted this mark, which it answers once for each time it did. */
+function takeSignedMark(handles: Handles, mark: string): boolean {
+  const left = handles.signedMarks.get(mark) ?? 0;
+  if (left > 1) handles.signedMarks.set(mark, left - 1);
+  else handles.signedMarks.delete(mark);
+  return left > 0;
+}
+
 /**
  * What a pane says when its prompt has gone somewhere the hook does not reach.
  *
@@ -4173,6 +4202,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         renderer: attached,
         backendPaneId: null,
         supervisorLost: null,
+        signedMarks: new Map(),
         reattach: null,
         respawn: null,
         offer: null,
@@ -4567,8 +4597,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         const response = await api.ptyAttach(
           sessionId,
           pane?.cwd ?? cwd ?? null,
-          (bytes) => {
+          (bytes, signedMarks) => {
             if (handles.disposed) return;
+            noteSignedMarks(handles, signedMarks);
             handles.images.write(bytes);
             noteOutput();
           },
@@ -4756,9 +4787,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           env: pane?.env ?? paneEnv ?? [],
           thread_id: threadId,
         },
-        (bytes) => {
+        (bytes, signedMarks) => {
           if (handles.disposed) return;
           started();
+          noteSignedMarks(handles, signedMarks);
           handles.images.write(bytes);
           noteOutput();
         },
@@ -4810,9 +4842,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // The notice is louder and is kept for the surprise. A shell Tervin launched
           // and could not inject into is one — the user asked for a shell and did not
           // get the product's main feature. A pane opened to run `ssh`, tmux or an agent
-          // is not: Tervin declined to reconfigure something that is not its shell, the
-          // rail says so, and the far side may load a hook of its own within one
-          // command, at which point all of this is withdrawn.
+          // is not: Tervin declined to reconfigure something that is not its shell, and the
+          // rail says so.
           if (!launched) pushNotice(handles.noBlocksReason);
         }
       })
@@ -5568,6 +5599,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           return;
         }
 
+        if (payload.state === "unsigned" || payload.state === "secret_printed") {
+          // The line that said no marks were arriving goes: they are, and are not believed.
+          withdrawNoBlocks(paneId);
+          withdrawUnplacedBlocks(paneId);
+          handles.noBlocksReason = unbelievedSentence(payload.state);
+          setPaneNoBlocks(paneId, handles.noBlocksReason);
+          // Withheld as a notice from a pane opened to run `ssh`, for the reason below.
+          const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+          if (!openedOn || payload.state === "secret_printed") pushNotice(handles.noBlocksReason);
+          return;
+        }
+
         // `entered` is a hypothesis about a command line and is deliberately not shown
         // as anything. `ssh build-server` may reach a host that loads the hook, and the
         // far side's first mark corrects it before anyone had to guess; meanwhile the
@@ -5880,6 +5923,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // would tell xterm the sequence has been consumed and stop anything else from ever
       // seeing it.
       if (handles.disposed) return false;
+      // The bytes alone do not say who wrote a mark, and anything that prints can write one
+      // (#161). The host checks each and names the ones that count before it sends them.
+      if (!takeSignedMark(handles, data)) return false;
       // `C` says a command line has been accepted and is about to run, which is the mark
       // `block-engine` opens a Block on. Read here rather than when `block://started`
       // arrives, for the reason the prompt column is: the event crosses a different

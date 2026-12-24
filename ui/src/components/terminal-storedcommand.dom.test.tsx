@@ -20,6 +20,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability, reconnectPane } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_stored";
 const BACKEND_PANE = "backend_stored";
@@ -29,6 +30,8 @@ const PROMPT_END = "\x1b]133;B\x07";
 const PROMPT = "$ ";
 
 let feed: ((bytes: Uint8Array) => void) | null = null;
+/** The same channel without the host's word that the marks are the shell's own. */
+let feedUnsigned: ((bytes: Uint8Array) => void) | null = null;
 
 beforeAll(() => {
   // jsdom gaps rather than product behaviour, as in `terminal-currentline.dom.test.tsx`.
@@ -65,7 +68,8 @@ beforeEach(() => {
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
+    feedUnsigned = onOutput;
     return {
       pane_id: BACKEND_PANE,
       shell: "zsh",
@@ -202,19 +206,23 @@ describe("a command stored with a launch configuration", () => {
     expect(offer()?.leaving ?? true).toBe(true);
   });
 
-  it("a_prompt_mark_the_shell_did_not_write_types_nothing", async () => {
+  it("a_prompt_mark_the_shell_did_not_write_offers_nothing_and_opens_no_prompt", async () => {
     // #317's input: a motd catted by `.zshrc` carries the mark, and `ssh-add` asks for a
-    // passphrase next. Whatever the mark, nothing reaches what is reading the terminal.
-    paneWith("npm run deploy");
+    // passphrase next. The host did not list the mark as signed, so the window reads no
+    // prompt here (#161).
+    paneWith("npm run dev");
     await openPane();
 
-    output("Welcome\r\n\x1b]133;B\x07Enter passphrase for key: ");
-    await waitFor(() =>
-      expect(useWorkspace.getState().toasts.some((t) => t.text.includes("npm run deploy"))).toBe(true),
-    );
+    feedUnsigned!(new TextEncoder().encode("Welcome\r\n\x1b]133;B\x07Enter passphrase for key: "));
     await new Promise((r) => setTimeout(r, 30));
-
+    expect(offer()).toBeUndefined();
+    expect(currentLine(PANE)).toBeNull();
     expect(written()).toEqual([]);
+
+    // The shell's own prompt still does what it always did, so the silence above is the
+    // refusal and not a pane that reads no marks at all.
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
   });
 
   it("waits_for_the_prompt_rather_than_offering_while_the_shell_starts", async () => {

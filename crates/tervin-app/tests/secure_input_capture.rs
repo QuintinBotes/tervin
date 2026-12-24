@@ -84,6 +84,9 @@ mod secure_input_capture {
         state: Arc<AppState>,
         pane_id: PaneId,
         builder: BlockBuilder,
+        /// Reads the script's marks as signed: it writes a shell's marks by hand and holds
+        /// no secret to sign them with.
+        marks: terminal_core::ChunkAssembler,
         /// Every byte the renderer would have been sent.
         text: String,
         /// Blocks that reached the database, in the order they were written.
@@ -124,6 +127,7 @@ mod secure_input_capture {
                 state: Arc::clone(&workspace.state),
                 pane_id,
                 builder,
+                marks: terminal_core::ChunkAssembler::believing_every_mark(),
                 text: String::new(),
                 stored: Vec::new(),
             }
@@ -145,6 +149,12 @@ mod secure_input_capture {
                 match self.rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(PtyEvent::Chunk(chunk)) => {
                         self.text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+                        self.marks.push(&chunk.bytes);
+                        let chunk = self.marks.take(
+                            chunk.pane_id,
+                            chunk.color_scheme_updates,
+                            chunk.alternate_screen,
+                        );
                         let events = self.builder.consume(&chunk);
                         self.persist(events);
                     }

@@ -32,6 +32,7 @@ import { leaf, serialise, splitPane } from "../lib/panes";
 import { buildSnapshot, SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 /** The pane whose session the daemon still has. */
 const LIVE = "pane_live";
@@ -133,7 +134,7 @@ beforeEach(() => {
   );
   vi.spyOn(api, "ptySpawn").mockImplementation(async (config, onOutput) => {
     spawnedIn.push(config.cwd ?? null);
-    shellOutput.set(config.cwd ?? "", onOutput);
+    shellOutput.set(config.cwd ?? "", fromItsShell(onOutput));
     return {
       pane_id: NEW_SESSION,
       shell: "zsh",

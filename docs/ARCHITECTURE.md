@@ -825,6 +825,36 @@ them; the builder read that as "the head is in an earlier chunk" and silently di
 in front of the marker. The head is now carried across reads by `ChunkAssembler`, which is also what
 `block-engine`'s tests build chunks with, since they used to hand-write the same arithmetic.
 
+### A mark counts only if the pane's own shell signed it
+
+A Block is built from OSC 133, OSC 7373 and OSC 7, and anything that prints can write those bytes: a
+file, a server's reply, a directory name in a prompt. Until #161 all of them were believed.
+`crates/terminal-core/src/marks.rs` holds one secret per pane and decides, and it is asked in
+`ChunkAssembler`, the one place that turns sequences into signals, so nothing above it needs a check
+of its own. A mark with no good signature arrives as `ShellSignal::UnsignedMark`, which opens, closes
+and names nothing. There is no exception for a pane with no secret: an exception is a place where the
+fault still is.
+
+Each choice there has a reason that a refactor could lose. `PtySession::spawn` makes the secret, in
+the daemon or in the window, whichever owns the pty, so it crosses no socket. The environment names a
+file and never holds the secret, because the kernel keeps a process's first environment readable. The
+signature covers a count, so a copy of an old mark is refused; the end-of-prompt mark alone may repeat, and only
+while it is the newest, because a line editor redraws its prompt. A signed payload with a control byte in
+it is refused, since a program could open a sequence and let the shell's own mark finish it. The hash is
+HalfSipHash-2-4, because bash 3.2, zsh, fish, PowerShell and nushell can all compute it with
+builtins, and a process per prompt was not acceptable.
+
+**The window follows the host.** It reads OSC 133 a second time, in xterm.js, to place cards and find
+the prompt, and two readers that disagree is the defect again. So the host sends the payloads it
+accepted on the pane's output channel, before the bytes that hold them, and `TerminalPane`'s handler
+acts on a mark only if it is on that list
+(`a_prompt_mark_the_shell_did_not_write_offers_nothing_and_opens_no_prompt`). The window is never given
+the secret. A tmux control-mode pane has no list and so has no marks.
+
+The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
+`ssh` with a hook placed there by hand. The pane says so. [SECURITY.md](../SECURITY.md) lists what a
+program running as you can still do, and `specs/signed-marks-161/plan.md` has the rest of the reasoning.
+
 ### The alternate screen pauses capture
 
 When a full-screen program takes over (`vim`, `less`, `htop`), Block capture stops and the Block
@@ -931,7 +961,8 @@ holds the user's builds.
 **A new signal variant always costs a protocol version.** `ShellSignal` is tag-dispatched, so an
 app handed a frame carrying a variant it does not know fails to parse the whole chunk, every
 signal and offset in it, and the pane it feeds goes quiet mid-stream. Version 3 was taken for
-`ShellSignal::Progress` and version 4 for `ShellSignal::ProgramStatus`;
+`ShellSignal::Progress`, version 4 for `ShellSignal::ProgramStatus` and version 7 for the signed marks
+of #161;
 `an_app_from_the_release_before_program_status_is_refused_not_half_understood` holds the refusal at
 the handshake, before any pane exists to feed.
 
@@ -2206,13 +2237,12 @@ command belongs to a shell Tervin did not launch; `ssh build-server uptime` and 
 are deliberately `None`, because the local shell keeps its prompt and the Block around them still
 forms.
 
-The three states are named for how much is known. `Entered` is a hypothesis about a command line and
+The states are named for how much is known. `Entered` is a hypothesis about a command line and
 is never rendered, since an `ssh` may land on a host that already has the hook. `Unreported` is
 confirmed, meaning bytes came back from inside that command with no mark attached, and it is the
-state the pane says out loud. A prompt start, or an exit status for the command that held the
+state the pane says out loud. `Unsigned` is a whole prompt marked by a shell that holds no secret of this
+pane's, and `SecretPrinted` is a shell that printed its own; both are said out loud too. A signed prompt start, or an exit status for the command that held the
 prompt, puts it back to `Reporting`. There is no timer and no threshold anywhere in it.
-
-The three states are named for how much is known. There is no timer and no threshold anywhere in it.
 
 **OSC 7 deliberately causes no transition, in either direction.** That is the line a refactor is most
 likely to delete, because a directory announcement looks like a signal of life. It is not a prompt
@@ -4549,7 +4579,8 @@ holds that at each clear over a real zsh session and over a 3,000-row replay. Fo
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
-**A Block's position comes from the shell's own marks and from nothing else.** `133;C` opens a
+**A Block's position comes from the shell's own marks and from nothing else**, and which marks are the
+shell's own is the host's answer, given ahead of the bytes. `133;C` opens a
 position on the row `133;B` recorded and `133;D` closes it, both read in `TerminalPane`'s OSC 133
 parser handler, where the sequence sits in the byte stream. The events on the `block://` channel say
 *what* a Block is, which is its id, its command, its status, its duration and its thread, and they
@@ -5078,7 +5109,7 @@ The rule: **test against the real thing, or say plainly that you did not.**
 
 - Real PTYs with real `vim`, `less`, `zsh`, `/bin/sh`.
 - Real temporary Git repositories, not a mocked porcelain parser.
-- A real `sshd` for Blocks over SSH: `session-manager/src/sshd_fixture.rs` stands one up on loopback
+- A real `sshd` for what a remote shell's marks do, which is open no Block: `session-manager/src/sshd_fixture.rs` stands one up on loopback
   with throwaway keys in a `TempDir`, feature-gated and killed on `Drop`, and a machine that cannot run
   it skips rather than failing.
 - A real Python ACP agent over a real pipe: 15 scenarios including permission denial.

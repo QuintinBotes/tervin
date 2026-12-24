@@ -1453,7 +1453,7 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * Four states and only one of them is a conclusion. `reporting` follows an OSC 133
  * mark that actually arrived — the builder starts in that state and never announces
  * it, so every one of these is evidence. `entered` is a hypothesis about a command
- * line: `ssh build-server` *may* reach a host that already loads the hook. `unreported`
+ * line, and nothing has come back from inside it yet. `unreported`
  * is the confirmation — bytes came back from inside that command with no mark attached,
  * so nothing in the pane is marking command boundaries any more.
  *
@@ -1461,12 +1461,16 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * somewhere else: the marks are still arriving and not all of them are. `missing` says
  * which half went, because the two cost different things — see `MissingMark`.
  *
+ * `unsigned` and `secret_printed` are about marks that do arrive and are not believed; see
+ * [`PaneUnbelievedEvent`].
+ *
  * `target` is the token a person typed and `configuredTarget` is what `~/.ssh/config`
  * says that token means. Neither is an observation of a machine, which is why neither
  * is ever called `host`: that name belongs to OSC 7, from a shell that is running.
  */
 export type PaneIntegrationEvent =
   | { paneId: string; state: "reporting"; host: string }
+  | PaneUnbelievedEvent
   | PanePartialEvent
   | PaneNestedEvent;
 
@@ -1492,6 +1496,18 @@ export interface PanePartialEvent {
   missing: MissingMark;
   /** Whatever OSC 7 last said, on the same terms as `reporting`'s. */
   host: string;
+}
+
+/**
+ * The two states in which prompt marks arrive and Tervin records nothing from them (#161).
+ *
+ * - `unsigned`: whole prompts are marked and no mark carries this pane's signature, so any
+ *   program could have printed them. A shell on another host, or one started inside this one.
+ * - `secret_printed`: this pane's shell printed the secret it signs with.
+ */
+export interface PaneUnbelievedEvent {
+  paneId: string;
+  state: "unsigned" | "secret_printed";
 }
 
 /** The two states that describe a command line, carrying what it named. */
@@ -1529,15 +1545,51 @@ export interface SpawnResponse {
   /**
    * Why it did not, when it did not.
    *
-   * Two different sentences arrive here and they are different kinds of statement. A
-   * shell Tervin launched and could not inject into is a conclusion: no marks will
-   * come. A pane opened to run a command — `ssh`, tmux, an agent CLI — is only a
-   * statement of what Tervin did not do, because the far side may load a hook of its
-   * own. `pane://integration` is what settles the second.
+   * A shell Tervin launched and could not inject into, or a pane opened to run a command:
+   * `ssh`, tmux, an agent CLI. No Block forms in either, because only a shell Tervin gave
+   * the pane's secret to can sign a mark (#161).
    */
   integration_note: string | null;
   /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
   fell_back?: boolean;
+}
+
+/**
+ * Which prompt marks in the output that comes next the pane's own shell signed, as they are
+ * written after `133;`. Sent before those bytes and only when there are any.
+ */
+interface SignedMarks {
+  kind: "marks";
+  marks: string[];
+}
+
+/**
+ * Terminal bytes, with the OSC 133 payloads in them that count (#161).
+ *
+ * The host checks the signatures and this window cannot, so a mark that is not named here is
+ * output, whatever it looks like.
+ */
+export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
+
+/** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
+function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundary) => void) {
+  const channel = new Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary>();
+  let signed: string[] | undefined;
+  channel.onmessage = (message) => {
+    if (message instanceof ArrayBuffer || Array.isArray(message)) {
+      const marks = signed;
+      signed = undefined;
+      onOutput(
+        message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message),
+        marks,
+      );
+    } else if (message.kind === "marks") {
+      signed = message.marks;
+    } else {
+      onReplayed?.(message);
+    }
+  };
+  return channel;
 }
 
 /**
@@ -1547,19 +1599,8 @@ export interface SpawnResponse {
  * is bytes, and decoding it to UTF-16 and back on every frame would both cost
  * time and corrupt a multi-byte character split across two reads.
  */
-export async function ptySpawn(
-  request: SpawnRequest,
-  onOutput: (bytes: Uint8Array) => void,
-): Promise<SpawnResponse> {
-  const channel = new Channel<ArrayBuffer | number[]>();
-  channel.onmessage = (message) => {
-    onOutput(
-      message instanceof ArrayBuffer
-        ? new Uint8Array(message)
-        : Uint8Array.from(message as number[]),
-    );
-  };
-  return invoke<SpawnResponse>("pty_spawn", { request, onOutput: channel });
+export async function ptySpawn(request: SpawnRequest, onOutput: OnOutput): Promise<SpawnResponse> {
+  return invoke<SpawnResponse>("pty_spawn", { request, onOutput: outputChannel(onOutput) });
 }
 
 /**
@@ -1617,9 +1658,7 @@ export interface AttachResponse {
  * Take over a pane a previous Tervin process opened.
  *
  * `onOutput` receives what the daemon buffered, then the boundary, then whatever the
- * pane says next — one channel, in that order. The two shapes are told apart by what
- * arrives: terminal output is bytes and a boundary is an object, so a message that is
- * neither an `ArrayBuffer` nor an array of numbers is the statement about the stream.
+ * pane says next — one channel, in that order.
  *
  * Rejects when there is nothing to attach to — no daemon, or a pane it never had —
  * and the message is the supervisor's own reason.
@@ -1627,20 +1666,14 @@ export interface AttachResponse {
 export async function ptyAttach(
   paneId: string,
   cwd: string | null,
-  onOutput: (bytes: Uint8Array) => void,
+  onOutput: OnOutput,
   onReplayed: (boundary: ReplayBoundary) => void,
 ): Promise<AttachResponse> {
-  const channel = new Channel<ArrayBuffer | number[] | ReplayBoundary>();
-  channel.onmessage = (message) => {
-    if (message instanceof ArrayBuffer) {
-      onOutput(new Uint8Array(message));
-    } else if (Array.isArray(message)) {
-      onOutput(Uint8Array.from(message));
-    } else {
-      onReplayed(message);
-    }
-  };
-  return invoke<AttachResponse>("pty_attach", { paneId, cwd, onOutput: channel });
+  return invoke<AttachResponse>("pty_attach", {
+    paneId,
+    cwd,
+    onOutput: outputChannel(onOutput, onReplayed),
+  });
 }
 
 /**

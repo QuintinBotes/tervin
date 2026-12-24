@@ -33,6 +33,7 @@ import {
 } from "./TerminalPane";
 import { disposeAll } from "../terminal/blockcards";
 import { historyCards, holdReleases } from "../terminal/history";
+import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_blockcards";
 const BACKEND_PANE = "backend_blockcards";
@@ -130,7 +131,7 @@ beforeEach(() => {
     return Promise.resolve(() => {});
   });
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: BACKEND_PANE,
       shell: "zsh",
@@ -143,9 +144,9 @@ beforeEach(() => {
   // boundary, both in one task, which is the order the Tauri channel numbers them in.
   // Only reached by a pane the store gave an `attachId` to.
   vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     const bytes = new TextEncoder().encode(replayed);
-    onOutput(bytes);
+    feed(bytes);
     onReplayed({
       kind: "replayed",
       pane_id: paneId,

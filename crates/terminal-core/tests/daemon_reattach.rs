@@ -132,6 +132,7 @@ impl Client {
                 cols,
                 rows,
                 term: "xterm-256color".to_string(),
+                mark_key_dir: None,
             },
         });
         self.wait_for("the daemon's answer to a spawn", |client| {

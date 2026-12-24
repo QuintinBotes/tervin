@@ -244,7 +244,10 @@ impl Pane {
         );
         config.cols = cols;
         config.rows = rows;
+        Self::open_config(transport, config)
+    }
 
+    pub fn open_config(transport: &dyn Transport, config: PtyConfig) -> Self {
         let (tx, rx) = mpsc::channel::<PtyEvent>();
         let handle = transport.open(
             config,
@@ -472,50 +475,68 @@ pub mod claims {
     /// If this breaks, Blocks silently stop forming. Through the socket it is also
     /// the claim that a chunk's metadata — the signals and their offsets — survives
     /// being encoded, framed and decoded, which the byte stream alone would not say.
+    ///
+    /// A real bash reading the real hook, because a mark counts only if the shell signed it
+    /// with the secret the spawn left for it (#161).
     pub fn shell_integration_markers_survive_the_round_trip(transport: &dyn Transport) {
-        let script = format!(
-            concat!(
-                r#"printf '\033]7373;cmd=ZWNobyBoaQ==\007';"#,
-                r#"printf '\033]133;C\007';"#,
-                "echo hi;",
-                r#"printf '\033]133;D;0\007';"#,
-                "echo {}\n",
-            ),
-            only_in_output("MARKERS-DONE"),
+        if !have("/bin/bash") {
+            return;
+        }
+        let keys = tempfile::tempdir().expect("could not make a temporary directory");
+        let hook = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell-integration/assets/tervin.bash"
         );
-        let pane = run(transport, "/bin/sh", &[], &[&script], |text| {
-            text.contains("MARKERS-DONE")
-        });
-
-        let has_executed = pane
-            .signals
-            .iter()
-            .any(|s| matches!(s, ShellSignal::CommandExecuted));
-        let finished_zero = pane
-            .signals
-            .iter()
-            .any(|s| matches!(s, ShellSignal::CommandFinished { exit_code: Some(0) }));
-        let command = pane.signals.iter().find_map(|s| match s {
-            ShellSignal::Meta { meta } => meta.command.clone(),
-            _ => None,
+        let mut config = PtyConfig::command(
+            PaneId::new(),
+            "/bin/bash",
+            ["--init-file", hook, "-i"].map(String::from).to_vec(),
+            Some(std::env::temp_dir().display().to_string()),
+        );
+        config.mark_key_dir = Some(keys.path().join("run"));
+        let mut pane = Pane::open_config(transport, config);
+        pane.wait_for(|pane| pane.signals.contains(&ShellSignal::PromptEnd));
+        pane.send(b"echo hi\n");
+        pane.wait_for(|pane| {
+            pane.signals
+                .contains(&ShellSignal::CommandFinished { exit_code: Some(0) })
         });
 
         assert!(
-            has_executed,
+            pane.signals.contains(&ShellSignal::CommandExecuted),
             "{}: no CommandExecuted signal: {:?}",
-            pane.transport, pane.signals
+            pane.transport,
+            pane.signals
         );
         assert!(
-            finished_zero,
+            pane.signals
+                .contains(&ShellSignal::CommandFinished { exit_code: Some(0) }),
             "{}: no CommandFinished(0): {:?}",
-            pane.transport, pane.signals
+            pane.transport,
+            pane.signals
         );
-        assert_eq!(
-            command.as_deref(),
-            Some("echo hi"),
-            "{}: the base64 command did not decode",
+        assert!(
+            pane.signals.iter().any(
+                |s| matches!(s, ShellSignal::Meta { meta } if meta.command.as_deref() == Some("echo hi"))
+            ),
+            "{}: the base64 command did not decode: {:?}",
+            pane.transport,
+            pane.signals
+        );
+        // What the window is told it may act on: these marks, as they were written.
+        let told: Vec<&String> = pane.chunks.iter().flat_map(|c| &c.signed_marks).collect();
+        assert!(
+            told.iter().any(|mark| mark.starts_with("D;0;sig=")),
+            "{}: the accepted marks were not passed on: {told:?}",
             pane.transport
         );
+        for mark in told {
+            assert!(
+                pane.text.contains(&format!("\x1b]133;{mark}\x07")),
+                "{}: {mark:?} is not in the bytes",
+                pane.transport
+            );
+        }
 
         // The offsets have to index the chunk they were reported on. A consumer
         // cutting output at `end` uses it against these bytes, and one rebased onto

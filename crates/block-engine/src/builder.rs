@@ -203,6 +203,16 @@ pub enum PaneIntegration {
     /// [`MissingMark`] says which half is gone, because the two cost different
     /// things and a single sentence for both would be false for one of them.
     Partial { missing: MissingMark, host: String },
+    /// Whole prompts are being marked and none of the marks carries this pane's signature,
+    /// so none is recorded (#161).
+    ///
+    /// Said where the pane's own shell has never signed one, or where the last command
+    /// handed the prompt to another shell. An unsigned mark that a command printed in a pane
+    /// that is reporting is that command's output and changes nothing.
+    Unsigned,
+    /// The shell printed the secret it signs its marks with, so nothing it marks from here
+    /// on is recorded.
+    SecretPrinted,
 }
 
 /// Which of a shell's own marks stopped arriving, as this pane's stream showed it.
@@ -320,6 +330,12 @@ pub struct BlockBuilder {
     pane_id: PaneId,
     session_id: SessionId,
     host: String,
+    /// Another machine something in the pane says the prompt is on, without the signature of
+    /// this pane's shell. Until that shell reports its own directory again, a clipboard
+    /// request is that machine's; no Block is ever recorded there on the strength of it.
+    away: Option<String>,
+    /// Whether an unsigned prompt has started since this pane's shell last marked its own.
+    unsigned_prompt: bool,
     cwd: String,
     shell: Option<String>,
     project: Option<String>,
@@ -394,6 +410,16 @@ pub struct BlockBuilder {
     max_spill: u64,
 }
 
+/// A remote machine named the way this one is recorded would be read as this one; its fully
+/// qualified spelling is the same name and cannot be (#659).
+fn remote_name(host: &str) -> String {
+    if host == LOCAL_HOST {
+        format!("{host}.")
+    } else {
+        host.to_string()
+    }
+}
+
 impl BlockBuilder {
     pub fn new(
         pane_id: PaneId,
@@ -405,6 +431,8 @@ impl BlockBuilder {
             pane_id,
             session_id,
             host: LOCAL_HOST.to_string(),
+            away: None,
+            unsigned_prompt: false,
             cwd: cwd.into(),
             shell: None,
             project: None,
@@ -483,7 +511,7 @@ impl BlockBuilder {
 
     /// The host the shell last reported, `local` for this machine.
     pub fn host(&self) -> &str {
-        &self.host
+        self.away.as_deref().unwrap_or(&self.host)
     }
 
     pub fn cwd(&self) -> &str {
@@ -603,6 +631,7 @@ impl BlockBuilder {
     fn handle_signal(&mut self, signal: &ShellSignal, events: &mut Vec<BlockEvent>) {
         match signal {
             ShellSignal::PromptStart => {
+                self.unsigned_prompt = false;
                 // A prompt while a command is open means we missed the completion
                 // mark; close it as Unknown rather than leaving it running.
                 if self.current.is_some() {
@@ -650,6 +679,7 @@ impl BlockBuilder {
             }
 
             ShellSignal::CommandExecuted => {
+                self.unsigned_prompt = false;
                 if let Some(cycle) = self.cycle {
                     // A prompt was drawn and a command started after it with no end
                     // mark between the two. Blocks still form — this signal is what
@@ -688,12 +718,10 @@ impl BlockBuilder {
                 // covered by a decision the user made about a build server, and announced
                 // as having come from one.
                 self.host = match host {
-                    // A remote machine named the way this one is recorded would be read as this
-                    // one; its fully qualified spelling is the same name and cannot be (#659).
-                    Some(remote) if remote == LOCAL_HOST => format!("{remote}."),
-                    Some(remote) => remote.clone(),
+                    Some(remote) => remote_name(remote),
                     None => LOCAL_HOST.to_string(),
                 };
+                self.away = None;
                 if self.phase == Phase::Unsynced {
                     self.phase = Phase::AtPrompt;
                 }
@@ -708,6 +736,37 @@ impl BlockBuilder {
                 // the configuration-shaped claim the honesty rule refuses. The host a
                 // pane reports *for* is refreshed by the next mark instead, which in
                 // the hook's own precmd is the very next sequence in the stream.
+            }
+
+            ShellSignal::Away { host, path } => {
+                self.away = Some(remote_name(host));
+                events.push(BlockEvent::CwdChanged {
+                    pane_id: self.pane_id.clone(),
+                    cwd: path.clone(),
+                    host: Some(host.clone()),
+                });
+            }
+
+            ShellSignal::UnsignedMark { prompt_start: true } => self.unsigned_prompt = true,
+
+            ShellSignal::UnsignedMark {
+                prompt_start: false,
+            } => {
+                // Both halves of a prompt, and not one mark: fish 4 writes marks of its own
+                // beside the signed ones, and a pane that is reporting must not say it is not.
+                let elsewhere = matches!(
+                    self.integration,
+                    PaneIntegration::Entered { .. } | PaneIntegration::Unreported { .. }
+                );
+                if self.unsigned_prompt
+                    && (elsewhere || (self.prompt_marks == 0 && self.current.is_none()))
+                {
+                    self.set_integration(PaneIntegration::Unsigned, events);
+                }
+            }
+
+            ShellSignal::SecretPrinted => {
+                self.set_integration(PaneIntegration::SecretPrinted, events);
             }
 
             ShellSignal::Meta { meta } => {
@@ -748,7 +807,7 @@ impl BlockBuilder {
                     // said anything — so the answer is remembered about the machine the
                     // program is actually running on rather than about the pane, which
                     // travels somewhere else the moment someone types `ssh`.
-                    host: self.host.clone(),
+                    host: self.host().to_string(),
                     selection: selection.clone(),
                     bytes: bytes.clone(),
                 });
@@ -760,7 +819,7 @@ impl BlockBuilder {
                 // what OSC 52 reads get and what they will keep getting.
                 events.push(BlockEvent::ClipboardReadRefused {
                     pane_id: self.pane_id.clone(),
-                    host: self.host.clone(),
+                    host: self.host().to_string(),
                     selection: selection.clone(),
                 });
             }
@@ -1282,7 +1341,7 @@ mod tests {
     /// A read boundary falls wherever the kernel put it, so this is how a test
     /// puts one somewhere specific — inside a marker, most of all.
     fn chunk_from_reads(pane: &PaneId, reads: &[&[u8]]) -> PtyChunk {
-        let mut batch = ChunkAssembler::new();
+        let mut batch = ChunkAssembler::believing_every_mark();
         for read in reads {
             batch.push(read);
         }
@@ -1509,7 +1568,7 @@ mod tests {
     fn handles_a_cycle_split_across_chunks() {
         // Real PTY reads split anywhere, including mid-escape-sequence.
         let (mut b, pane) = builder();
-        let mut batch = ChunkAssembler::new();
+        let mut batch = ChunkAssembler::believing_every_mark();
         let full = format!(
             "\x1b]7373;cmd={}\x07\x1b]133;C\x07part-one part-two\x1b]133;D;0\x07",
             b64("ls -la")
@@ -1808,6 +1867,7 @@ mod tests {
                 queries: Vec::new(),
                 color_scheme_updates: false,
                 alternate_screen: false,
+                signed_marks: Vec::new(),
             });
         }
         let events = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
@@ -2077,6 +2137,7 @@ mod tests {
             queries: Vec::new(),
             color_scheme_updates: false,
             alternate_screen: true,
+            signed_marks: Vec::new(),
         });
 
         // Leave it, then finish the command.
@@ -2101,6 +2162,7 @@ mod tests {
             queries: Vec::new(),
             color_scheme_updates: false,
             alternate_screen: false,
+            signed_marks: Vec::new(),
         });
 
         let finished = events
@@ -2144,6 +2206,131 @@ mod tests {
         PaneIntegration::Reporting {
             host: host.to_string(),
         }
+    }
+
+    /// The same bytes in a pane whose shell signed none of the marks in them.
+    fn unsigned(pane: &PaneId, bytes: &[u8]) -> PtyChunk {
+        let mut batch = ChunkAssembler::new();
+        batch.push(bytes);
+        batch.take(pane.clone(), false, false)
+    }
+
+    /// A chunk of nothing but signals.
+    fn signalled(pane: &PaneId, signals: impl IntoIterator<Item = ShellSignal>) -> PtyChunk {
+        let mut chunk = unsigned(pane, b"");
+        chunk.signals = signals
+            .into_iter()
+            .map(|signal| PositionedSignal {
+                start: Some(0),
+                end: 0,
+                signal,
+            })
+            .collect();
+        chunk
+    }
+
+    #[test]
+    fn an_unsigned_mark_makes_and_ends_no_block() {
+        let (mut b, pane) = builder();
+        let forged = whole_cycle("npm test");
+        let events = b.consume(&unsigned(&pane, forged.as_bytes()));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, BlockEvent::Started(_) | BlockEvent::Finished(_))),
+            "{events:?}"
+        );
+
+        // Inside a command, it is what the command printed and says nothing of the pane.
+        b.consume(&chunk(&pane, submitted("cat log").as_bytes()));
+        let events = b.consume(&unsigned(&pane, forged.as_bytes()));
+        assert!(b.open_block_id().is_some(), "a printed mark ended a Block");
+        assert!(integration(&events).is_empty(), "{events:?}");
+    }
+
+    #[test]
+    fn a_shell_whose_marks_are_not_signed_is_said_to_be_unsigned() {
+        const PROMPT: &[u8] = b"\x1b]133;A\x07$ \x1b]133;B\x07";
+        let (mut b, pane) = builder();
+        // A pane whose own shell never signed one.
+        let events = b.consume(&unsigned(&pane, PROMPT));
+        assert_eq!(integration(&events), vec![PaneIntegration::Unsigned]);
+        let events = b.consume(&unsigned(&pane, PROMPT));
+        assert!(integration(&events).is_empty(), "said twice");
+        // One signed prompt is the way back.
+        let events = b.consume(&chunk(&pane, PROMPT));
+        assert_eq!(integration(&events), vec![reporting("local")]);
+
+        // A shell the prompt was handed to.
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        let events = b.consume(&unsigned(&pane, PROMPT));
+        assert_eq!(
+            integration(&events).last(),
+            Some(&PaneIntegration::Unsigned),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn marks_fish_writes_beside_the_signed_ones_do_not_say_the_pane_is_unsigned() {
+        let (mut b, pane) = builder();
+        let prompt_start = |prompt_start| ShellSignal::UnsignedMark { prompt_start };
+        let events = b.consume(&signalled(
+            &pane,
+            [
+                prompt_start(true),
+                ShellSignal::PromptStart,
+                ShellSignal::PromptEnd,
+                prompt_start(false),
+            ],
+        ));
+        assert!(integration(&events).is_empty(), "{events:?}");
+        // fish's own command start, after the signed one of an `ssh`.
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        let events = b.consume(&signalled(&pane, [prompt_start(false)]));
+        assert!(integration(&events).is_empty(), "{events:?}");
+    }
+
+    #[test]
+    fn an_unsigned_directory_names_the_other_machine_until_the_shell_reports_its_own() {
+        let (mut b, pane) = builder();
+        let away = ShellSignal::Away {
+            host: "build-server".to_string(),
+            path: "/srv".to_string(),
+        };
+        let clip = ShellSignal::ClipboardWriteRequested {
+            selection: "c".to_string(),
+            bytes: b"x".to_vec(),
+        };
+        let events = b.consume(&signalled(&pane, [away, clip]));
+        assert_eq!(b.host(), "build-server");
+        assert_eq!(b.cwd(), "/tmp", "an unsigned directory moved the pane");
+        assert!(events.iter().any(
+            |e| matches!(e, BlockEvent::ClipboardRequested { host, .. } if host == "build-server")
+        ));
+        // A Block is this machine's until its shell says otherwise.
+        let events = b.consume(&chunk(&pane, submitted("make").as_bytes()));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, BlockEvent::Started(block) if block.host == "local")));
+
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/home\x07"));
+        assert_eq!((b.host(), b.cwd()), ("local", "/home"));
+    }
+
+    #[test]
+    fn a_shell_that_printed_its_secret_is_said_to_have() {
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("set").as_bytes()));
+        let events = b.consume(&signalled(
+            &pane,
+            [
+                ShellSignal::CommandFinished { exit_code: Some(0) },
+                ShellSignal::SecretPrinted,
+            ],
+        ));
+        assert!(events.iter().any(|e| matches!(e, BlockEvent::Finished(_))));
+        assert_eq!(integration(&events), vec![PaneIntegration::SecretPrinted]);
     }
 
     #[test]
@@ -2243,6 +2430,7 @@ mod tests {
             queries: Vec::new(),
             color_scheme_updates: false,
             alternate_screen: true,
+            signed_marks: Vec::new(),
         });
         assert!(integration(&redraws).is_empty());
 
@@ -2705,6 +2893,7 @@ mod tests {
             queries: Vec::new(),
             color_scheme_updates: false,
             alternate_screen: true,
+            signed_marks: Vec::new(),
         });
         assert!(
             fired(&while_up).is_empty(),

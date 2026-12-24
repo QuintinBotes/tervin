@@ -35,6 +35,7 @@ import {
 import * as api from "./lib/api";
 import { overlayOpen, useWorkspace } from "./lib/store";
 import { currentLine, paneObservability } from "./components/TerminalPane";
+import { fromItsShell } from "./signedmarks.harness";
 
 /** The id the backend gives the pane, which is what `pane://` events name. */
 const BACKEND_PANE = "backend_completion";
@@ -331,7 +332,7 @@ beforeEach(() => {
     return Promise.resolve(() => {});
   });
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: BACKEND_PANE,
       shell: "zsh",

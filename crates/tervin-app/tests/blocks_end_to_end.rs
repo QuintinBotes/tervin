@@ -229,6 +229,7 @@ fn injected_shell_with(
     // After the injection's own values, because the last assignment wins and these are
     // the overrides.
     config.env.extend(extra_env.iter().cloned());
+    config.mark_key_dir = Some(scratch.path().join("run"));
     config.cols = 100;
     config.rows = 30;
 
@@ -1053,20 +1054,10 @@ fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks(
 }
 
 #[test]
-fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
-    // The repair for the loss the test above records, end to end and with nothing
-    // described rather than run. The pane types one line at the nested shell's own
-    // prompt, built by the same `source_line` renderer the installed hook is loaded
-    // by, and from the next command the pipeline is whole again: prompt marks, the
-    // submitted command text, the exit status.
-    //
-    // It works because of three facts that are easy to assume and are each load
-    // bearing. The hook is on this machine already, so nothing is installed and
-    // nothing is fetched. `TERM_PROGRAM=Tervin` is set by the PTY and inherited by
-    // every child, so the hook's own guard lets it run. And `__tervin_loaded` is a
-    // plain shell variable rather than an exported one, so the second zsh does not
-    // inherit a claim that it is already loaded — which is exactly what stops
-    // nushell, and is why nushell is offered no line at all.
+fn a_nested_shell_is_said_to_be_unsigned() {
+    // The hook read into a second zsh at its own prompt. Its marks are the ones a pane used
+    // to record, and any program could print them, so they are not signed, they make no
+    // Block, and the pane says which of the two it is seeing (#161).
     if !have("zsh") {
         return;
     }
@@ -1075,9 +1066,7 @@ fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    // Same reason as the test above: without this the nested shell reads the
-    // contributor's own configuration, and on a machine that already sources the
-    // hook there is no loss here to repair.
+    // Same reason as the test above.
     let bare = Scratch::bare_zdotdir();
 
     // Named, not `..` — see [`Injected`].
@@ -1105,85 +1094,50 @@ fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
             Some(PaneIntegration::Unreported { .. })
         )
     });
+
+    let script = zdotdir.path().join(Shell::Zsh.script_name());
+    session
+        .write(format!("{}\n", Shell::Zsh.source_line(&script)).as_bytes())
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.integration.last() == Some(&PaneIntegration::Unsigned)
+    });
+    session
+        .write(b"echo tervin-nested-$((21+21))\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.text.contains("tervin-nested-42")
+    });
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+    assert_eq!(
+        seen.integration.last(),
+        Some(&PaneIntegration::Unsigned),
+        "last output: {:?}",
+        tail(&seen.text)
+    );
     assert!(
-        matches!(
-            seen.integration.last(),
-            Some(PaneIntegration::Unreported { .. })
-        ),
-        "the pane never reported losing its shell, so there is nothing to repair; \
-         last output: {:?}",
+        seen.text.contains("tervin-nested-42") && seen.finished.is_empty(),
+        "an unsigned mark closed a Block, or nothing ran: {:?}; last output: {:?}",
+        seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>(),
         tail(&seen.text)
     );
 
-    // The line, from the renderer the interface uses, naming the script injection
-    // wrote for this pane. Building it by hand here would prove that *a* line
-    // works rather than that the offered one does.
-    let script = zdotdir.path().join(Shell::Zsh.script_name());
-    let loader = Shell::Zsh.source_line(&script);
-    session
-        .write(format!("{loader}\n").as_bytes())
-        .expect("write failed");
+    // `exit`, and the outer shell's own marks come back.
+    session.write(b"exit\n").expect("write failed");
     drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
         matches!(
             s.integration.last(),
             Some(PaneIntegration::Reporting { .. })
         )
     });
-    match seen.integration.last() {
-        Some(PaneIntegration::Reporting { host }) => assert_eq!(
-            host, "local",
-            "the re-emitted hook reported a host this pane never went to"
-        ),
-        other => panic!(
-            "the nested shell did not start reporting after the hook was loaded into it: \
-             {other:?}; last output: {:?}",
-            tail(&seen.text)
-        ),
-    }
-
-    // Output that is not the command's own text, so a Block cannot be satisfied by
-    // the line editor echoing what was typed.
-    let before = seen.finished.len();
-    session
-        .write(b"echo tervin-reemitted-$((21+21))\n")
-        .expect("write failed");
-    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
-        s.finished.len() > before
-    });
     let _ = session.kill();
-
-    let block = seen
-        .finished
-        .iter()
-        .find(|b| b.command.contains("tervin-reemitted"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the command inside the nested shell formed no Block: {:?}; last output: {:?}",
-                seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>(),
-                tail(&seen.text)
-            )
-        });
-    // The literal submitted line, which is the whole point of the hook being back:
-    // a Block that formed from process boundaries alone would carry no command
-    // text at all, and one built from the screen would carry the expansion.
-    assert_eq!(block.command, "echo tervin-reemitted-$((21+21))");
-    assert_eq!(block.exit_code, Some(0));
-    assert_eq!(block.status, BlockStatus::Succeeded);
     assert!(
-        block.output.inline_text().contains("tervin-reemitted-42"),
-        "the Block captured none of the command's output: {:?}",
-        block.output.inline_text()
-    );
-    // And the second half of "the hook loaded once": a doubled source would give
-    // two preexec hooks and two `133;C` per command, which the builder reads as
-    // two commands rather than as belt and braces.
-    assert_eq!(
-        seen.finished
-            .iter()
-            .filter(|b| b.command.contains("tervin-reemitted"))
-            .count(),
-        1,
-        "one command produced more than one Block"
+        matches!(
+            seen.integration.last(),
+            Some(PaneIntegration::Reporting { .. })
+        ),
+        "the pane never reported that it could see again; last output: {:?}",
+        tail(&seen.text)
     );
 }
 

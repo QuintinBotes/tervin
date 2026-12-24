@@ -45,6 +45,15 @@ pub enum ShellSignal {
     CommandFinished { exit_code: Option<i32> },
     /// OSC 7 — current working directory, and the host that owns it.
     Cwd { host: Option<String>, path: String },
+    /// OSC 7 this pane's shell did not sign, in a pane whose shell signs: something in it
+    /// says the prompt is on another machine. Never a claim about this one (#161).
+    Away { host: String, path: String },
+    /// An OSC 133 or 7373 the pane's shell did not sign. It is output: it opens, closes and
+    /// names nothing. Kept as a signal so a pane whose marks all look like this can say so.
+    UnsignedMark { prompt_start: bool },
+    /// The shell printed the secret it signs with, which was forgotten when the command
+    /// that printed it ended. No later mark in this pane counts.
+    SecretPrinted,
     /// OSC 0 / OSC 2 — window or icon title.
     Title { title: String },
     /// OSC 8 — hyperlink open (`uri` non-empty) or close (`uri` empty).
@@ -144,7 +153,9 @@ pub fn program_status_changes<'a>(
                     None => ProgramStatusChange::Withdrawn,
                 });
             }
-            ShellSignal::PromptStart
+            // An unsigned one as well: the status it ends is itself only a program's claim,
+            // and an agent killed on a remote host would otherwise read as working for good.
+            ShellSignal::PromptStart | ShellSignal::UnsignedMark { prompt_start: true }
                 if changes.last() != Some(&ProgramStatusChange::PromptStarted) =>
             {
                 changes.push(ProgramStatusChange::PromptStarted);

@@ -14,6 +14,7 @@ import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import type { ShellEnvironment } from "../lib/api";
 import { TerminalPane, currentLine, paneObservability } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_suggest";
 const PROMPT = "$ ";
@@ -57,7 +58,7 @@ beforeEach(() => {
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: "backend_suggest",
       shell: "zsh",

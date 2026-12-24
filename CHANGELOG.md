@@ -12,6 +12,20 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Output can no longer invent a command or a pass
+
+- A program's output, a file you print or a folder with a specially made name could make Tervin record
+  a command, or a passed or failed result, that never happened. Each pane's shell now signs what it
+  reports, and Tervin records nothing that is not signed. Your own shell files are not touched.
+- **A shell Tervin did not start records nothing**, and the pane says so: a second shell inside the first,
+  `exec zsh`, `sudo -s`, a container. **This includes a remote machine where you installed Tervin's hook by
+  hand**: its commands made Blocks before, and no longer do.
+- A pane open in the background service from before the update stays with the old service. Restart the service
+  to open panes in the new one. If you keep a copy of Tervin's hook of your own, use the one Tervin writes.
+- If `set` prints your shell's variables, bash and fish print the secret too. Tervin then records nothing more
+  in that pane and says so; open a new one.
+- A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
+
 ### Old audit entries are deleted
 
 - The audit log now follows the history setting, 30 days unless you changed it: entries older than

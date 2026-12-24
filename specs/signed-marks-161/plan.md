@@ -116,8 +116,10 @@ Marks split across reads are joined by the scanner before the check, as before.
 
 A new integration state, `unsigned`: "The shell at this prompt marks its commands, but the marks do
 not carry this pane's signature, so Tervin does not record them. Open a new pane on this machine for
-Blocks." It is raised when an unsigned prompt mark arrives and either this pane's own shell
-never signed one, or the last command handed the prompt to another shell. In a pane whose shell is signing,
+Blocks." It is raised when a whole unsigned prompt has been marked (a start, then any other mark, with no
+signed prompt or command between them) and either this pane's own shell
+never signed one, or the last command handed the prompt to another shell. A start alone is not enough:
+fish 4 writes marks of its own beside the hook's. In a pane whose shell is signing,
 an unsigned mark printed by a program changes nothing and says nothing.
 
 **A shell that prints its own variables.** `set` in bash or fish prints the two numbers. They would

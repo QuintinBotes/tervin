@@ -214,9 +214,9 @@ of absence. Programs *you* run in a pane are out of scope by definition.
 `ssh -t -o SendEnv=LC_TERVIN <alias>` with `LC_TERVIN=1` in that `ssh` process's environment. The
 name is on the command line every saved connection previews, the value is the literal `1`, and
 nothing of yours is read to produce it. It exists because `TERM_PROGRAM` does not cross an `ssh`
-hop, so a hook you installed there has no other way to know it is inside Tervin, and a host that
-does not accept `LC_*` learns nothing, loads nothing, and the pane then says Blocks are not
-forming. It goes to every host rather than only the ones a hook is on, because nothing here knows
+hop, so a hook you installed there has no other way to know it is inside Tervin. No Block forms from
+such a hook since #161, because it holds no secret to sign with; it still names the host and lets the
+pane say why. A host that does not accept `LC_*` learns nothing and loads nothing. It goes to every host rather than only the ones a hook is on, because nothing here knows
 which hosts have one and a hook you put there by hand would otherwise sit loaded and inert. Nothing
 else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed
 `ssh` are given nothing at all.
@@ -477,53 +477,65 @@ anything.
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
 
-**A Block's exit status is the shell's report, read from the pane's own output.** The hooks write
-each prompt mark and each finished command's status as OSC 133 sequences into the same stream the
-command writes to, and that stream is the only place Tervin learns that a command ended and how.
-So any program running in the pane, or any file a command prints, can write the same bytes, and
-Tervin will close a Block with whatever status they name. Tervin has no second source to check a
-status against, and nothing in it claims one. Two routes needed no program at all, and both are
-closed for the zsh, bash, fish and PowerShell hooks (issue #161; spec 037 User Story 8). The hooks
-wrote the working directory into OSC 7 as it was, so `cd` into a directory whose name holds a BEL
-followed by a prompt mark, a name a repository can commit, wrote that mark; they now percent-encode
-every byte of the directory outside `A-Za-z0-9/._~-`. And the host they wrote, `$HOST` in zsh and
-`$HOSTNAME` in bash, is an ordinary variable a script can set to the same bytes; a host is now
-written only when every byte is in `A-Za-z0-9._-`, and as `localhost` otherwise. zsh 5.9 and bash
-3.2.57 were observed doing this on a real PTY
+**A Block's command, start and exit status come from marks the pane's own shell signed.** The hooks
+write each prompt mark, each command line and each finished command's status as escape sequences
+into the stream the command also writes to, and that stream is the only place Tervin learns that a
+command ended and how. So any program, any file a command prints and any directory name in a prompt
+could write the same bytes, and until issue #161 Tervin believed them. Each pane now has a secret of
+its own. The hook puts a value worked out from it on every mark, each value works once, and a mark
+without one is output: it opens, closes and names nothing, on the host and in the window. This was
+observed on a real PTY with zsh, bash and fish 4.10.0
+(`a_program_that_prints_a_pass_does_not_finish_a_command`,
+`a_directory_name_a_prompt_prints_opens_no_block`,
+`a_mark_copied_from_earlier_output_does_not_work_again`,
+`an_unfinished_sequence_cannot_borrow_the_shells_signature`). fish was run once, by hand. PowerShell
+7.7.1 and nushell 0.118.0 were seen signing their marks and were not tried against a forged one.
+
+**Where the secret is.** The process that owns the pane's pseudo-terminal makes it. It is left for the
+hook in a file of mode 0600 in Tervin's private runtime directory, and the environment names the
+file and never holds the secret. The hook reads it into variables that are not exported, removes the
+file and unsets the name, before your own configuration runs in zsh and bash and when the hook loads
+in the others. No program the shell starts is given it (`no_program_a_shell_runs_is_given_the_secret`).
+It is not sent to the window and Tervin writes it to no log, database or export. A shell can still print
+its own variables, as `set` does in bash and fish, and that text is captured like any output; Tervin
+sees both halves go past, stops believing that shell and says so in the pane, so what was stored opens
+nothing (`a_shell_that_prints_its_secret_is_no_longer_believed`).
+
+**What the signature does not do.** It stops text; it does not stop a program that runs as you and sets
+out to defeat it. Code the shell itself runs, such as a plugin, a prompt theme or a file you `source`,
+can read the secret. A program can change your startup files for the next pane, attach a debugger to
+the shell, or read the file in the moment before the hook does; if the hook never loads, the file stays until
+the pane ends. A background program writing at the same instant as the shell could cut into a long
+command line's mark. A program can hide a true mark by leaving a sequence open, and the Block then
+ends as unknown rather than as a pass. The value covers the kind of mark and its number, not its text. And the
+status is still the shell's own report, with no second source: PowerShell's is `$LASTEXITCODE` as the
+hook finds it, so a native command that exits 7 followed by `Write-Output ok` reports 7 for the second.
+
+**A shell that was given no secret records nothing, and the pane says so.** That is a nested or
+`exec`ed shell, one inside `sudo` or a container, one at the other end of `ssh` even where you placed
+Tervin's hook there by hand, and a shell carrying another terminal's integration
+(`a_second_shell_was_given_no_secret_so_nothing_it_marks_counts`,
+`a_remote_shells_marks_cross_the_connection_and_open_no_block`).
+
+**The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory
+outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `A-Za-z0-9._-`, as
+`localhost` otherwise, so neither can end the sequence and break a true mark
 (`a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`,
 `a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal`,
-`a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook`).
-**The fish and PowerShell hooks are checked by reading only**: no machine that has run those tests
-has had either shell, and what holds all four is
-`no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it`, which reads the
-scripts.
+`a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook`,
+`the_nushell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd`);
+`no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it` reads the zsh, bash,
+fish and PowerShell scripts for the same. In a pane whose shell signs, an unsigned OSC 7 that names another host still
+says the pane has gone there, which only makes Tervin more careful, and one that names this machine is
+ignored. In a pane with no secret OSC 7 is believed as it always was, and no Block forms there. A path
+byte that is not part of valid UTF-8 is written as its `%XX` and recorded as U+FFFD
+(`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`). A remote shell whose host name
+falls outside that set reports its directory as local. The nushell hook turns off nushell's own OSC 133,
+OSC 7 and title, which printed the directory raw (`nushell_s_title_writes_no_mark_out_of_a_directory_name`,
+#212); a user autoload file runs after it and can turn them back on, and those marks then do not count.
 
-What stays open, by name. A program or a prompt theme that writes the directory raw into the stream,
-in a window title or a prompt that prints the directory's name, is the same as any program writing
-the bytes, above, and the commonest such prompt is not a theme: macOS's own bash, 3.2.57, with the
-prompt `/etc/bashrc` gives it (`\h:\W \u\$ `), writes the directory's base name byte for byte,
-where zsh 5.9's `%~` writes a control byte as `^G`. The prompt is drawn after the hook's `133;D`,
-so a mark in it closes no command that was running; but a name holding a command line, a `133;C`
-and a `133;D;0` opens and closes a Block of its own at every prompt drawn in that directory, with
-the command and the status the name chose, and that Block reaches the Ledger as a Run
-(`bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_reaches_the_scanner`).
-No mark in the stream carries proof of where it came from, the hooks' own included, and closing that
-needs the hooks to sign their marks and the window's own reading of them to agree with the host's,
-which is a design of its own (#161). A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
-as U+FFFD (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`); before the
-encoding, such a byte went out raw and the parser recorded no directory at all. A remote shell whose
-host name falls outside that set reports its directory as local, as one with the variable unset
-already did. PowerShell's status field is `$LASTEXITCODE` as the hook finds it: it is not checked to
-be a number, and it can be stale, since a native command that exits 7 followed by `Write-Output ok`
-reports 7 for the second. nushell writes its own OSC 7, and Tervin neither encodes it nor takes it
-over. Round 1 of spec 037's review read nushell 0.114.1's source as encoding control bytes and
-non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`;
-`nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints what an
-installed nushell writes. nushell 0.117 was observed writing the directory raw into its OSC 2 title
-after its own `133;C`, so a name holding `133;D;0` closed every Block run in it at its start, with
-status 0. The hook turns that title and OSC 9;9 off in every nushell it is read by, a nested one
-included (`nushell_s_title_writes_no_mark_out_of_a_directory_name`, #212); a user autoload file
-runs after it and can turn them back on, and nushell's stock prompt still prints the directory raw.
+What a program says about itself, in a title, a notification or a progress report, is that program's
+claim and is not signed.
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are

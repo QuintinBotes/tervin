@@ -2091,6 +2091,7 @@ fn block_for(
         queries: Vec::new(),
         color_scheme_updates: false,
         alternate_screen: false,
+        signed_marks: Vec::new(),
     });
     events
         .into_iter()

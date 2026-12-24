@@ -17,10 +17,27 @@
 #
 # Disable with: export TERVIN_SHELL_INTEGRATION=0
 
+# Take the secret this shell signs its marks with, before anything else can (#161).
+#
+# Tervin leaves it in a private file and names the file here. It goes into variables that are
+# never exported, and the file goes at once, so no program this shell starts is given it. A
+# generated startup file has usually done this already, before your own configuration ran.
+if [ -n "${TERVIN_MARK_KEY:-}" ]; then
+  { IFS=' ' read -r __tervin_k0 __tervin_k1 < "$TERVIN_MARK_KEY"; } 2>/dev/null
+  command rm -f "$TERVIN_MARK_KEY"
+  unset TERVIN_MARK_KEY
+fi
+
 [[ "$TERM_PROGRAM" == "Tervin" ]] || return 0
 [[ "$TERVIN_SHELL_INTEGRATION" == "0" ]] && return 0
 [[ -n "$__tervin_loaded" ]] && return 0
 __tervin_loaded=1
+# Not exported even under `set -a`. bash cannot hide a variable from `set`; Tervin watches for
+# the two printed together and then stops believing them.
+export -n __tervin_k0 __tervin_k1
+__tervin_count=0
+__tervin_sig=""
+__tervin_prompt_sig=""
 __tervin_executing=""
 # Set while our own prompt hook runs, so the DEBUG trap can ignore it.
 __tervin_in_prompt=""
@@ -33,6 +50,38 @@ __tervin_debug_trap=""
 __tervin_debug_settled=""
 
 __tervin_osc() { printf '\033]%s\007' "$1"; }
+
+# Work out the next signature into `__tervin_sig`: `;sig=<count>.<a>.<b>`, HalfSipHash-2-4
+# over the count and the kind of mark. $1 is the kind's character code: 65 to 68 for A to D,
+# 77 for 7373, 55 for the directory. Arithmetic only, so it starts no process at a prompt. A
+# shell that was given no secret leaves its marks bare, and Tervin then says the pane's marks
+# are not signed.
+__tervin_sign() {
+  local v0 v1 v2 v3 m r a=0
+  __tervin_sig=""
+  [[ -n "$__tervin_k0" ]] || return 0
+  (( __tervin_count += 1, m = __tervin_count * 256 + $1, v0 = __tervin_k0,
+     v1 = __tervin_k1 ^ 0xee, v2 = __tervin_k0 ^ 0x6c796765, v3 = __tervin_k1 ^ 0x74656462 ^ m ))
+  for r in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    (( v0 = (v0 + v1) & 0xffffffff, v1 = ((v1 << 5 | v1 >> 27) & 0xffffffff) ^ v0,
+       v0 = (v0 << 16 | v0 >> 16) & 0xffffffff,
+       v2 = (v2 + v3) & 0xffffffff, v3 = ((v3 << 8 | v3 >> 24) & 0xffffffff) ^ v2,
+       v0 = (v0 + v3) & 0xffffffff, v3 = ((v3 << 7 | v3 >> 25) & 0xffffffff) ^ v0,
+       v2 = (v2 + v1) & 0xffffffff, v1 = ((v1 << 13 | v1 >> 19) & 0xffffffff) ^ v2,
+       v2 = (v2 << 16 | v2 >> 16) & 0xffffffff ))
+    case $r in
+      2) (( v0 ^= m, m = 0x04000000, v3 ^= m )) ;;
+      4) (( v0 ^= m, v2 ^= 0xee )) ;;
+      8) (( a = v1 ^ v3, v1 ^= 0xdd )) ;;
+    esac
+  done
+  (( r = v1 ^ v3 ))
+  __tervin_sig=";sig=$__tervin_count.$a.$r"
+}
+__tervin_mark() {
+  __tervin_sign "$2"
+  __tervin_osc "$1$__tervin_sig"
+}
 __tervin_b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 # Percent-encode $1 into `__tervin_encoded`, byte by byte.
@@ -75,14 +124,14 @@ __tervin_report_cwd() {
     ''|*[!A-Za-z0-9._-]*) host=localhost ;;
   esac
   __tervin_url_encode "$PWD"
-  __tervin_osc "7;file://${host}${__tervin_encoded}"
+  __tervin_mark "7;file://${host}${__tervin_encoded}" 55
 }
 
 __tervin_report_git() {
   [[ "$TERVIN_REPORT_GIT" == "1" ]] || return 0
   local branch
   branch=$(command git rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
-  [[ -n "$branch" ]] && __tervin_osc "7373;branch=$(__tervin_b64 "$branch")"
+  [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
 # Is this command one of `PROMPT_COMMAND`'s own entries?
@@ -151,8 +200,8 @@ __tervin_preexec() {
   local line
   line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null | sed 's/^ *[0-9]* *//')
   [[ -z "$line" ]] && line="$BASH_COMMAND"
-  __tervin_osc "7373;cmd=$(__tervin_b64 "$line");shell=bash"
-  __tervin_osc "133;C"
+  __tervin_mark "7373;cmd=$(__tervin_b64 "$line");shell=bash" 77
+  __tervin_mark "133;C" 67
 }
 
 # Work out the `DEBUG` trap to install, given what `trap -p DEBUG` currently says.
@@ -227,12 +276,14 @@ __tervin_precmd() {
   local exit_code=$?
   __tervin_in_prompt=1
   if [[ -n "$__tervin_executing" ]]; then
-    __tervin_osc "133;D;${exit_code}"
+    __tervin_mark "133;D;${exit_code}" 68
     __tervin_executing=""
   fi
   __tervin_report_cwd
   __tervin_report_git
-  __tervin_osc "133;A"
+  __tervin_mark "133;A" 65
+  __tervin_sign 66
+  __tervin_prompt_sig="$__tervin_sig"
   __tervin_in_prompt=""
   return $exit_code
 }
@@ -263,8 +314,11 @@ case ";${PROMPT_COMMAND};" in
 esac
 
 # \[ \] marks these bytes as zero-width so readline's cursor maths stays right.
+#
+# The signature is a variable bash expands each time it draws the prompt. With `promptvars` off
+# it stays as text, the mark is unsigned, and the pane says its prompt end is missing.
 if [[ "$PS1" != *"133;B"* ]]; then
-  PS1="${PS1}\[\033]133;B\007\]"
+  PS1="${PS1}\[\033]133;B\${__tervin_prompt_sig}\007\]"
 fi
 
 # No `trap ... DEBUG` here, and its absence is the fix rather than an omission.
@@ -283,4 +337,4 @@ fi
 # typed. Anything armed from this file arms itself against the rest of this file.
 
 __tervin_report_cwd
-__tervin_osc "133;A"
+__tervin_mark "133;A" 65

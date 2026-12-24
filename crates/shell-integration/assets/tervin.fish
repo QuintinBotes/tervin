@@ -14,20 +14,72 @@
 # went out raw and the parser recorded no directory at all.
 #
 # Needs fish 3.0: fish's CHANGELOG.rst puts `string escape --style=url` in 2.7b1 and
-# `$hostname` in 3.0b1. Checked by reading fish (its changelog, and round 1 of spec
-# 037's review read the encoder in 4.0.2's source); no fish has run this file's
-# encoding, because the machine its tests ran on had none.
+# `$hostname` in 3.0b1. Run against fish 4.10.0 (#161); older ones only by reading.
 #
 # Disable with: set -gx TERVIN_SHELL_INTEGRATION 0
+
+# Take the secret this shell signs its marks with, before anything else can (#161). Tervin
+# leaves it in a private file and names the file here. It goes into variables that are never
+# exported, and the file goes at once, so no program this shell starts is given it.
+if set -q TERVIN_MARK_KEY
+    read -gu -d ' ' __tervin_k0 __tervin_k1 <$TERVIN_MARK_KEY 2>/dev/null
+    command rm -f $TERVIN_MARK_KEY
+    set -e TERVIN_MARK_KEY
+end
 
 status is-interactive; or exit 0
 test "$TERM_PROGRAM" = "Tervin"; or exit 0
 test "$TERVIN_SHELL_INTEGRATION" = "0"; and exit 0
 set -q __tervin_loaded; and exit 0
 set -g __tervin_loaded 1
+set -g __tervin_count 0
 
 function __tervin_osc
     printf '\033]%s\007' $argv[1]
+end
+
+# Write one mark, signed: `;sig=<count>.<a>.<b>`, HalfSipHash-2-4 over the count and the kind
+# of mark. $argv[1] is the payload and $argv[2] the kind's character code: 65 to 68 for A to D,
+# 77 for 7373, 55 for the directory. `math` is a builtin, so this starts no process, and it
+# counts in doubles, which hold every value here exactly. A shell that was given no secret
+# writes the mark bare, and Tervin then says the pane's marks are not signed.
+function __tervin_mark
+    if test -z "$__tervin_k0"
+        __tervin_osc $argv[1]
+        return
+    end
+    set -g __tervin_count (math "$__tervin_count + 1")
+    set -l m (math "$__tervin_count * 256 + $argv[2]")
+    set -l v0 $__tervin_k0
+    set -l v1 (math "bitxor($__tervin_k1, 238)")
+    set -l v2 (math "bitxor($__tervin_k0, 1819895653)")
+    set -l v3 (math "bitxor(bitxor($__tervin_k1, 1952801890), $m)")
+    set -l a
+    for r in 1 2 3 4 5 6 7 8 9 10 11 12
+        set v0 (math "($v0 + $v1) % 4294967296")
+        set v1 (math "bitxor(($v1 * 32) % 4294967296 + floor($v1 / 134217728), $v0)")
+        set v0 (math "($v0 * 65536) % 4294967296 + floor($v0 / 65536)")
+        set v2 (math "($v2 + $v3) % 4294967296")
+        set v3 (math "bitxor(($v3 * 256) % 4294967296 + floor($v3 / 16777216), $v2)")
+        set v0 (math "($v0 + $v3) % 4294967296")
+        set v3 (math "bitxor(($v3 * 128) % 4294967296 + floor($v3 / 33554432), $v0)")
+        set v2 (math "($v2 + $v1) % 4294967296")
+        set v1 (math "bitxor(($v1 * 8192) % 4294967296 + floor($v1 / 524288), $v2)")
+        set v2 (math "($v2 * 65536) % 4294967296 + floor($v2 / 65536)")
+        switch $r
+            case 2
+                set v0 (math "bitxor($v0, $m)")
+                set m 67108864
+                set v3 (math "bitxor($v3, $m)")
+            case 4
+                set v0 (math "bitxor($v0, $m)")
+                set v2 (math "bitxor($v2, 238)")
+            case 8
+                set a (math "bitxor($v1, $v3)")
+                set v1 (math "bitxor($v1, 221)")
+        end
+    end
+    __tervin_osc "$argv[1];sig=$__tervin_count.$a."(math "bitxor($v1, $v3)")
 end
 
 function __tervin_b64
@@ -41,23 +93,23 @@ function __tervin_report_cwd
     set -l host localhost
     string match -qr '^[A-Za-z0-9._-]+\z' -- "$hostname"; and set host $hostname
     set -l encoded (string escape --style=url -- "$PWD")
-    __tervin_osc "7;file://$host$encoded"
+    __tervin_mark "7;file://$host$encoded" 55
 end
 
 function __tervin_report_git
     test "$TERVIN_REPORT_GIT" = "1"; or return 0
     set -l branch (command git rev-parse --abbrev-ref HEAD 2>/dev/null)
-    test -n "$branch"; and __tervin_osc "7373;branch="(__tervin_b64 "$branch")
+    test -n "$branch"; and __tervin_mark "7373;branch="(__tervin_b64 "$branch") 77
 end
 
 function __tervin_preexec --on-event fish_preexec
     set -g __tervin_executing 1
-    __tervin_osc "7373;cmd="(__tervin_b64 "$argv[1]")";shell=fish"
-    __tervin_osc "133;C"
+    __tervin_mark "7373;cmd="(__tervin_b64 "$argv[1]")";shell=fish" 77
+    __tervin_mark "133;C" 67
 end
 
 function __tervin_postexec --on-event fish_postexec
-    __tervin_osc "133;D;$status"
+    __tervin_mark "133;D;$status" 68
     set -e __tervin_executing
 end
 
@@ -69,11 +121,11 @@ if not functions -q __tervin_original_fish_prompt
     function fish_prompt
         __tervin_report_cwd
         __tervin_report_git
-        __tervin_osc "133;A"
+        __tervin_mark "133;A" 65
         __tervin_original_fish_prompt
-        __tervin_osc "133;B"
+        __tervin_mark "133;B" 66
     end
 end
 
 __tervin_report_cwd
-__tervin_osc "133;A"
+__tervin_mark "133;A" 65
