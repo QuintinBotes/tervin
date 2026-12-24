@@ -492,6 +492,12 @@ describe("A pane in a daemon", () => {
     // made after the pane came back: vim has printed nothing since, so its text is there
     // only if the replay put it there.
     await browser.saveScreenshot(path.join(screenshotDir, "reattached-editor.png"));
+    const tab = await browser.execute(
+      () =>
+        document
+          .querySelector('[role="tab"][data-tab][aria-selected="true"]')
+          ?.getAttribute("data-tab") ?? "",
+    );
     const wasSavedAt = await savedAt();
     const panes = await paneCount();
     await browser.keys([Key.Command, "t"]);
@@ -504,11 +510,9 @@ describe("A pane in a daemon", () => {
       timeoutMsg: "the layout change never reached disk, so there is nothing to read back",
     });
     expect(await savedOutputOfSession(editor)).toContain(flatten(line));
-    await browser.keys([Key.Command, "w"]);
-    await browser.waitUntil(async () => (await paneCount()) === panes, {
-      timeout: 20_000,
-      timeoutMsg: "⌘W did not close the pane that was opened for the save",
-    });
+    // Back to the editor's tab, rather than closing the new one: that would bring the first
+    // tab forward, and no tab but the editor's has been on screen since the relaunch.
+    await $(`[data-tab="${tab}"]`).click();
 
     // The keys reach the vim that was there, and leaving it leaves a shell that works.
     await typeInNamedPane(after, `${Key.Escape}:q!\n`);
