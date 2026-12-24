@@ -150,6 +150,136 @@ pub(crate) fn message_bodies(text: &str) -> Cow<'_, str> {
     Cow::Borrowed(text)
 }
 
+/// The owner's floor exception of 2026-12-24 (#522; spec 054, FR-034): `gh release view` and
+/// `gh release list` with `release` read as `pr`, so that every reading, the floor's included,
+/// rates them as it rates `gh pr view`. Every other line is returned as it is, borrowed.
+///
+/// The whole line is read or none of it: each command is one of the two or is on
+/// [`BESIDE_A_RELEASE_READ`], and [`plain_commands`] takes no text a shell could change.
+fn release_reads(text: &str) -> Cow<'_, str> {
+    let rewritten = || {
+        let (mut out, mut kept) = (String::new(), 0);
+        for words in plain_commands(text)? {
+            let (program, rest) = words.split_first()?;
+            if program.0 == "gh" {
+                let release = release_read(rest)?;
+                out += &text[kept..release.start];
+                out += "pr";
+                kept = release.end;
+            } else if !BESIDE_A_RELEASE_READ.contains(&program.0.as_str()) {
+                return None;
+            }
+        }
+        (kept > 0).then(|| out + &text[kept..])
+    };
+    rewritten().map_or(Cow::Borrowed(text), Cow::Owned)
+}
+
+/// What may stand on a line with one of the two reads. None can change what a later `gh` is, as
+/// `alias`, `export` and `source` can, and none runs what it is piped, as `sh` and `xargs` do.
+/// Each is still rated itself.
+const BESIDE_A_RELEASE_READ: [&str; 10] = [
+    "cat", "cd", "cut", "echo", "grep", "head", "jq", "tail", "true", "wc",
+];
+
+/// A word as the shell hands it on, and where it stands in the line.
+type PlainWord = (String, std::ops::Range<usize>);
+
+/// The commands of a line every shell reads alike: plain words joined by `&&`, `||`, `;` or `|`.
+/// `None` for anything a shell may expand, a comment, a subshell, a job left running, and every
+/// redirection but the two that write no file.
+fn plain_commands(text: &str) -> Option<Vec<Vec<PlainWord>>> {
+    // fish reads a backslash inside single quotes, so one is refused wherever it stands.
+    if text.contains(|c: char| c.is_control() || matches!(c, '\\' | '`')) {
+        return None;
+    }
+    let mut commands = vec![Vec::new()];
+    let mut at = 0;
+    loop {
+        at += text[at..].len() - text[at..].trim_start_matches(' ').len();
+        let rest = &text[at..];
+        if rest.is_empty() {
+            return Some(commands);
+        }
+        if let Some(join) = ["&&", "||", "|", ";"]
+            .iter()
+            .find(|j| rest.starts_with(**j))
+        {
+            commands.push(Vec::new());
+            at += join.len();
+            continue;
+        }
+        let writes_no_file = ["2>&1", "2>/dev/null"].iter().find(|r| {
+            rest.strip_prefix(**r)
+                .is_some_and(|after| after.is_empty() || after.starts_with([' ', ';', '|']))
+        });
+        if let Some(redirection) = writes_no_file {
+            at += redirection.len();
+            continue;
+        }
+        let (start, mut word, mut quote) = (at, String::new(), None);
+        for c in rest.chars() {
+            match (quote, c) {
+                (Some(q), _) if c == q => quote = None,
+                (Some('"'), '$' | '!') => return None,
+                (Some(_), _) => word.push(c),
+                (None, '\'' | '"') => quote = Some(c),
+                (None, ' ' | ';' | '|' | '&') => break,
+                (None, _) if c.is_ascii_alphanumeric() || "-_./:,@%+=".contains(c) => word.push(c),
+                _ => return None,
+            }
+            at += c.len_utf8();
+        }
+        // zsh reads `=ls` as the path of `ls`.
+        if quote.is_some() || word.is_empty() || rest.starts_with('=') {
+            return None;
+        }
+        commands.last_mut()?.push((word, start..at));
+    }
+}
+
+/// Where `release` stands in the words after `gh`, if they are one of the two reads with only
+/// what gh 2.106.0's `--help` lists for it. `--web` is left out: it starts the person's browser.
+fn release_read(words: &[PlainWord]) -> Option<std::ops::Range<usize>> {
+    let (mut release, mut verb, mut tag) = (None, None, false);
+    let mut words = words.iter();
+    while let Some((word, at)) = words.next() {
+        if !word.starts_with('-') {
+            match (&release, verb) {
+                (None, _) if word == "release" => release = Some(at.clone()),
+                (Some(_), None) if word == "view" || word == "list" => verb = Some(word.as_str()),
+                (_, Some("view")) if !tag => tag = true,
+                _ => return None,
+            }
+            continue;
+        }
+        let (option, attached) = match word.split_once('=') {
+            Some((option, value)) if option.starts_with("--") => (option, Some(value)),
+            _ => (word.as_str(), None),
+        };
+        let takes_a_value = match (option, verb) {
+            ("-R" | "--repo", _) => true,
+            ("-q" | "--jq" | "--json" | "-t" | "--template", Some(_)) => true,
+            ("-L" | "--limit" | "-O" | "--order", Some("list")) => true,
+            ("--help", Some(_)) => false,
+            ("--exclude-drafts" | "--exclude-pre-releases", Some("list")) => false,
+            _ => return None,
+        };
+        if takes_a_value {
+            let value = match attached {
+                Some(value) => value,
+                None => words.next()?.0.as_str(),
+            };
+            if value.is_empty() || value.starts_with('-') {
+                return None;
+            }
+        } else if attached.is_some() {
+            return None;
+        }
+    }
+    verb.and(release)
+}
+
 /// A delimiter FR-032 accepts: letters, digits and underscores, not beginning with a digit.
 fn delimiter_word(word: &str) -> bool {
     word.chars()
@@ -3373,6 +3503,7 @@ fn classify_line(
     lookup: &Lookup,
     off: &[&'static str],
 ) -> RiskAssessment {
+    let command = &*release_reads(command);
     let rewritten = message_bodies(command);
     let line = LineText {
         typed: command,
@@ -3481,7 +3612,8 @@ pub(crate) const FLOOR_REASON: &str = "Rated at the level an earlier reading of 
 /// that reading takes `rebase` for git's subcommand.
 ///
 /// The floor reads the line with a recognised commit message body replaced, for exactly
-/// FR-032's two shapes (D18, FR-034), and nothing else may rate a line below it.
+/// FR-032's two shapes (D18, FR-034), and with `gh release view` and `gh release list` read as
+/// [`release_reads`] writes them (#522). Nothing else may rate a line below it.
 fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessment {
     let now = read(segments, line, cwd, lookup);
     let shells = read_as_the_shells_do(segments, line, cwd, lookup);
@@ -3793,6 +3925,10 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
 }
 
 fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
+    // Shown as typed and rated as `classify` reads it. #522's rewrite puts one plain word where
+    // one stood, so the two splits have the same commands.
+    let typed = split_segments(command);
+    let command = &*release_reads(command);
     let rewritten = message_bodies(command);
     let marks = matches!(rewritten, Cow::Owned(_));
     let line = LineText {
@@ -3811,12 +3947,13 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         .cloned()
         .collect();
 
-    let commands = segments
+    let commands = typed
         .iter()
-        .map(|seg| {
-            let first_argument = seg.subcommand().map(|s| s.to_string());
+        .zip(&segments)
+        .map(|(shown, seg)| {
+            let first_argument = shown.subcommand().map(|s| s.to_string());
             let mut first_seen = false;
-            let arguments = seg
+            let arguments = shown
                 .args
                 .iter()
                 .map(|a| {
@@ -3835,12 +3972,12 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                 })
                 .collect();
             ParsedCommand {
-                raw: seg.raw.clone(),
-                program: seg.program.clone(),
-                env: seg.env.clone(),
+                raw: shown.raw.clone(),
+                program: shown.program.clone(),
+                env: shown.env.clone(),
                 arguments,
                 first_argument,
-                unparsed: seg.unparsed,
+                unparsed: shown.unparsed,
                 // One segment, through the same aggregation the whole line goes
                 // through. `classify(&seg.raw, cwd)` would agree today and is not
                 // the same thing: it would re-split text that has already been
@@ -6268,6 +6405,7 @@ mod tests {
         ];
         lines.extend(near_misses());
         lines.extend(after_uncertain_contexts());
+        lines.extend(RELEASE_READS.map(str::to_string));
         lines
     }
 
@@ -7246,6 +7384,145 @@ mod tests {
         }
     }
 
+    /// The floor's allowed differences beside FR-032's shapes: the owner's exception for two
+    /// reads (#522, 2026-12-24).
+    const RELEASE_READS: [&str; 22] = [
+        "gh release view",
+        "gh release view v1.2.0",
+        "gh release list",
+        "gh release view v1 --json tagName,body --jq '.body'",
+        "gh release view --json=assets -q '.assets[] | select(.size > $min) | .name'",
+        "gh release view v1 -t '{{.tagName}}'",
+        "gh -R o/r release view v1",
+        "gh release --repo o/r view v1",
+        "gh release view -R github.com/o/r",
+        "gh release list --repo=o/r -L 5 --order asc --exclude-drafts",
+        "gh release list --exclude-pre-releases --limit=1 --json tagName",
+        "gh release view --help",
+        "gh 'release' \"view\" v1",
+        "gh release view v1 2>/dev/null",
+        "gh release view v1 2>&1 | head -20",
+        "gh release list | grep v1 | cut -f 3; echo done",
+        "cd ../other && gh release view --json body | jq -r .body",
+        "gh release view v1 || true",
+        "gh release view v1 && gh release list",
+        "  gh release list  ",
+        "gh release view a=b",
+        "gh release view v1 --json name --template '{{.name}}! $y'",
+    ];
+
+    #[test]
+    fn the_two_release_reads_the_owner_allowed_are_rated_as_a_pull_request_read_is() {
+        // #522, and spec 054's FR-034.
+        let as_read = assess("gh pr view 12").level;
+        for line in RELEASE_READS {
+            let rated = assess(line);
+            assert_eq!(rated.level, as_read, "`{line}`: {:?}", rated.reasons);
+            assert!(rated.reasons.is_empty(), "`{line}`: {:?}", rated.reasons);
+        }
+        // What is shown is what was typed, and each row is rated as its line is.
+        let parse = inspect("gh release view v1 2>&1 | head", "/tmp");
+        let gh = parse.commands.iter().find(|c| c.program == "gh");
+        let gh = gh.expect("the gh command is shown");
+        assert_eq!(gh.raw, "gh release view v1 2>&1");
+        assert_eq!(gh.first_argument.as_deref(), Some("release"));
+        for command in &parse.commands {
+            assert_eq!(command.risk.level, as_read, "{}", command.raw);
+        }
+    }
+
+    #[test]
+    fn a_release_line_that_is_not_exactly_one_of_the_two_reads_still_asks() {
+        for line in [
+            // Every other subcommand, and none.
+            "gh release",
+            "gh release create v1",
+            "gh release edit v1 --draft",
+            "gh release delete v1",
+            "gh release delete-asset v1 a.zip",
+            "gh release upload v1 a.zip",
+            "gh release download v1",
+            "gh release verify v1",
+            "gh release ls",
+            "gh release View",
+            "gh release '' view",
+            "gh release -- view",
+            // `--web` starts a browser.
+            "gh release view --web",
+            "gh release view v1 -w",
+            "gh release view --web=false",
+            // A flag or an operand neither read is known to take.
+            "gh release view --json",
+            "gh release view --json ''",
+            "gh release view --jq --web",
+            "gh release view v1 v2",
+            "gh release view --clobber",
+            "gh release view -L 3",
+            "gh release view -h",
+            "gh release view --help=false",
+            "gh release view -Ro/r",
+            "gh release list v1",
+            "gh release list -wL 3",
+            "gh --hostname h release view",
+            "gh --json name release view",
+            // What the shell writes into the line.
+            "gh release $verb v1",
+            "gh release \"$verb\"",
+            "gh release view $tag",
+            "gh release view \"$tag\"",
+            "gh release view `cat tag`",
+            "gh release view --json name -t '`'",
+            "gh release view $(cat tag)",
+            "gh release {view,delete} v1",
+            "gh release view v*",
+            "gh release view ~",
+            "gh release view =ls",
+            "gh release vie\\w",
+            "gh release view \\\n delete v1",
+            "gh release view # x",
+            // Another `gh`, or another environment.
+            "./gh release view",
+            "/tmp/gh release view",
+            "GH release view",
+            "PATH=. gh release view",
+            "GH_PAGER='sh -c x' gh release view",
+            "GH_HOST=x gh release view",
+            "env GH_BROWSER=x gh release view",
+            "alias gh='gh release delete v1 #'; gh release view",
+            "alias gh=x && gh release view",
+            "export PATH=.; gh release view",
+            "source ./env && gh release view",
+            "gh() { rm -rf x; }; gh release view",
+            "gh alias set release x; gh release view",
+            "bash -c 'gh release view'",
+            "echo v1 | xargs gh release view",
+            // A file written, a shell fed, a job left running.
+            "gh release view v1 > notes.md",
+            "gh release view v1 >> notes.md",
+            "gh release view v1 2> err",
+            "gh release view v1 &> /dev/null",
+            "gh release view v1 2>/dev/null/../x",
+            "gh release view v1 < tag",
+            "gh release view v1 <<< x",
+            "gh release view v1 | sh",
+            "gh release view v1 | cat | bash",
+            "gh release view v1 | xargs rm",
+            "gh release view v1 | tee notes.md",
+            "gh release view v1 |& cat",
+            "gh release view v1 &",
+            "gh release view v1 |",
+            // The worst command rates the line.
+            "gh release view v1 && gh release create v2",
+            "gh release view v1; rm -rf build",
+            "gh release view v1\ngh release delete v1",
+            "gh release view 'v1",
+        ] {
+            let rated = assess(line);
+            assert!(rated.level >= RiskLevel::High, "`{line}`: {rated:?}");
+            assert_eq!(rated.level, inspect(line, "/tmp").line.level, "`{line}`");
+        }
+    }
+
     #[test]
     fn a_github_mcp_tool_name_is_publishing() {
         for line in [
@@ -7407,15 +7684,15 @@ mod tests {
         let mut raised = 0;
         let mut covering = 0;
         let mut wider = Vec::new();
+        let mut below = Vec::new();
         for line in &corpus {
             // The floor's side reads through FR-034's rewrite (D18), which is the identity on
             // every line of the frozen corpus and changes only a recognised message body.
             let before = legacy::classify(&message_bodies(line), cwd).level;
             let gated = classify(line, cwd).level;
-            assert!(
-                gated >= before,
-                "`{line}` was {before:?} and is now {gated:?}"
-            );
+            if gated < before {
+                below.push(line.as_str());
+            }
             assert_eq!(inspect(line, cwd).line.level, gated, "`{line}`");
             raised += usize::from(read(&split_segments(line), cwd).level < before);
 
@@ -7443,6 +7720,8 @@ mod tests {
                 }
             }
         }
+        // #522: the only lines below that reading, in the corpus or beside it.
+        assert_eq!(below, RELEASE_READS);
         assert!(
             wider.is_empty(),
             "{} allow rules cover a line they did not cover at c1a352a, among them:\n{}",

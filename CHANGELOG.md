@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Reading a GitHub release no longer asks
+
+- `gh release view` and `gh release list` run without a question, as `gh pr view` does, also with
+  `2>&1` or piped into `head`, `grep`, `jq` and a few others. Every other `gh release` command still
+  asks, and so does either of the two with `--web`, a variable, a file to write to, a setting in
+  front such as `GH_HOST=`, or anything else on the line Tervin does not read (#522).
+
 ### Old audit entries are deleted
 
 - The audit log now follows the history setting, 30 days unless you changed it: entries older than
