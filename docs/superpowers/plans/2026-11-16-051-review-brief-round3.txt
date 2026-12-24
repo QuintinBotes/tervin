@@ -1,0 +1,87 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. Spec 051 adds pane layouts that can be
+saved per project, including layout files committed to a repository's `.tervin/layouts/`. Such a
+file arrives with `git clone` from whoever wrote it, so it must never choose what runs on the
+owner's machine, and opening one goes through the existing consent for that directory. This is a
+design and correctness review written by the project's owner, round 3, of one task: T041, the
+window's reading of a committed layout and the review screen that opens one. Read CLAUDE.md first.
+
+Rounds 1 and 2 are recorded unedited in specs/051-pane-layouts/review-round1.md,
+review-round1b.md and review-round2.md. Round 2 said GO for T036, T039 and T042 (as validation
+after T041 and #190), GO for T043's design, and NO-GO for T041 on four points. Since then:
+
+- T036 (broadcast membership) and T039 (discovery's reader, `workspace_layout_read` and
+  `workspace_layout_dirs`, with their `api.ts` callers) are built. T038's tests in
+  crates/tervin-app/tests/committed_layout.rs run against T039's cores.
+- The shared normaliser round 2 found unsound is built ahead of the rest of T041:
+  `rebalance` in ui/src/lib/panes.ts, with tests in ui/src/lib/panes.test.ts under "a share is
+  never zero, negative or infinite".
+- T041 itself is NOT built. Its amended design is review-gate.md's claims (b)1 to (b)8 and (e),
+  plan.md's "Committed layout (US10)" items 4 to 6, tasks.md's T041 and T040 entries, and
+  spec.md's US10 and FR-009. Each round 2 finding is answered in review-gate.md's "Round 2
+  findings and answers". T040's tests are written and skipped in the describe.skip block of
+  ui/src/lib/layouts.test.ts; they reach `fromCommitted` through a cast.
+
+Decisions already taken, by the session that holds architecture decisions, which this review
+checks for soundness and does not reopen:
+- The spawn-location race is not closed here. The promise is narrowed to "resolved and contained
+  at the last check before the shell starts", on the review screen and in SECURITY.md. Closing it
+  (a host-held directory handle the spawn consumes, through the daemon, with no silent fallback to
+  $HOME) is a separate, reviewed spec, noted in tasks.md and not a task of this one.
+- A committed command holding a bidirectional formatting character (U+202A to U+202E, U+2066 to
+  U+2069, U+200E, U+200F, U+061C) is refused at the review, like a control character, with its
+  code point and the reason. A name, title or directory holding one is drawn with it as a visible
+  escape, inside its own <bdi>.
+- Open allows an unchanged, reviewed root fallback, and tells a route failure, a whole-file
+  refusal, a refused command and an accepted directory fallback apart.
+
+Out of scope, fixed on its own branch: GitHub issue #190, `writeToPane` refusing C0, DEL and C1 at
+the picker write boundary. T041 does not merge before it.
+
+Answer in plain text:
+
+1. For each row of "Round 2 findings and answers" that concerns T041 (rows 1 to 6, 10 and 11):
+   does the amended design close it? CLOSED or OPEN, and for OPEN a concrete input (a layout
+   file's bytes, a sequence of changes to the repository, a pair of route answers) that shows it.
+
+2. For each of review-gate.md's claims (b)1 to (b)8 and (e), as now amended: HOLDS, with the line
+   or the design text that shows it, or DOES NOT HOLD, with a concrete input. HOLDS means the
+   design holds against the code it will sit in (ui/src/lib/layouts.ts, session.ts, panes.ts,
+   store.ts, the two built routes in crates/tervin-app/src/commands.rs); it does not claim an
+   implementation exists.
+
+3. Specific questions.
+   a. The normaliser (review-gate.md (b)6; panes.ts `rebalance`, which is built). Does it give
+      every split finite, strictly positive shares summing to one, for every input `fromShape`
+      can hand it, including nested same-direction splits flattened by `normalise`? Shares of 1
+      or less are summed without being scaled, to keep ordinary fractions exact: is there an
+      input for which that path still yields a zero, a non-finite value, or a sum away from one
+      by more than 1e-9? Is the equal-shares fallback the right answer where it applies?
+   b. The narrowed directory promise ((a′)2, (b)2, plan.md item 6, SECURITY.md's `.tervin/`
+      section). Is "resolved and contained at the last check before the shell starts" an honest
+      statement of what the design does, and does any other sentence in these documents still
+      promise more?
+   c. The bidirectional refusal ((b)3, (b)7). Is the list of code points the right one for this
+      purpose? Should any other character be refused in a committed command or escaped in a
+      label — for example U+2028 and U+2029 (line and paragraph separators, which are not Cc and
+      may be drawn as a line end), U+200B to U+200D, U+FEFF, or other format characters (Cf) —
+      and is <bdi> with visible escapes sufficient isolation for a label beside the review's own
+      text?
+   d. Open's four outcomes ((b)8, plan.md item 6). Is "unchanged" well defined for each kind of
+      directory answer (which fields are compared: the written string, the refusal kind, the
+      sentence, the resolved path), and is there a sequence of changes between the review and
+      Open that is classified as an accepted fallback when it should open nothing, or the
+      reverse?
+   e. The file-wide bounds ((b)4): is "depth per tree, nodes and panes summed over every tab"
+      precise enough to implement one way only? In particular, how should the depth be counted
+      (is a lone leaf at depth 0 or 1), and how do leaves that name the same pane, in one tab or
+      in several, count toward the 32 panes?
+   f. The T040 tests in the describe.skip block, including the ones added after round 2: does each
+      assert the claim its name makes once T041 is built, and is any of round 2's (h) notes still
+      unanswered? The four DOM tests T041 names in tasks.md are not written: are they the right
+      ones for the four amendments?
+
+4. Anything the amended T041 design still misses, ranked P1 to P3, each with file:line and a
+   concrete example.
+
+5. GO or NO-GO for T041, and for a NO-GO exactly what must change.

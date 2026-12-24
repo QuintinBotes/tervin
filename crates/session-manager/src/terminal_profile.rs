@@ -10,8 +10,8 @@
 //! [`ConnectionProfile`](crate::ConnectionProfile) is the third neighbour, and its own
 //! doc says why this file exists: it deliberately holds no appearance, because "a
 //! terminal profile is a separate thing that Tervin does not have yet". This is that
-//! thing. A connection answers *where* a session goes — a host, a tmux session, a
-//! serial device — and is stored as a row in the workspace database. A terminal profile
+//! thing. A connection answers *where* a session goes, a host or a tmux session, and
+//! is stored as a row in the workspace database. A terminal profile
 //! answers *what a local pane is*, and is stored as TOML beside `agents.toml`, for the
 //! same reason: a file a person can read, diff and commit.
 //!
@@ -187,8 +187,8 @@ impl TerminalProfile {
 /// What a terminal profile opens, with the login shell deliberately left unresolved.
 ///
 /// Not a [`LaunchSpec`], and the difference is the one field. A `LaunchSpec` names a
-/// program, because everything else that produces one — an SSH host, a tmux attach, a
-/// serial device — is a specific command Tervin is about to run. A terminal profile
+/// program, because everything else that produces one, an SSH host or a tmux attach,
+/// is a specific command Tervin is about to run. A terminal profile
 /// that names no program means *your login shell*, and that is a question worth
 /// answering when the pane opens rather than when the profile was saved: resolving
 /// `$SHELL` here would write today's answer into the pane record, into the saved
@@ -244,7 +244,8 @@ impl TerminalProfileConfig {
         match Self::read(&path) {
             Ok(config) => (config, None),
             // No file yet is not a fault: the first run writes one.
-            Err(_) if !path.exists() => (Self::bootstrap(), None),
+            // A link whose target is missing is a file that cannot be read, and is said.
+            Err(_) if path.symlink_metadata().is_err() => (Self::bootstrap(), None),
             Err(e) => (Self::bootstrap(), Some(e)),
         }
     }
@@ -317,6 +318,16 @@ impl TerminalProfileConfig {
     /// asserted without writing over the developer's own configuration — the same
     /// reason `agent_runtime::ProfileConfig::save_to` takes one.
     pub fn save_to(&self, path: &Path) -> std::io::Result<PathBuf> {
+        // The file is rebuilt whole from what is loaded, so one that was refused would lose the
+        // hand edit it was refused for. Asked of the link itself, as `load` does.
+        if path.symlink_metadata().is_ok() {
+            Self::read(path).map_err(|why| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("Nothing was saved, so your edit is still in the file. Fix it and try again. {why}"),
+                )
+            })?;
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -395,6 +406,25 @@ mod tests {
             font_family: Some("Berkeley Mono".to_string()),
             font_size: Some(14),
         }
+    }
+
+    #[test]
+    fn a_save_never_replaces_a_file_that_cannot_be_read() {
+        let scratch = scratch();
+        let dir = scratch.path();
+        let path = dir.join("terminals.toml");
+        let loaded = TerminalProfileConfig::bootstrap();
+        loaded
+            .save_to(&path)
+            .expect("the first save makes the file");
+        loaded.save_to(&path).expect("a readable file is replaced");
+
+        let edit = "default_profile = \"mine\"\n[[profile]\nid = \"mine\"\n";
+        std::fs::write(&path, edit).unwrap();
+        let refused = loaded.save_to(&path).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was saved"), "{refused}");
+        assert!(refused.contains("could not be parsed"), "{refused}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edit);
     }
 
     #[test]

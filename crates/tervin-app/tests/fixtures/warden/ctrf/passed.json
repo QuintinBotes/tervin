@@ -1,0 +1,9 @@
+{
+  "results": {
+    "tool": { "name": "vitest", "version": "3.2.4" },
+    "summary": { "tests": 1, "passed": 1, "failed": 0, "skipped": 0, "pending": 0, "other": 0, "start": 1765000000000, "stop": 1765000000012 },
+    "tests": [
+      { "name": "a fixture that passes", "status": "passed", "duration": 12, "filePath": "ui/src/fixture.test.ts" }
+    ]
+  }
+}

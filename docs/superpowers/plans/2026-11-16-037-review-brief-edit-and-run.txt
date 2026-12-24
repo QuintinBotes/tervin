@@ -1,0 +1,65 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Its rules engine holds an
+agent's request until a person answers it, and every answer is recorded. Read CLAUDE.md first,
+then specs/037-boundary-hardening/spec.md (User Story 4) and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 1. This is a design and correctness review of one change before any code is written. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
+
+What is true today, read from the code:
+
+- `resolve_request` in crates/tervin-app/src/commands.rs:2953 is the one decision path; the
+  sheet, the notification banner (commands.rs:3253) and the menu bar extra
+  (crates/tervin-app/src/macos.rs:1484) all call it.
+- It calls `RulesEngine::resolve` (crates/rules-engine/src/policy.rs:694-754), which removes the
+  request from the pending set (policy.rs:706) before it looks at the answer.
+- For `ApprovalOutcome::EditAndRun`, `resolve` returns `ResolveResult::ReEvaluate` (policy.rs:733-735).
+  `resolve_request`'s arm for it (commands.rs:3029-3031) returns `("re_evaluate", command)` and
+  neither releases the hold (`state.holds.release`) nor writes an audit row. Its doc comment
+  (commands.rs:2943-2945, and again at :3001-3005 and :3083) says this is deliberate: an edit has
+  not been decided on yet.
+- The request is gone from the pending set, so nothing can answer the hold afterwards. An ACP
+  agent waits with no deadline (`wait: None`); a Claude Code hook waits until its own timeout.
+- A `once_only` request refuses an edit before anything is removed (`once_only_refusal`,
+  policy.rs:835-852; checked again under the lock at policy.rs:699-705). That path is unchanged.
+- The only other match on `ResolveResult` outside rules-engine is a test fixture
+  (crates/tervin-app/src/state.rs:3143-3162), which panics on anything but approve and deny.
+
+The proposed change (tasks T043, T044, T045 in specs/037-boundary-hardening/tasks.md):
+
+1. In the `ReEvaluate` arm of `resolve_request`, append one audit row for the original action,
+   in the shape the `Denied` arm writes (commands.rs:3009-3027): actor "user", decision
+   "decided", outcome "denied", the reason "edited and re-run by the user". Then release the hold
+   as `HeldAnswer::Denied { reason }` with that same reason. The wire answer to the renderer
+   stays `{ "result": "re_evaluate", "command": <edited text> }`, and the edited text goes back
+   through `evaluate` exactly as today.
+2. The agent is told only the reason. The edited command text is not put in what the agent
+   receives, because CLAUDE.md forbids any path that sends the agent something the person did not
+   attach, and the edit is the person's own text.
+3. The comment above the arm is rewritten to say why it now wakes the agent.
+4. Tests first, in the mod tests of crates/tervin-app/src/state.rs, against a real RulesEngine,
+   real Holds and a real SQLite file: an_edited_and_re_run_request_releases_the_agent_as_denied_with_the_reason,
+   an_edit_and_run_writes_one_audit_row_for_the_request_it_replaced,
+   a_once_only_request_still_refuses_an_edit_and_stays_pending. `resolve_request` already takes
+   `&Arc<AppState>`, so no Tauri `State` is needed.
+
+Questions:
+
+1. Is "denied" the correct recorded outcome for a request the person replaced with an edit, or
+   does the audit need its own word (for example "replaced")? Read what reads the audit table
+   (the Runs and Ledger surfaces, `ledger.rs`, the MCP server) and say whether a new word would
+   be shown correctly or misread by any of them.
+2. Can the release reach the agent before the edited command has been evaluated, and does that
+   order matter for any reader? The edited command runs in the person's pane, not through the
+   agent.
+3. Is there any production path, other than `resolve_request`, on which `ReEvaluate` is
+   produced and the hold should also be released?
+4. Does a Claude Code hook that already timed out, or an ACP agent whose session ended, make the
+   release or the audit row say something false?
+5. Anything the design leaves the agent, the audit table or the renderer believing that is not
+   true.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a sequence
+of answers, a request, a session state, with what the code then does. Anything without a
+concrete input is a P3. Give file:line for each. End with GO or NO-GO for starting code on
+T043 and T044, and for a NO-GO exactly what must change in the design.

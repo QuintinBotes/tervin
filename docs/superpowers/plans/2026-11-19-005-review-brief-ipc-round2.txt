@@ -1,0 +1,57 @@
+You are reviewing, read-only, a set of amended changes to the IPC command surface of the repository
+in the current directory. Change no file and run nothing that writes. Tervin is a terminal
+workspace the owner builds from source for their own machine; its window is a React webview that
+reaches the Rust host only through the commands registered in crates/tervin-app/src/lib.rs.
+CLAUDE.md lists that surface, and what leaves the machine, as changes that need a written plan and
+a review before code. The owner wrote this feature (spec 005, Roles). This is round 2 of a design
+and correctness review before any code is written. Round 1 said GO on part D and NO-GO on parts A,
+B and C; its record is specs/005-roles/reviews/ipc-round1.md. The owner has agreed at most three
+rounds per surface, so say plainly what, if anything, still stands between each part and GO.
+
+What the safeguards are for, unchanged from round 1: the bytes a person read in the launch preview
+are the bytes sent to the agent and sealed in the ledger; nothing leaves the machine that the person
+did not attach (CLAUDE.md, the honesty rule; crates/tervin-app/src/disclosure.rs, module header);
+Tervin never draws a Role it does not know, and a record says what was true when it was written.
+
+Read, in order: CLAUDE.md; specs/005-roles/reviews/ipc-round1.md; specs/005-roles/plan.md, section
+"Protected changes, exactly (2026-11-19, against `42145c00`)", parts A to D, and then its
+subsection "Round 1 (`reviews/ipc-round1.md`) and what round 2 asks", which amends them and governs
+where the two differ. No code has changed since round 1; read the code at HEAD of branch
+wave-4-005-roles, in particular crates/tervin-work/src/store.rs (`claim_task_launch`,
+`finish_task_launch`, `refuse_a_later_stamp`, `role`, `delete_role`), crates/tervin-app/src/work.rs
+(`preview_launch`, `launch_prompt`, `attempt_launch`, `read_run_trace`,
+`render_run_trace_markdown`), crates/tervin-app/src/disclosure.rs (`run_row`, `withheld`,
+`Wider::PromptText`, `Disclosure::from_store`), crates/tervin-app/src/mcp_server.rs (`call_tool`),
+crates/tervin-app/src/ctl.rs (the `list-runs` path that maps `run_row`), ui/src/components/LaunchModal.tsx
+(the "Prompt sent to the agent" block) and ui/src/surfaces/graph/fleet.ts (`deriveFleet`).
+
+For each round 1 finding say CLOSED or OPEN, and for OPEN give the concrete input that still gets
+through:
+- A2 (P2) the Graph's glyph; A3 (P3) the two whole-Thread window payloads.
+- B1 (P2) a delete between the re-read and the claim, now that the claim's own transaction is the
+  cutoff and the binding; B2 (P2) a delete between the claim and the finish, with
+  `role_id = (SELECT id FROM roles WHERE id = ?)` in the finish.
+- B1 (P2) the collapsed prompt; B3 (P2) the prompt served to an MCP or ctl reader, with
+  `run_row` withholding a task launch's `prompt` under `Wider::PromptText`; B3 (P2) the format
+  (`Role: "<name>"` as a JSON string or `Role: none` bare; instructions last under one line).
+- C2 (P3); C3 (P2) the provenance of `Trace.role`.
+
+Then, new questions on the amendments:
+N1. In `claim_task_launch`, is comparing the retained Role (name, instructions, glyph, colour) to
+    the row read in the claim's immediate transaction enough that an agent is never started with
+    Role text other than what the preview showed, and never under a Role that was gone at the
+    claim? Give a call sequence if not.
+N2. Is resolving a vanished Role to NULL in `finish_task_launch` honest about what happened (the
+    Thread record and the sealed intent still name the Role; the Task holds none, as it would after
+    `ON DELETE SET NULL`)? Is any reader of `tasks.role_id` misled by it?
+N3. Does `run_row` withholding a task launch's `prompt` (only rows with a `task_id` whose intent is
+    a `task_launch` object) change any other row a reader is served, and is the length-and-setting
+    shape `withheld` already gives events the right one here? Is any test or reader known to depend
+    on a launch's prompt being served?
+N4. With the instructions last and the name JSON-quoted, can a Role's name or instructions make the
+    prompt or the trace export read as a different Role, a missing Role, or an extra field?
+
+Answer CLOSED / OPEN per finding and HOLDS / DOES NOT HOLD per new question, each with a concrete
+input where it does not hold, and a severity: P1 or P2 only with that concrete input; anything else
+is a non-blocking P3. Then GO or NO-GO for parts A, B and C separately (D stays GO unless you see a
+reason). Keep the answer under 1,200 words.

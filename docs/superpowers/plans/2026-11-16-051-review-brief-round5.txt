@@ -1,0 +1,23 @@
+You are reviewing, read-only, one small amendment to a design in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Spec 051's
+T041 is the review screen shown before a pane layout committed to a repository's `.tervin/layouts/`
+is opened: it must show exactly what will be typed and where, so nothing committed by someone else
+runs or misleads unseen. Read CLAUDE.md first.
+
+Round 4 (specs/051-pane-layouts/review-round4.md) found T041 NO-GO on two presentation points only:
+A, U+2800 is not escaped; B, consecutive, leading and trailing spaces in commands and directories
+are not preserved. It accepted the project binding and the admission bounds. The amendment is in
+specs/051-pane-layouts/review-gate.md, section "Round 4 findings and answers", and in plan.md's US10
+item 6. It also records the coordinating session's decision on committed names drawn after Open.
+
+1. Finding A: CLOSED or OPEN, with a concrete string.
+2. Finding B: CLOSED or OPEN. Does `white-space: pre-wrap` inside the isolate draw every space a
+   shell would type, and do the named tests distinguish displayed whitespace from `textContent`?
+3. The decision on committed names after Open: does it keep a name holding an escaped character
+   out of the pane header and tab strip, and is it stated honestly on the review?
+4. Is there any other character that draws as nothing or as a space, is not in the escape set, and
+   is not U+0020? Give it with its category. A missing one is a blocking P2 only with a concrete
+   example that the review would show as nothing.
+
+Report: A and B, CLOSED or OPEN with an example; item 3; item 4; any new finding, P1 or P2 only with
+a concrete input, everything else P3; then GO or NO-GO for T041.

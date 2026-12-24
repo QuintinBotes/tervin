@@ -1,0 +1,1232 @@
+[
+  {
+    "name": "a price below a millionth",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.000001
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:687888cf7c5339ae1f00e9a590fdb3788e1b5efa3e50882717f7fce35d95b8b2"
+    }
+  },
+  {
+    "name": "a price JavaScript writes with an exponent",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 1e-7
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:f96063031ebfca551701e086db86286cb25a9cd9eb8f9eb7df0210e91e4e64b5"
+    }
+  },
+  {
+    "name": "a large price",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 1e+21
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:f446c0d178fbc6b5082c5a0264c3019f10344064d34e5089e7a2b763bffe43e1"
+    }
+  },
+  {
+    "name": "a sum with a long tail",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.30000000000000004
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:8ec9902e76f06a24e365c570911a674428a7dc410613bd634423371836bf2eb7"
+    }
+  },
+  {
+    "name": "a whole price written as a float",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 2
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:ee9d7c3695d8f4fbe5f53d442cfe770db8a1aff00124c6963aec1b6e961096dc"
+    }
+  },
+  {
+    "name": "text outside ASCII and a control character",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Ünïcode 😀 tab\there \u0007 and a quote \" and a backslash \\",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.2117
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:99145d9787364343e199bb75ee48ddc16a54766d500fcbbd417c419f993fb692"
+    }
+  },
+  {
+    "name": "keys either side of the surrogate range",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.2117
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "": 1,
+      "😀": 2,
+      "hash": "sha256:fa6197c013f9c198dba0f667c53cdf8bdeffeaa4acbdce53fef53b30b94a625e"
+    }
+  },
+  {
+    "name": "a price whose last digit a fast float parser gets wrong",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.9215686321258545
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:b741384d1c238d39be2364f06699a1f4b05bfabd48f0fb46fd1ab33b2d049fb5"
+    }
+  },
+  {
+    "name": "a whole price above 2^53",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 1000000000000000100
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:520ab8476e38f933fa78900b7ced7ef761fdc89188bf501d95cdc9aacd61cfdf"
+    }
+  },
+  {
+    "name": "keys that are array indices",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "2": 0,
+        "10": 0,
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.2117,
+        "b": 0
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:351a0d3f76c6ecac05e6690e45ce6cc41736c4ed39b42217e7480de24e3e0999"
+    }
+  },
+  {
+    "name": "a price halfway between two shortest spellings",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 1.0000076293945312
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:03cd78eada5f6a43a0658c23a509ec72d0de260c52bee9daed4b5e1d241aa73f"
+    }
+  },
+  {
+    "name": "an own __proto__ key",
+    "packet": {
+      "version": "stint.handoff/1",
+      "task": "T-0042",
+      "from": {
+        "adapter": "muse-code",
+        "vendor": "meta",
+        "model": "muse-spark-1.3",
+        "role": "implementer",
+        "run": "r2",
+        "endedBy": "killed",
+        "sessionId": "01a1787f-4d06-7ca1-8d41-34127655ceb9",
+        "host": "local-cli"
+      },
+      "to": {
+        "adapter": "stint-agent",
+        "role": "implementer"
+      },
+      "summary": "Added a per-tenant sliding window limiter and wired it into POST /webhooks. The run was killed while writing the 429 tests.",
+      "done": [
+        "Sliding window limiter in src/lib/limiter.ts",
+        "Limiter wired into POST /webhooks",
+        "Three limiter unit tests pass"
+      ],
+      "open": [
+        "Tests for the 429 response and the Retry-After header",
+        "A test that other tenants are not affected"
+      ],
+      "leftOut": [
+        "In-flight step unknown: write_file test/ratelimit.test.ts",
+        "Limiter state across restarts was not looked at"
+      ],
+      "refusals": [],
+      "decisions": [
+        {
+          "id": "D1",
+          "text": "Count requests per tenant, not per source IP"
+        },
+        {
+          "id": "D2",
+          "text": "Answer 429 with a Retry-After header, never 503"
+        },
+        {
+          "id": "D3",
+          "text": "Sliding window over fixed window, so a burst at a window edge cannot double the limit"
+        }
+      ],
+      "risks": [
+        "Limiter state is in memory and resets on restart",
+        "The limit of 60 per minute is hard-coded"
+      ],
+      "changedFiles": [
+        {
+          "path": "src/app.ts",
+          "added": 3,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/lib/limiter.ts",
+          "added": 26,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "src/routes/webhooks.ts",
+          "added": 6,
+          "removed": 0,
+          "run": "r2"
+        },
+        {
+          "path": "test/limiter.test.ts",
+          "added": 23,
+          "removed": 0,
+          "run": "r2"
+        }
+      ],
+      "diffRef": {
+        "base": "be1bee8d153659647701b8f5886f0a5c73cf276a",
+        "head": "64b0829208fd62a66045a389373353d6b2a068a5"
+      },
+      "verification": {
+        "command": "bun run test",
+        "exitCode": 0,
+        "passed": 30,
+        "failed": 0,
+        "durationMs": 1630,
+        "runBy": "daemon",
+        "status": "green"
+      },
+      "askOfNext": "Check the unknown step first: test/ratelimit.test.ts may be half written. Then test 429 and Retry-After.",
+      "cost": {
+        "__proto__": 1,
+        "inputTokens": 612400,
+        "cachedTokens": 548200,
+        "outputTokens": 9840,
+        "usd": 0.2117
+      },
+      "createdAt": "2026-10-26T15:01:07.500Z",
+      "hash": "sha256:bedcfacf7ea13e061eb3f2ba1fb234c12d65fb2f39fbefb091fe322059585bbb"
+    }
+  }
+]

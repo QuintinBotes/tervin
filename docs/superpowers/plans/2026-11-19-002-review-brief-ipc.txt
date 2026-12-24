@@ -1,0 +1,73 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds for their own machine, and the owner wrote
+this feature. CLAUDE.md asks for a written plan and an independent design review before the IPC
+command surface in crates/tervin-app changes. This is a design and correctness review before any
+code is written. Read CLAUDE.md (the honesty rule, and the consent rule for what a cloned
+repository's .tervin/ may do), then specs/002-agent-routing/spec.md (User Stories 1, 2 and 4,
+FR-003 to FR-007, FR-010), then specs/002-agent-routing/plan.md, sections "Narrowed from the spec
+before review" and "Protected surfaces", part B (part A is the schema, reviewed separately). The
+code is the head of branch wave-4-002-routing (cut from origin/v3-p4-models at 42145c00); every
+line cited is its line.
+
+What spec 002 is. agent_runtime::routing::route (crates/agent-runtime/src/routing.rs, built and
+unit-tested) is a pure function that picks which of the person's agent profiles a launch goes to,
+from the Task's title and body and keyword rules, and returns a RouteDecision: runtime_id,
+profile_id, rule ("default" | "explicit" | "rule:<id>" | "repository rule:<id>"),
+overridden_rule, matched, sentence, warnings, unavailable. A rule names a runtime id, never a
+profile, and the profile is then picked from the person's own (default_profile first). The
+safeguards this surface exists under: the window draws the host's decision and chooses nothing
+itself; an unavailable pick stops with its own sentence and nothing is substituted; a cloned
+repository's .tervin/routing.toml takes effect only after the person consented to the directory's
+digest, can only add rules, and can choose no binary, environment or permission mode; a rating
+never changes a rule; the sentence never claims one agent is better.
+
+Today:
+- crates/tervin-app/src/work.rs: LaunchDraft (:3823-3833), LaunchPreview (:3965-3994),
+  preview_launch (:4073-4407) selects the draft's profile or profiles.first() in file order
+  (:4139-4157) and then runs one launch_unmet chain on it (:4253-4313); the launch_preview command
+  (:4867-4905) retains a PreparedLaunch and returns its view; task_launch (:5183-) takes the
+  retained preview by id and refuses a draft that changed (Launches::take, :4040-4063).
+- ui/src/components/LaunchModal.tsx: the draft starts as { taskId } and gains profileId only on
+  the person's pick (:131, :247); the selection drawn is draft.profileId ?? preview.profile_id
+  (:212, :239).
+- crates/tervin-app/src/commands.rs: AgentsOverview (:3392-) and agents_overview (:3456-3480).
+- .tervin/ consent: crates/block-engine/src/workspace_dir.rs (discover :525-616, digest over every
+  member's bytes; the no-write guard no_route_here_writes_or_runs_anything);
+  crates/tervin-app/src/state.rs Consent (:2071-2089), read_consent (:2116-2128).
+- crates/agent-runtime/src/profile.rs ProfileConfig (:380-390), read (:429-441).
+
+Proposed (plan.md part B, items 1 to 5):
+1. LaunchPreview.route: RouteDecision, always present on a successful reply. The selected
+   profile_id becomes route.profile_id. LaunchDraft unchanged; draft.profile_id is passed as an
+   explicit choice. The launch_unmet chain is unchanged and runs on the selected profile.
+2. AgentsOverview.routing_rules: number, the count of [[routing.rule]] in agents.toml.
+3. Repository rules (.tervin/routing.toml, a new Member::Routing folded into the digest) are
+   passed ahead of the person's only when read_consent answers Given for the current digest.
+4. route_rate(thread_id, rating) -> RouteRecord, new: a closed enum good | wrong-agent | failed,
+   writes the one row with that thread_id, refuses no_route when none; a second rating replaces
+   the first.
+5. route_show(thread_id) -> RouteRecord | null, new, read-only.
+
+Questions. For each, answer HOLDS or DOES NOT HOLD, with a concrete input (a draft, a profile set,
+a rules file, a consent state, a sequence of calls) wherever it does not hold:
+Q1. Does reshaping launch_preview keep every existing guarantee of the preview and the submit:
+    the person launches exactly what the preview showed, a changed draft or project is refused,
+    and the modal chooses no runtime of its own?
+Q2. Is selecting route.profile_id instead of profiles.first() correct for every profile set
+    (default_profile absent, naming a missing profile, an endpoint profile, two profiles of one
+    runtime), and does the unchanged launch_unmet chain still stop on an unavailable routed
+    profile with that profile's own sentence and nothing substituted?
+Q3. Is "explicit" recorded correctly when the person picks a profile: a different runtime from the
+    routed one, the routed profile itself, another profile of the routed runtime?
+Q4. Can a repository's routing.toml affect any launch before consent, after its bytes changed
+    (Stale), or reach a binary, an environment or a permission mode by any spelling of `agent`?
+Q5. Can route_rate or route_show change or reveal anything beyond one row, and can a rating reach
+    a rule by any path?
+Q6. Is a read command beside a write command the right shape, rather than one command, and is
+    anything the window shows from these replies a claim the host did not make?
+Q7. Anything else in part B that is wrong.
+
+Severity: P1 (a broken safeguard above, or a launch of something the person was not shown, with a
+concrete input), P2 (a wrong selection, sentence, refusal or row, with a concrete input), P3
+(anything else, non-blocking). Only a P1 or P2 with a concrete input blocks. End with one line:
+GO or NO-GO.

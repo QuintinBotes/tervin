@@ -1,0 +1,100 @@
+This review is a safeguard the owner of this repository wrote for their own project. The owner
+decided that each pane's saved terminal output is encrypted with a key held in the macOS Keychain,
+which reverses SECURITY.md's "there is no Keychain", and asked for this review so that how the
+key is made, read and kept, and what the seal does and does not protect, is checked before any
+code exists. The feature under review is the owner's own: spec 055, restore after a restart. You
+are reviewing, read-only, a design in the repository in the current directory. Change no file.
+This is a design and correctness review before code is written.
+
+This is round 2 of at most three. Round 1 ran on 2026-11-19 with
+docs/superpowers/plans/2026-11-17-055-review-brief-keychain.txt and said NO-GO; its record is
+specs/055-restore-after-restart/reviews/keychain-round1.md. The owner's decision D1 and the
+default of Q1 ((a), the default access that trusts the build that made the item) are not under
+review. The owner's rule for converging is to take a feature out rather than add mechanism, so
+several answers narrow what the seal does instead of adding machinery. Judge each answer against
+what the documents now claim and do.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule; "Never add a code path that sends anything the user did not
+attach"). Then:
+- specs/055-restore-after-restart/plan.md lines 44-53 (round 1 findings K1-K6 and their
+  answers), 55-69 (what 055 no longer does), 117-163 (section 4, the seal: where it runs, the
+  key, the cipher, switching off, the claim and its test, the documents), 165-194 (section 5, the
+  table the seal writes to), 196-202 (section 6, the output key) and 261-263 (section 8, what a
+  load answers when a row cannot be opened).
+- specs/055-restore-after-restart/spec.md lines 14-19 (D1), 79-90 (US3), 158 (FR-006), 165
+  (FR-013), 182-201 (Not claimed) and 207 (Q1).
+- SECURITY.md lines 740-790 ("Why unsigned was a decision", including "there is no Keychain").
+- crates/tervin-app/src/commands.rs lines 300 (blocking command dispatch), 8082-8136
+  (scrollback_save and save_scrollback, with the password-prompt refusal) and 8141-8173
+  (scrollback_load, scrollback_retain); crates/block-engine/src/store.rs lines 2258-2296 (today's
+  trim and write) and 2552-2570 (kv, which the revised design no longer uses for the key);
+  crates/tervin-app/src/state.rs line 1162 (the workspace database open).
+- ui/src/lib/store.ts lines 5416-5496 (saveSession: the off branch at 5436-5443, which runs on
+  every save while restore is off; the row saves at 5472-5479; the retain at 5482-5496) and
+  5656-5700 (restoreSession, restoreKey at 5691); ui/src/lib/session.ts lines 150-176 (SavedPane),
+  270-345 (buildSnapshot), 352- (parseSnapshot) and 487-510 (planRestore, restoreKey at 506);
+  ui/src/lib/layouts.ts line 346 (COMMITTED_PANE_FIELDS); ui/src/App.tsx lines 940-960 (the two
+  save timers); ui/src/surfaces/settings/appearance.tsx lines 536-545 (the restore switch).
+- Cargo.lock line 2954 (objc2-security 0.3.2), deny.toml line 55, crates/tervin-app/tauri.conf.json
+  line 5, crates/tervin-app/src/macos.rs lines 448-456, docs/AGENTS.md lines 267-268.
+
+THE REVISED DESIGN, IN SHORT (plan.md sections 4 and 6 are the authority):
+1. One generic-password item, service dev.tervin.app.scrollback, a fixed account restore-key,
+   label "Tervin restored terminal output", in the login keychain, which the add names with
+   kSecUseKeychain and the read names with kSecMatchSearchList. Default access (Q1 (a)); not
+   synchronizable; not the data-protection keychain. Through objc2-security 0.3.2, already in
+   Cargo.lock; security-framework is not added. No key id anywhere in the database.
+2. One Mutex<SealState> per run in the host, shared by every load and save. Found: Ready. Not
+   found and no sealed row exists: mint 32 bytes from getrandom and SecItemAdd, which never
+   replaces; errSecDuplicateItem means another process minted first, so read once more. Not found
+   while a sealed row exists, or any other status: Unavailable for the rest of the run, with
+   macOS's message; nothing is deleted, nothing is minted, no output is saved, and the pane and
+   Settings say so once. The reset is the person's: restore off, on, and a relaunch.
+3. AES-256-GCM through ring, a fresh 96-bit nonce from getrandom per seal, the full tag; the
+   associated data is plan.md lines 142-147's versioned, length-prefixed encoding of the output
+   key and the program, with a tag for no program. The raw key buffer is cleared with zeroize;
+   nothing more about memory is claimed (plan.md 136).
+4. Switching restore off deletes every sealed row, and each save while off deletes again. Tervin
+   never deletes the key item; Settings says it stays and how to delete it in Keychain Access.
+5. A pane's output is kept under its output key (SavedPane.outputKey), which a restored pane
+   inherits, so a run that saves no output still writes a layout whose panes name the rows they
+   came from, and retain keeps them.
+6. The claim, the test and the documents are scoped to the restore copy: Blocks, the layout and
+   each row's metadata stay plaintext. Legacy plaintext rows are deleted on open, and their bytes
+   are not claimed gone (section 5).
+
+ROUND 1 FINDINGS. For each, answer CLOSED or OPEN against the revised design. OPEN needs a
+concrete input: a key state, an OSStatus, a keychain state, a sequence of saves, loads, launches
+and switches, a file, and what follows from it in the revised design as written.
+- K1 (P1): errSecItemNotFound from an unavailable keychain leads to deleting recoverable rows.
+  Narrowed; plan.md line 48.
+- K2 (P2): a refused launch's layout save points the next launch at rows that do not exist.
+  Changed; line 49.
+- K3 (P2): two first saves can mint two keys; a crash can leave an untracked item. Changed;
+  line 50.
+- K4 (P2): switching off can leave a row under a deleted key; an empty retain retires the key
+  while on. Narrowed; line 51.
+- K5 (P2): NUL-separated associated data is ambiguous. Changed; line 52.
+- K6 (P2): the plaintext claim and test exceed what the seal covers. Narrowed; line 53.
+
+QUESTIONS:
+1. Is there an outcome of the read or the add, including a locked login keychain at the first
+   launch after a login and a second Tervin process starting at the same moment, that leads to a
+   row being deleted, a key being replaced, two keys in use at once, or plaintext on disk?
+2. Mint only when no sealed row exists: is there a sequence in which rows exist under a key that
+   is not the item's key, and is that then said to the person rather than lost silently?
+3. Is the output key (point 5) correct when panes are split, closed and restored repeatedly, and
+   can two panes come to share one key in any path through buildSnapshot, parseSnapshot and
+   planRestore?
+4. With the key never deleted, is everything SECURITY.md would say under plan.md 161-163 true,
+   and is any sentence stronger than what the seal does?
+5. Does the off path (point 4) leave any sealed row that is later drawn in a pane, or kept
+   indefinitely?
+6. Does objc2-security 0.3.2 expose what point 1 and point 2 need with statuses intact, at the
+   MSRV of 1.82, within deny.toml?
+
+A P1 or a P2 must name a concrete input and what follows from it in the design as written. Only
+an OPEN round 1 finding, or a new P1 or P2, with a concrete input blocks GO. Anything without one
+is a P3, which is recorded and does not block. End with GO or NO-GO for starting code on this
+design and, for NO-GO, the smallest change that would make it GO.

@@ -1,0 +1,54 @@
+You are reviewing, read-only, a design written by the project's owner for two changes in the
+repository in the current directory. Change no file. Tervin is a terminal workspace for the
+owner's own machine; Review is its surface for reading an agent's uncommitted changes and
+staging or reverting them hunk by hunk. This is a design and correctness review. Read CLAUDE.md
+first, then the plan at specs/fix-git-service-issues/plan.md, which is the subject. This is
+round 3, the last: rounds 1 and 2 are specs/fix-git-service-issues/review-round1.md and
+review-round2.md, and the plan's sections "Round 2: what changed after round 1" and "Round 3:
+what changed after round 2" answer them point by point; where they disagree, Round 3 holds.
+Check the round 3 answers first, then the plan as a whole.
+
+The code it changes, as it is now on this branch:
+- crates/tervin-app/src/commands.rs: `git_diff`, `git_apply_hunks`, `confined_to_project`,
+  `status_of` (the pattern `diff_of` would follow).
+- crates/git-service/src/lib.rs: `contained`, `run_bytes`, `diff`, `diff_file`,
+  `diff_untracked_all`, `apply_patch`.
+- crates/git-service/src/diff.rs (`parse_unified_diff`) and model.rs (`Hunk`, `FileDiff`,
+  `patch_for_hunks`).
+- ui/src/lib/api.ts (`gitApplyHunks`, `Hunk`) and ui/src/surfaces/review/useChanges.ts (`apply`).
+`git log --oneline origin/v3-p4-models..HEAD` lists the six commits the plan builds on.
+
+Questions:
+
+1. Hunk selection (#156). Does selecting by the SHA-256 of a hunk's raw bytes, `@@` line
+   included, guarantee that what `git_apply_hunks` hands to `git apply` is exactly the hunk(s)
+   Review drew, or a refusal? Consider: two identical hunks in one file; a hunk whose lines are
+   unchanged but whose position moved; CRLF against LF; "\ No newline at end of file"; a file
+   whose diff changes from text to binary; renames and copies; the unborn-HEAD fallback in
+   `diff`; the digest's input on both sides being produced by the same parser; and Review now
+   sending the digests of the HEAD-against-working-copy diff it drew while the host compares
+   them with a fresh index-against-working-copy diff.
+2. Accept as a compare-and-swap (#156, round 3 point 4). Does `git hash-object -w` followed by
+   `git apply --cached` of a binary patch with the drawn full `index <a>..<b>` and an empty
+   literal fragment stage exactly `b` when the index entry is `a`, and refuse otherwise, on git
+   2.39 and later? Consider a deletion, a mode change beside the content change, an entry that
+   is intent-to-add, a file a repository-named filter converts (which `contained` refuses), and
+   whether the stated Reject residual is still accurate.
+3. Project confinement (#270). Is `git rev-parse --show-prefix` plus a literal pathspec the
+   right way to keep Review's diff, its untracked listing and its per-file read inside the
+   project directory? Consider symlinked project paths, a project that is a Thread worktree, a
+   project at the repository's top, a rename across the boundary, a submodule inside the
+   project, and a path argument outside `within`. Does setting `GIT_LITERAL_PATHSPECS=1` for
+   every git child `contained` builds change any existing caller's behaviour in a way the plan
+   does not state?
+4. Anything the plan claims that the code it describes would not do, or a caller of a changed
+   function (grep for it) that the plan misses.
+
+For each question answer CONFIRMED or NOT CONFIRMED. A NOT CONFIRMED needs a concrete input (the
+file contents, the paths, the sequence of events) and what Tervin would then do. Rate each
+finding P1 (a hunk applied that the person did not see, or a file outside the project shown or
+changed), P2 (a wrong but visible result, or a claim in the plan that is false) or P3 (anything
+else, non-blocking). Then give one verdict per issue, "#156: GO or NO-GO" and "#270: GO or NO-GO", where only a
+P1 or P2 with a concrete input blocks GO. A residual the plan states as not closed, with what it
+does, is not a finding unless the statement is wrong or a way to close it exists that the plan
+missed. Answer in plain text.

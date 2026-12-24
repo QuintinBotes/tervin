@@ -82,10 +82,10 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** The modules under test: every non-test `.ts` directly in `lib/`. */
+/** The modules under test: every non-test `.ts` or `.tsx` directly in `lib/`. */
 function libModules(): string[] {
   return readdirSync(LIB)
-    .filter((name) => name.endsWith(".ts"))
+    .filter((name) => /\.tsx?$/.test(name))
     .filter((name) => !name.includes(".test."))
     .sort();
 }
@@ -101,14 +101,18 @@ const contents = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
  * and a basename match would also catch a different `api.ts` added elsewhere later.
  */
 function importersOf(modulePath: string): string[] {
-  const target = modulePath.replace(/\.ts$/, "");
+  const target = modulePath.replace(/\.tsx?$/, "");
   const out: string[] = [];
   for (const [file, text] of contents) {
     if (file === modulePath) continue;
     for (const m of text.matchAll(SPECIFIER)) {
       const spec = m[1]!;
-      if (!spec.startsWith(".")) continue;
-      if (resolve(dirname(file), spec).replace(/\.tsx?$/, "") === target) {
+      // `@/` is `ui/src`, the alias the shadcn components are written with
+      // (`vite.config.ts`, `tsconfig.json`); a module named through it is still named.
+      const aliased = spec.startsWith("@/");
+      if (!spec.startsWith(".") && !aliased) continue;
+      const named = aliased ? join(UI_SRC, spec.slice(2)) : resolve(dirname(file), spec);
+      if (named.replace(/\.tsx?$/, "") === target) {
         out.push(file);
         break;
       }

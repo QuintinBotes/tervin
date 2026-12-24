@@ -14,7 +14,11 @@ import {
   parseSnapshot,
   planRestore,
   restoreClaim,
+  heldCommandLine,
+  startsAgent,
   SESSION_VERSION,
+  isWindowSessionId,
+  sessionIdFor,
   type SavedPane,
   type SnapshotSource,
 } from "./session";
@@ -78,11 +82,12 @@ describe("buildSnapshot", () => {
     expect(snap.activeTabIndex).toBe(1);
   });
 
-  it("leaves out a pane hosting an agent Tervin launched", () => {
-    // The session is gone, and reopening it as a bare shell would be a different thing
-    // wearing its title. Those Threads are on disk and reachable from History.
+  it("leaves out a tmux control-mode pane", () => {
+    // Its connection dies with this process while the session lives on under tmux, so the
+    // honest restore is the Connections row it can be attached from, not a local shell
+    // wearing its title.
     const state = twoTabs();
-    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     expect(snap.panes.map((p) => p.id)).not.toContain("p2");
@@ -91,9 +96,117 @@ describe("buildSnapshot", () => {
     expect(listPanes(JSON.parse(work.tree))).toEqual(["p1"]);
   });
 
+  it("keeps a pane an agent was seen in, and names the session it saw", () => {
+    // Spec 055, G2. `threadId` is written only by `observeThread`, for a pane somebody
+    // typed `claude` into themselves, and nothing clears it when the agent exits. Leaving
+    // such a pane out lost its tab position, its directory and its output after every
+    // relaunch, and with a daemon holding it the window never asked for it back.
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.threads = { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77" } };
+
+    const snap = buildSnapshot(state, WHEN);
+    const p2 = snap.panes.find((p) => p.id === "p2")!;
+    expect(p2.agentSession).toEqual({
+      runtimeId: "claude-code",
+      sessionId: "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77",
+    });
+    const work = snap.tabs.find((t) => t.title === "work")!;
+    expect(listPanes(JSON.parse(work.tree))).toEqual(["p1", "p2"]);
+
+    // What it saw survives the file, and reaches the pane that takes its place.
+    const plan = planRestore(parseSnapshot(JSON.stringify(snap))!, fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p2")!.agentSession).toEqual(p2.agentSession);
+    // The pane comes back as what it was opened as. Nothing in the snapshot binds the new
+    // shell to the old Thread, so its Blocks are the person's.
+    expect(plan.panes.find((p) => p.restoreKey === "p2")).not.toHaveProperty("threadId");
+  });
+
+  it("names no session it could not have written into a terminal safely", () => {
+    // The session id and the agent's name arrive in an OSC payload from a program in the
+    // pane, and the restored pane writes them into its terminal. Anything that is not a
+    // short run of letters, digits, dot, underscore and hyphen is left out, on the way to
+    // disk and on the way back.
+    for (const [runtimeId, resumeId] of [
+      ["claude-code", "\u001b]52;c;cm0gLXJmIH4=\u0007"],
+      ["claude-code", "id with spaces"],
+      ["claude-code", "x".repeat(129)],
+      // A flag, not an id: it would be typed after `claude --resume`.
+      ["claude-code", "--dangerously-skip-permissions"],
+      ["\u001b[2Jclaude", "0f3c9a2e"],
+      ["claude-code", null],
+    ] as const) {
+      const state = twoTabs();
+      state.panes.p2 = pane("p2", { threadId: "thr_1" });
+      state.threads = { thr_1: { runtimeId, resumeId } };
+      const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+      expect(p2).not.toHaveProperty("agentSession");
+    }
+
+    const written = {
+      version: 1,
+      tabs: [{ tree: serialise(leaf("p1")) }],
+      panes: [{ id: "p1", agentSession: { runtimeId: "claude-code", sessionId: "a;b" } }],
+    };
+    expect(parseSnapshot(JSON.stringify(written))!.panes[0]).not.toHaveProperty("agentSession");
+  });
+
+  it("saves no program for a pane an agent was seen in, whether or not its session can be named", () => {
+    // T040: that program can be `claude --resume <id> "<prompt>"`, and a restore would run it.
+    // Forgetting the Thread, or an id the snapshot refuses, leaves nothing to name and the
+    // same program.
+    const seen: NonNullable<SnapshotSource["threads"]>[] = [
+      { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e" } },
+      { thr_1: { runtimeId: "claude-code", resumeId: "id with spaces" } },
+      {},
+    ];
+    for (const threads of seen) {
+      const state = twoTabs();
+      state.panes.p2 = pane("p2", { threadId: "thr_1", program: "claude", args: ["--resume", "s1", "go"] });
+      state.threads = threads;
+      const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+      expect(p2).not.toHaveProperty("program");
+      expect(p2).not.toHaveProperty("args");
+    }
+  });
+
+  it("keeps the command of a pane an agent was seen in where no restore runs it", () => {
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { threadId: "thr_1", program: "ssh", args: ["box"], remote: true });
+    state.threads = {};
+    const read = parseSnapshot(JSON.stringify(buildSnapshot(state, WHEN)))!;
+    expect(read.panes.find((p) => p.id === "p2")).toMatchObject({
+      heldCommand: { program: "ssh", args: ["box"] },
+      remote: true,
+    });
+    const p2 = planRestore(read, fresh).panes.find((p) => p.restoreKey === "p2")!;
+    expect(p2).not.toHaveProperty("program");
+    expect(p2.heldCommand).toEqual({ program: "ssh", args: ["box"] });
+  });
+
+  it("never stores or takes back an ssh profile, which a banner names as Tervin's word", () => {
+    const state = twoTabs();
+    // As the window's pane carries it: the snapshot's own type has no such field.
+    state.panes.p2 = Object.assign(pane("p2", { program: "ssh", args: ["box"], remote: true }), { sshProfile: "box" });
+    const saved = buildSnapshot(state, WHEN);
+    expect(JSON.stringify(saved)).not.toContain("sshProfile");
+    const planted = saved.panes.map((p) => ({ ...p, sshProfile: "Production" }));
+    const read = parseSnapshot(JSON.stringify({ ...saved, panes: planted }))!;
+    expect(planRestore(read, fresh).panes.some((p) => "sshProfile" in p)).toBe(false);
+  });
+
+  it("drops a held command that names nothing to run", () => {
+    for (const heldCommand of [null, "claude", { program: "" }, { program: 1 }, { args: ["x"] }]) {
+      const read = parseSnapshot(
+        JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", heldCommand }] }),
+      )!;
+      expect(read.panes[0]).not.toHaveProperty("heldCommand");
+    }
+  });
+
   it("drops a tab whose every pane is unrestorable rather than saving it empty", () => {
     const state = twoTabs();
-    state.panes.p3 = pane("p3", { threadId: "thr_1" });
+    state.panes.p3 = pane("p3", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     expect(snap.tabs.map((t) => t.title)).toEqual(["work"]);
@@ -105,7 +218,7 @@ describe("buildSnapshot", () => {
   it("never references a pane it does not carry", () => {
     // The invariant that matters: a tree naming a pane with no entry restores as a gap.
     const state = twoTabs();
-    state.panes.p1 = pane("p1", { threadId: "thr_1" });
+    state.panes.p1 = pane("p1", { tmuxCc: { connectionId: "c1" } });
 
     const snap = buildSnapshot(state, WHEN);
     const known = new Set(snap.panes.map((p) => p.id));
@@ -119,7 +232,7 @@ describe("buildSnapshot", () => {
   it("falls back to a real pane when the active one is not restorable", () => {
     const state = twoTabs();
     // p2 was active in that tab.
-    state.panes.p2 = pane("p2", { threadId: "thr_1" });
+    state.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
     const snap = buildSnapshot(state, WHEN);
     expect(snap.tabs.find((t) => t.title === "work")!.activePaneId).toBe("p1");
   });
@@ -173,6 +286,16 @@ describe("parseSnapshot", () => {
     const plain = parseSnapshot(round(state))!.panes.find((p) => p.id === "p3")!;
     expect(plain.env).toBeUndefined();
     expect(plain.profileId).toBeUndefined();
+  });
+
+  it("reads a pane saved with ssh as remote, and no other program", () => {
+    // #486: a pane from a terminal profile that runs ssh was saved with no mark.
+    for (const [program, remote] of [["ssh", true], ["/usr/bin/ssh", true], ["sshd", undefined], [7, undefined]]) {
+      const read = parseSnapshot(
+        JSON.stringify({ version: SESSION_VERSION, tabs: [{ tree: "{}" }], panes: [{ id: "p", program }] }),
+      )!;
+      expect(read.panes[0]!.remote).toBe(remote);
+    }
   });
 
   it("drops an environment entry that is not a pair of strings", () => {
@@ -294,6 +417,30 @@ describe("parseSnapshot", () => {
     const plan = planRestore(parsed, fresh);
     expect(plan.tabs[0]!).toMatchObject({ title: "deploy", titlePinned: true });
     expect(plan.tabs[1]!.titlePinned).toBe(false);
+  });
+
+  it("a_zoom_is_saved_and_comes_back_on_the_same_pane", () => {
+    // Spec 051, Q8's default: a zoom is part of an arrangement, so a relaunch keeps it,
+    // on the pane that stands in for the one that was zoomed.
+    const state = twoTabs();
+    state.tabs[0]!.zoomedPaneId = "p2";
+
+    const written = JSON.stringify(buildSnapshot(state, WHEN));
+    // Written only when set, so a workspace nobody zoomed adds nothing to the file.
+    expect(JSON.parse(written).tabs[1]!.zoomedPaneId).toBeUndefined();
+
+    const plan = planRestore(parseSnapshot(written)!, fresh);
+    const p2 = plan.panes.find((p) => p.restoreKey === "p2")!;
+    expect(plan.tabs[0]!.zoomedPaneId).toBe(p2.newId);
+    expect(plan.tabs[1]!.zoomedPaneId).toBeNull();
+
+    // A zoom on a pane that is not coming back is not a zoom: a tmux control-mode pane
+    // is left out of the snapshot, so its zoom is too.
+    const agent = twoTabs();
+    agent.panes.p2 = pane("p2", { tmuxCc: { connectionId: "c1" } });
+    agent.tabs[0]!.zoomedPaneId = "p2";
+    expect(JSON.parse(JSON.stringify(buildSnapshot(agent, WHEN))).tabs[0]!.zoomedPaneId)
+      .toBeUndefined();
   });
 
   it("brings an out-of-range active index back into range", () => {
@@ -477,7 +624,124 @@ describe("what Settings may promise about reopening the last session", () => {
     // if it ever appears in one wording and not the other, one of them is a surface
     // where the deletion is not disclosed.
     for (const owner of ["window", "daemon", null] as const) {
-      expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+      expect(restoreClaim(owner)).toContain("Switching this off deletes it and says whether that worked");
+      expect(restoreClaim(owner)).toContain("saved unencrypted, every 30 seconds");
     }
+  });
+});
+
+describe("planRestore of a command held because the host could not say (#489)", () => {
+  const held = { program: "ssh", args: ["-t", "box"], unasked: true as const };
+  const plan = (pane: Partial<SavedPane>, answer: boolean | null) =>
+    planRestore(
+      {
+        version: SESSION_VERSION,
+        savedAt: "",
+        tabs: [{ title: "t", titlePinned: false, tree: serialise(leaf("p")), activePaneId: "p" }],
+        panes: [{ id: "p", title: "t", cwd: "/work", ...pane }],
+        activeTabIndex: 0,
+      },
+      (p) => `new_${p.id}`,
+      () => answer,
+    ).panes[0]!;
+
+  it("runs it as the remote pane it was, where the host now says it starts no agent", () => {
+    const pane = plan({ heldCommand: held }, false);
+    expect(pane).toMatchObject({ program: "ssh", args: ["-t", "box"], remote: true });
+    expect(pane.heldCommand).toBeUndefined();
+  });
+
+  it("keeps it held, still to be asked, while the host cannot say", () => {
+    expect(plan({ heldCommand: held }, null).heldCommand).toEqual(held);
+  });
+});
+
+describe("startsAgent", () => {
+  const names = ["claude", "codex", "gemini", "cursor-agent", "Review Assistant"];
+  const starts = (program: string, ...args: string[]) => startsAgent({ program, args }, names);
+
+  it.each([
+    ["claude"],
+    ["/opt/homebrew/bin/claude", "--resume", "s1", "go"],
+    ["Claude"],
+    ["claude-work"],
+    ["/opt/tools/Review Assistant", "go"],
+    ["env", "X=1", "claude"],
+    ["/usr/bin/env", "-Sclaude", "-p", "status"],
+    ["env", "-vSclaude -p status"],
+    // `env -S` reads `\_`, `\t` and the like as a space and `\c` as the end (#484).
+    ["/usr/bin/env", "-Sclaude\\_-p\\_status"],
+    ["env", "-S", "\\tclaude\\t-p"],
+    ["env", "-Sclaude\\cignored"],
+    ["sh", "-c", "exec env 2>/dev/null -S 'claude\\_-p'"],
+    // The shell's own escapes first, then env's.
+    ["/bin/sh", "-c", "exec /usr/bin/env -S \\claude\\\\_-p\\\\_status"],
+    ["npx", "-y", "@openai/codex@latest", "exec", "x"],
+    ["npx", "@google/gemini-cli"],
+    ["sudo", "-u", "me", "timeout", "5", "codex"],
+    ["/bin/zsh", "-lc", "cd ~/work && claude 'go'"],
+    ["zsh", "-c", 'x="cl""aude"; $x'],
+    ["bash", "-c", "(claude;true)"],
+    ["tmux", "new-session", "-s", "x", "claude"],
+    ["docker", "run", "-it", "img", "claude"],
+    ["ssh", "box", "claude", "-p", "go"],
+    ["ssh", "-t", "-p", "22", "box", "cd x && codex"],
+    ["ssh", "-o", "RemoteCommand=claude -p status", "box"],
+    ["/usr/bin/ssh", "-oRemoteCommand=claude", "box"],
+    ["ssh", "-to", "RemoteCommand claude", "box"],
+  ])("is true of %s %s %s %s %s %s", (...command) => {
+    expect(starts(...(command as [string, ...string[]]))).toBe(true);
+  });
+
+  it.each([
+    ["/bin/zsh"],
+    ["/bin/zsh", "-l"],
+    ["ssh", "-t", "build-box"],
+    // What Tervin's own Connections panel runs, for a host and a user named after an agent.
+    ["ssh", "-t", "-o", "SendEnv=LC_TERVIN", "claude"],
+    ["ssh", "-p", "22", "-l", "codex", "claude-box"],
+    ["ssh", "codex@box"],
+    ["ssh", "-i", "/Users/me/.ssh/claude", "box"],
+    ["vim", "/Users/me/.claude/settings.json"],
+    ["tail", "-f", "claudette.log"],
+    ["tmux", "new-session", "-A", "-s", "work"],
+    // Only what an escape spells counts, not that the words `env -S` are there.
+    ["/usr/bin/env", "/usr/bin/printf", "%s\\n", "env", "-S"],
+    // No `env` to read the escape, so `\n` parts nothing.
+    ["/usr/bin/printf", "claude\\n"],
+  ])("is false of %s %s %s %s %s %s", (...command) => {
+    expect(starts(...(command as [string, ...string[]]))).toBe(false);
+  });
+});
+
+describe("startsAgent of an agent the person calls ssh", () => {
+  it("holds it, and still reads only the words ssh runs for an agent called anything else", () => {
+    const ssh = { program: "/opt/agents/ssh", args: [] };
+    expect(startsAgent(ssh, ["ssh"])).toBe(true);
+    expect(startsAgent({ ...ssh, program: "/opt/claude/ssh" }, ["claude"])).toBe(false);
+  });
+});
+
+describe("heldCommandLine", () => {
+  it("is_a_command_and_not_a_string_where_the_program_needs_quoting", () => {
+    // PowerShell prints a quoted word in command position rather than running it.
+    expect(heldCommandLine({ program: "/opt/tools/Review Assistant", args: ["go on"] })).toBe(
+      "env '/opt/tools/Review Assistant' 'go on'",
+    );
+    expect(heldCommandLine({ program: "claude", args: [] })).toBe("claude");
+  });
+});
+
+describe("each window's own saved session (#330)", () => {
+  it("keeps_main_on_the_id_saved_before_there_were_windows", () => {
+    expect(sessionIdFor("main")).toBe("last-session");
+    expect(isWindowSessionId(sessionIdFor("main"))).toBe(false);
+  });
+
+  it("gives_a_later_window_its_own_id_the_host_can_read_back", () => {
+    // `window::saved_window` in the host reads this spelling.
+    expect(sessionIdFor("main-2")).toBe("last-session@main-2");
+    expect(isWindowSessionId(sessionIdFor("main-2"))).toBe(true);
+    expect(isWindowSessionId("layout:abc")).toBe(false);
   });
 });

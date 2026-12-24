@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick",
+  "description": "What the quick terminal's window is allowed to call: the window crate::quick builds on the first press of its chord, loading quick.html, whose code is ui/src/quick.tsx and the one TerminalPane it mounts. Narrower than default.json on purpose: it lists only what that code calls, and every_granted_permission_has_a_caller in tests/capability_surface.rs fails a grant here that nothing in it calls. core:default is the frontend baseline that invoke and the IPC channel need; core:event listen and unlisten are api.on() in ui/src/lib/api.ts, which TerminalPane subscribes through, filtering every pane event by its own pane's id; opener:allow-open-url is activateLink in ui/src/components/TerminalPane.tsx, scoped to the three schemes ui/src/lib/links.ts can produce from what a program printed. Absent, and each absence is the point: core:window:allow-start-dragging, since the window has no top bar to drag; both dialog grants, since nothing in the quick terminal picks a file; and anything that makes a window, since the host makes this one.",
+  "windows": [
+    "quick"
+  ],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "http://*"
+        },
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "mailto:*"
+        }
+      ]
+    }
+  ]
+}

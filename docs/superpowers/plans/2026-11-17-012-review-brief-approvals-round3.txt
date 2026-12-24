@@ -1,0 +1,107 @@
+You are reviewing, read-only, one amended design for the approval path in the repository in the
+current directory. Change no file. Tervin is a terminal workspace for the owner's own machine. It
+runs coding agents from several vendors, and where a host asks before acting, Tervin answers
+through one arbiter, `TervinArbiter::decide` in crates/tervin-app/src/state.rs (:2603-), which
+renders the request, rates it, asks Tervin Rules and writes the audit pair and, on a refusal, a
+sealed Ledger row. CLAUDE.md lists the rules engine's policy, approvals and audit as a surface that
+needs a written plan and a review before code. This is a design and correctness review, round 3 of
+3, before any code for this design is written. **It is the last round**: the owner and the
+coordinating session agreed at most three rounds per surface, so a part still NO-GO after it is
+deferred out of spec 012 whole, and a P2 still open after it is deferred with its finding. Say
+plainly what, if anything, stands between each part and GO.
+
+Round 2 is on record in specs/012-coordinator/reviews/approvals-review-round2.md; round 1 in
+approvals-review-round1.md beside it. Round 2 said NO-GO on C1, C2 and C3, on two P2s and several
+P3s, listed below.
+
+Read, in order: CLAUDE.md (the honesty rule: never present an observation as a gate; never answer
+`allow` through a Claude Code hook; do not drop what you cannot classify); SECURITY.md, "The
+permission gates, precisely"; the round 2 record; specs/012-coordinator/plan.md, section "Round 2
+of the three reviews, and what round 3 asks" (decisions 9 and 10 govern here) and section "Round 1
+of the three reviews" (the owner's answer (c) and rules 1, 3, 4 and 7), then section "Protected
+changes, exactly", part C, which is the amended design (its round 3 changes are C1 items 1, 2 and 5,
+C2 and C3), and entries D1 to D4 and D14 under "Deferred"; part B3 of the same section for the
+tool line's wording, which is the IPC review's but carries the preview's recording claim;
+specs/012-coordinator/spec.md, User Story 3, FR-004, FR-005 and SC-004; and tasks T018 to T020,
+T024, T048 and T049 in specs/012-coordinator/tasks.md. Read the code at the head of branch
+wave-4-012-coordinator. Since round 2 the branch merged origin/v3-p4-models (67a3e7d6), which
+brought the interface redesign, so some line numbers moved; the plan cites the current ones. None
+of part C is built. The tool set's storage is the board schema review's; take it as given,
+including that every Role holds `read`. Give a verdict for each part separately.
+
+What changed for round 3:
+- C1, item 5, a new first bullet, "Delivery decides what is recorded". Every route but Claude's
+  PreToolUse hook passes `wait: None` and holds the call until the arbiter answers, so a refusal
+  there is recorded at once. On the hook, the one route with a deadline, the arbiter writes the
+  `requested` row and returns the refusal unrecorded; after `respond` the hook server settles it
+  through a new `PermissionArbiter::settle(request, refusal, delivered)`. Delivered (the write
+  completed within `hold_budget(fails_closed)` of the request's arrival, the existing margin this
+  code takes for an answer that still reaches the agent): the decided `denied` row with actor
+  `role-tools`, the sealed `enforced_deny` Run and the `permission.denied` event. Undelivered: a
+  decided row with the new decision word `undelivered`, which reads back as no gate as `held` does,
+  and nothing sealed or emitted. Rules' own hook refusals are unchanged and carried as D14 / T049.
+- C1, item 5, a new last bullet naming the readers in ui/src that attribute a refusal: the Specs
+  view's refusal list (`SpecsSurface.tsx`, `gateWords` and its projection of `permission.denied`),
+  which now reads the event's `role`; and the handoff briefing's two `REFUSED_BY` tables, typed
+  `Record<api.RefusedBy, string>`, so `"role"` in `RefusedBy` fails the typecheck until both have
+  its phrase. The Events bullet says the hook's observer is handed the `ArbiterDecision`, so the
+  Role reaches the event.
+- C1, item 1: "removed when the launch fails" now means the session failed to start.
+- C1, item 2: `ExitPlanMode`, like `TodoWrite`, is unclassified; the table is said to cover each
+  host's fixed routes and not every name.
+- C2: the hook is the route that intercepts every call, not the only hold; `can_use_tool` reaches
+  the same arbiter and waits; an unreadable version gets the older release's settings.
+- C3 and spec SC-004: the first clause follows the delivery contract. US3's Independent Test asks
+  for an `enforced_deny` Run and an audit decided row naming the Role, not a sealed row naming it.
+- T024 carries round 2's Muse P3 (its `shell` subject) to before Muse is registered.
+
+Round 2's findings, which this round answers CLOSED or OPEN:
+- C1.3 (P2), attribution: OPEN in round 2. Concrete input: an ACP Thread under Reviewer
+  `{read, shell}` calls `fs/write_text_file`; C1 refuses it correctly, but the Specs view words the
+  refusal "Tervin Rules stopped it", because it projects only action, authority and reason.
+- C2.2 (P3 in round 1, OPEN in round 2 with a P2): Claude Code 2.1.294, profile arguments
+  `["--allowed-tools","Bash"]`, Reviewer `{read}`, tool `Bash`, input
+  `{"command":"printf x > out.txt"}`; the hook's server task is held past the hook's five-second
+  timeout, the hook fails open and the command runs, and the arbiter then seals an `enforced_deny`
+  refusal for an operation that ran.
+- C3 as worded: SC-004's first clause treated arbiter arrival as sufficient for an enforced
+  refusal.
+- P3s: US3's test claim names the Role in the sealed row; "only hold" for the hook; an unreadable
+  version; Muse's shell subject; vocabulary compatibility (`RefusedBy` in TypeScript, both
+  `REFUSED_BY` tables, `refusal_markers`, carrying the Role through the hook observer); the
+  snapshot's "failed launch".
+- Closed in round 2 and not reopened unless this round's text changes them: C1.1, C1.2, C1.4,
+  C1.5, C2.1, C3.1, C3.2, C3.3.
+
+Questions for C1:
+1. C1.3 and each C1 P3 above: CLOSED or OPEN. Is there any reader, in Rust or in ui/src, that
+   still words a Role refusal as Tervin Rules', or drops the Role between the arbiter and the
+   reader?
+2. Replay round 2's C2.2 input under the delivery contract. What is written to the audit, the
+   Ledger and the event stream, and what does Runs show? Then the same input on 2.1.295 or later,
+   where the host blocks the call when its hook fails.
+3. Is `undelivered` read correctly by every reader of `audit.decision`: the two gate readers in
+   crates/block-engine/src/store.rs, the recent-audit list and Settings, and the Ledger's Block
+   Run? Can `gate_for` reach an older `denied` row past it?
+4. Is "delivered" defined so that it is never claimed for an answer the host could not have
+   acted on, given what Claude Code acknowledges (nothing)? If the 1.5-second margin is not enough
+   to say that, give the input and the timing.
+5. Does moving the decision observer after `respond`, and the decided row after `settle`, change
+   anything for a refusal by Tervin Rules, an allow, or an `Unanswered` hold?
+
+Questions for C2:
+1. C2.2 and the C2 P3s: CLOSED or OPEN.
+2. Do C2 and the Claude row of part B3 now say only what the hook and `can_use_tool` do, for each
+   of: a version at or above 2.1.295, one below it, and one Tervin could not read?
+
+Questions for C3:
+1. C3 as worded: CLOSED or OPEN. Read spec.md and plan.md whole: does any sentence still claim an
+   enforced refusal for a request whose answer was not delivered, or claim that a call a host never
+   asks about is recorded against the Role?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a host and
+its version, a tool call with its name and input, a Thread's recorded set, the timing where it
+matters, and what the code under the amended design then answers and records. Anything without a
+concrete input is a P3. Give file:line for each. Answer CLOSED or OPEN for every round 2 finding
+above. End with GO or NO-GO for starting code, separately for C1, C2 and C3, and for each NO-GO
+exactly what must still change in the design. This is the last round.

@@ -69,7 +69,7 @@ pnpm e2e:spec -- tests/e2e/<spec>.e2e.ts
 Never start from the whole suite: it costs minutes per run and tells you less.
 
 Selectors are `data-testid`, lowercase kebab case, named for intent
-(`settings-close-button`, not `nav-btn-3`). Add one to `ui/src` when the control the
+(`settings-nav-appearance`, not `nav-btn-3`). Add one to `ui/src` when the control the
 scenario needs has none. Do not select by CSS class, visible text, or position, and
 do not click coordinates.
 

@@ -142,7 +142,8 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // The four that take nothing are joined by the read verbs that take
             // nothing, which is the whole of what they have in common here: no
             // argument to get wrong, so recognition is proven by reaching the connect.
-            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure" => {
+            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure"
+            | "list-approvals" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -169,8 +170,119 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
+            "wait-block" => {
+                let ran = run(home.path(), &["ctl", "wait-block"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
+            }
+            "try-command" => {
+                let ran = run(home.path(), &["ctl", "try-command"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("needs the command"), "{}", ran.stderr);
+            }
+            "list-blocks" => {
+                let ran = run(home.path(), &["ctl", "list-blocks"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "answer" => {
+                let ran = run(home.path(), &["ctl", "answer"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
+            "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane"
+            | "rename-tab" | "group-tab" | "collapse-group" | "expand-group" | "read-screen" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "set-status" => {
+                let ran = run(home.path(), &["ctl", "set-status"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "browser-act" => {
+                let ran = run(home.path(), &["ctl", "browser-act"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("wait-for-text"), "{}", ran.stderr);
+            }
+            "browser-read" => {
+                let ran = run(home.path(), &["ctl", "browser-read"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("screenshot"), "{}", ran.stderr);
+            }
+            "launch-task" => {
+                let ran = run(home.path(), &["ctl", "launch-task"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("task id"), "{}", ran.stderr);
+            }
+            "notify" => {
+                let ran = run(home.path(), &["ctl", "notify"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "send-key" => {
+                let ran = run(home.path(), &["ctl", "send-key", "ctrl-c"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "request-status" => {
+                let ran = run(home.path(), &["ctl", "request-status"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
+            }
+            // Reaches the connect like the read verbs, and with nothing serving still prints
+            // the table on stdout, every verb off (#560).
+            "capabilities" => {
+                let ran = run(home.path(), &["ctl", "capabilities"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+                assert!(ran.stdout.contains("\"serving\":false"), "{}", ran.stdout);
+            }
+            "watch" => {
+                let ran = run(home.path(), &["ctl", "watch"]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+            }
+            "contribute" | "read-form" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                let missing = if verb.verb == "contribute" {
+                    "JSON object"
+                } else {
+                    "form id"
+                };
+                assert!(ran.stderr.contains(missing), "{}", ran.stderr);
+            }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \
+                 decide what proves the parser accepts it without side effects"
+            ),
+        }
+    }
+    for verb in cli::ROUTE.verbs {
+        match verb.verb {
+            // Recognised and refused by the verb's own grammar: no task is the sentence, so
+            // the words reached it and nothing was routed or started.
+            "preview" | "run" => {
+                let ran = run(home.path(), &["route", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("no task"), "{}", ran.stderr);
+            }
+            // Refused by their own grammar before the board is opened: a missing id, or a
+            // flag `history` does not take, is a usage error and nothing is read or deleted.
+            "history" | "show" | "rate" | "delete" => {
+                let words: &[&str] = if verb.verb == "history" {
+                    &["route", "history", "--no-such-flag"]
+                } else {
+                    &["route", verb.verb]
+                };
+                let ran = run(home.path(), words);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains(verb.verb), "{}", ran.stderr);
+            }
+            added => panic!(
+                "`route {added}` is in the table and this test has no probe for it; \
                  decide what proves the parser accepts it without side effects"
             ),
         }
@@ -203,6 +315,13 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             unknown_shell.stderr
         );
     }
+    let unknown_route = run(home.path(), &["route", "condense"]);
+    assert_eq!(unknown_route.code, Some(cli::EXIT_USAGE));
+    assert!(
+        unknown_route.stderr.contains("usage: tervin route"),
+        "{}",
+        unknown_route.stderr
+    );
     let unknown_ctl = run(home.path(), &["ctl", "condense"]);
     assert_eq!(unknown_ctl.code, Some(cli::EXIT_USAGE));
     assert!(
@@ -233,6 +352,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
         (
             "ctl.rs",
             include_str!("../src/ctl.rs"),
+            "pub fn run_subcommand",
+            "\" =>",
+        ),
+        (
+            "route_cli.rs",
+            include_str!("../src/route_cli.rs"),
             "pub fn run_subcommand",
             "\" =>",
         ),
@@ -409,5 +534,58 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
     assert!(
         listing.contains("tervin") && listing.contains("daemon"),
         "fish did not list the sourced completions: {listing}"
+    );
+}
+
+/// `docs/AGENTS.md` counts the `ctl` verbs in words, and the table is the authority: a verb
+/// added without the sentence moving is a document that has fallen a verb behind.
+#[test]
+fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
+    const WORDS: [&str; 36] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+        "twenty-one",
+        "twenty-two",
+        "twenty-three",
+        "twenty-four",
+        "twenty-five",
+        "twenty-six",
+        "twenty-seven",
+        "twenty-eight",
+        "twenty-nine",
+        "thirty",
+        "thirty-one",
+        "thirty-two",
+        "thirty-three",
+        "thirty-four",
+        "thirty-five",
+    ];
+    let guide = include_str!("../../../docs/AGENTS.md");
+    let stated = format!(
+        "`tervin ctl` is the scripting surface: {} verbs",
+        WORDS[cli::CTL.verbs.len()]
+    );
+    assert!(
+        guide.contains(&stated),
+        "docs/AGENTS.md does not say \"{stated}\""
     );
 }

@@ -1,0 +1,12 @@
+This is round 2 of a design and correctness review of one change to Tervin, a terminal workspace the owner builds and uses on their own machine. CLAUDE.md asks for a written plan and a review before any change to the IPC command surface in crates/tervin-app. Treat this brief as the plan.
+
+Round 1 reviewed commit 0c05d174 on branch fix-thread-issues (issue #133): `add_acp_agent` refuses while a Thread registered in `AppState::threads` carries the same runtime id. The verdict was NO-GO, recorded verbatim in specs/fix-thread-issues/review-add-round1.md. It found one P2 introduced by the change: an agent that has exited but is still registered blocked editing its command in Settings, and the window may offer no way to stop it. Its other P2s it marked pre-existing: a Thread mid-launch before registration, a Task preview snapshot, config reload, and a failed profile save.
+
+The fix is commit 46e5b926 (`git show 46e5b926`). The refusal now needs the held session to satisfy `is_running() || accepts_input()`. For ACP sessions, the only kind Add creates, `accepts_input` follows the process. The test in crates/tervin-app/tests/added_acp_agents.rs shuts the fixture down, leaves it registered, and checks that the same Add goes through.
+
+Please answer:
+1. Is round 1's introduced P2 closed? Name any input where the refusal still blocks the Settings edit for an agent that cannot be stopped from the window.
+2. Does the narrowing let an Add replace the adapter of a session that is still running or still takes prompts, where 0c05d174 refused? Give the sequence if so.
+3. Is anything else in 46e5b926 incorrect?
+
+Round 1's pre-existing findings are out of scope for GO; mention any new one, marked pre-existing. Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence; anything else is P3. End with GO or NO-GO for merging the branch's #133 change.

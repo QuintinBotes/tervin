@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0A0B0F;--panel:rgba(23,25,34,0.82);--bd:rgba(255,255,255,0.09);--well:#0D0E14;--wellalt:#050506;--ink:#F2F3F7;--ink2:#B8BAC6;--mut:#7C7E8C;--cy:#22D3EE;--vi:#8B5CF6;--gr:#4ADE80;--am:#F5B860;--rd:#F0716B;--grad:linear-gradient(135deg,#22D3EE 0%,#8B5CF6 100%);--shcy:0 0 24px rgba(34,211,238,0.35);--shvi:0 0 24px rgba(139,92,246,0.35);--sham:0 0 18px rgba(245,184,96,0.30);--e1:0 1px 2px rgba(0,0,0,0.4);--e2:0 4px 12px rgba(0,0,0,0.5);--e3:0 24px 64px rgba(0,0,0,0.6);--mono:'Geist Mono',ui-monospace,Menlo,monospace;--glass:blur(20px) saturate(1.2)}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0A0B0F;color:#F2F3F7;font-family:'Geist',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;margin:0}
+button{cursor:pointer;background:none;border:none;padding:0;text-align:left}
+input{background:transparent;border:none;outline:none}
+:focus{outline:none}:focus-visible{outline:2px solid #8B5CF6;outline-offset:2px;border-radius:4px}
+::selection{background:rgba(139,92,246,0.35)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.42}}
+@keyframes dash{to{stroke-dashoffset:-28}}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</helmet>
+
+<div style="width:1440px;padding:40px 48px 80px;background:#0A0B0F;display:flex;flex-direction:column">
+
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="gCy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22D3EE" stop-opacity="0.45"></stop><stop offset="1" stop-color="#22D3EE" stop-opacity="0"></stop></linearGradient>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8B5CF6"></path></marker>
+<marker id="ahc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#22D3EE"></path></marker>
+</defs></svg>
+
+<header style="margin-bottom:8px">
+<div style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:8px">Tervin v3 · Glow</div>
+<h1 style="margin:0 0 8px;font-size:34px;font-weight:600;letter-spacing:-0.025em">Component sheet</h1>
+<p style="margin:0;font-size:14px;color:var(--ink2);max-width:720px">Every component in every state of the matrix, on the Glow ground. Each of the twelve surfaces is composed from these and nothing else. A surface that needs something not here is a request to add it here, not a one off.</p>
+<p style="margin:10px 0 0;font-size:12.5px;color:var(--mut)">Gradient and glow encode state and focus only. Nothing idle carries either.</p>
+<div style="display:flex;align-items:center;gap:12px;margin-top:16px">
+<button onClick="{{ toggleScale }}" style="height:32px;padding:0 14px;border-radius:8px;font-size:12.5px;font-weight:500;white-space:nowrap;color:{{ scaleColor }};background:{{ scaleBg }};border:1px solid {{ scaleBorder }}">{{ scaleLabel }}</button>
+<span style="font-size:12px;color:var(--mut)">{{ scaleNote }}</span>
+</div>
+</header>
+
+<div style="transform-origin:top left;transform:{{ zoom }};width:{{ zoomW }};display:flex;flex-direction:column">
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Panel</h2><span style="font-size:12.5px;color:var(--mut)">Glass reads on overlays and the dock. Over the flat ground it is near opaque, and that is honest.</span></div>
+<div style="display:flex;gap:14px;flex-wrap:wrap">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Elevation 0, flat</div><div style="width:200px;height:92px;border-radius:12px;border:1px solid var(--bd);background:var(--panel)"></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Elevation 1, card idle</div><div style="width:200px;height:92px;border-radius:12px;border:1px solid var(--bd);background:var(--panel);box-shadow:var(--e1)"></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Elevation 2, card hover</div><div style="width:200px;height:92px;border-radius:12px;border:1.5px solid rgba(255,255,255,0.14);background:var(--panel);box-shadow:var(--e2)"></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Elevation 3, modal</div><div style="width:200px;height:92px;border-radius:16px;border:1px solid rgba(139,92,246,.35);background:rgba(15,16,23,0.97);box-shadow:var(--e3)"></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Over the well, blur visible</div><div style="width:200px;height:92px;border-radius:12px;background:var(--well);padding:10px"><div style="width:100%;height:100%;border-radius:8px;border:1px solid var(--bd);background:var(--panel);backdrop-filter:var(--glass)"></div></div></div>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Card</h2><span style="font-size:12.5px;color:var(--mut)">The task card. The bar's denominator is the criteria you wrote.</span></div>
+<div style="display:flex;gap:14px;flex-wrap:wrap">
+<sc-for list="{{ cards }}" as="c" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:9px">
+<div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ c.state }}</div>
+<div style="width:300px;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--panel);backdrop-filter:var(--glass);border:{{ c.border }};box-shadow:{{ c.shadow }};opacity:{{ c.opacity }};outline:{{ c.ring }};outline-offset:2px">
+<div style="display:flex;align-items:center;gap:8px;min-width:0">
+<span style="width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;background:rgba(34,211,238,0.14);color:var(--cy)">C</span>
+<span style="flex:none;height:20px;display:inline-grid;place-items:center;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--bd)">AUTH-101</span>
+<span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">Implement auth service</span>
+<span style="flex:none;color:var(--mut);font-size:15px;letter-spacing:.08em">⋮</span>
+</div>
+<div style="font-size:12px;color:var(--ink2);line-height:1.4">Build the auth service with JWT, refresh tokens and RBAC.</div>
+<div><div style="display:flex;justify-content:flex-end;margin-bottom:4px"><span style="font-family:var(--mono);font-size:11.5px;color:var(--mut)">60%</span></div><div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden"><span style="display:block;height:100%;width:60%;border-radius:3px;background:var(--grad)"></span></div></div>
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 8px;font-size:11.5px;font-weight:500;color:{{ c.pillColor }};background:{{ c.pillFill }};border:1px solid {{ c.pillBorder }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ c.pillColor }};animation:{{ c.pillAnim }}"></span>{{ c.pill }}</span>
+<span style="margin-left:auto;min-width:0;font-family:var(--mono);font-size:11.5px;color:var(--mut);text-align:right">2m 14s  6 files  Port 4001</span>
+</div>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Pill</h2><span style="font-size:12.5px;color:var(--mut)">Every pill carries its word. Glow only on Running and Waiting on you.</span></div>
+<div style="display:flex;gap:18px;flex-wrap:wrap">
+<sc-for list="{{ pills }}" as="p" hint-placeholder-count="8">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ p.state }}</div>
+<div style="min-height:28px;display:flex;align-items:center"><span style="height:20px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 8px;font-size:11.5px;font-weight:500;white-space:nowrap;color:{{ p.color }};background:{{ p.fill }};border:1px solid {{ p.border }};box-shadow:{{ p.glow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ p.color }};animation:{{ p.anim }}"></span>{{ p.label }}</span></div></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Chip</h2><span style="font-size:12.5px;color:var(--mut)">Filter chips at 28px. Runtime and task keys in mono.</span></div>
+<div style="display:flex;gap:18px;flex-wrap:wrap">
+<sc-for list="{{ chips }}" as="ch" hint-placeholder-count="4">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ ch.state }}</div>
+<div style="min-height:36px;display:flex;align-items:center"><span style="height:{{ ch.h }};display:inline-flex;align-items:center;padding:0 10px;border-radius:6px;font-family:{{ ch.font }};font-size:{{ ch.size }};letter-spacing:{{ ch.tracking }};font-weight:500;white-space:nowrap;color:{{ ch.color }};background:{{ ch.bg }};border:1px solid {{ ch.border }}">{{ ch.label }}</span></div></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Button</h2><span style="font-size:12.5px;color:var(--mut)">A disabled control is never silent. The reason sits beside it in a sentence.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<sc-for list="{{ buttons }}" as="b" hint-placeholder-count="8">
+<div style="display:flex;flex-direction:column;gap:9px;max-width:200px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);white-space:nowrap">{{ b.state }}</div>
+<div style="min-height:52px;display:flex;align-items:center"><span style="height:{{ b.h }};display:inline-flex;align-items:center;justify-content:center;padding:{{ b.pad }};border-radius:8px;font-size:13px;font-weight:{{ b.weight }};white-space:nowrap;color:{{ b.color }};background:{{ b.bg }};border:{{ b.border }};box-shadow:{{ b.glow }};filter:{{ b.filter }};transform:{{ b.transform }};opacity:{{ b.opacity }};outline:{{ b.outline }};outline-offset:2px;cursor:{{ b.cursor }}">{{ b.label }}</span></div>
+<sc-if value="{{ b.hasReason }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--am);line-height:1.35">{{ b.reason }}</div></sc-if></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Segmented</h2><span style="font-size:12.5px;color:var(--mut)">A segment whose need is unmet says so on its own face.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<sc-for list="{{ segs }}" as="sg" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);white-space:nowrap">{{ sg.state }}</div>
+<div style="height:36px;display:flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden;opacity:{{ sg.opacity }};width:{{ sg.w }}">
+<sc-for list="{{ sg.opts }}" as="o" hint-placeholder-count="3"><span style="flex:1;min-width:0;padding:0 10px;display:grid;place-items:center;text-align:center;line-height:1.2;font-size:{{ o.size }};font-weight:500;color:{{ o.color }};background:{{ o.bg }};outline:{{ o.outline }};outline-offset:-2px">{{ o.label }}</span></sc-for>
+</div>
+<sc-if value="{{ sg.hasReason }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--am)">{{ sg.reason }}</div></sc-if></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Toggle</h2></div>
+<div style="display:flex;gap:22px;flex-wrap:wrap">
+<sc-for list="{{ toggles }}" as="t" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ t.state }}</div>
+<div style="min-height:34px;display:flex;align-items:center"><span style="width:40px;height:22px;border-radius:11px;position:relative;display:inline-block;background:{{ t.track }};opacity:{{ t.opacity }};outline:{{ t.outline }};outline-offset:2px"><span style="position:absolute;top:3px;left:{{ t.x }};width:16px;height:16px;border-radius:50%;background:{{ t.thumb }};box-shadow:{{ t.glow }}"></span></span></div>
+<sc-if value="{{ t.hasReason }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;color:var(--am);max-width:150px;line-height:1.35">{{ t.reason }}</div></sc-if></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Select</h2><span style="font-size:12.5px;color:var(--mut)">Grouped by provider. A row whose runtime is absent is greyed with the reason, never hidden.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Closed, nothing chosen</div>
+<div style="width:300px;height:44px;border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.02);border:1px solid var(--bd)"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;color:#0A0B0F;background:#3A3B45">?</span><span style="font-size:13.5px;color:var(--mut)">Select a model</span><span style="margin-left:auto;color:var(--mut);font-size:11px">▼</span></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Closed, chosen</div>
+<div style="width:300px;height:44px;border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.02);border:1px solid var(--bd)"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;color:#0A0B0F;background:#D97757">A</span><span style="font-size:13.5px">Claude Opus 4.5</span><span style="margin-left:auto;color:var(--mut);font-size:11px">▼</span></div>
+<div style="font-family:var(--mono);font-size:11px;color:var(--mut)">Runs on Claude Code 2.1 at /opt/homebrew/bin/claude</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Open, grouped, one greyed with its reason</div>
+<div style="width:320px;height:44px;border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(139,92,246,.5)"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;color:#0A0B0F;background:#D97757">A</span><span style="font-size:13.5px">Claude Opus 4.5</span><span style="margin-left:auto;color:var(--mut);font-size:11px">▲</span></div>
+<div style="width:320px;border-radius:8px;border:1px solid rgba(139,92,246,.35);background:rgba(13,14,20,0.98);box-shadow:var(--e3);overflow:hidden">
+<sc-for list="{{ modelRows }}" as="mr" hint-placeholder-count="5">
+<div>
+<sc-if value="{{ mr.isGroup }}" hint-placeholder-val="{{ false }}"><div style="padding:8px 12px 5px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border-top:{{ mr.sep }}">{{ mr.group }}</div></sc-if>
+<div style="min-height:40px;display:flex;align-items:center;gap:10px;padding:6px 12px;background:{{ mr.bg }};opacity:{{ mr.opacity }};cursor:{{ mr.cursor }}"><span style="width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font-family:var(--mono);font-size:10px;color:#0A0B0F;background:{{ mr.color }}">{{ mr.initial }}</span><span style="font-size:13px">{{ mr.name }}</span><span style="margin-left:auto;font-size:11.5px;text-align:right;color:{{ mr.noteColor }}">{{ mr.note }}</span></div>
+</div>
+</sc-for>
+</div></div>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Field</h2><span style="font-size:12.5px;color:var(--mut)">A secret field takes the name of an environment variable, never a value. Nothing is stored.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+<sc-for list="{{ fields }}" as="fl" hint-placeholder-count="4">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ fl.state }}</div>
+<div style="width:300px;height:36px;border-radius:8px;padding:0 11px;display:flex;align-items:center;font-family:var(--mono);font-size:12.5px;border:{{ fl.border }};color:{{ fl.color }};outline:{{ fl.outline }};outline-offset:2px">{{ fl.value }}</div>
+<sc-if value="{{ fl.hasNote }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px;font-family:{{ fl.noteFont }};color:{{ fl.noteColor }}">{{ fl.note }}</div></sc-if></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Modal, Toast and banner</h2></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Modal shell</div>
+<div style="width:330px;border-radius:16px;padding:18px;background:rgba(15,16,23,0.97);border:1px solid rgba(139,92,246,.35);box-shadow:var(--e3)">
+<div style="font-size:16px;font-weight:600;margin-bottom:6px">Start agent run</div>
+<div style="height:20px;display:inline-flex;align-items:center;border-radius:6px;padding:0 8px;font-size:11.5px;color:var(--cy);border:1px solid rgba(34,211,238,.35);margin-bottom:16px">Implement auth service</div>
+<div style="display:flex;gap:10px;justify-content:flex-end"><span style="height:36px;display:inline-flex;align-items:center;padding:0 16px;border-radius:8px;font-size:13px;font-weight:500;white-space:nowrap;color:var(--ink2);border:1px solid var(--bd)">Cancel</span><span style="height:44px;display:inline-flex;align-items:center;padding:0 22px;border-radius:8px;font-size:13px;font-weight:600;white-space:nowrap;color:#0A0B0F;background:var(--grad);box-shadow:var(--shvi)">Launch agent</span></div>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Toast</div>
+<div style="min-height:44px;display:inline-flex;align-items:center;gap:12px;border-radius:10px;padding:0 8px 0 14px;background:rgba(23,25,34,0.96);border:1px solid rgba(139,92,246,.35);box-shadow:var(--e3)"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:var(--vi)"></span><span style="font-size:13px;white-space:nowrap">Agent launched: Coder on Implement auth service</span><span style="height:28px;display:inline-flex;align-items:center;padding:0 11px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;color:var(--vi);border:1px solid rgba(139,92,246,.35)">View</span></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Error banner</div>
+<div style="width:330px;min-height:36px;display:flex;align-items:center;gap:9px;border:1px solid rgba(240,113,107,.45);border-radius:8px;padding:8px 11px;background:rgba(240,113,107,0.07)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--rd)" stroke-width="1.6" style="flex:none"><circle cx="8" cy="8" r="6"></circle><path d="M8 5v3.5M8 10.8v.2"></path></svg><span style="font-size:12.5px;line-height:1.35">Worktree could not be created: branch task/auth already exists</span></div></div>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Sparkline and Bar</h2><span style="font-size:12.5px;color:var(--mut)">A sparkline appears only where the runtime reports tokens. The bar's denominator is your criteria.</span></div>
+<div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Line</div><svg width="88" height="26" viewBox="0 0 88 26" style="display:block"><path d="{{ sparkLine }}" fill="none" stroke="var(--cy)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></path></svg></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Filled</div><svg width="88" height="26" viewBox="0 0 88 26" style="display:block"><path d="{{ sparkFill }}" fill="url(#gCy)" stroke="none"></path><path d="{{ sparkLine }}" fill="none" stroke="var(--cy)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></path></svg></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Not reported</div><div style="min-height:26px;display:flex;align-items:center;font-size:11.5px;color:var(--mut)">no tokens reported</div></div>
+<sc-for list="{{ bars }}" as="br" hint-placeholder-count="4">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ br.state }}</div>
+<div style="width:200px"><div style="display:flex;justify-content:flex-end;margin-bottom:4px"><span style="font-family:var(--mono);font-size:11.5px;color:var(--mut)">{{ br.label }}</span></div><div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden"><span style="display:block;height:100%;border-radius:3px;background:var(--grad);width:{{ br.pct }}"></span></div></div></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Table row, Tabs, Rail item, Top bar</h2><span style="font-size:12.5px;color:var(--mut)">48px rows, hairline separators, no zebra, no cards.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+<sc-for list="{{ rows }}" as="rw" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ rw.state }}</div>
+<div style="width:420px;height:48px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid rgba(255,255,255,0.05);background:{{ rw.bg }}">
+<span style="width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11px;font-weight:600;background:{{ rw.avBg }};color:{{ rw.avColor }}">{{ rw.letter }}</span>
+<span style="font-size:13px;font-weight:500">{{ rw.name }}</span>
+<span style="margin-left:auto;height:20px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 8px;font-size:11.5px;font-weight:500;white-space:nowrap;color:{{ rw.pillColor }};background:{{ rw.pillFill }};border:1px solid {{ rw.pillBorder }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ rw.pillColor }};animation:pulse 1.6s ease-in-out infinite"></span>{{ rw.pill }}</span>
+<span style="flex:none;font-family:var(--mono);font-size:11.5px;color:{{ rw.metaColor }};white-space:nowrap">{{ rw.meta }}</span>
+</div></div>
+</sc-for>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Tabs</div>
+<div style="min-height:36px;display:flex;gap:2px;align-items:center">
+<sc-for list="{{ tabs }}" as="tb" hint-placeholder-count="4"><span style="position:relative;height:32px;display:inline-flex;align-items:center;padding:0 16px;font-size:13px;font-weight:500;white-space:nowrap;color:{{ tb.color }}">{{ tb.label }}<span style="position:absolute;left:16px;right:16px;bottom:-4px;height:2px;border-radius:2px;background:var(--grad);opacity:{{ tb.on }}"></span></span></sc-for>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Rail, inactive and active</div>
+<div style="display:flex;gap:8px">
+<div style="width:64px;height:48px;display:grid;place-items:center;color:var(--mut)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h6v16H4zM14 4h6v9h-6z"></path></svg></div>
+<div style="width:64px;height:48px;position:relative;display:grid;place-items:center;color:var(--ink);background:rgba(139,92,246,0.07)"><span style="position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:0 2px 2px 0;background:var(--grad)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h6v16H4zM14 4h6v9h-6z"></path></svg></div>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Rail, expanded with a badge</div>
+<div style="width:200px;height:48px;position:relative;display:flex;align-items:center;gap:12px;padding-left:18px;color:var(--ink);background:rgba(139,92,246,0.07)"><span style="position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:0 2px 2px 0;background:var(--grad)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11Zm-6 8.4c0-3 2.7-4.6 6-4.6s6 1.6 6 4.6"></path></svg><span style="font-size:12.5px;font-weight:500">Agents</span><span style="margin-left:auto;margin-right:12px;height:20px;display:inline-grid;place-items:center;min-width:20px;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;color:var(--am);border:1px solid rgba(245,184,96,.4)">2</span></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Top bar cluster</div>
+<div style="min-height:36px;display:flex;align-items:center;gap:10px">
+<span style="height:28px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:6px;padding:0 9px;font-family:var(--mono);font-size:11.5px;color:var(--ink2)">main<span style="color:var(--am)">[!?]</span></span>
+<svg width="40" height="20" viewBox="0 0 40 20" style="display:block"><path d="{{ topSpark }}" fill="none" stroke="var(--cy)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+<span title="Daemon connected" style="width:8px;height:8px;border-radius:50%;background:var(--gr)"></span>
+<span style="width:28px;height:28px;border-radius:50%;background:rgba(139,92,246,0.18);border:1px solid rgba(139,92,246,.4);display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--vi)">Q</span>
+</div></div>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Graph node and edge</h2><span style="font-size:12.5px;color:var(--mut)">Nodes are Threads. An edge exists only where a handoff was recorded.</span></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+<sc-for list="{{ nodes }}" as="nd" hint-placeholder-count="4">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ nd.state }}</div>
+<div style="position:relative;width:150px;height:120px">
+<svg width="150" height="120" viewBox="0 0 150 120" style="display:block;position:absolute;inset:0"><circle cx="75" cy="44" r="{{ nd.r }}" fill="{{ nd.fill }}" stroke="{{ nd.stroke }}" stroke-width="{{ nd.sw }}" style="filter:{{ nd.filter }}"></circle></svg>
+<div style="position:absolute;left:75px;top:44px;transform:translate(-50%,-50%);font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.06em;color:var(--ink);white-space:nowrap">{{ nd.tag }}</div>
+<div style="position:absolute;left:0;right:0;top:78px;text-align:center;font-size:12px;line-height:1.2;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{{ nd.weight }}">{{ nd.role }}</div>
+<div style="position:absolute;left:0;right:0;top:96px;text-align:center;font-size:10.5px;line-height:1.2;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ nd.caption }}</div>
+</div></div>
+</sc-for>
+<sc-for list="{{ edges }}" as="eg" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ eg.state }}</div>
+<div style="position:relative;width:200px;height:120px">
+<svg width="200" height="120" viewBox="0 0 200 120" style="display:block;position:absolute;inset:0"><path d="M10 74 C70 74, 130 40, 190 40" fill="none" stroke="{{ eg.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ eg.marker }}" style="opacity:{{ eg.opacity }};stroke-dasharray:{{ eg.dash }};animation:{{ eg.anim }}"></path></svg>
+<div style="position:absolute;left:100px;top:42px;transform:translate(-50%,-50%);font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;white-space:nowrap;padding:1px 5px;border-radius:4px;background:rgba(10,11,15,0.82);color:{{ eg.stroke }}">{{ eg.label }}</div>
+</div></div>
+</sc-for>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Timeline and Chart</h2><span style="font-size:12.5px;color:var(--mut)">Observed metrics only. Dragging the playhead re-renders the graph as it was at that moment.</span></div>
+<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Track with playhead, scrubbed</div>
+<div style="width:340px;height:48px;position:relative;display:flex;align-items:center">
+<div style="position:absolute;left:0;right:0;height:3px;border-radius:2px;background:rgba(255,255,255,.08)"></div>
+<div style="position:absolute;left:0;height:3px;border-radius:2px;background:var(--grad);width:62%"></div>
+<sc-for list="{{ tlDots }}" as="td" hint-placeholder-count="7"><span style="position:absolute;left:{{ td.x }};transform:translateX(-50%);border-radius:50%;border:2px solid #0A0B0F;width:{{ td.size }};height:{{ td.size }};background:{{ td.color }};box-shadow:{{ td.glow }}"></span></sc-for>
+<div style="position:absolute;left:62%;top:4px;bottom:16px;width:2px;border-radius:2px;transform:translateX(-50%);background:var(--ink);box-shadow:0 0 10px rgba(242,243,247,.5)"><span style="position:absolute;top:-4px;left:50%;transform:translateX(-50%);width:9px;height:9px;border-radius:2px;background:var(--ink)"></span></div>
+<div style="position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--mut)"><span>0m</span><span>2m</span><span>4m</span><span>6m</span><span>8m</span><span>10m</span></div>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Line chart</div>
+<div style="width:300px"><div style="display:flex;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:8px">Cost per day, USD<span style="margin-left:auto">last 12 days</span></div>
+<svg width="300" height="100" viewBox="0 0 300 100" style="display:block"><line x1="0" y1="25" x2="300" y2="25" stroke="rgba(255,255,255,0.05)" stroke-width="1"></line><line x1="0" y1="50" x2="300" y2="50" stroke="rgba(255,255,255,0.05)" stroke-width="1"></line><line x1="0" y1="75" x2="300" y2="75" stroke="rgba(255,255,255,0.05)" stroke-width="1"></line><path d="{{ chartFill }}" fill="url(#gCy)" stroke="none"></path><path d="{{ chartLine }}" fill="none" stroke="var(--cy)" stroke-width="1.6" stroke-linejoin="round"></path></svg></div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Bar chart</div>
+<div style="width:300px;display:flex;flex-direction:column;gap:10px">
+<sc-for list="{{ chartBars }}" as="cb" hint-placeholder-count="3">
+<div><div style="display:flex;font-size:12px;color:var(--ink2);margin-bottom:4px">{{ cb.label }}<span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--mut)">{{ cb.n }}</span></div><div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden"><span style="display:block;height:100%;border-radius:3px;width:{{ cb.pct }};background:{{ cb.color }}"></span></div></div>
+</sc-for>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Empty series</div>
+<div style="width:300px;height:120px;border-radius:10px;border:1px solid var(--bd);display:grid;place-items:center;font-size:12.5px;color:var(--mut);text-align:center;padding:16px">No data yet. This series starts once a runtime reports it.</div></div>
+</div>
+</section>
+
+<section style="border-top:1px solid var(--bd);padding:26px 0 8px">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">DiffView row, Kebab, Empty state</h2><span style="font-size:12.5px;color:var(--mut)">Attribution names which agent wrote the hunk.</span></div>
+<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Diff rows</div>
+<div style="width:460px;border-radius:8px;border:1px solid var(--bd);overflow:hidden;background:var(--wellalt)">
+<sc-for list="{{ diffRows }}" as="dr" hint-placeholder-count="3">
+<div style="display:flex;gap:12px;padding:3px 10px;align-items:center;background:{{ dr.bg }}"><span style="flex:none;width:28px;text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--mut)">{{ dr.n }}</span><span style="min-width:0;flex:1;font-family:var(--mono);font-size:12.5px;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:{{ dr.color }}">{{ dr.text }}</span><sc-if value="{{ dr.hasAgent }}" hint-placeholder-val="{{ false }}"><span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-size:11px;white-space:nowrap;color:{{ dr.agentColor }};border:1px solid {{ dr.agentBorder }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ dr.agentColor }}"></span>{{ dr.agent }}</span></sc-if></div>
+</sc-for>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Kebab, first item disabled with its reason</div>
+<div style="width:240px;border-radius:10px;border:1px solid var(--bd);background:rgba(13,14,20,0.97);box-shadow:var(--e3);overflow:hidden">
+<sc-for list="{{ kebab }}" as="kb" hint-placeholder-count="6">
+<div style="min-height:32px;display:flex;align-items:center;padding:6px 11px;font-size:12.5px;border-top:{{ kb.sep }};color:{{ kb.color }};opacity:{{ kb.opacity }}">{{ kb.label }}<span style="margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--mut)">{{ kb.key }}</span></div>
+</sc-for>
+<div style="padding:8px 11px;border-top:1px solid rgba(255,255,255,0.05);font-size:11.5px;color:var(--am);line-height:1.35">Resolve open questions in this spec first</div>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">Empty state</div>
+<div style="width:340px;padding:20px 4px">
+<div style="font-size:15px;font-weight:600;margin-bottom:8px">Nothing on the board yet</div>
+<p style="margin:0 0 16px;font-size:13px;color:var(--ink2);line-height:1.5">A Task is one piece of delegated work: a spec you wrote, an agent you picked, and a branch it runs on.</p>
+<span style="height:36px;display:inline-flex;align-items:center;padding:0 16px;border-radius:8px;font-size:13px;font-weight:500;white-space:nowrap;color:var(--cy);border:1px solid rgba(34,211,238,.45)">Add spec</span>
+</div></div>
+</div>
+</section>
+
+</div>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1000}}">
+const G = "linear-gradient(135deg,#22D3EE 0%,#8B5CF6 100%)";
+const ROLE = { planner: "#5B8DEF", coder: "#22D3EE", tester: "#4ADE80", reviewer: "#8B5CF6", custom: "#B8BAC6" };
+const S = { running: "#22D3EE", waiting: "#F5B860", done: "#4ADE80", failed: "#F0716B", paused: "#7C7E8C", spec: "#8B5CF6" };
+const SP = [0.4, 0.62, 0.35, 0.7, 0.5, 0.78, 0.44, 0.66, 0.52, 0.82, 0.6, 0.74];
+const path = (a, w, h) => a.map((v, i) => (i ? "L" : "M") + (i * (w / (a.length - 1))).toFixed(1) + " " + (h - 1 - v * (h - 2)).toFixed(1)).join(" ");
+
+class Component extends DCLogic {
+  state = { two: false };
+  renderVals() {
+    const V = {};
+    const two = this.state.two;
+    V.zoom = two ? "scale(2)" : "scale(1)";
+    V.zoomW = two ? "50%" : "100%";
+    V.scaleLabel = two ? "Viewing at 2x" : "Viewing at 1x";
+    V.scaleNote = two ? "Every state at twice size, for checking hairlines and 10.5px labels." : "Switch to 2x to check hairlines, focus rings and the 10.5px labels.";
+    V.scaleColor = two ? "#0A0B0F" : "var(--ink2)";
+    V.scaleBg = two ? G : "transparent";
+    V.scaleBorder = two ? "transparent" : "var(--bd)";
+    V.toggleScale = () => this.setState({ two: !two });
+    const p = (state, label, color, glow, anim) => ({ state, label, color, fill: color + "14", border: color + "59", glow: glow || "none", anim: anim ? "pulse 1.6s ease-in-out infinite" : "none" });
+
+    V.cards = [
+      { state: "Idle", border: "1px solid var(--bd)", shadow: "var(--e1)", opacity: "1", ring: "none", pill: "clarifying", pillColor: S.waiting, pillFill: S.waiting + "14", pillBorder: S.waiting + "59", pillAnim: "none" },
+      { state: "Hover", border: "1.5px solid rgba(255,255,255,0.14)", shadow: "var(--e2)", opacity: "1", ring: "none", pill: "ready", pillColor: S.paused, pillFill: S.paused + "14", pillBorder: S.paused + "59", pillAnim: "none" },
+      { state: "Focus", border: "1px solid var(--bd)", shadow: "var(--e1)", opacity: "1", ring: "2px solid rgba(139,92,246,0.4)", pill: "ready", pillColor: S.paused, pillFill: S.paused + "14", pillBorder: S.paused + "59", pillAnim: "none" },
+      { state: "Running, selected", border: "1px solid rgba(34,211,238,.38)", shadow: "0 0 0 1px rgba(34,211,238,.12), var(--e1)", opacity: "1", ring: "none", pill: "running", pillColor: S.running, pillFill: S.running + "14", pillBorder: S.running + "59", pillAnim: "pulse 1.6s ease-in-out infinite" },
+      { state: "Disabled, held", border: "1px solid var(--bd)", shadow: "var(--e1)", opacity: "0.5", ring: "none", pill: "held", pillColor: S.paused, pillFill: S.paused + "14", pillBorder: S.paused + "59", pillAnim: "none" },
+    ];
+
+    V.pills = [
+      p("Running", "running", S.running, "var(--shcy)", true),
+      p("Waiting on you", "waiting on you", S.waiting, "var(--sham)", true),
+      p("Done", "done", S.done),
+      p("Failed", "failed", S.failed),
+      p("Paused", "paused", S.paused),
+      p("Held", "held", S.paused),
+      p("Spec, clarifying", "clarifying", S.waiting),
+      p("Spec, approved", "approved", S.running),
+      p("Spec, executing", "executing", S.spec, "var(--shvi)", true),
+      p("Spec, done", "done", S.done),
+      p("Spec, draft", "draft", S.paused),
+    ];
+
+    V.chips = [
+      { state: "Filter, idle", label: "Waiting on you", h: "28px", font: "inherit", size: "11.5px", tracking: "normal", color: "var(--ink2)", bg: "transparent", border: "var(--bd)" },
+      { state: "Filter, selected", label: "Waiting on you", h: "28px", font: "inherit", size: "11.5px", tracking: "normal", color: "#0A0B0F", bg: G, border: "transparent" },
+      { state: "Runtime tag", label: "CC", h: "20px", font: "var(--mono)", size: "10.5px", tracking: ".06em", color: "var(--mut)", bg: "transparent", border: "var(--bd)" },
+      { state: "Task key", label: "AUTH-101", h: "20px", font: "var(--mono)", size: "10.5px", tracking: ".06em", color: "var(--mut)", bg: "transparent", border: "var(--bd)" },
+    ];
+
+    const bt = (state, label, kind, o) => Object.assign({ state, label,
+      h: kind === "primary" ? "44px" : "36px", pad: kind === "primary" ? "0 22px" : "0 16px",
+      weight: kind === "primary" ? "600" : "500",
+      color: kind === "primary" ? "#0A0B0F" : "var(--ink2)",
+      bg: kind === "primary" ? G : "transparent",
+      border: kind === "primary" ? "1px solid transparent" : "1px solid var(--bd)",
+      glow: kind === "primary" ? "var(--shvi)" : "none",
+      filter: "none", transform: "none", opacity: "1", outline: "none", cursor: "pointer",
+      hasReason: false, reason: "" }, o || {});
+    V.buttons = [
+      bt("Primary, idle", "Launch agent", "primary"),
+      bt("Primary, hover", "Launch agent", "primary", { filter: "brightness(1.08)", glow: "0 0 28px rgba(139,92,246,0.5)" }),
+      bt("Primary, focus", "Launch agent", "primary", { outline: "2px solid #8B5CF6" }),
+      bt("Primary, pressed", "Launch agent", "primary", { transform: "scale(0.98)" }),
+      bt("Primary, disabled", "Launch agent", "primary", { bg: "rgba(255,255,255,0.06)", color: "var(--mut)", glow: "none", cursor: "not-allowed", hasReason: true, reason: "Pick a model to launch" }),
+      bt("Ghost, idle", "Cancel", "ghost"),
+      bt("Ghost, hover", "Cancel", "ghost", { bg: "rgba(23,25,34,0.4)" }),
+      bt("Ghost, focus", "Cancel", "ghost", { outline: "2px solid #8B5CF6" }),
+      bt("Ghost, disabled", "Send back", "ghost", { opacity: "0.4", cursor: "not-allowed", hasReason: true, reason: "Write a note before sending this back" }),
+    ];
+
+    const sopt = (label, sel, o) => Object.assign({ label, size: "12.5px",
+      color: sel ? "#0A0B0F" : "var(--mut)", bg: sel ? G : "transparent", outline: "none" }, o || {});
+    V.segs = [
+      { state: "Selected", w: "300px", opacity: "1", hasReason: false, reason: "", opts: [sopt("Worktree", true), sopt("Container", false), sopt("gVisor", false)] },
+      { state: "Hover on second", w: "300px", opacity: "1", hasReason: false, reason: "", opts: [sopt("Worktree", true), sopt("Container", false, { bg: "rgba(255,255,255,0.05)" }), sopt("gVisor", false)] },
+      { state: "Focus on second", w: "300px", opacity: "1", hasReason: false, reason: "", opts: [sopt("Worktree", true), sopt("Container", false, { outline: "2px solid #8B5CF6" }), sopt("gVisor", false)] },
+      { state: "Unmet need on its own face", w: "380px", opacity: "1", hasReason: false, reason: "", opts: [sopt("Worktree", true), sopt("No image set in Settings", false, { size: "10.5px", color: "var(--am)" }), sopt("runsc not reported by docker", false, { size: "10.5px", color: "var(--am)" })] },
+      { state: "Disabled", w: "200px", opacity: "0.5", hasReason: true, reason: "No Thread is attached to this pane", opts: [sopt("Agent", true), sopt("Terminal", false)] },
+    ];
+
+    const tg = (state, on, o) => Object.assign({ state, track: on ? G : "rgba(255,255,255,0.10)", x: on ? "21px" : "3px",
+      thumb: on ? "#F2F3F7" : "#7C7E8C", glow: on ? "var(--shvi)" : "none", opacity: "1", outline: "none", hasReason: false, reason: "" }, o || {});
+    V.toggles = [
+      tg("Off", false), tg("Off, hover", false, { thumb: "#B8BAC6" }), tg("On", true),
+      tg("Focus", true, { outline: "2px solid #8B5CF6" }),
+      tg("Disabled", false, { opacity: "0.4", hasReason: true, reason: "Set an SMTP host before turning this on" }),
+    ];
+
+    V.modelRows = [
+      { isGroup: true, group: "Anthropic", sep: "none", name: "Claude Opus 4.5", initial: "A", color: "#D97757", note: "Claude Code 2.1", noteColor: "var(--mut)", bg: "rgba(139,92,246,0.14)", opacity: "1", cursor: "pointer" },
+      { isGroup: false, group: "", sep: "none", name: "Claude Sonnet 4.6", initial: "A", color: "#D97757", note: "Claude Code 2.1", noteColor: "var(--mut)", bg: "transparent", opacity: "1", cursor: "pointer" },
+      { isGroup: true, group: "OpenAI", sep: "1px solid rgba(255,255,255,0.05)", name: "GPT-5.2", initial: "O", color: "#6EE7B7", note: "codex not found on PATH", noteColor: "var(--rd)", bg: "transparent", opacity: "0.45", cursor: "not-allowed" },
+      { isGroup: true, group: "Local", sep: "1px solid rgba(255,255,255,0.05)", name: "qwen3-coder 30b", initial: "L", color: "#B8BAC6", note: "LM Studio", noteColor: "var(--mut)", bg: "transparent", opacity: "1", cursor: "pointer" },
+    ];
+
+    V.fields = [
+      { state: "Idle", value: "ANTHROPIC_API_KEY", border: "1px solid var(--bd)", color: "var(--mut)", outline: "none", hasNote: false, note: "", noteFont: "var(--mono)", noteColor: "var(--mut)" },
+      { state: "Resolved, masked", value: "ANTHROPIC_API_KEY", border: "1px solid var(--bd)", color: "var(--ink)", outline: "none", hasNote: true, note: "resolves to sk-ant-••••4f2a", noteFont: "var(--mono)", noteColor: "var(--gr)" },
+      { state: "Unset", value: "OPENAI_API_KEY", border: "1px solid rgba(240,113,107,.4)", color: "var(--ink)", outline: "none", hasNote: true, note: "not set in your environment", noteFont: "inherit", noteColor: "var(--rd)" },
+      { state: "Focus", value: "GITHUB_TOKEN", border: "1px solid var(--bd)", color: "var(--ink)", outline: "2px solid #8B5CF6", hasNote: false, note: "", noteFont: "var(--mono)", noteColor: "var(--mut)" },
+    ];
+
+    V.sparkLine = path(SP, 88, 26);
+    V.sparkFill = path(SP, 88, 26) + " L88 26 L0 26 Z";
+    V.topSpark = path(SP.slice(0, 8), 40, 20);
+    V.chartLine = path(SP, 300, 100);
+    V.chartFill = path(SP, 300, 100) + " L300 100 L0 100 Z";
+    V.bars = [
+      { state: "Criteria at 0 of 5", label: "0%", pct: "0%" },
+      { state: "Criteria at 3 of 5", label: "60%", pct: "60%" },
+      { state: "Criteria at 5 of 5", label: "100%", pct: "100%" },
+      { state: "No criteria written", label: "no criteria", pct: "0%" },
+    ];
+
+    V.rows = [
+      { state: "Row, running", bg: "transparent", letter: "C", avBg: ROLE.coder + "24", avColor: ROLE.coder, name: "Claude Code", pill: "running", pillColor: S.running, pillFill: S.running + "14", pillBorder: S.running + "59", meta: "2m 14s  $0.41", metaColor: "var(--ink2)" },
+      { state: "Row, waiting on you", bg: "rgba(245,184,96,0.04)", letter: "R", avBg: ROLE.reviewer + "24", avColor: ROLE.reviewer, name: "Gemini CLI", pill: "waiting on you", pillColor: S.waiting, pillFill: S.waiting + "14", pillBorder: S.waiting + "59", meta: "45s  no cost", metaColor: "var(--mut)" },
+    ];
+    V.tabs = ["Changes", "Graph", "Conflicts", "Blame"].map((l, i) => ({ label: l, color: i === 0 ? "var(--ink)" : "var(--mut)", on: i === 0 ? "1" : "0" }));
+
+    const nd = (state, o) => Object.assign({ state, r: "28", fill: ROLE.coder + "26", stroke: "rgba(255,255,255,0.18)", sw: "1",
+      filter: "none", tag: "CC", role: "Coder", caption: "Implement auth", weight: "500" }, o || {});
+    V.nodes = [
+      nd("Threads, idle"),
+      nd("Threads, active", { r: "30", stroke: S.running, sw: "2", filter: "drop-shadow(0 0 10px " + S.running + "aa)", weight: "600" }),
+      nd("Threads, waiting", { r: "30", fill: ROLE.reviewer + "26", stroke: S.waiting, sw: "2", filter: "drop-shadow(0 0 10px " + S.waiting + "aa)", tag: "ACP", role: "Reviewer", caption: "Review auth", weight: "600" }),
+      nd("Roles view", { r: "30", fill: ROLE.tester + "26", stroke: S.running, sw: "2", filter: "drop-shadow(0 0 10px " + S.running + "aa)", tag: "CDX LM", role: "Tester", caption: "2 tasks", weight: "600" }),
+    ];
+    V.edges = [
+      { state: "Edge, active handoff", stroke: "#22D3EE", marker: "url(#ahc)", opacity: "0.95", dash: "8 6", anim: "dash 1.2s linear infinite", label: "handoff" },
+      { state: "Edge, resolved", stroke: "#8B5CF6", marker: "url(#ah)", opacity: "0.4", dash: "4 5", anim: "none", label: "resolved" },
+    ];
+
+    V.tlDots = [{ x: "4%", c: "#22D3EE" }, { x: "18%", c: "#8B5CF6" }, { x: "32%", c: "#4ADE80" }, { x: "48%", c: "#F5B860" }, { x: "62%", c: "#8B5CF6" }, { x: "78%", c: "#F0716B" }, { x: "92%", c: "#4ADE80" }]
+      .map((d) => { const passed = parseFloat(d.x) <= 62; return { x: d.x, color: d.c, size: passed ? "9px" : "6px", glow: passed ? "0 0 8px " + d.c + "88" : "none" }; });
+    V.chartBars = [
+      { label: "Approved", pct: "64%", color: "#4ADE80", n: "16" },
+      { label: "Sent back", pct: "28%", color: "#F5B860", n: "7" },
+      { label: "Rejected", pct: "8%", color: "#F0716B", n: "2" },
+    ];
+
+    V.diffRows = [
+      { n: "118", text: "  const validate = await validateInput(req.body);", color: "var(--ink2)", bg: "transparent", hasAgent: false, agent: "", agentColor: "", agentBorder: "" },
+      { n: "122", text: "+ const sanitized = sanitizePayload(req.body);", color: "var(--gr)", bg: "rgba(74,222,128,0.14)", hasAgent: true, agent: "Coder", agentColor: ROLE.coder, agentBorder: ROLE.coder + "66" },
+      { n: "122", text: "- const order = await createOrder(req.body);", color: "var(--rd)", bg: "rgba(240,113,107,0.14)", hasAgent: true, agent: "Reviewer", agentColor: ROLE.reviewer, agentBorder: ROLE.reviewer + "66" },
+    ];
+    V.kebab = [
+      { label: "Start agent run", key: "⌘⏎", sep: "none", color: "var(--ink)", opacity: "0.4" },
+      { label: "Edit spec", key: "", sep: "1px solid rgba(255,255,255,0.05)", color: "var(--ink)", opacity: "1" },
+      { label: "View trail", key: "", sep: "1px solid rgba(255,255,255,0.05)", color: "var(--ink)", opacity: "1" },
+      { label: "Duplicate", key: "", sep: "1px solid rgba(255,255,255,0.05)", color: "var(--ink)", opacity: "1" },
+      { label: "Archive", key: "", sep: "1px solid rgba(255,255,255,0.05)", color: "var(--ink)", opacity: "1" },
+      { label: "Delete", key: "", sep: "1px solid rgba(255,255,255,0.05)", color: "var(--rd)", opacity: "1" },
+    ];
+    return V;
+  }
+}
+</script>
+</body>
+</html>

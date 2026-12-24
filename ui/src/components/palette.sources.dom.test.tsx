@@ -26,9 +26,7 @@
  *
  * And two about what a row may not be, which is a control that changes nothing when it
  * is pressed. An action the window does not dispatch is offered with the reason instead
- * of a chord, and pressing it says the whole reason — `agent.approve` is the subject
- * because its old defect is still worth guarding: it switched surface under an approval
- * sheet and approved nothing. An action with nothing to act on says that too, which is
+ * of a chord, and pressing it says the whole reason; `search.next` is the subject. An action with nothing to act on says that too, which is
  * where Interrupt with no Thread selected went from a silent chord to a sentence.
  *
  * Rows are read span by span, the way `palette.layouts.dom.test.tsx` reads them, so a
@@ -42,7 +40,7 @@ import { runAction, SURFACES } from "../App";
 import * as api from "../lib/api";
 import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
-import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
+import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord, keymapFor } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
 import { SINGLE_WINDOW } from "./CommandPalette";
 
@@ -106,21 +104,30 @@ function rowLabelled(
 }
 
 /**
- * The surface the footer dock says is on screen, by its name alone.
+ * The surface the shell says is on screen, by its name alone.
  *
- * The dock rather than the top bar: the redesign moved the navigation into zone 4. The
- * name is the entry's own text node rather than its `textContent`, because a dock entry
- * also carries a chord cap or a count badge, and neither is part of the surface's name.
+ * The sidebar, which is the one navigation since spec 048: the landmark named "Places".
+ * Exactly one thing inside it carries `aria-current`. For the four primary places that is
+ * the place's own button. For a place under More, whose row is in a menu that is closed
+ * here, it is the More button, named "More, on History" so the mark is never on nothing.
+ *
+ * The accessible name rather than the text, because the sidebar draws its labels only
+ * when it is not a rail and the name is there either way, and because a row with a count
+ * is named "Review, 2 change sets to review" and the place's own name is what is being asked for.
  */
 function markedSurface(): string {
-  const marked = document.querySelectorAll<HTMLElement>('.dock-item[aria-selected="true"]');
-  if (marked.length !== 1) throw new Error(`${marked.length} dock entries are marked, not one`);
-  return marked[0]!.firstChild?.textContent ?? "";
+  const marked = document.querySelectorAll<HTMLElement>(
+    '[role="navigation"][aria-label="Places"] [aria-current]',
+  );
+  if (marked.length !== 1) throw new Error(`${marked.length} places are marked current, not one`);
+  const name = marked[0]!.getAttribute("aria-label") ?? marked[0]!.textContent ?? "";
+  const underMore = /^More, on (.+)$/.exec(name);
+  return underMore ? underMore[1]! : name.split(",")[0]!.trim();
 }
 
 /** What the tab strip calls the tab that is not selected. */
 function unselectedTabTitle(): string {
-  const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].filter(
+  const tabs = [...document.querySelectorAll<HTMLElement>('[data-testid="pane-tab-strip"] [role="tab"]')].filter(
     (tab) => tab.getAttribute("aria-selected") !== "true",
   );
   if (tabs.length !== 1) throw new Error(`${tabs.length} unselected tabs in the strip, not one`);
@@ -170,14 +177,24 @@ describe("the palette sources that read state the workspace already holds", () =
     // Derived from `SURFACES`, deliberately. A literal here would pass against the
     // literal the palette used to hold, which is the defect: five surfaces in the nav,
     // four in the palette, and no way to tell from either list which one was missing.
+    //
+    // Every surface, Usage included since spec 011 built it: it was hidden from both lists
+    // while it was not built.
     const view = await mountApp();
+    const keymap = keymapFor({}, []);
 
+    expect(SURFACES.map((s) => s.id)).toContain("usage");
     for (const surface of SURFACES) {
       search(view, `Go to ${surface.label}`);
       expect(paletteRows(view)[0]).toEqual({
         category: "Surface",
         label: `Go to ${surface.label}`,
-        hint: null,
+        // The chord that reaches it, since spec 048: the surface's own, or ⌘, for
+        // Settings, whose own action has no default chord. This was `null` for every
+        // row while the same chords were listed a second time under Keyboard.
+        hint:
+          keymap.keysFor(`surface.${surface.id}`) ??
+          (surface.id === "settings" ? formatChord("mod+,") : null),
       });
 
       fireEvent.click(view.getAllByTestId("palette-result")[0]!);
@@ -187,6 +204,7 @@ describe("the palette sources that read state the workspace already holds", () =
       expect(markedSurface()).toBe(surface.label);
       expect(useWorkspace.getState().paletteOpen).toBe(false);
     }
+
   });
 
   it("a_second_tab_is_found_by_the_name_the_strip_shows_it_under", async () => {
@@ -226,13 +244,16 @@ describe("the palette sources that read state the workspace already holds", () =
     // renames, which are the opposite case — what is in front is the only thing they can
     // act on, and until they existed one was a double-click nothing named and the other
     // was a store setter with no interface at all.
-    search(view, "");
+    //
+    // "tab" is typed, where this used to read the untyped list: with nothing typed each
+    // group shows its first ten rows, and Tab rows are built after the surfaces in the
+    // same group. The category is part of what a query matches, so "tab" finds all three.
+    // Sorted, because a typed list is in ranking order and the claim is which rows exist.
+    search(view, "tab");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
-    expect(tabRows.map((row) => row.label)).toEqual([
-      onTheStrip,
-      "Rename tab",
-      "Rename pane",
-    ]);
+    expect(tabRows.map((row) => row.label).sort()).toEqual(
+      [onTheStrip, "Rename tab", "Rename pane"].sort(),
+    );
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab
     // activated from Review would be a selection nobody can see.
@@ -511,18 +532,26 @@ describe("the palette sources that read state the workspace already holds", () =
     }
   });
 
+  it("the_denial_chord_is_not_a_row_because_the_palette_holds_the_keyboard", async () => {
+    const view = await mountApp();
+    search(view, "Deny the request");
+    expect(paletteRows(view).map((row) => row.label)).not.toContain(
+      "Deny this pane's request",
+    );
+  });
+
   it("an_action_the_window_does_not_dispatch_is_offered_with_its_reason_and_does_not_fire", async () => {
-    const status = ACTION_STATUS["agent.approve"];
-    if (status?.where !== "none") throw new Error("agent.approve is dispatched now; rewrite this");
+    const status = ACTION_STATUS["search.next"];
+    if (status?.where !== "none") throw new Error("search.next is dispatched now; rewrite this");
 
     const view = await mountApp();
     act(() => useWorkspace.getState().setSurface("review"));
 
-    search(view, "Approve pending request");
-    const row = rowLabelled(view, "Approve pending request");
+    search(view, "Find next");
+    const row = rowLabelled(view, "Find next");
     expect(row.category).toBe("Keyboard");
-    // The opening claim rather than the chord — a row promising ⇧⌘A would be an
-    // instruction to press a key that approves nothing. Shortened to the column it sits
+    // The opening claim rather than the chord — a row promising ⌘G would be an
+    // instruction to press a key that finds nothing. Shortened to the column it sits
     // in, and taken from `ACTION_STATUS` rather than repeated here, so a reason that is
     // rewritten stays one sentence in one place.
     expect(row.hint).toBe(status.reason.slice(0, status.reason.indexOf(". ") + 1));
@@ -536,11 +565,8 @@ describe("the palette sources that read state the workspace already holds", () =
         [...document.querySelectorAll('[data-testid="notice"]')].map((n) => n.textContent ?? ""),
       ).toContainEqual(expect.stringContaining(status.reason)),
     );
-    // And nothing fired. Surface first, because that is exactly what the chord used to
-    // do: switch the workspace under an approval sheet and approve nothing.
+    // And nothing fired: the workspace stayed where it was.
     expect(markedSurface()).toBe("Review");
-    expect(useWorkspace.getState().pendingApprovals).toEqual([]);
-    expect(useWorkspace.getState().deferredApprovalId).toBeNull();
   });
 });
 
@@ -579,11 +605,14 @@ describe("a route the product refuses", () => {
   });
 
   it("marks_a_reason_as_a_reason_rather_than_drawing_it_like_a_chord", async () => {
-    // Colour is rationed to two in this design and the accent means *this needs you*.
-    // On a palette row it separates the rows that are here to be pressed from the rows
-    // that are here to be read, which is a distinction the eye has to make before the
-    // press rather than after it. The words carry it either way — this is reinforcement,
-    // and the test above is the one that proves the words are there.
+    // A palette row separates the rows that are here to be pressed from the rows that
+    // are here to be read, which is a distinction the eye has to make before the press
+    // rather than after it. The words carry it either way — this is reinforcement, and
+    // the test above is the one that proves the words are there.
+    //
+    // The reason was drawn in the accent until spec 048. It is drawn in the foreground
+    // now, against a row whose other metadata is muted: the accent is kept for what is
+    // live or selected, and a refusal is neither. The distinction is the same one.
     const view = await mountApp();
 
     search(view, "own window");
@@ -592,18 +621,19 @@ describe("a route the product refuses", () => {
     ]!;
     const reason = [...refused.querySelectorAll("span")].at(-1)!;
     expect(reason.textContent).toBe(SINGLE_WINDOW.reason);
-    expect(reason.style.color).toBe("var(--tervin-accent)");
+    expect(reason.style.color).toBe("var(--foreground)");
 
-    // The control: a row that does dispatch draws its chord in the metadata role, with
-    // no colour of its own. Without this the assertion above would pass on a palette
-    // that had simply painted every third column in the accent.
-    search(view, "New pane");
+    // The control: a row that does dispatch draws its chord with no colour of its own,
+    // so it takes the row's muted one. Without this the assertion above would pass on a
+    // palette that had simply painted every third column in the foreground.
+    search(view, "New tab");
     const ordinary = view.getAllByTestId("palette-result")[
-      paletteRows(view).findIndex((r) => r.label === "New pane")
+      paletteRows(view).findIndex((r) => r.label === "New tab")
     ]!;
     const hint = [...ordinary.querySelectorAll("span")].at(-1)!;
     expect(hint.textContent).toBe(formatChord("mod+t"));
-    expect(hint.className).toContain("meta");
+    // The muted colour is the row's, which is where the old `meta` class's role went.
+    expect(ordinary.className).toContain("text-muted-foreground");
     expect(hint.style.color).toBe("");
   });
 });

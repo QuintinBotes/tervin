@@ -233,6 +233,8 @@ pub fn fall_back_to_help_within(
             }
             crate::ShellCompletions {
                 candidates,
+                // Observed per answer: the program ran and named these flags
+                // (`turning_the_setting_on_is_what_runs_the_program`, tests/help_parse.rs).
                 support: CapabilityLevel::Supported,
                 help_program: Some(program),
             }

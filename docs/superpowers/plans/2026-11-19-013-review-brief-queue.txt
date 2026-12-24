@@ -1,0 +1,42 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; I want a second reader to check it before
+I build it. Read-only: do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule; the ledger is a sealed, append-only chain)
+- specs/013-review-in-full/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  subsection "Surface 2: the merge queue". That is the change under review: a board schema step,
+  two commands, and a new moment at which a Run is appended to the sealed ledger.
+- specs/013-review-in-full/spec.md, User Story 2.
+- crates/tervin-work/src/store.rs: `SCHEMA_VERSION`, the migration steps, `decide_verdict`.
+- crates/tervin-app/src/work.rs: `give_verdict`, `squash_for_verdict`, `cleanup_approved`,
+  `VerdictHost`, and the two `append_run` calls near the launch path.
+- crates/tervin-app/src/ledger.rs (its header, "Two moments, and no others").
+- crates/block-engine/src/run.rs: `Run`, `SealedRun`, `Gate`, `Outcome`.
+
+What the safeguards are for. Approved Tasks must merge one at a time; a second approved Task
+touching the same file is rebased on the first and re-checked before it is squashed; a failure
+stops the queue naming what failed in git's own words; a restart never turns an unfinished step
+into a claimed merge; the board never says Done for work that has not been merged; and the ledger
+gains a row only at a moment whose outcome is known, never updated afterwards.
+
+Questions, each answered HOLDS or DOES NOT HOLD, with a concrete sequence of presses, a
+repository state or a crash point for every DOES NOT HOLD:
+1. Can two squashes run in parallel, or can a queued Task be squashed without being rebased on
+   the merge target as it is at its step?
+2. Is keeping a queued Task `in_review` with its Pr gate answered sound against the existing
+   transition table, archive, Send back, Reject and the launch claim? Can a queued Task be
+   launched again, archived, or lose its worktree while queued?
+3. Crash points: between the git rebase, the squash commit, the cleanup and the SQLite writes,
+   which crash leaves the board saying something git does not show? Is "merging read back as
+   stopped" enough?
+4. Does the tests gate claim a pass it did not observe?
+5. Is the new `append_run` call site a sound Ledger moment (outcome known when written, never
+   updated), and is `gate: observed` the honest arm for a step Tervin ran itself?
+6. Is the schema step sound: unique positions, the UNIQUE on task_id after a Task is merged and
+   later re-enters Review, foreign keys, and an older build opening the newer file?
+
+Severity: P1 or P2 only with a concrete input that shows the failure; everything else is P3 and
+does not block. Then give a verdict per piece (schema step, Task status while queued, the step,
+the Ledger moment, the two commands), GO or NO-GO, and an overall line. Keep the answer under
+900 words.

@@ -1,18 +1,20 @@
 /**
  * @vitest-environment jsdom
  *
- * A running terminal follows the chrome sync chose, and keeps its own palette.
+ * A running terminal follows the theme the system chose, and keeps its own palette.
  *
- * The half of "follow the system" that is easiest to leave behind. The chrome is drawn
+ * The half of "follow the system" that is easiest to leave behind. The window is drawn
  * from CSS custom properties and follows the moment `App.tsx` re-runs; a pane is drawn
  * by xterm from an object pushed into it, so a pane that was never told would keep the
  * old well while everything around it went light — and it would look like a rendering
  * bug rather than like the missing line it is.
  *
  * Since spec 20.4 that is the *whole* of what the system setting moves. The sixteen
- * colours and the foreground belong to the palette, which the OS has no business in:
- * a user whose room gets dark must not watch powerlevel10k change colour. So both
- * claims are here — the well follows, the palette does not.
+ * colours belong to the palette, which the OS has no business in: a user whose room gets
+ * dark must not watch powerlevel10k change colour. So both claims are here: the well
+ * follows, the palette does not. Since spec 048 the well is the theme's `--terminal`,
+ * selected by the `dark` class `App` sets through `applyTheme`, so the pane is mounted
+ * under that one effect.
  *
  * Asserted off a real `Terminal`, opened: the well through the background colour xterm's
  * DOM renderer writes onto the viewport, and the palette through the colour object the
@@ -28,15 +30,18 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLayoutEffect } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
+import { DEFAULT_APPEARANCE, applyTheme, themeIsDark, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
-import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome, findPalette } from "../design/themes";
+import { findPalette } from "../design/themes";
+import { THEME_CSS, installThemeSheet, terminalPainted } from "../design/themesheet.testkit";
 
 const PANE = "pane_themesync";
 
 beforeAll(() => {
+  installThemeSheet();
   // jsdom gaps rather than product behaviour, exactly as in `terminal-select.dom.test.tsx`.
   Element.prototype.scrollIntoView = () => {};
   const global = globalThis as unknown as Record<string, unknown>;
@@ -86,9 +91,8 @@ beforeEach(() => {
   useWorkspace.setState({
     appearance: {
       ...DEFAULT_APPEARANCE,
-      themeSync: true,
+      theme: "system",
       themeId: "ember",
-      chromeId: PAPER_CHROME_ID,
     },
     systemAppearance: "dark",
     panes: {
@@ -110,51 +114,55 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-/** `#RRGGBB` as the `rgb(r, g, b)` jsdom reports back. */
-function rgb(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+/** `App`'s theme effect and nothing else of `App`, around one pane. */
+function UnderTheTheme() {
+  const appearance = useWorkspace((s) => s.appearance);
+  const system = useWorkspace((s) => s.systemAppearance);
+  useLayoutEffect(() => applyTheme(appearance, system), [appearance, system]);
+  return <TerminalPane paneId={PANE} active onFocus={() => {}} />;
 }
 
+/** The dark theme's `--terminal`, as jsdom reports a painted colour. */
+const DARK = (() => {
+  const hex = /\.dark\s*\{[^}]*--terminal\s*:\s*(#[0-9a-fA-F]{6})/.exec(THEME_CSS)![1]!;
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+})();
+
 describe("a pane under a theme that follows the system", () => {
-  it("takes_its_well_from_the_chrome_the_system_is_on_rather_than_the_stored_one", async () => {
-    const view = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+  it("takes_its_well_from_the_theme_the_system_is_on", async () => {
+    const view = render(<UnderTheTheme />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
 
-    const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
-    // Graphite's well, because the system is dark — not Paper's, which is what the
-    // record holds for when sync is off. A pane whose well came from `chromeId` would
-    // sit a shade apart from the workspace around it, which reads as a rendering fault.
-    expect(viewport.style.backgroundColor).toBe(
-      rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well),
-    );
-    expect(viewport.style.backgroundColor).not.toBe(
-      rgb(findChrome(PAPER_CHROME_ID).tokens.well),
-    );
+    const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
+    // The dark theme's terminal, because the theme is System and the system is dark.
+    expect(viewport.style.backgroundColor).toBe(DARK);
+    expect(viewport.style.backgroundColor).toBe(terminalPainted());
     // And the palette is the picker's, untouched by any of that.
-    expect(paneRenderedColours(PANE)!.foreground).toBe(findPalette("ember").foreground);
+    expect(paneRenderedColours(PANE)!.magenta).toBe(findPalette("ember").ansi.magenta);
   });
 
   it("repaints_in_place_when_the_system_changes_under_it", async () => {
-    const view = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    const view = render(<UnderTheTheme />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
-    const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
+    const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
 
     // What arrives from `tauri://theme-changed`, through the store, exactly as App.tsx
     // passes it on.
     act(() => useWorkspace.getState().observeSystemAppearance("light"));
 
-    await waitFor(() =>
-      expect(viewport.style.backgroundColor).toBe(rgb(findChrome(PAPER_CHROME_ID).tokens.well)),
-    );
+    // Only the observation moved: the record is unchanged, so what re-themes the pane is
+    // the theme it resolves to.
+    expect(themeIsDark(useWorkspace.getState().appearance.theme, "light")).toBe(false);
+    await waitFor(() => expect(viewport.style.backgroundColor).not.toBe(DARK));
+    expect(viewport.style.backgroundColor).toBe(terminalPainted());
     // The prompt did not move with it. This is the failure the split exists to prevent:
     // fifteen palettes exist because a prompt framework draws itself out of the sixteen,
     // and an OS setting repainting those would recolour a user's prompt at sunset.
-    expect(paneRenderedColours(PANE)!.foreground).toBe(findPalette("ember").foreground);
     expect(paneRenderedColours(PANE)!.magenta).toBe(findPalette("ember").ansi.magenta);
     // In place: the same element, so the session underneath it was not restarted. A
     // remount here would kill the shell, which is the reason appearance is applied to a
     // live terminal rather than by rebuilding one.
-    expect(view.container.querySelector(".xterm-viewport")).toBe(viewport);
+    expect(view.container.querySelector(".xterm-scrollable-element")).toBe(viewport);
   });
 });

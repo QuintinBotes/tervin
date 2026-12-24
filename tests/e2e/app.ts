@@ -61,6 +61,18 @@ export const appBinaryPath =
  */
 export const PARENT_AGENT_SESSION = "tervin-e2e-parent-session";
 
+/** A port nothing is using, from the kernel rather than from a guess. */
+export async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  const port = await new Promise<number>((resolve) => {
+    probe.listen({ host: "127.0.0.1", port: 0 }, () => {
+      resolve((probe.address() as net.AddressInfo).port);
+    });
+  });
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
 /** The throwaway profile this run drives, as `wdio.conf.ts` fixed it. */
 export function profileHome(): string {
   const home = process.env.TERVIN_E2E_HOME;
@@ -119,7 +131,7 @@ const REMOVED_BY_PREFIX = [
  *
  * `@wdio/tauri-service` spawns the binary with `{ ...process.env, ...options.env }`,
  * so everything the developer's shell exports is inherited unless it is named here.
- * `PATH` deliberately is not: the app has to find `git`, `zsh` and the agent binaries,
+ * `PATH` deliberately keeps everything in it: the app has to find `git`, `zsh` and the agent binaries,
  * and a synthetic PATH would be testing a machine nobody has.
  *
  * A removal is `undefined` rather than `""`. An empty variable is not an absent one —
@@ -136,6 +148,9 @@ export function launchEnv(home: string): Record<string, string | undefined> {
   }
 
   env.HOME = home;
+  // The same PATH, behind a directory of the run's own, so a scenario can put a scripted
+  // program where the app would find the developer's. Empty unless one does.
+  env.PATH = [path.join(home, "bin"), process.env.PATH].filter(Boolean).join(path.delimiter);
   // `PtyConfig::login_shell` reads $SHELL and falls back to /bin/sh
   // (crates/terminal-core/src/pty.rs); session-manager and shell-integration read it
   // three more times to decide which integration to offer and how to enumerate

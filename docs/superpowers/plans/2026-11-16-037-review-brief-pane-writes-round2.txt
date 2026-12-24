@@ -1,0 +1,126 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is round 2 of a design and correctness review. Tervin is a terminal workspace for the owner's
+own machine. Its rule for text a picker puts into a pane is in CLAUDE.md, "A picker fills the
+pane; only a sequence consented to in full submits". A picker types text at the prompt and never
+presses Return, and only a sequence whose every line was listed beforehand may submit
+(`ui/src/lib/steprunner.ts`, the one exception). Read CLAUDE.md first, then
+docs/ARCHITECTURE.md:2856-2878, then round 1's brief and answer:
+docs/superpowers/plans/2026-11-16-037-review-brief-pane-writes.txt and
+specs/037-boundary-hardening/reviews/pane-writes-review-round1.md. Round 1 read baa2418 and
+359965c. It said NO-GO for their sign-off, with five required changes, and GO for starting T101.
+Read the code at the head of branch wave-3-boundary-build. The change under review is
+`git diff b0b8d364..HEAD -- ui/src crates/terminal-core docs/ARCHITECTURE.md`. Every line cited
+here is the head's line. The four gates on this head are recorded in the message of the commit
+that adds this brief.
+
+Round 1's items, and what the head does about each:
+
+A. Paste History reached the PTY without the text test (P1). Commit 341f41f8.
+   `PasteHistory.accept` (ui/src/components/PasteHistory.tsx:69-102) strips one trailing U+000A
+   as before, then asks `paneTextRefusal` (:86). On a refusal it says the sentence every picker
+   says (`paneWriteRefusal`) and stays open. Otherwise it pastes through `pasteIntoPane`
+   (ui/src/components/TerminalPane.tsx:1943), which is unchanged. The pane's own context-menu
+   Paste keeps paste behaviour, as round 1 allowed. One consequence is deliberate and is asked
+   about below: an entry of several lines is no longer recalled at all. It used to be framed
+   where the program had bracketed paste on, and confirmed where it had not, and a yes to that
+   confirmation ran each line as it landed.
+   Tests: `a_recalled_paste_holding_a_carriage_return_types_nothing_says_why_and_stays_open`
+   (ui/src/components/pane-oneline.dom.test.tsx), round 1's input `printf 'RAN%s' -FROM-HISTORY-`
+   followed by U+000D, seen failing first. In ui/src/components/pastehistory.dom.test.tsx,
+   `refuses_a_multi_line_entry_even_where_the_pane_would_frame_it` and
+   `refuses_a_multi_line_entry_rather_than_asking_to_run_it_line_by_line` replace the two tests
+   that held the old multi-line recall. Real zsh, the evidence the refusal rests on:
+   `a_recalled_paste_ending_in_a_carriage_return_runs_in_a_real_zsh`
+   (crates/terminal-core/tests/pty_roundtrip.rs).
+
+B. Outer activation handlers closed three pickers over a refusal (P2). Commit d6472200.
+   A palette `Entry.run` (ui/src/components/CommandPalette.tsx:138-143), an explorer menu item's
+   `run` (ui/src/components/FileExplorer.tsx:1020-1021) and a Universal Search `Row.activate`
+   (ui/src/components/UniversalSearch.tsx:410-411) may now return `false` for a refusal they
+   have already said. `runSelected` (CommandPalette.tsx:1203-1217), the menu's click handler
+   (FileExplorer.tsx:1097-1100) and `activate` (UniversalSearch.tsx:796-803) then leave the
+   overlay open. Both palette fills return `false` on a refusal (:419-436 and :1173-1189). The
+   explorer's "no pane" branch and Universal Search's "no focused pane" branch count as refusals
+   too and stay open.
+   Tests in pane-oneline.dom.test.tsx, round 1's inputs, each starting on Board, each seen
+   failing first: `a_palette_block_row_refused_for_a_control_character_leaves_the_palette_open`
+   (U+0078 U+000F), `a_palette_file_row_refused_for_a_control_character_leaves_the_palette_open`
+   (the same, as a path), the explorer's Insert path test that follows them (U+002F U+0078
+   U+000D, asserting the menu is still drawn), and
+   `a_search_result_refused_for_a_control_character_leaves_the_search_open_and_the_surface_alone`.
+
+C. Universal Search switched to Terminal before the write (P2). Same commit. Its `fill`
+   (UniversalSearch.tsx:652-665) writes first and switches only on `written`. The last test
+   under B holds it.
+
+D. Completion could erase outside the completed word (P2). Commits 7d7c5eb6 and 70cacf2f.
+   The caller no longer passes a count. `writeToPane(paneId, text, replacing)`
+   (TerminalPane.tsx:1558) takes the text being replaced and writes one DEL per character of it.
+   It does so only when that text is printable ASCII (`ERASABLE`, :1526) and holds none of
+   `^ < > \` (`DRAWN_FOR_ANOTHER`, :1529); otherwise it answers the new `cannotErase` and writes
+   nothing. `insertionFor` (ui/src/components/CompletionMenu.tsx:80) returns the word, not a
+   count. Round 1 offered two remedies: use deletion behaviour established for the receiving
+   editor, or refuse where that cannot be established. The head refuses, because the UI cannot
+   see which editor and locale a pane is running. 70cacf2f is a second input found after round
+   1: the word is read off the screen (`currentLine`, :1483), and ZLE draws a Ctrl-V Ctrl-A as
+   `^A`, two cells for one character, so two DELs for it erase the space before it. Only that
+   drawing was measured; `<`, `>` and `\` are refused by class.
+   Tests in pane-oneline.dom.test.tsx: `a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why`
+   (round 1's input `echo ` then U+1F600, completed to U+0058; seen failing first, it wrote
+   U+007F U+007F U+0058), `a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why`
+   (line `echo ^A`, seen failing first), and `writes_the_erase_it_was_asked_for_ahead_of_the_text_and_nothing_else`.
+   Real zsh in pty_roundtrip.rs: `two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh`
+   (under en_US.UTF-8, round 1's bytes join the two words; with one DEL the same test fails,
+   which was run as a check),
+   `two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh`,
+   and `one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh` (the case
+   still written). Nobody drove bash's readline or fish.
+
+E. Three global pickers filled a pane that stayed hidden (P2). Commit 7bb148aa. Command History
+   (ui/src/components/CommandHistory.tsx:89), Saved Commands (SavedCommands.tsx:97) and Directory
+   Jump (DirectoryJump.tsx:110) switch to Terminal after `written` and only then. Paste History
+   is bound `global` the same way (ui/src/lib/keymap.ts:221) and was not named. It gets the same
+   switch (PasteHistory.tsx:100), for "sent" and for "asked", because the confirmation is drawn
+   in the pane. Tests in pane-oneline.dom.test.tsx, each seen failing first:
+   `a_history_command_filled_from_another_surface_shows_the_pane_it_landed_in`,
+   `a_saved_command_filled_from_another_surface_shows_the_pane_it_landed_in`,
+   `a_directory_jumped_to_from_another_surface_shows_the_pane_it_landed_in`,
+   `a_recalled_paste_from_another_surface_shows_the_pane_it_landed_in`.
+
+F. T101, GO in round 1 with three conditions. Commit 6ffdf69f. `paneTextRefusal`
+   (TerminalPane.tsx:1575) is the one copy of the text rule, newline first. `writeToPane` and
+   `useLedger.ts`'s `typeable` (ui/src/surfaces/ledger/useLedger.ts:308) both ask it. The
+   blank-intent exclusion stays, and a pane with no shell stays the write's own answer. Test:
+   `a_ledger_row_whose_intent_the_pane_would_refuse_offers_no_fill` (a U+000D row and a U+000F
+   row), seen failing first on the U+000F row.
+
+G. Round 1, question 2: xterm's protocol replies on `onData` (TerminalPane.tsx:4585) are terminal
+   traffic and not a picker route. Nothing was changed for this. Say whether that still holds.
+
+Not changed, and named so it is not taken for an omission: round 1's table noted that the
+restored-command write (TerminalPane.tsx:5106) consumes the pending command before the attempt.
+No required change named it, and the head leaves it as it was.
+
+Questions:
+
+1. For each of A to G: CLOSED or OPEN, with the line that shows it. For an OPEN item, the input
+   that still gets through.
+2. A removes multi-line recall from Paste History. Is that the right reading of round 1's "picker
+   recall must pass the shared text guard"? Or did the old framed-or-confirmed recall satisfy the
+   picker rule, so that only the other control characters should have been refused? A confirmed
+   multi-line paste without bracketed paste runs each line. Say whether that is a second
+   consented-sequence exception in CLAUDE.md's sense.
+3. D refuses rather than counts. Is printable ASCII without `^ < > \` the right boundary? Is there
+   an input where the word read off the screen passes that test and the DELs still reach past
+   the word in the line editor's buffer?
+4. Does any caller of `writeToPane`, or Paste History, now report a refusal as a success, report a
+   success as a refusal, close or switch over a refusal, or write after it switches? Re-read
+   round 1's caller table against the head.
+5. Is there any route from ui/src into a pane, besides a person's own typing and the two consented
+   `submitToPane` callers, that reaches `api.ptyWrite` without `paneTextRefusal`'s test?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a picker, the
+text it is handed (as code points), and what reaches the PTY or what the person is told. Anything
+without a concrete input is a P3. Give file:line for each. End with CLOSED or OPEN for each of A
+to G, and GO or NO-GO for signing off baa2418, 359965c and the commits above. For a NO-GO, say
+exactly what must change.

@@ -33,7 +33,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
@@ -69,6 +69,12 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     carried_from: null,
     carried_briefing: null,
     omissions: [],
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
+    received_from_tervin: null,
+    left_out: [],
+    ask_of_next: "Continue from where it got to.",
     ...over,
   };
 }
@@ -78,6 +84,10 @@ function answersWith(over: Partial<api.ContextBundle> = {}): void {
     prompt: BRIEFING,
     summary: SUMMARY,
     bundle: bundle(over),
+    snapshot_id: "0".repeat(32),
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
   });
 }
 
@@ -144,6 +154,13 @@ function composer(): HTMLTextAreaElement {
   return found;
 }
 
+/** The handoff window's box, where Hand off now puts the packet (spec 028 stage 4). */
+function packetBox(): HTMLTextAreaElement {
+  const found = document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-text"]');
+  if (!found) throw new Error("the handoff window is not open");
+  return found;
+}
+
 /** Open the Agents surface with the source Thread selected, then hand it off. */
 async function handOff(): Promise<void> {
   await mountApp();
@@ -151,10 +168,14 @@ async function handOff(): Promise<void> {
     useWorkspace.setState({ threads: { [THREAD_ID]: thread() }, activeThreadId: THREAD_ID });
     useWorkspace.getState().setSurface("agents");
   });
-  const press = [...document.querySelectorAll("button")].find(
-    (b) => b.textContent === "Hand off",
-  );
-  if (!press) throw new Error("the Agents surface offers no Hand off button");
+  // Agents is fetched when it is opened, so its controls follow the empty fallback.
+  const press = await waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Hand off",
+    );
+    if (!found) throw new Error("the Agents surface offers no Hand off button");
+    return found;
+  });
   await act(async () => {
     fireEvent.click(press);
   });
@@ -165,7 +186,7 @@ async function handOff(): Promise<void> {
   });
 }
 
-describe("the briefing waiting in the composer", () => {
+describe("the packet waiting in the handoff window", () => {
   it("says_where_it_came_from_and_what_it_carries_without_counting_anything_itself", async () => {
     await handOff();
 
@@ -182,6 +203,22 @@ describe("the briefing waiting in the composer", () => {
     // And that last sentence is true rather than merely written.
     expect(api.threadSend).not.toHaveBeenCalled();
     expect(api.threadStart).not.toHaveBeenCalled();
+  });
+
+  it("a_role_refusal_is_counted_as_refused_and_never_as_stopped", async () => {
+    // Build review P1: a Role's refusal on Claude's hook can be recorded before Tervin
+    // knows the agent heard it, so the heading over a list holding one does not say stopped.
+    answersWith({
+      origin: "claude-code",
+      carried_from: null,
+      refusals: [{ action: "Edit", by: "role", reason: "Outside the Reviewer role's tools (edit).", carried_from: null }],
+    });
+    await handOff();
+
+    const said = text("briefing-refusals");
+    expect(said).toContain("One action was refused");
+    expect(said).not.toContain("was stopped");
+    expect(said).toContain("refused under the role it was working under");
   });
 
   it("names_each_refused_action_the_gate_that_stopped_it_and_the_agent_it_happened_to", async () => {
@@ -240,7 +277,7 @@ describe("the briefing waiting in the composer", () => {
     expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
 
     await act(async () => {
-      fireEvent.change(composer(), {
+      fireEvent.change(packetBox(), {
         target: { value: "Start with the failing test. Ignore the migration." },
       });
     });
@@ -255,17 +292,27 @@ describe("the briefing waiting in the composer", () => {
     expect(text("briefing-omissions")).toContain("staging database");
   });
 
-  it("an_emptied_composer_holds_no_briefing_and_says_none", async () => {
+  it("an_emptied_packet_cannot_be_sent_and_says_why", async () => {
+    // The composer withdrew its strip when emptied; the window keeps the record, because
+    // the packet is still prepared, and refuses the press with its reason instead of
+    // sending an empty prompt.
     await handOff();
     await act(async () => {
-      fireEvent.change(composer(), { target: { value: "" } });
+      fireEvent.change(packetBox(), { target: { value: "  " } });
     });
-    expect(strip()).toBeNull();
-    expect(useWorkspace.getState().preparedHandoff).toBeNull();
+    const send = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent === "Launch" || b.textContent === "Send",
+    );
+    expect(send?.getAttribute("aria-disabled") ?? String(send?.disabled)).toBe("true");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The box is empty, so there is nothing to send.",
+    );
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
   });
 
   it("a_plan_pushed_to_a_new_thread_is_not_described_as_a_briefing", async () => {
-    // `PlanSurface` reaches the composer through the same door and carries no record —
+    // `SpecsSurface` reaches the composer through the same door and carries no record:
     // there is no previous runtime and no refusal. An empty strip over it would be a
     // heading with nothing under it.
     await mountApp();
@@ -297,17 +344,18 @@ describe("the words a refusal is named with", () => {
       join(REPO, "crates/agent-runtime/src/handoff.rs"),
       "utf8",
     );
-    // Read out of `phrase()` rather than out of the file at large: these two literals
-    // are also what the reader matches, so a copy of them somewhere else in that file
-    // would not be the pair this table has to agree with.
+    // Read out of `phrase()` rather than out of the file at large: these literals are
+    // also what the reader matches, so a copy of them somewhere else in that file would
+    // not be the set this table has to agree with.
     const phrases = [...handoff.matchAll(/Self::(\w+) => Some\("([^"]+)"\)/g)];
-    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(2);
+    expect(phrases.length, "handoff.rs no longer writes gate phrases the way this reads them").toBe(3);
 
     const rust = new Map(phrases.map(([, variant, phrase]) => [variant, phrase]));
     expect(REFUSED_BY.tervin_rules).toBe(rust.get("TervinRules"));
+    expect(REFUSED_BY.role).toBe(rust.get("Role"));
     expect(REFUSED_BY.runtime).toBe(rust.get("Runtime"));
-    // The third has no phrase over there, on purpose: it exists for a line that matched
-    // neither, so this side names the absence rather than picking a gate.
+    // The fourth has no phrase over there, on purpose: it exists for a line that matched
+    // no gate, so this side names the absence rather than picking one.
     expect(handoff).toContain("Self::Unattributed => None");
     expect(REFUSED_BY.unattributed).toBe("stopped by a gate the briefing did not name");
   });

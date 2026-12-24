@@ -1,0 +1,96 @@
+/*
+ * Tailwind v4, and the layer order the page's sheets share.
+ *
+ * `app` holds the page's element rules (`body`, `button`, `input`, `kbd`; `tervin/app.css`),
+ * plus xterm.js's sheet; `app.css` puts
+ * them there. Inside a layer they lose to a utility and to `components`, and win over `base`,
+ * whose `.tv` reset would otherwise beat the element rules on specificity.
+ *
+ * Tailwind's preflight is not imported: it resets margins, list styles, heading sizes and
+ * `svg { display: block }` on every element, and the terminal's markup relies on the user
+ * agent's defaults for those. `base` holds the reset the redrawn components need and no
+ * more, scoped to `.tv`; it is at the foot of this file and says what it sets.
+ *
+ * `source(none)` and a `@source` for each folder of `ui/src`. Tailwind emits a utility for any
+ * word it reads that is one, prose included, and the repository's documents are full of them;
+ * test files are left out for the same reason. `tailwind-usage.test.ts` holds this list equal
+ * to `redrawn.ts` and fails on a component neither names.
+ */
+@layer theme, base, app, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../components/**/*.{ts,tsx}";
+@source "./**/*.{ts,tsx}";
+@source "../lib/**/*.{ts,tsx}";
+@source "../shell/**/*.{ts,tsx}";
+@source "../surfaces/**/*.{ts,tsx}";
+@source "../terminal/**/*.{ts,tsx}";
+@source "../App.tsx";
+@source "../main.tsx";
+@source "../quick.tsx";
+@source "../screens.tsx";
+@source not "../**/*.test.{ts,tsx}";
+/*
+ * Words a comment says that xterm.js uses as class names: its scrollbar toggles `visible` and
+ * `invisible` and draws a `shadow`. A utility outranks `app`, so these are never emitted.
+ */
+@source not inline("{invisible,visible,shadow}");
+@import "tw-animate-css";
+@import "./theme.css";
+@import "./tervin/terminal.css";
+@import "./tervin/cards.css";
+
+/*
+ * The variants shadcn's components are written in, copied from `shadcn/tailwind.css` at
+ * 4.23.0 so the CLI's 224 packages are not a dependency for nine selectors. Base UI marks
+ * state with a bare attribute (`data-open`), Radix with `data-state`; both are matched.
+ */
+@custom-variant dark (&:is(.dark, .dark *));
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
+@custom-variant data-checked (&:where([data-state="checked"], [data-checked]:not([data-checked="false"])));
+@custom-variant data-unchecked (&:where([data-state="unchecked"], [data-unchecked]:not([data-unchecked="false"])));
+@custom-variant data-selected (&:where([data-selected="true"]));
+@custom-variant data-disabled (&:where([data-disabled="true"], [data-disabled]:not([data-disabled="false"])));
+@custom-variant data-active (&:where([data-state="active"], [data-active]:not([data-active="false"])));
+@custom-variant data-horizontal (&:where([data-orientation="horizontal"]));
+@custom-variant data-vertical (&:where([data-orientation="vertical"]));
+
+/*
+ * The reset, scoped to what the redesign draws.
+ *
+ * `.tv` is on the root of every redrawn region: the sidebar, and each popup a stock
+ * component portals out of it (menu, dialog, tooltip). The terminal's own markup is not
+ * inside one and is not touched.
+ *
+ * In `base`, below `app`, on purpose. `tervin/app.css` already resets `button` and sets
+ * `box-sizing` for the whole page, and those rules are right for the components too; a
+ * reset above `app` would also strip the terminal's markup mounted inside a redrawn region.
+ * What is set here is only what `app` leaves to the user agent: the face, the size, the ink
+ * and the colour a bare `border` draws in.
+ */
+@layer base {
+  .tv {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--foreground);
+  }
+  .tv,
+  .tv * {
+    border-color: var(--border);
+  }
+  .tv :where(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tv :where(p) {
+    margin: 0;
+  }
+  /* Settings' "Ligatures in the interface"; `App.tsx` writes the variable on the root. */
+  .font-mono {
+    font-variant-ligatures: var(--mono-ligatures, none);
+  }
+}

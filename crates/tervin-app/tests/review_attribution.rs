@@ -101,7 +101,7 @@ fn applied(
             authority: DecisionAuthority::ProviderNative,
         },
     );
-    event.ts = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+    event.ts = tervin_core::now() - jiff::SignedDuration::from_mins(minutes_ago);
     event.thread_id = Some(thread.clone());
     event.cwd = Some(cwd.display().to_string());
     event
@@ -112,7 +112,12 @@ fn attributions(
     repo: &Path,
     names: &HashMap<String, String>,
 ) -> Vec<PathAttribution> {
-    attribute_paths(repo, store.file_attributions(2000).unwrap(), names)
+    attribute_paths(
+        repo,
+        store.file_attributions(2000).unwrap(),
+        names,
+        &HashMap::new(),
+    )
 }
 
 /// The names the shipping registry knows, which is what the command resolves with.
@@ -153,6 +158,29 @@ fn a_file_two_threads_changed_names_the_newest_and_the_overlap() {
     assert_eq!(rows[0].also.len(), 1, "the overlap is surfaced, not merged");
     assert_eq!(rows[0].also[0].thread_id, codex.as_str());
     assert_eq!(rows[0].also[0].runtime_name, "Codex");
+}
+
+#[test]
+fn a_running_threads_edit_is_named_as_the_agent_it_started_as() {
+    // #133: "Helper" and "HELPER" are both `helper-acp`, and the registry names the second.
+    let repo = Repo::new();
+    let store = Store::open_in_memory().unwrap();
+    let helper = ThreadId::new();
+    let file = repo.path().join("src/main.rs");
+    let edit = applied("helper-acp", &helper, &file, &repo.path(), 1);
+    store.append_event(&edit, None).unwrap();
+    let names = HashMap::from([("helper-acp".to_string(), "HELPER".to_string())]);
+    let running = HashMap::from([(helper.clone(), "Helper".to_string())]);
+    let rows = attribute_paths(
+        &repo.path(),
+        store.file_attributions(2000).unwrap(),
+        &names,
+        &running,
+    );
+    assert_eq!(rows[0].author.runtime_name, "Helper");
+    // Once it has stopped, the registry is all there is to name it by.
+    let rows = attributions(&store, &repo.path(), &names);
+    assert_eq!(rows[0].author.runtime_name, "HELPER");
 }
 
 #[test]
@@ -294,5 +322,92 @@ fn a_relative_path_is_resolved_against_the_directory_its_event_recorded() {
     assert!(
         rows[0].also.is_empty(),
         "the claim with no directory was dropped, not resolved by assumption"
+    );
+}
+
+/// Spec 013 FR-003: the Task a claim's Thread belongs to, and the Role that Task holds,
+/// are resolved here from the board, so the window never guesses either.
+#[test]
+fn a_claim_names_the_task_key_the_role_and_the_runtime_resolved_host_side() {
+    use tervin_app::work::{self, RoleDraft, TaskDraft};
+    use tervin_work::{ExecutionMode, RoleGlyph};
+
+    let repo = Repo::new();
+    let store = Store::open_in_memory().unwrap();
+    let launched = ThreadId::new();
+    let unowned = ThreadId::new();
+    let file = repo.path().join("src/lib.rs");
+    store
+        .append_event(&applied("codex", &unowned, &file, &repo.path(), 30), None)
+        .unwrap();
+    store
+        .append_event(
+            &applied("claude-code", &launched, &file, &repo.path(), 2),
+            None,
+        )
+        .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let board = tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap();
+    let project = repo.path().display().to_string();
+    let role = work::save_role(
+        &board,
+        &project,
+        &RoleDraft {
+            opened: None,
+            id: None,
+            name: "Reviewer".into(),
+            colour: "#3CC9A7".into(),
+            glyph: Some(RoleGlyph::Tester),
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: String::new(),
+            handoff_rules: Vec::new(),
+            subagent_policy: String::new(),
+            tools: vec!["read".into()],
+            permission: tervin_core::PermissionLevel::AsRules,
+            skills: Vec::new(),
+        },
+        tervin_core::now(),
+    )
+    .unwrap();
+    let mut task = work::create_task(
+        &board,
+        &project,
+        &TaskDraft {
+            spec_id: None,
+            title: "Fix the parser".into(),
+            body: String::new(),
+            role_id: Some(role.role.id.to_string()),
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    task.thread_id = Some(launched.clone());
+    board.update_task(&task).unwrap();
+
+    let mut rows = attributions(&store, &repo.path(), &known_names());
+    let tasks = board
+        .tasks(&tervin_work::TaskFilter {
+            include_archived: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let roles = board.roles(&tasks[0].project_root).unwrap();
+    tervin_app::commands::name_claims_by_task(&mut rows, &tasks, &roles);
+
+    let author = &rows[0].author;
+    assert_eq!(author.thread_id, launched.as_str());
+    assert_eq!(author.task_key.as_deref(), Some(task.key.as_str()));
+    assert_eq!(author.role_name.as_deref(), Some("Reviewer"));
+    assert_eq!(author.role_colour.as_deref(), Some("#3CC9A7"));
+    assert_eq!(author.runtime_name, "Claude Code");
+    let other = &rows[0].also[0];
+    assert_eq!(other.thread_id, unowned.as_str());
+    assert_eq!(
+        (other.task_key.as_deref(), other.role_name.as_deref()),
+        (None, None),
+        "a Thread no Task launched is named by its runtime alone"
     );
 }

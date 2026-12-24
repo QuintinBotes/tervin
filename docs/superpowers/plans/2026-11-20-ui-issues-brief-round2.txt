@@ -1,0 +1,12 @@
+Design and correctness review, round 2, of two safeguards in the owner's own project, Tervin. Read-only, at the current working directory. Nothing is implemented yet: this reviews a written plan.
+
+Read specs/fix-ui-and-flaky-issues/plan.md in full: the original plan, then "Round 2 amendments", which narrow both designs in answer to round 1. Round 1's findings are in specs/fix-ui-and-flaky-issues/review-round1.md. CLAUDE.md's "The honesty rule" and "Load-bearing invariants" are the standard.
+
+Code to check the amendments against: crates/tervin-app/src/commands.rs (`first_line`, `answer_from_banner`, `pending_request`, `resolve_request`), crates/tervin-app/src/macos.rs (`menu_bar`, `notify::approval`), crates/tervin-app/src/lib.rs (`menu_label`, the `BannerAnswer` and `MenuAnswer` handlers), the pinned muda `strip_mnemonic`, ui/src/App.tsx (the `APPROVAL_RESOLVED_EVENT` listener), ui/src/lib/store.ts (`sheetRequest`, `paneForRequest`, `approvalSheetOpen`), ui/src/lib/steprunner.ts, ui/src/components/TerminalPane.tsx (`paneFramesPaste`, `stepPaneAccess`).
+
+Questions:
+1. #260. Is there a concrete action the whitelist admits whose banner line or menu label is drawn differently from the action `resolve_request` releases? Is there any remaining route from the banner or the menu to an approval of an action the whitelist refuses? Does `showApproval` put the pressed request in front of the person in every case (a pane draws it, no pane draws it, the request was answered meanwhile, the sheet was deferred to the queue or the inspector), and can it leave a request with nowhere to be answered?
+2. #223. With framing removed, is there any path left by which the step runner writes a multi-line step, or writes anything other than `${command}\r` for a one-line step? Does removing the port leave any caller relying on it?
+3. Anything in the amendments that is wrong in a way a person would notice.
+
+Severity: P1 (unseen or unconsented text can still be approved or submitted, with a concrete input), P2 (a concrete input under which the change is wrong in a way a person would notice, or a missing case the planned tests would not catch), P3 (minor). Only a P1 or P2 with a concrete input blocks. End with exactly one line, "VERDICT: GO" or "VERDICT: NO-GO", followed by the blocking findings if NO-GO.

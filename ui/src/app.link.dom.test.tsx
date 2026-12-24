@@ -23,6 +23,7 @@
  * counts above go on asserting that this route still reaches all of them.
  */
 
+import { storedPage } from "./storedpage.harness";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
@@ -91,14 +92,14 @@ function backend(): void {
   );
 
   vi.spyOn(api, "threadEvents").mockImplementation(
-    counted("threadEvents", RECORDED_EVENTS),
+    counted("threadEvents", storedPage(RECORDED_EVENTS)),
   );
 
   vi.spyOn(api, "agentsOverview").mockResolvedValue({
     profiles: [],
     default_profile: null,
     launch_options: {},
-    tiers: {},
+    tiers: {}, model_selection: {},
     profiles_path: "/tmp/agents.toml",
     mcp_path: "/tmp/mcp.json",
   });
@@ -142,6 +143,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("a request held for a person", () => {
+  const held: api.ApprovalRequest[] = [{
+    id: "req_1", action: "rm -rf build", kind: "command", cwd: "/tmp", host: "local", thread_id: "thr_1",
+    actor: "claude-code", reason: "Deletes files", interceptable: true, created_at: new Date().toISOString(),
+    risk: { level: "high", categories: [], reasons: [], side_effects: [], matched_rule: null, enforceable: true },
+    available_scopes: [{ scope: "once" }],
+  }];
+  const waiting = () => useWorkspace.getState().pendingApprovals.map((r) => r.id);
+
+  it("a_request_held_before_the_window_listened_is_read_when_it_starts", async () => {
+    // Asked only once the window listens, so nothing held in between is missed.
+    vi.mocked(api.rulesPending).mockImplementation(async () =>
+      listeners.has(api.CTL_REQUESTS_EVENT) ? held : [],
+    );
+    await mountApp();
+    await vi.waitFor(() => expect(waiting()).toEqual(["req_1"]));
+  });
+
+  it("a_request_the_host_says_it_holds_is_read_with_no_event_from_the_agent", async () => {
+    await mountApp();
+    expect(waiting()).toEqual([]);
+    vi.mocked(api.rulesPending).mockResolvedValue(held);
+    await emit("ctl://requests", { notice: null });
+    expect(waiting()).toEqual(["req_1"]);
+  });
 });
 
 describe("a tervin:// link that arrives while the window is open", () => {

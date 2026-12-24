@@ -45,7 +45,7 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
 
-/// The five read verbs, which answer and never act.
+/// The read verbs, which answer and never act.
 ///
 /// Separated from the four above by what they cost rather than by what they return:
 /// nothing here reaches a pane, a window or a shell, so none of them is put to Tervin
@@ -58,18 +58,140 @@ pub const VERB_READ_THREAD: &str = "read-thread";
 pub const VERB_READ_PLAN: &str = "read-plan";
 pub const VERB_LIST_RUNS: &str = "list-runs";
 pub const VERB_DISCLOSURE: &str = "disclosure";
+/// The held permission requests, read like the five above (spec 030).
+pub const VERB_LIST_APPROVALS: &str = "list-approvals";
+/// Wait for one Block to end and say how, read like `read-block` (#553).
+pub const VERB_WAIT_BLOCK: &str = "wait-block";
+/// A pane's newest Blocks, without their output (#554).
+pub const VERB_LIST_BLOCKS: &str = "list-blocks";
+/// A pane's screen, once each time the person attaches that pane (spec 040 T028).
+pub const VERB_READ_SCREEN: &str = "read-screen";
+/// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
+pub const VERB_TRY_COMMAND: &str = "try-command";
+
+/// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
+/// over the socket waits on a confirmation an agent cannot give.
+pub const VERB_ANSWER: &str = "answer";
+
+/// How a command `send-text --submit` put to the person ended (#555): read, never decided.
+pub const VERB_REQUEST_STATUS: &str = "request-status";
+
+/// Named keys sent to a pane, each rated by Tervin Rules from what it does (#556).
+pub const VERB_SEND_KEY: &str = "send-key";
+
+/// The pane and tab verbs (#557) and tab group verbs (#572), each put to Tervin Rules as
+/// itself. A pane names the tab holding it and its group, so there is no second kind of id.
+pub const VERB_FOCUS_PANE: &str = "focus-pane";
+pub const VERB_FOCUS_TAB: &str = "focus-tab";
+pub const VERB_CLOSE_PANE: &str = "close-pane";
+pub const VERB_CLOSE_TAB: &str = "close-tab";
+pub const VERB_RENAME_PANE: &str = "rename-pane";
+pub const VERB_RENAME_TAB: &str = "rename-tab";
+pub const VERB_GROUP_TAB: &str = "group-tab";
+pub const VERB_COLLAPSE_GROUP: &str = "collapse-group";
+pub const VERB_EXPAND_GROUP: &str = "expand-group";
+/// A notice on a pane, through the path a program's OSC 777 takes (#558).
+pub const VERB_NOTIFY: &str = "notify";
+/// A line of status on a pane's header, in the tool's words and under its name (spec 040 T017).
+pub const VERB_SET_STATUS: &str = "set-status";
+/// Start an agent on a task, only where a rule the person wrote allows it (spec 040 T020).
+pub const VERB_LAUNCH_TASK: &str = "launch-task";
+/// One act in the preview the person let the asking Thread drive (spec 044 T013).
+pub const VERB_BROWSER_ACT: &str = "browser-act";
+/// A read of a preview the person attaches, once each (spec 034 US3).
+pub const VERB_BROWSER_READ: &str = "browser-read";
+
+/// What this surface offers and what is off (#560), and the stream of what happened (#559).
+pub const VERB_CAPABILITIES: &str = "capabilities";
+pub const VERB_WATCH: &str = "watch";
+
+/// Only a sidecar holding the nonce of its current launch can use these (spec 041).
+pub const VERB_CONTRIBUTE: &str = "contribute";
+pub const VERB_READ_FORM: &str = "read-form";
+
+/// The `ctl` verbs that only answer: nothing they do reaches a pane, the window or a request.
+/// Every other verb in [`CTL`] acts, and `disclosure` names those (spec 040 FR-009), so a verb
+/// added to the table reads as acting until it is named here.
+pub const CTL_READING: &[&str] = &[
+    VERB_LIST_PANES,
+    VERB_READ_BLOCK,
+    VERB_WAIT_BLOCK,
+    VERB_LIST_BLOCKS,
+    VERB_READ_SCREEN,
+    VERB_TRY_COMMAND,
+    VERB_LIST_THREADS,
+    VERB_READ_THREAD,
+    VERB_READ_PLAN,
+    VERB_LIST_RUNS,
+    VERB_DISCLOSURE,
+    VERB_LIST_APPROVALS,
+    VERB_REQUEST_STATUS,
+    VERB_CAPABILITIES,
+    VERB_WATCH,
+    // A sidecar reading the answer to its own form; `contribute` draws in the window, so it acts.
+    VERB_READ_FORM,
+];
+
+/// The `ctl` verbs that act, in the table's order: [`CTL`] less [`CTL_READING`].
+pub fn ctl_acting() -> Vec<&'static str> {
+    CTL.verbs
+        .iter()
+        .map(|verb| verb.verb)
+        .filter(|verb| !CTL_READING.contains(verb))
+        .collect()
+}
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
 pub const SUBMIT_FLAG: &str = "--submit";
+/// The document `ctl browser-act`'s click or typing was addressed to, from an earlier answer.
+pub const DOCUMENT_FLAG: &str = "--document";
+/// Which preview `ctl browser-read` reads, by the number `browser-read list` gives.
+pub const PREVIEW_FLAG: &str = "--preview";
+/// How long `ctl browser-act wait-for-text` waits, at most thirty seconds.
+pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
+/// How long `ctl wait-block` waits, in seconds.
+pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MCP: &str = "mcp";
 
+/// The word that opens a page on this machine in a process of its own; `preview.rs`
+/// dispatches on it.
+pub const WORD_PREVIEW: &str = "preview";
+pub const VERB_PREVIEW_OPEN: &str = "open";
+/// One more address the page may reach, for that window only.
+pub const ALSO_FLAG: &str = "--also";
+/// The descriptor the main app's channel arrives on (spec 044). Not in the usage: only the
+/// app passes it, with a socket made for that one child, and a number typed at a prompt
+/// names no such socket.
+pub const CONTROL_FD_FLAG: &str = "--control-fd";
+
+/// The word that says which agent a task would go to, and starts it; `route_cli.rs`
+/// dispatches on it (spec 002).
+pub const WORD_ROUTE: &str = "route";
+pub const VERB_ROUTE_PREVIEW: &str = "preview";
+pub const VERB_ROUTE_RUN: &str = "run";
+pub const VERB_ROUTE_HISTORY: &str = "history";
+pub const VERB_ROUTE_SHOW: &str = "show";
+pub const VERB_ROUTE_RATE: &str = "rate";
+pub const VERB_ROUTE_DELETE: &str = "delete";
+/// `route history --clear`: delete every recorded route, with `--yes`.
+pub const CLEAR_FLAG: &str = "--clear";
+pub const YES_FLAG: &str = "--yes";
+/// A runtime id the person chose over the rules.
+pub const AGENT_FLAG: &str = "--agent";
+/// A category the rules' `categories` are matched against.
+pub const CATEGORY_FLAG: &str = "--category";
+
 pub const WORD_MAN: &str = "man";
+/// The word that prints or installs Tervin's terminfo entry, answered by [`run_subcommand`].
+pub const WORD_TERMINFO: &str = "terminfo";
+pub const VERB_TERMINFO_SHOW: &str = "show";
+pub const VERB_TERMINFO_INSTALL: &str = "install";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
 pub const SHELL_ZSH: &str = "zsh";
@@ -194,9 +316,18 @@ pub static DAEMON: WordSpec = WordSpec {
     ],
 };
 
+/// `--pane <pane-id>` and nothing else, which is what the pane and tab verbs take.
+const PANE_ONLY: &[FlagSpec] = &[FlagSpec {
+    flag: PANE_FLAG,
+    value: "<pane-id>",
+    required: true,
+    sentence: "the pane, or for a tab verb a pane in the tab",
+    grammar: "an id exactly as list-panes prints it",
+}];
+
 /// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
 ///
-/// The sentences carry the two rules the surface is built on — a fill never runs,
+/// The sentences carry the two rules the surface is built on — a fill sends no Return,
 /// and a submitted command passes Tervin Rules — because the usage text and the
 /// manual are where a script author learns them, not the Settings panel they may
 /// never open.
@@ -229,7 +360,8 @@ pub static CTL: WordSpec = WordSpec {
                     sentence: "the text is one command to run, put to Tervin Rules as \
                                an external actor; only an allow reaches the pane, and \
                                it lands on a line cleared first, so what runs is the \
-                               command the rules read",
+                               command the rules read; the answer names the Block it \
+                               started, or says none was seen",
                     grammar: "",
                 },
             ],
@@ -237,8 +369,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "put text at the prompt of a pane, where it fills and does not \
-                       run; a text carrying a return, or any other control character, \
+            sentence: "put text at the prompt of a pane, where it is sent with no \
+                       Return; a text carrying a return, or any other control character, \
                        is refused whole",
         },
         VerbSpec {
@@ -248,7 +380,69 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<block-id>",
                 required: true,
             }],
-            sentence: "print one Block as JSON, by its id",
+            sentence: "print one Block as JSON, by its id: the command, where and when it \
+                       ran, and how it ended, running or not; never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_BLOCK,
+            flags: &[FlagSpec {
+                flag: TIMEOUT_FLAG,
+                value: "<seconds>",
+                required: false,
+                sentence: "how long to wait before answering that it is still running",
+                grammar: "a whole number up to 600; 60 when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<block-id>",
+                required: true,
+            }],
+            sentence: "wait for one Block to end and print, as JSON, its status and exit \
+                       code, or that it was still running when the wait ran out",
+        },
+        VerbSpec {
+            verb: VERB_LIST_BLOCKS,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "whose Blocks to list",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[],
+            sentence: "list the newest Blocks of one pane as JSON, newest first: the id, command, \
+                       status and exit code of each, and never what it printed",
+        },
+        VerbSpec {
+            verb: VERB_READ_SCREEN,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "whose screen to read",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[],
+            sentence: "print, as JSON, the screen of one pane as the person saw it when they \
+                       attached it from the menu of that pane; one attach serves one read, within \
+                       five minutes, and never the scrollback",
+        },
+        VerbSpec {
+            verb: VERB_TRY_COMMAND,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane whose directory the line would run in; the open project \
+                           when not given",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<command>",
+                required: true,
+            }],
+            sentence: "print, as JSON, what Tervin Rules would answer if this command were \
+                       submitted: allow, ask or deny, the reason and the rule that decided; \
+                       nothing is run, held or recorded",
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
@@ -309,6 +503,260 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "print what this surface serves and what it withholds, so a script \
                        can tell an absent answer from an answer it is not shown",
         },
+        VerbSpec {
+            verb: VERB_LIST_APPROVALS,
+            flags: &[],
+            operands: &[],
+            sentence: "list the permission requests Tervin is holding, as JSON: the action \
+                       as the approval sheet shows it, its risk and deadline, and the \
+                       Thread holding it",
+        },
+        VerbSpec {
+            verb: VERB_ANSWER,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<request-id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<outcome>",
+                    required: true,
+                },
+            ],
+            sentence: "refuse one held request, by its id from list-approvals; deny is the \
+                       only outcome taken here, and the audit row names tervin ctl as the \
+                       tool that refused",
+        },
+        VerbSpec {
+            verb: VERB_REQUEST_STATUS,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<request-id>",
+                required: true,
+            }],
+            sentence: "say how a submitted command Tervin put to you ended: waiting, \
+                       allowed and whether it was sent, denied, expired after ten minutes, \
+                       or withdrawn when external control went off; only the window grants",
+        },
+        VerbSpec {
+            verb: VERB_SEND_KEY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "which pane the keys go to",
+                grammar: "an id exactly as list-panes prints it",
+            }],
+            operands: &[OperandSpec {
+                value: "<key>...",
+                required: true,
+            }],
+            sentence: "send named keys to a pane, rated by Tervin Rules from what they do: \
+                       ctrl-c and ctrl-z stop and are let through, enter runs a line Tervin \
+                       cannot read and ctrl-d ends input, so those two are put to you; \
+                       the keys are enter, tab, escape, backspace, delete, up, down, left, \
+                       right, home, end, page-up, page-down, ctrl-c, ctrl-d, ctrl-l, \
+                       ctrl-u and ctrl-z",
+        },
+        VerbSpec {
+            verb: VERB_FOCUS_PANE,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "bring the tab holding a pane forward and put the keyboard in that pane",
+        },
+        VerbSpec {
+            verb: VERB_FOCUS_TAB,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "bring forward the tab holding a pane, leaving its keyboard where it was",
+        },
+        VerbSpec {
+            verb: VERB_CLOSE_PANE,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "close a pane, without asking, when Tervin saw nothing running in it; \
+                       with a command or an agent running, or no shell integration to tell, \
+                       it is refused unless a rule you wrote allows it",
+        },
+        VerbSpec {
+            verb: VERB_CLOSE_TAB,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "close the tab holding a pane, and every pane in it, held to the same \
+                       rule as close-pane for each of them",
+        },
+        VerbSpec {
+            verb: VERB_RENAME_PANE,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "name a pane; an empty name gives it back its number",
+        },
+        VerbSpec {
+            verb: VERB_RENAME_TAB,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "name the tab holding a pane and pin the name; an empty name unpins it",
+        },
+        VerbSpec {
+            verb: VERB_GROUP_TAB,
+            flags: PANE_ONLY,
+            operands: &[OperandSpec {
+                value: "<name>",
+                required: true,
+            }],
+            sentence: "put the tab holding a pane in a named group, beside the other tabs of the \
+                       group; an empty name takes it out",
+        },
+        VerbSpec {
+            verb: VERB_COLLAPSE_GROUP,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "collapse the group of the tab holding a pane, so the strip shows its \
+                       name in place of its tabs",
+        },
+        VerbSpec {
+            verb: VERB_EXPAND_GROUP,
+            flags: PANE_ONLY,
+            operands: &[],
+            sentence: "expand the group of the tab holding a pane again",
+        },
+        VerbSpec {
+            verb: VERB_NOTIFY,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane the notice is about",
+                grammar: "an id exactly as list-panes prints it; TERVIN_PANE when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence:
+                "raise a notice on a pane, titled with the name of the external tool, on the \
+                       notice rail and as a banner only if your switch for program \
+                       notifications is on, exactly as OSC 777 from a program is",
+        },
+        VerbSpec {
+            verb: VERB_SET_STATUS,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: false,
+                sentence: "the pane whose header shows it",
+                grammar: "an id exactly as list-panes prints it; TERVIN_PANE when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence:
+                "show one line of status on the header of a pane, as reported by the external \
+                       tool, cleaned of control and bidi characters and cut at 80 characters; \
+                       an empty text takes it away; it changes no Thread",
+        },
+        VerbSpec {
+            verb: VERB_LAUNCH_TASK,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "start an agent on a task of the open project, the launch the Launch \
+                       dialog composes with every field at its default, only where a rule the \
+                       person wrote with match: control allows launch-task <task>; it is \
+                       never put to the person, and the Run names the external tool",
+        },
+        VerbSpec {
+            verb: VERB_BROWSER_ACT,
+            flags: &[
+                FlagSpec {
+                    flag: DOCUMENT_FLAG,
+                    value: "<n>",
+                    required: false,
+                    sentence: "which document a click or typing was aimed at; one that has changed since is refused as stale",
+                    grammar: "the document number the last browser-act answered with",
+                },
+                FlagSpec {
+                    flag: SECONDS_FLAG,
+                    value: "<n>",
+                    required: false,
+                    sentence: "how long wait-for-text waits",
+                    grammar: "a whole number of seconds, at most 30",
+                },
+            ],
+            operands: &[
+                OperandSpec {
+                    value: "<act>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<operand>...",
+                    required: false,
+                },
+            ],
+            sentence: "act in the one preview the person let this Thread use, as Tervin Rules decide: navigate <address>, click <selector>, type <selector> <text>, wait-for-text <text>, console, network or capture; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN; typing and an address you give are always put to the person, and what comes back is labelled as written by the page",
+        },
+        VerbSpec {
+            verb: VERB_BROWSER_READ,
+            flags: &[FlagSpec {
+                flag: PREVIEW_FLAG,
+                value: "<n>",
+                required: false,
+                sentence: "which preview to read; needed when more than one is open",
+                grammar: "the number browser-read list gives a preview",
+            }],
+            operands: &[OperandSpec {
+                value: "<read>",
+                required: true,
+            }],
+            sentence: "list the previews open, by number and the site Tervin opened each on, or ask the person to attach one read of one: screenshot, snapshot or console; it is taken when asked, waits until the person answers in Tervin, and is handed over once, only if they attach it and the page still shows the same document; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN, and what comes back is labelled as written by the page",
+        },
+        VerbSpec {
+            verb: VERB_CAPABILITIES,
+            flags: &[],
+            operands: &[],
+            sentence: "print, as JSON, every verb here, whether it is answered now and why \
+                       not, what each leaves out, and what a person can do in a pane that \
+                       an agent cannot; printed even when nothing is serving",
+        },
+        VerbSpec {
+            verb: VERB_WATCH,
+            flags: &[],
+            operands: &[],
+            sentence: "print one JSON line for each approval answered, Block finished and \
+                       pane exited, until Tervin quits or external control goes off; facts \
+                       only, never what a command printed",
+        },
+        VerbSpec {
+            verb: VERB_CONTRIBUTE,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<json>",
+                required: true,
+            }],
+            sentence: "offer a JSON object with kind status, badge, row, form or finding for Tervin to \
+                       draw under the sidecar name, using TERVIN_SIDECAR_TOKEN \
+                       (unstable: may change without notice)",
+        },
+        VerbSpec {
+            verb: VERB_READ_FORM,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<form-id>",
+                required: true,
+            }],
+            sentence: "read the state and any answer to a form this sidecar asked for, using \
+                       TERVIN_SIDECAR_TOKEN (unstable: may change without notice)",
+        },
     ],
 };
 
@@ -317,6 +765,32 @@ pub static MAN: WordSpec = WordSpec {
     word: WORD_MAN,
     sentence: "write the tervin(1) manual page, as roff, to stdout",
     verbs: &[],
+};
+
+/// `tervin terminfo`, answered by [`run_subcommand`] (#568).
+///
+/// Installing on another machine is a pipe the person runs, never something Tervin does
+/// over a connection on its own, so `show` says how.
+pub static TERMINFO: WordSpec = WordSpec {
+    word: WORD_TERMINFO,
+    sentence: "the terminfo entry named tervin, which says what this terminal draws; a \
+               pane uses it when a terminal profile sets TERM=tervin",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_TERMINFO_SHOW,
+            flags: &[],
+            operands: &[],
+            sentence: "write the source of the entry to stdout; to install it on another machine, \
+                       tervin terminfo show | ssh <host> -- tic -x -",
+        },
+        VerbSpec {
+            verb: VERB_TERMINFO_INSTALL,
+            flags: &[],
+            operands: &[],
+            sentence: "compile the entry with tic into ~/.terminfo, for you on this machine \
+                       only",
+        },
+    ],
 };
 
 /// `tervin completions <shell>`, answered by [`run_subcommand`].
@@ -362,8 +836,155 @@ pub static MCP: WordSpec = WordSpec {
     verbs: &[],
 };
 
+/// `tervin preview`, whose dispatch lives in `preview.rs`.
+///
+/// One verb, so the word can gain others without changing what `open` means. The
+/// sentences say the three things the window holds to, because a person deciding
+/// whether to point it at something reads them here.
+pub static PREVIEW: WordSpec = WordSpec {
+    word: WORD_PREVIEW,
+    sentence: "a page on this machine in a window and a process of its own, which can \
+               reach nothing that belongs to Tervin",
+    verbs: &[VerbSpec {
+        verb: VERB_PREVIEW_OPEN,
+        flags: &[FlagSpec {
+            flag: ALSO_FLAG,
+            value: "<address>",
+            required: false,
+            sentence: "one more address on this machine the page may reach, such as the \
+                       API a dev server calls; give it again for another",
+            grammar: "a port, a host and port, or a whole address, as for the page",
+        }],
+        operands: &[OperandSpec {
+            value: "<address>",
+            required: true,
+        }],
+        sentence: "open a port, a host and port, or a whole address on localhost or \
+                   a loopback address; the page reaches that address and nothing else, \
+                   and no cookie or storage is kept when the window closes",
+    }],
+};
+
+/// The two flags `route preview` and `route run` share.
+const ROUTE_FLAGS: &[FlagSpec] = &[
+    FlagSpec {
+        flag: AGENT_FLAG,
+        value: "<runtime-id>",
+        required: false,
+        sentence: "the agent to use instead of what the rules pick; the rule it set aside is \
+                   named",
+        grammar: "a runtime id a profile in agents.toml runs, such as claude-code or codex",
+    },
+    FlagSpec {
+        flag: CATEGORY_FLAG,
+        value: "<name>",
+        required: false,
+        sentence: "a category matched against each rule category, before the keywords",
+        grammar: "a word a rule lists under categories",
+    },
+];
+
+/// `tervin route`, whose dispatch lives in `route_cli.rs` (spec 002).
+///
+/// The sentences say what a rule is, because a person reading the manual is deciding whether
+/// to trust the pick: a preference somebody wrote, never a judgement of which agent is better.
+pub static ROUTE: WordSpec = WordSpec {
+    word: WORD_ROUTE,
+    sentence: "say which agent a task goes to and which rule picked it, from agents.toml; a \
+               rule is a preference, not a ranking",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_ROUTE_PREVIEW,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "print the agent, the rule and why, the directory, the binary and any \
+                       warnings, and start nothing; exits 1 when the agent binary is not found",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_RUN,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "start the interactive CLI of the chosen agent here, with the task as one \
+                       argument and never through a shell; Claude Code and Codex only, and it \
+                       exits with the status of the agent and records the route, its exit and \
+                       its signal on the board, with no word of the task",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_HISTORY,
+            flags: &[
+                FlagSpec {
+                    flag: CLEAR_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "delete every recorded route instead of listing them; asks for \
+                               --yes and deletes nothing without it",
+                    grammar: "",
+                },
+                FlagSpec {
+                    flag: YES_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "confirm --clear",
+                    grammar: "",
+                },
+            ],
+            operands: &[],
+            sentence: "list the recorded routes, newest first: which rule, which agent, where, \
+                       how each ended and its rating",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_SHOW,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<id>",
+                required: true,
+            }],
+            sentence: "print one recorded route",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_RATE,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<good|wrong-agent|failed>",
+                    required: true,
+                },
+            ],
+            sentence: "rate a recorded route; a rating changes that row and no rule",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_DELETE,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<id>",
+                required: true,
+            }],
+            sentence: "delete one recorded route",
+        },
+    ],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[
+    &DAEMON,
+    &CTL,
+    &MCP,
+    &PREVIEW,
+    &ROUTE,
+    &MAN,
+    &TERMINFO,
+    &COMPLETIONS,
+];
 
 /// A flag that answers and exits instead of opening the workspace.
 pub struct FlagWord {
@@ -523,6 +1144,29 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 EXIT_USAGE
             }
         }),
+        WORD_TERMINFO => Some(match rest {
+            [verb] if verb == VERB_TERMINFO_SHOW => {
+                print!("{}", crate::terminfo::SOURCE);
+                EXIT_OK
+            }
+            [verb] if verb == VERB_TERMINFO_INSTALL => match crate::terminfo::install() {
+                Ok(dir) => {
+                    println!(
+                        "tervin: installed the terminfo entry tervin in {}",
+                        dir.display()
+                    );
+                    EXIT_OK
+                }
+                Err(why) => {
+                    eprintln!("tervin: {why}");
+                    EXIT_FAILED
+                }
+            },
+            _ => {
+                eprintln!("{}", word_usage(&TERMINFO));
+                EXIT_USAGE
+            }
+        }),
         _ => None,
     }
 }
@@ -565,7 +1209,7 @@ pub fn ctl_usage() -> String {
 /// what the parser refuses to run without; a flag with an empty `value` is written
 /// alone, because a placeholder for a value that does not exist would be the line
 /// documenting a grammar the parser does not have.
-fn verb_suffix(verb: &VerbSpec) -> String {
+pub(crate) fn verb_suffix(verb: &VerbSpec) -> String {
     let mut suffix = String::new();
     for flag in verb.flags {
         let part = if flag.value.is_empty() {
@@ -1262,7 +1906,16 @@ mod tests {
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
         assert_eq!(
             words,
-            vec![WORD_DAEMON, WORD_CTL, WORD_MCP, WORD_MAN, WORD_COMPLETIONS]
+            vec![
+                WORD_DAEMON,
+                WORD_CTL,
+                WORD_MCP,
+                WORD_PREVIEW,
+                WORD_ROUTE,
+                WORD_MAN,
+                WORD_TERMINFO,
+                WORD_COMPLETIONS
+            ]
         );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);
@@ -1273,12 +1926,38 @@ mod tests {
                 VERB_LIST_PANES,
                 VERB_SEND_TEXT,
                 VERB_READ_BLOCK,
+                VERB_WAIT_BLOCK,
+                VERB_LIST_BLOCKS,
+                VERB_READ_SCREEN,
+                VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
                 VERB_READ_THREAD,
                 VERB_READ_PLAN,
                 VERB_LIST_RUNS,
-                VERB_DISCLOSURE
+                VERB_DISCLOSURE,
+                VERB_LIST_APPROVALS,
+                VERB_ANSWER,
+                VERB_REQUEST_STATUS,
+                VERB_SEND_KEY,
+                VERB_FOCUS_PANE,
+                VERB_FOCUS_TAB,
+                VERB_CLOSE_PANE,
+                VERB_CLOSE_TAB,
+                VERB_RENAME_PANE,
+                VERB_RENAME_TAB,
+                VERB_GROUP_TAB,
+                VERB_COLLAPSE_GROUP,
+                VERB_EXPAND_GROUP,
+                VERB_NOTIFY,
+                VERB_SET_STATUS,
+                VERB_LAUNCH_TASK,
+                VERB_BROWSER_ACT,
+                VERB_BROWSER_READ,
+                VERB_CAPABILITIES,
+                VERB_WATCH,
+                VERB_CONTRIBUTE,
+                VERB_READ_FORM
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

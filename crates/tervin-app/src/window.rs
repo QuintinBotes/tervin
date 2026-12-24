@@ -52,6 +52,227 @@ use tervin_core::Platform;
 /// looks for another.
 pub const MAIN_WINDOW: &str = "main";
 
+/// The label every workspace window after the first carries: `main-2`, `main-3` (#330).
+///
+/// A prefix of [`MAIN_WINDOW`] so that `capabilities/default.json` can bind every
+/// workspace window, and only those, with one glob: the quick terminal and the Sleepy Mode
+/// window keep their own, narrower, grants.
+const SECOND_PREFIX: &str = "main-";
+
+/// The saved session's workspace id; a window after the first saves under its own (#330).
+/// `ui/src/lib/session.ts` spells the same rule in `sessionIdFor`.
+pub const SESSION_ID: &str = "last-session";
+
+/// Whether `label` is a workspace window: `main`, or one ⌘N opened.
+pub fn is_workspace(label: &str) -> bool {
+    label == MAIN_WINDOW
+        || label
+            .strip_prefix(SECOND_PREFIX)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The workspace id a window's session is saved under.
+pub fn session_id(label: &str) -> String {
+    if label == MAIN_WINDOW {
+        SESSION_ID.to_string()
+    } else {
+        format!("{SESSION_ID}@{label}")
+    }
+}
+
+/// The window a saved session row belongs to, when it is a later window's session.
+pub fn saved_window(session_id: &str) -> Option<&str> {
+    session_id
+        .strip_prefix(SESSION_ID)
+        .and_then(|rest| rest.strip_prefix('@'))
+        .filter(|label| is_workspace(label) && *label != MAIN_WINDOW)
+}
+
+/// The first `main-N` not in `taken`, from 2.
+pub fn next_label<'a>(taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: std::collections::HashSet<&str> = taken.into_iter().collect();
+    let mut n = 2u32;
+    loop {
+        let label = format!("{SECOND_PREFIX}{n}");
+        if !taken.contains(label.as_str()) {
+            return label;
+        }
+        n += 1;
+    }
+}
+
+/// The workspace window the person is in, or `main` when none has focus.
+///
+/// Where something with no pane of its own lands: a `tervin://` link, `ctl open-tab`, a
+/// workflow a script asked for, a menu bar action.
+pub fn front_workspace(app: &AppHandle) -> String {
+    app.webview_windows()
+        .into_iter()
+        .find(|(label, window)| is_workspace(label) && window.is_focused().unwrap_or(false))
+        .map(|(label, _)| label)
+        .unwrap_or_else(|| MAIN_WINDOW.to_string())
+}
+
+/// The workspace window that owns `pane`, or `main` for a pane it does not know or the
+/// quick terminal's, whose notices the workspace has always shown.
+pub fn owner_of(state: &crate::state::AppState, pane: &tervin_core::PaneId) -> String {
+    state
+        .panes
+        .read()
+        .get(pane)
+        .map(|p| p.window.clone())
+        .filter(|label| is_workspace(label))
+        .unwrap_or_else(|| MAIN_WINDOW.to_string())
+}
+
+/// A later window was closed by the person, not by a quit: its panes end, and its session
+/// is not offered at the next launch (#330).
+///
+/// Only from a close request, because ⌘Q destroys windows without asking
+/// `windowShouldClose:` (see the module comment), and a quit must keep every window's
+/// session and leave daemon-held panes for the next launch to take back.
+pub fn closed(app: &AppHandle, label: &str) {
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    // At once, before the webview's last `pagehide` save can arrive: see `workspace_save`.
+    state.closed_windows.lock().insert(label.to_string());
+    let label = label.to_string();
+    // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
+    tauri::async_runtime::spawn_blocking(move || forget_window(&state, &label));
+}
+
+fn forget_window(state: &crate::state::AppState, label: &str) {
+    state.pane_places.lock().remove(label);
+    state.retained_scrollback.lock().remove(label);
+    // Held across the read and the delete below, so no save of this window lands between.
+    let _closed = state.closed_windows.lock();
+    let saved = state
+        .store
+        .load_workspace(&session_id(label))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let panes: Vec<tervin_core::PaneId> = state
+        .panes
+        .read()
+        .iter()
+        .filter(|(_, pane)| pane.window == label)
+        .map(|(id, _)| id.clone())
+        .collect();
+    // A restored tab never shown has not attached its daemon session, so it is not in
+    // `panes`; its session's backend ids are what name those.
+    let unattached = saved_backend_ids(&saved)
+        .into_iter()
+        .map(tervin_core::PaneId::from_external)
+        .filter(|id| !state.panes.read().contains_key(id));
+    for id in panes {
+        state.panes.write().remove(&id);
+        if let Err(e) = state.pane_close(&id) {
+            tracing::warn!("a closed window's pane would not close: {e}");
+        }
+    }
+    for id in unattached.collect::<Vec<_>>() {
+        // Already gone is the usual answer for a pane the window owned.
+        let _ = state.pane_close(&id);
+    }
+    if let Err(e) = state.store.delete_workspace(&session_id(label)) {
+        tracing::warn!("a closed window's session was not deleted: {e}");
+    }
+}
+
+/// Whether any workspace window is on screen.
+pub fn workspace_visible(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .iter()
+        .any(|(label, window)| is_workspace(label) && window.is_visible().unwrap_or(false))
+}
+
+/// Open again every later window that was open at the last quit (#330).
+///
+/// Each one restores its own tabs once its page loads; what is decided here is only which
+/// windows exist. A session written as `""` is one that was deleted, and opens nothing.
+pub fn restore_others(app: &tauri::App) {
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    if !restore_enabled(&state.store) {
+        return;
+    }
+    let rows = match state.store.list_workspaces() {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!("the saved windows could not be listed: {e}");
+            return;
+        }
+    };
+    for (id, _) in rows {
+        let label = if id == SESSION_ID {
+            MAIN_WINDOW
+        } else if let Some(label) = saved_window(&id) {
+            label
+        } else {
+            continue;
+        };
+        let json = state
+            .store
+            .load_workspace(&id)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if json.is_empty() {
+            continue;
+        }
+        // Held before `main` saves: its first `scrollback_retain` would otherwise delete
+        // the output this window is about to restore.
+        state
+            .retained_scrollback
+            .lock()
+            .insert(label.to_string(), saved_pane_ids(&json));
+        // `main` exists already; it is seeded only, so a later window's first prune cannot
+        // delete the output of a `main` tab that has not mounted yet.
+        if label == MAIN_WINDOW {
+            continue;
+        }
+        if let Err(e) = build_workspace(app, label) {
+            tracing::warn!("the saved window {label} could not be opened: {e}");
+        }
+    }
+}
+
+/// Whether "Reopen last session" is on: the `appearance` setting's `restoreSession`, on
+/// when absent or unreadable, as `DEFAULT_APPEARANCE` has it. Read by the host so a window
+/// that has not heard the switch move cannot save a session back (#330).
+pub fn restore_enabled(store: &block_engine::Store) -> bool {
+    store
+        .kv_get("appearance")
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|v| v["restoreSession"].as_bool())
+        .unwrap_or(true)
+}
+
+/// The supervisor ids a saved session's panes were running under.
+pub fn saved_backend_ids(json: &str) -> Vec<String> {
+    saved_field(json, "backendId")
+}
+
+/// The pane ids a saved session holds, which are the keys its saved output is under.
+pub fn saved_pane_ids(json: &str) -> Vec<String> {
+    saved_field(json, "id")
+}
+
+fn saved_field(json: &str, field: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| {
+            v["panes"].as_array().map(|panes| {
+                panes
+                    .iter()
+                    .filter_map(|p| p[field].as_str().map(str::to_string))
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// Emitted to the webview immediately before the window is hidden.
 ///
 /// The workspace flushes its session on `pagehide`, which fires for a window that is
@@ -69,11 +290,21 @@ pub enum CloseIntent {
     HideToBackground,
     /// Let the window close, and let the consequences of that follow.
     LetItClose,
+    /// Hide this window and nothing else: the workspace's session is not involved.
+    HideOnly,
 }
+
+/// The label of the quick terminal's window, which `crate::quick` builds on first use.
+pub const QUICK_WINDOW: &str = "quick";
 
 /// Whether closing `label` should put Tervin away or take it apart.
 ///
-/// Three conditions, and each one is a different mistake if it is dropped.
+/// Decided on the label alone, and what is missing from the signature is the point. It
+/// used to take a count of the other windows open and let `main` close whenever there was
+/// one. The quick terminal made that count wrong: its window exists, hidden, for the rest
+/// of the run, so closing `main` destroyed it and the summon chord found nothing to bring
+/// back. A hidden window is not one the user can see, and nothing here can tell the two
+/// apart better than the label already does.
 ///
 /// **The platform**, because this is a convention rather than an improvement. On macOS
 /// an application without windows is an ordinary state and the Dock icon is how you get
@@ -83,23 +314,27 @@ pub enum CloseIntent {
 /// Neither of those platforms is claimed by this build, which is exactly why the arm has
 /// to be written rather than assumed: an untested platform should get the boring answer.
 ///
-/// **The window**, because a second window closing is not the application being put
-/// away. Tervin opens one today and this rule is what keeps that from being load-bearing.
-///
-/// **Whether anything else is still open**, because hiding the last window while another
-/// is on screen would leave Tervin looking half-gone — the user closed one window and a
-/// different one stayed, which is what they asked for.
-pub fn close_intent(platform: Platform, label: &str, other_windows_open: usize) -> CloseIntent {
-    if !matches!(platform, Platform::Macos) {
-        return CloseIntent::LetItClose;
+/// **The quick window is never closed while the app runs**, on any platform, because its
+/// one pane is a shell somebody left running in it. It has no close button; ⌘W reaches it
+/// through the application menu, and that is a request to put it away.
+pub fn close_intent(platform: Platform, label: &str) -> CloseIntent {
+    if label == QUICK_WINDOW {
+        return CloseIntent::HideOnly;
     }
-    if label != MAIN_WINDOW {
-        return CloseIntent::LetItClose;
-    }
-    if other_windows_open > 0 {
+    if !matches!(platform, Platform::Macos) || label != MAIN_WINDOW {
         return CloseIntent::LetItClose;
     }
     CloseIntent::HideToBackground
+}
+
+/// Whether the person was in front of Tervin: any of its windows had focus.
+///
+/// Any, not `main`: a command watched to its end in the quick terminal was watched, and a
+/// banner about it would be telling somebody what they just saw. One answer per window; a
+/// window that cannot answer counts as focused, which is the direction
+/// that stays quiet, for the reason `commands::notify_long_command` gives.
+pub fn in_front(answers: impl IntoIterator<Item = Option<bool>>) -> bool {
+    answers.into_iter().any(|focused| focused.unwrap_or(true))
 }
 
 /// Put the window away, having first told the workspace it is about to happen.
@@ -124,15 +359,22 @@ pub fn hide(app: &AppHandle) {
 
 /// Answer the Dock icon.
 ///
-/// `has_visible_windows` is `NSApplication`'s own reading, and the early return is what
-/// keeps this from stealing focus: clicking the Dock tile of an application already in
-/// front of you is not a request to raise anything, and macOS sends the event either
-/// way.
+/// `has_visible_windows` is `NSApplication`'s own reading, and doing nothing while `main` is
+/// on screen is what keeps this from stealing focus: clicking the Dock tile of an
+/// application already in front of you is not a request to raise anything, and macOS sends
+/// the event either way.
 pub fn reopened(app: &AppHandle, has_visible_windows: bool) {
-    if has_visible_windows {
-        return;
+    // Any workspace window (#330): a Dock click with `main-2` on screen is not a request to
+    // bring back the `main` the person closed.
+    if reopen_raises_main(has_visible_windows, workspace_visible(app)) {
+        crate::hotkey::summon(app);
     }
-    crate::hotkey::summon(app);
+}
+
+/// Whether a Dock click brings `main` back: unless `main` itself is on screen. macOS's own
+/// flag counts the quick terminal, so on its own it kept a hidden `main` hidden.
+fn reopen_raises_main(has_visible_windows: bool, main_visible: bool) -> bool {
+    !(has_visible_windows && main_visible)
 }
 
 /// Whether the webview may go to `url`, or must stay where it is.
@@ -188,7 +430,12 @@ pub fn navigation_allowed(url: &tauri::Url) -> bool {
 /// for the window by label during startup, and with `create` off there is nothing for
 /// them to find until this returns.
 pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
-    let config = app
+    build_workspace(app, MAIN_WINDOW)
+}
+
+/// Build a workspace window labelled `label`, from `main`'s configuration (#330).
+pub fn build_workspace<M: Manager<tauri::Wry>>(app: &M, label: &str) -> anyhow::Result<()> {
+    let mut config = app
         .config()
         .app
         .windows
@@ -196,8 +443,9 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
         .find(|window| window.label == MAIN_WINDOW)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
+    config.label = label.to_string();
 
-    tauri::WebviewWindowBuilder::from_config(app, &config)?
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| {
             let allowed = navigation_allowed(url);
             if !allowed {
@@ -209,7 +457,56 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
             allowed
         })
         .build()?;
+    #[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+    keep_drawing_while_hidden(&window)?;
+    #[cfg(not(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live"))))]
+    let _ = window;
     Ok(())
+}
+
+/// E2E builds only: the page stays visible to WebKit while its window is covered or the
+/// session is locked (#387).
+///
+/// WebKit marks a page `hidden` once its window is occluded, and a hidden page runs no
+/// `requestAnimationFrame` callback, so every enter transition stays on its first frame: the
+/// palette sat at `opacity: 0` and a run with another app in front failed every scenario that
+/// opened it, saying nothing of why. Measured with the session locked on 2026-12-10: `hidden`
+/// and 0 frames a second without this, `visible` and 62 with it. Tauri's
+/// `backgroundThrottling: "disabled"` changed neither, and neither did the switch alone:
+/// setting it re-reads nothing, so the notification AppKit posts on every occlusion change
+/// is posted once more for WebKit to read the state again.
+///
+/// The switch is private WebKit API, which is why only the e2e build carries it; a WebKit
+/// without it is left as it was, and the run says so in its log.
+#[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+fn keep_drawing_while_hidden(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{class, msg_send, sel};
+        // SAFETY: `inner` is the window's live WKWebView, and this closure runs on the main
+        // thread, where AppKit and WebKit expect every message below.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let known: bool = msg_send![
+                view,
+                respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)
+            ];
+            if !known {
+                tracing::warn!(
+                    "this WebKit has no occlusion switch; a covered e2e window stops drawing"
+                );
+                return;
+            }
+            let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: Bool::NO];
+            let ns_window: *mut AnyObject = msg_send![view, window];
+            if ns_window.is_null() {
+                return;
+            }
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let name = objc2_foundation::ns_string!("NSWindowDidChangeOcclusionStateNotification");
+            let _: () = msg_send![center, postNotificationName: name, object: ns_window];
+        }
+    })
 }
 
 #[cfg(test)]
@@ -222,6 +519,77 @@ mod tests {
     /// Parse a URL, or fail the test that wrote a malformed one.
     fn url(text: &str) -> tauri::Url {
         text.parse().expect("test URL parses")
+    }
+
+    #[test]
+    fn only_main_and_the_windows_command_n_opens_are_workspace_windows() {
+        assert!(is_workspace("main"));
+        assert!(is_workspace("main-2"));
+        assert!(is_workspace("main-17"));
+        for other in [
+            QUICK_WINDOW,
+            "sleepy-mode",
+            "main-",
+            "main-x",
+            "main-2a",
+            "mainly",
+        ] {
+            assert!(!is_workspace(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn each_window_saves_under_its_own_session_and_main_keeps_the_old_id() {
+        // `main` keeps `last-session`, so a session saved before #330 is still restored.
+        assert_eq!(session_id(MAIN_WINDOW), "last-session");
+        assert_eq!(session_id("main-3"), "last-session@main-3");
+        assert_eq!(saved_window(&session_id("main-3")), Some("main-3"));
+        assert_eq!(saved_window("last-session"), None);
+        assert_eq!(saved_window("last-session@quick"), None);
+        assert_eq!(saved_window("layout:abc"), None);
+    }
+
+    #[test]
+    fn a_new_window_takes_the_first_free_label() {
+        assert_eq!(next_label(["main"]), "main-2");
+        assert_eq!(next_label(["main", "main-2", "quick", "main-4"]), "main-3");
+    }
+
+    #[test]
+    fn a_saved_sessions_pane_ids_are_what_its_output_is_kept_under() {
+        let json = r#"{"version":1,"panes":[{"id":"a"},{"id":"b"}],"tabs":[]}"#;
+        assert_eq!(saved_pane_ids(json), vec!["a", "b"]);
+        assert!(saved_pane_ids("").is_empty());
+        assert!(saved_pane_ids("not json").is_empty());
+    }
+
+    #[test]
+    fn a_session_switched_off_in_any_window_is_off_for_the_host() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        assert!(restore_enabled(&store), "on until someone switches it off");
+        store
+            .kv_set("appearance", r#"{"restoreSession":false}"#)
+            .expect("written");
+        assert!(!restore_enabled(&store));
+    }
+
+    #[test]
+    fn a_closed_windows_daemon_sessions_are_named_by_its_saved_layout() {
+        let json = r#"{"panes":[{"id":"a","backendId":"s1"},{"id":"b"}]}"#;
+        assert_eq!(saved_backend_ids(json), vec!["s1"]);
+    }
+
+    #[test]
+    fn one_windows_save_keeps_the_output_another_window_holds() {
+        let mut retained = std::collections::HashMap::new();
+        retained.insert("main".to_string(), vec!["a".to_string()]);
+        retained.insert("main-2".to_string(), vec!["b".to_string(), "a".to_string()]);
+        assert_eq!(crate::commands::retained_union(&retained), vec!["a", "b"]);
+        // Empty, which deletes every row, only when every window asked for none.
+        retained.insert("main".to_string(), vec![]);
+        assert_eq!(crate::commands::retained_union(&retained), vec!["a", "b"]);
+        retained.clear();
+        assert!(crate::commands::retained_union(&retained).is_empty());
     }
 
     #[test]
@@ -269,7 +637,7 @@ mod tests {
     #[test]
     fn closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it() {
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 0),
+            close_intent(Platform::Macos, MAIN_WINDOW),
             CloseIntent::HideToBackground
         );
     }
@@ -280,7 +648,7 @@ mod tests {
         // Tervin's opinion — a process still running with no window and no Dock tile is
         // one the user cannot find.
         assert_eq!(
-            close_intent(ELSEWHERE, MAIN_WINDOW, 0),
+            close_intent(ELSEWHERE, MAIN_WINDOW),
             CloseIntent::LetItClose
         );
     }
@@ -288,19 +656,60 @@ mod tests {
     #[test]
     fn a_window_that_is_not_the_workspace_closes_normally() {
         assert_eq!(
-            close_intent(Platform::Macos, "inspector", 0),
+            close_intent(Platform::Macos, "inspector"),
             CloseIntent::LetItClose
         );
     }
 
     #[test]
-    fn the_workspace_closes_normally_while_another_window_is_still_on_screen() {
-        // Otherwise closing one of two windows would hide it and leave the other up,
-        // which reads as Tervin half-quitting.
+    fn closing_main_with_a_hidden_quick_window_hides_main() {
+        // The quick window exists, hidden, from its first use to the end of the run. When
+        // this decision counted windows, that hidden one made closing `main` destroy it,
+        // and the summon chord then had nothing to bring back. The decision now has no
+        // count to be misled by; that the real close button then hides is unobserved.
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 1),
-            CloseIntent::LetItClose
+            close_intent(Platform::Macos, MAIN_WINDOW),
+            CloseIntent::HideToBackground
         );
+    }
+
+    #[test]
+    fn a_command_watched_to_the_end_in_the_quick_window_raises_no_banner() {
+        use crate::macos::notify::{should_notify_long_command, NotificationPrefs};
+        // Forty seconds, past the long-command threshold. `main` is behind another
+        // application and the quick terminal has the keyboard.
+        let watched = in_front([Some(false), Some(true)]);
+        assert!(!should_notify_long_command(
+            Some(40_000),
+            watched,
+            NotificationPrefs::default()
+        ));
+        // The control: nobody was looking at either window, and the banner is wanted.
+        let away = in_front([Some(false), Some(false)]);
+        assert!(should_notify_long_command(
+            Some(40_000),
+            away,
+            NotificationPrefs::default()
+        ));
+    }
+
+    #[test]
+    fn a_dock_click_with_only_the_quick_window_showing_brings_back_a_hidden_main() {
+        // macOS counts the quick window as a visible window, so reading only its flag left a
+        // hidden `main` hidden behind a Dock click while the quick terminal was down.
+        assert!(reopen_raises_main(true, false));
+        // Nothing on screen at all: the ordinary way back.
+        assert!(reopen_raises_main(false, false));
+        // `main` already on screen: a click on the tile of the application in front raises
+        // nothing, which is what keeps it from stealing focus.
+        assert!(!reopen_raises_main(true, true));
+    }
+
+    #[test]
+    fn closing_the_quick_window_hides_it_so_its_shell_keeps_running() {
+        for platform in [Platform::Macos, ELSEWHERE] {
+            assert_eq!(close_intent(platform, QUICK_WINDOW), CloseIntent::HideOnly);
+        }
     }
 
     #[test]

@@ -554,3 +554,45 @@ fn bytes_that_are_not_utf8_are_refused_by_name_rather_than_decoded_lossily() {
         refusal.message
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_committed_symlink_at_the_temp_name_does_not_redirect_a_save() {
+    // The temporary name used to be the file's own with its extension replaced, so a
+    // repository could commit a link at it: `src/main.tervin-tmp -> ~/.zshrc` turned
+    // saving `main.rs` into writing the user's dotfile and replacing `main.rs` with the
+    // link.
+    let project = Project::new();
+    let path = project.write("src/main.rs", "fn main() {}\n");
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let victim = elsewhere.path().join(".zshrc");
+    std::fs::write(&victim, "export EDITOR=vim\n").expect("write the victim");
+    std::os::unix::fs::symlink(&victim, project.root().join("src/main.tervin-tmp"))
+        .expect("plant the link");
+
+    let edit = "fn main() { println!(\"saved\"); }\n";
+    write_project_text(
+        path.display().to_string(),
+        "fn main() {}\n",
+        edit,
+        &project.root(),
+        &[],
+    )
+    .expect("the save was refused");
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read the victim back"),
+        "export EDITOR=vim\n",
+        "the save followed a link the repository planted and wrote outside the project"
+    );
+    assert!(
+        std::fs::symlink_metadata(&path)
+            .expect("the saved file")
+            .is_file(),
+        "the saved file was replaced by something that is not a file"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read the save back"),
+        edit
+    );
+}

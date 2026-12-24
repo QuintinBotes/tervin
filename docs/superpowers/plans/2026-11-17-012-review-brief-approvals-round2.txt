@@ -1,0 +1,133 @@
+You are reviewing, read-only, one amended design for the approval path in the repository in the
+current directory. Change no file. Tervin is a terminal workspace for the owner's own machine. It
+runs coding agents from several vendors, and where a host asks before acting, Tervin answers
+through one arbiter, `TervinArbiter::decide` in crates/tervin-app/src/state.rs (:2603-), which
+renders the request, rates it, asks Tervin Rules and writes the audit pair and, on a refusal, a
+sealed Ledger row. CLAUDE.md lists the rules engine's policy, approvals and audit as a surface that
+needs a written plan and a review before code. This is round 2 of a design and correctness review
+before any code is written. Round 1 said NO-GO on all three parts; its record is
+specs/012-coordinator/reviews/approvals-review-round1.md. The owner and the coordinating session
+have agreed at most three rounds per surface, so say plainly what, if anything, still stands
+between each part and GO.
+
+Read, in order: CLAUDE.md (the honesty rule: never present an observation as a gate; never answer
+`allow` through a Claude Code hook; do not drop what you cannot classify); SECURITY.md, "The
+permission gates, precisely"; the round 1 record; specs/012-coordinator/plan.md, section "Round 1
+of the three reviews, and what round 2 asks" (the owner's answer (c) and the coordinating
+session's rules 1, 3, 4 and 7 govern here), section "Protected changes, exactly", part C, which is
+the amended design, and entries D1 to D4 under "Deferred"; specs/012-coordinator/spec.md, User
+Story 3, FR-004, FR-005 and SC-004; and tasks T017 to T020 and T048 in
+specs/012-coordinator/tasks.md. Read the code at the head of branch wave-4-012-coordinator. No code
+has changed since round 1; only these documents have, and every code line round 1 cited still
+holds. The tool set's storage is a separate review
+(docs/superpowers/plans/2026-11-17-012-review-brief-board-schema-round2.txt, part A); take it as
+given, including that every Role holds `read`. Give a verdict for each part separately.
+
+PART C1. The arbiter refuses a request outside the Thread's tool set, before Rules (T018's name
+table, T019, T020).
+
+The amended design, plan.md part C1, items 1 to 5:
+1. The snapshot. The set the preview showed travels with the prepared launch and is installed in
+   an in-memory map on `AppState`, keyed by the Thread id, after `claim_task_launch`
+   (crates/tervin-app/src/work.rs:4454-4459) and before `runtime.launch` (:5086-5089). Once, never
+   replaced; removed on a failed launch; kept after the Thread ends; not persisted, because an
+   agent session is the app's child. The only exemption is a Thread with no entry: one started by
+   `thread_start`, a resumed session included, which gets a new Thread id
+   (crates/tervin-app/src/commands.rs:5159-5161), or a Task launched with no Role.
+2. The mapping is by the name each host hands the arbiter: the table in plan.md, including ACP's
+   `fs/write_text_file` as edit, ACP's existing `execute` for any request carrying a command,
+   Codex's app-server `shell`, and the `mcp__` prefix.
+3. Under a set narrower than all six, an unclassified call is refused: "Tervin cannot classify
+   `TodoWrite` under the Reviewer role's tools (read, shell), so it is refused." No exemptions
+   (D3). A set holding all six is not checked.
+4. One snapshot is the ceiling for every call a Thread's arbiter handler receives, a subagent's
+   included; every call is classified on its own name.
+5. The answer. Audit `requested` as today, then `decided` with actor `role-tools`, decision
+   `denied`, authority `tervin`, detail naming the Role, its id and the kind; `record_refusal` with
+   `Gate::EnforcedDeny`, the Run a Rules refusal writes; the Role's explanation is not sealed (D4).
+   `ArbiterDecision::Deny` gains `role: Option<String>`; the hook words a Role refusal "Denied by
+   Tervin: ..." (still exit 2), ACP "Tervin declined: ..."; `PermissionDenied` gains an optional
+   `role`; `RefusedBy` in crates/agent-runtime/src/handoff.rs gains `Role`, so a bundle does not
+   tell a receiver that a Role refusal is a Tervin Rules wall in front of it as well.
+The tests are the list under "Tests first" in plan.md part C1.
+
+Round 1's findings for C1, labelled as plan.md labels them: C1.1 (P2) ACP's direct write route is
+missing; C1.2 (P2) the snapshot must exist before the runtime starts; C1.3 (P2) the recorder cannot
+carry the Role, and the hook says "Tervin Rules"; C1.4 (P3) the unclassified call; C1.5 subagents:
+one ceiling, every child call classified, a nested-call fixture.
+
+Questions for C1:
+1. For each of C1.1 to C1.5: CLOSED or OPEN, and for OPEN what is still missing.
+2. Is the table complete for every name the hosts hand the arbiter today? Name any route in
+   crates/agent-runtime/src that calls `decide` with a name the table does not place, and say what
+   the design then answers.
+3. Is actor `role-tools` on the decided row a sound machine-readable source, given every reader of
+   the audit table (crates/block-engine/src/store.rs:2041, :2077, :2153) and of `AuditRecord` in
+   ui/src? Does any reader count, filter or label decided rows by actor so that this row is
+   misread?
+4. With the explanation in the audit and not in the sealed Run (D4), does any surface (Runs, the
+   Run trace, the audit list in Settings, a handoff bundle, the Thread timeline) still attribute a
+   Role refusal to Tervin Rules or to a policy rule?
+5. Is the in-memory snapshot enough: is there any path by which a Thread id that received a
+   snapshot is live in a later process, or by which a Task's agent session sends requests under a
+   Thread id with no snapshot while the Task's Role restricts it?
+6. Do the three vocabulary additions (`ArbiterDecision::Deny.role`, `PermissionDenied.role`,
+   `RefusedBy::Role`) leave any reader reading something false: a briefing read back by
+   `parse_refusal`, a stored event from before the change, a TypeScript reader of
+   `permission.denied`?
+
+PART C2. Claude's `--disallowed-tools` is not passed (T017 deferred as D1; T018 narrowed to the
+name table).
+
+The amended design, plan.md part C2: no flag; `LaunchConfig.disallowed_tools` stays unfilled;
+nothing is inferred from argument order. On Claude the Role is held by the PreToolUse hook asking
+C1's arbiter, for every kind, MCP tools included, on the terms it holds Tervin Rules: a delivered
+exit 2 blocks; from Claude Code 2.1.295 a hook that cannot reach Tervin denies; below it the call
+goes ahead unchecked and is not recorded against the Role. The launch preview says each of these,
+and that the hook is unproven until it first calls in; the IPC review's part B3 holds that
+sentence. A profile's `--allowed-tools` naming a tool the Role lacks is named on the preview, and
+Tervin appends nothing after it.
+
+Round 1's findings for C2: C2.1 (P3) version-scoped behaviour verified against the real CLI, or
+refuse the conflicting profile, or use the hook explicitly; C2.2 (P3) the sentence must carry the
+hook's proof state and failure mode and claim no native MCP exclusion, and a prohibited call that
+ran without a binding Tervin decision must never read as enforced.
+
+Questions for C2:
+1. For C2.1 and C2.2: CLOSED or OPEN, and for OPEN what is still missing.
+2. Is "the hook is the Role's only hold on Claude, on the terms it holds Tervin Rules" true at
+   every Claude Code version a profile may select, given crates/agent-runtime/src/claude/hooks.rs
+   :41-47 and :115-124? Where it is not, does the design say so?
+3. With no flag, is naming the conflict on the preview enough, or must the launch refuse a profile
+   whose `--allowed-tools` names a tool the Role lacks? If the notice is not enough, give the
+   concrete input.
+
+PART C3. A call the host never asks about is deferred (T019's second test; D2; SC-004 changed).
+
+The amended design, plan.md part C3: no third Ledger moment, no `observed` decision value, no
+per-call identity. SC-004 now reads: a request outside a Thread's set that reaches the arbiter is
+refused before Rules and recorded as a refusal Run with gate `enforced_deny`, its audit decided row
+naming the Role and the kind; it is never recorded as an allow; a call a host makes without asking
+is neither checked nor recorded against the Role, and the launch preview says so for each host. D2
+records C3.3's finding about today's gate read (crates/block-engine/src/store.rs:2037), and T048
+carries it to the open-work issues list.
+
+Round 1's findings for C3: C3.1 (P2) a non-Block write has no Ledger Run; C3.2 (P2) an observed
+audit row reads back `Ungated`; C3.3 (P2) Thread plus action text cannot tell a gated call from an
+ungated one.
+
+Questions for C3:
+1. For each of C3.1 to C3.3: CLOSED or OPEN. A finding is CLOSED if the narrowed design does not
+   build what it was about and nothing kept claims it; for OPEN, say what is still missing.
+2. Read spec.md and plan.md whole: does any sentence still claim that a call a host never asks
+   about is recorded, observed against the Role, or sealed?
+3. Is the revised SC-004 true of every host 012 holds a Role on, including Claude below 2.1.295
+   with a hook that cannot be reached, and Codex's app-server, which asks only about commands?
+4. Is D2's account of the finding in today's code accurate, and does C1 make a mislabelled Run
+   more likely than it is today?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a host, a
+tool call with its name and input, a Thread's recorded set, and what the code under the amended
+design then answers and records. Anything without a concrete input is a P3. Give file:line for
+each. Answer CLOSED or OPEN for every round 1 finding. End with GO or NO-GO for starting code,
+separately for C1, C2 and C3, and for each NO-GO exactly what must still change in the design.

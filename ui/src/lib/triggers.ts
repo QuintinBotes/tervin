@@ -221,6 +221,8 @@ export type TriggerHold =
   | "cooling"
   /** Something else Tervin started is using that pane's prompt. */
   | "pane_busy"
+  /** That pane is kept for a match of another trigger, which was withheld (#444). */
+  | "pane_kept"
   /** No open pane has the session the match came from. */
   | "no_pane"
   /**
@@ -234,12 +236,15 @@ export type TriggerHold =
    */
   | "no_prompt"
   /**
-   * It came from the project's `.tervin/`, which nobody has enabled — or enabled for
-   * files that have changed since. The host withheld the command; this is where the
-   * user is told, because a committed trigger that matches and then does nothing is
-   * indistinguishable from one that does not work.
+   * It came from the project's `.tervin/`, which nobody has enabled. The host withheld the
+   * command; this is where the user is told, because a committed trigger that matches and
+   * then does nothing is indistinguishable from one that does not work.
    */
-  | "project_not_enabled";
+  | "project_not_enabled"
+  /** The same, for a directory enabled for files that have changed since. */
+  | "project_changed"
+  /** The same, for one enabled as it is now, whose trigger was read from other files (#444). */
+  | "project_other_files";
 
 /** What one match asking to run something came to. */
 export type TriggerRunOutcome =
@@ -307,6 +312,8 @@ interface RunState {
    * hold a new thing to say rather than a repeat.
    */
   saidHold: TriggerHold | null;
+  /** The Block a kept pane was last said about. */
+  keptSaidFor: string | null;
 }
 
 /**
@@ -321,6 +328,14 @@ interface RunState {
 const runs = new Map<string, RunState>();
 
 /**
+ * Whose busy state and cooldown a match is: a project trigger's id is its place in a file,
+ * which every project's first trigger shares, so the project is part of it (#491).
+ */
+function triggerKey(fired: api.TriggerFired): string {
+  return `${fired.project ?? ""}\u0000${fired.triggerId}`;
+}
+
+/**
  * Panes with a trigger's command in flight.
  *
  * `busy` answers the same question for the runs a *person* started, from the store's
@@ -332,6 +347,36 @@ const runs = new Map<string, RunState>();
 const busyPanes = new Set<string>();
 
 /**
+ * Panes kept for a match that was withheld because its trigger is not the one consented to.
+ *
+ * Its command would have held the pane until the command it matched in finished, and been
+ * the only one submitted there. Letting go would run another trigger's in its place, which
+ * nobody chose (#444). By pane, with the Block it is kept until.
+ */
+const keptPanes = new Map<string, string>();
+
+/** Keep the pane a withheld match happened in until its Block finishes. */
+function keepPane(fired: api.TriggerFired, ports: TriggerRunPorts): boolean {
+  const pane = ports.paneFor(fired.paneId);
+  // With no Block nothing is submitted there by any trigger, and there is no end to wait for.
+  if (!pane || fired.blockId === null) return false;
+  if (busyPanes.has(pane.paneId) || ports.busy(pane.paneId)) return false;
+  const blockId = fired.blockId;
+  if (keptPanes.get(pane.paneId) !== blockId) {
+    keptPanes.set(pane.paneId, blockId);
+    void (async () => {
+      // Past the bound a run gives up at: the notice says until the command finishes, and a
+      // server that stays up would otherwise let another trigger in after ten minutes.
+      let waited: BlockWait;
+      do waited = await awaitBlock(blockId, ports, TRIGGER_BLOCK_WAIT_MS);
+      while (waited.kind === "timeout" && ports.paneFor(fired.paneId) !== null);
+      if (keptPanes.get(pane.paneId) === blockId) keptPanes.delete(pane.paneId);
+    })();
+  }
+  return true;
+}
+
+/**
  * Forget every trigger's recent history — its runs and its waits.
  *
  * For tests, which is the only caller: module state that survives between them would
@@ -340,11 +385,34 @@ const busyPanes = new Set<string>();
 export function forgetTriggerRuns(): void {
   runs.clear();
   busyPanes.clear();
+  keptPanes.clear();
   threadStarts.clear();
   lastRecorded.clear();
   forgetTriggerNotices();
   forgetBlockWatch();
 }
+
+/** What each reason the host withholds a match for is called, and how it is said. */
+const WITHHELD: Record<
+  api.TriggerWithheld["reason"],
+  { hold: TriggerHold; because: string; then: string }
+> = {
+  unasked: {
+    hold: "project_not_enabled",
+    because: "not enabled",
+    then: "Project directory shows what is in there and what enabling covers.",
+  },
+  stale: {
+    hold: "project_changed",
+    because: "enabled for files that have changed since",
+    then: "Project directory shows what is in there and what enabling covers.",
+  },
+  other_files: {
+    hold: "project_other_files",
+    because: "enabled, but for other files than the ones this trigger was read from",
+    then: "Tervin loads the enabled ones by itself within a few seconds.",
+  },
+};
 
 /**
  * Run what a matched trigger asked to run, if anything, and if it is allowed.
@@ -367,12 +435,14 @@ export function runTriggerCommands(
   // be the silence this whole branch exists to avoid.
   if (fired.run.length === 0 && !fired.withheld) return { kind: "nothing_to_run" };
 
-  const state = runs.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = runs.get(key) ?? {
     busy: null,
     quietUntil: 0,
     saidHold: null,
+    keptSaidFor: null,
   };
-  runs.set(fired.triggerId, state);
+  runs.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerHold, sentence: string): void => {
@@ -385,7 +455,7 @@ export function runTriggerCommands(
     // Named by trigger and by count, and pointed at the one control that changes it.
     // The command line itself is deliberately not here: the host did not send it, and
     // the place to read it is the panel that lists the file it came from.
-    const { reason, run, startThread } = fired.withheld;
+    const { reason, run, startThread, keepsPane } = fired.withheld;
     // Counted, and no more than counted. Whether a `start_thread` asked to attach the
     // matched command's output is not on this event and is not guessed at here: the
     // panel shows it per action, beside the pattern that fires it.
@@ -399,17 +469,21 @@ export function runTriggerCommands(
     ]
       .filter((part): part is string => part !== null)
       .join(" and ");
+    const { hold, because, then } = WITHHELD[reason];
+    // Only where the host says this trigger was consented to once: a clone, or a pull nobody
+    // has read, must not be able to stop the user's own.
+    const kept = keepsPane && keepPane(fired, ports);
     sayOnce(
-      "project_not_enabled",
+      hold,
       `Trigger “${fired.triggerName}” matched, and it comes from this project's ` +
-        `.tervin/ directory, which is ` +
-        (reason === "stale"
-          ? "enabled for files that have changed since"
-          : "not enabled") +
-        `. It asked to ${asked}. Tervin did not. Project directory shows what is in ` +
-        `there and what enabling covers.`,
+        `.tervin/ directory, which is ${because}. It asked to ${asked}. Tervin did not.` +
+        (kept
+          ? ` No other trigger runs a command in that pane in its place until the ` +
+            `command it matched in finishes.`
+          : "") +
+        ` ${then}`,
     );
-    return { kind: "held", reason: "project_not_enabled" };
+    return { kind: "held", reason: hold };
   }
 
   const first = fired.run[0]!;
@@ -454,6 +528,21 @@ export function runTriggerCommands(
     return { kind: "no_pane" };
   }
 
+  // For this Block only: one that finished can still be held while its record is written.
+  if (fired.blockId !== null && keptPanes.get(pane.paneId) === fired.blockId) {
+    // Once a Block, because this hold can last for days and each one is a command not run.
+    if (state.keptSaidFor !== fired.blockId) {
+      state.keptSaidFor = fired.blockId;
+      state.saidHold = null;
+    }
+    sayOnce(
+      "pane_kept",
+      `Trigger “${fired.triggerName}” matched, and that pane is kept for a trigger of ` +
+        `this project's .tervin/ whose command was withheld, until the command it ` +
+        `matched in finishes, so \`${first}\` was not submitted in its place.`,
+    );
+    return { kind: "held", reason: "pane_kept" };
+  }
   if (busyPanes.has(pane.paneId) || ports.busy(pane.paneId)) {
     sayOnce(
       "pane_busy",
@@ -585,6 +674,9 @@ async function waitForPrompt(
       // trigger naming `run` once, which is the ordinary case, is a one-step sequence.
       steps: fired.run.map((command) => ({ name: null, command })),
       trigger: fired.triggerName,
+      // Handed back with each write, so the host refuses one this match may no longer
+      // ask for: consent withdrawn, or the trigger changed, while it waited (#470, #471).
+      triggerMatch: fired.match,
     },
     {
       ...ports.steps(),
@@ -801,12 +893,13 @@ export function startTriggerThreads(
   // sentences would be that answer said twice.
   if (fired.startThread.length === 0) return { kind: "nothing_to_start" };
 
-  const state = threadStarts.get(fired.triggerId) ?? {
+  const key = triggerKey(fired);
+  const state = threadStarts.get(key) ?? {
     waiting: new Set<string>(),
     quietUntil: 0,
     said: new Set<TriggerThreadRefusal>(),
   };
-  threadStarts.set(fired.triggerId, state);
+  threadStarts.set(key, state);
 
   /** One sentence per reason, however many lines matched while it held. */
   const sayOnce = (reason: TriggerThreadRefusal, sentence: string): void => {
@@ -872,7 +965,12 @@ export function startTriggerThreads(
   state.waiting.add(blockId);
   state.said.clear();
 
-  const done = waitAndStart(fired, blockId, attaching, ports).finally(() => {
+  // From the moment a launch is asked for as well: a launch takes seconds, and a match in
+  // another pane meanwhile started a second Thread (#535).
+  const launching = () => {
+    state.quietUntil = ports.now() + TRIGGER_THREAD_COOLDOWN_MS;
+  };
+  const done = waitAndStart(fired, blockId, attaching, ports, launching).finally(() => {
     // Released whichever way it went. A guard that stays set is a trigger that appears
     // to have been switched off, with nothing on screen saying so.
     state.waiting.delete(blockId);
@@ -898,6 +996,7 @@ async function waitAndStart(
   blockId: string,
   actions: api.TriggerThreadStart[],
   ports: TriggerThreadPorts,
+  launching: () => void,
 ): Promise<TriggerThreadResult[]> {
   const waited = await awaitBlock(blockId, ports, TRIGGER_BLOCK_WAIT_MS);
   if (waited.kind !== "finished") {
@@ -928,6 +1027,7 @@ async function waitAndStart(
   }
 
   const attachment = capOutput(output);
+  launching();
   const results: TriggerThreadResult[] = [];
   for (const action of actions) {
     results.push(await startOne(fired, action, block, attachment, ports));
@@ -1012,6 +1112,8 @@ async function startOne(
         },
       ],
       task_title: title,
+      // So the host refuses a Thread this match may no longer ask for (#470).
+      trigger_match: fired.match,
       // Absent — a checkout of this Thread's own. An agent nobody asked for must not be
       // editing the files the person at the keyboard is looking at, and this is the one
       // Thread in the product that starts without anyone watching.
@@ -1216,7 +1318,7 @@ export interface TriggerNoticePorts {
    * rather than appended so a build that is matching does not walk its own row down the
    * rail. `previous` is null for a trigger's first line.
    */
-  show(previous: string | null, next: string): void;
+  show(previous: string | null, next: string, blockId: string | null): void;
   /** The window's clock, in milliseconds. `Date.now` in the product. */
   now(): number;
 }
@@ -1229,6 +1331,8 @@ interface NoticeState {
   count: number;
   /** The most recent matched line, which is what the line shows. */
   text: string;
+  /** The Block that line was printed in, where one was open: what Make a Task acts on. */
+  blockId: string | null;
   /** The sentence currently on the rail for this trigger, or null before the first. */
   shown: string | null;
   /** When the rail was last written for this trigger. */
@@ -1273,6 +1377,7 @@ export function reportTriggerMatch(
     name: fired.triggerName,
     count: 0,
     text: fired.text,
+    blockId: fired.blockId,
     shown: null,
     saidAt: 0,
     timer: null,
@@ -1282,6 +1387,7 @@ export function reportTriggerMatch(
   state.name = fired.triggerName;
   state.count += 1;
   state.text = fired.text;
+  state.blockId = fired.blockId;
 
   if (state.timer !== null) return true;
 
@@ -1302,7 +1408,7 @@ export function reportTriggerMatch(
 /** Rewrite this trigger's one line of the rail. */
 function writeNotice(state: NoticeState, ports: TriggerNoticePorts): void {
   const next = noticeSentence(state);
-  ports.show(state.shown, next);
+  ports.show(state.shown, next, state.blockId);
   state.shown = next;
   state.saidAt = ports.now();
 }
@@ -1430,7 +1536,7 @@ export interface TriggerContext {
   /** The host's sentence about this trigger being stored and not running, or null. */
   problem: string | null;
   /** What stands for the project's `.tervin/`, which gates a committed trigger's actions. */
-  consent: api.WorkspaceConsent;
+  consent: api.TriggerConsent;
   /** Permission requests nobody has answered, as `rules_pending` reports them. */
   pending: api.ApprovalRequest[];
 }
@@ -1506,7 +1612,7 @@ export function triggerStanding(
  */
 export function projectHold(
   trigger: api.Trigger,
-  consent: api.WorkspaceConsent,
+  consent: api.TriggerConsent,
 ): string | null {
   if (trigger.source !== "project") return null;
   if (consent.state === "given") return null;
@@ -1517,6 +1623,13 @@ export function projectHold(
   const held: string[] = [];
   if (runs > 0) held.push(`${runs} command${runs === 1 ? "" : "s"} it runs`);
   if (threads > 0) held.push(`${threads} Thread${threads === 1 ? "" : "s"} it starts`);
+  if (consent.state === "other_files") {
+    return (
+      `Withheld: ${held.join(" and ")}. This project's .tervin/ is approved, and this ` +
+      `trigger was read from other files than the approved ones, which Tervin loads by ` +
+      `itself within a few seconds. The pattern is matching now, which runs nothing.`
+    );
+  }
   const again = consent.state === "stale" ? " again" : "";
   return (
     `Off until this project's .tervin/ is approved${again}: ${held.join(" and ")}. ` +
@@ -1573,4 +1686,38 @@ export function recordTriggerFire(fired: api.TriggerFired, ports: TriggerFirePor
   lastRecorded.set(fired.triggerId, at);
   ports.record(fired.triggerId, at);
   return true;
+}
+
+/**
+ * This window's edits, from the list it read (`before`) to the one on screen (`draft`), laid
+ * over the list another window stored since (`theirs`) (#494).
+ *
+ * By id, so a list naming one twice cannot come of it: a trigger removed here goes, one changed
+ * here takes the fields changed here over theirs (back in whole, if the other deleted it), one
+ * added here is appended, and every other is theirs, in their order. By field, so renaming a
+ * trigger here does not switch back on one the other window switched off.
+ */
+export function layOver(
+  before: api.Trigger[],
+  draft: api.Trigger[],
+  theirs: api.Trigger[],
+): api.Trigger[] {
+  const was = new Map(before.map((t) => [t.id, JSON.stringify(t)]));
+  const kept = new Set(draft.map((t) => t.id));
+  const mine = new Map(
+    draft.filter((t) => was.get(t.id) !== JSON.stringify(t)).map((t) => [t.id, t]),
+  );
+  const read = new Map(before.map((t) => [t.id, t]));
+  const changed = (t: api.Trigger): api.Trigger => {
+    const edit = mine.get(t.id);
+    const old = read.get(t.id);
+    if (!edit || !old) return edit ?? t;
+    const fields = (Object.keys(edit) as (keyof api.Trigger)[]).filter(
+      (k) => JSON.stringify(edit[k]) !== JSON.stringify(old[k]),
+    );
+    return { ...t, ...Object.fromEntries(fields.map((k) => [k, edit[k]])) };
+  };
+  const out = theirs.filter((t) => kept.has(t.id) || !was.has(t.id)).map(changed);
+  const placed = new Set(out.map((t) => t.id));
+  return [...out, ...[...mine.values()].filter((t) => !placed.has(t.id))];
 }

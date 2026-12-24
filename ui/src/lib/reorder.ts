@@ -43,6 +43,8 @@
  * existing tests already stub.
  */
 
+import { capturePointer, releasePointer } from "./drag";
+
 /**
  * How far the pointer must travel before a press becomes a drag.
  *
@@ -120,7 +122,7 @@ export interface ReorderDragOptions {
 }
 
 /**
- * Watch a press, and report what it turns into.
+ * Watch a press on a strip's item, and report what it turns into.
  *
  * Returns its own cancellation, which is not optional politeness: a row can be unmounted
  * mid-drag — the plan surface re-keys its rows as the list reorders — and listeners left
@@ -128,9 +130,38 @@ export interface ReorderDragOptions {
  * touching.
  */
 export function beginReorderDrag(options: ReorderDragOptions): () => void {
-  const { origin, handle, container, attribute, vertical } = options;
+  const { container, attribute, vertical, ...gesture } = options;
+  return beginPointerDrag<ReorderPoint>({
+    ...gesture,
+    locate: (x, y) => itemUnderPointer(container, attribute, x, y, vertical),
+    same: (a, b) => a.id === b.id && a.before === b.before,
+  });
+}
+
+export interface PointerDragOptions<T> {
+  /** Where the press happened, and which pointer made it. */
+  origin: { clientX: number; clientY: number; pointerId: number };
+  /** The element pressed. Pointer capture is taken on this. */
+  handle: Element;
+  /** What a drop at this point would land on, or null for nowhere. */
+  locate: (clientX: number, clientY: number) => T | null;
+  /** Whether two answers are one place, so a pointer sitting still is not reported again. */
+  same: (a: T, b: T) => boolean;
+  onStart?: () => void;
+  onOver: (target: T | null) => void;
+  onDrop: (target: T) => void;
+  onCancel: () => void;
+}
+
+/**
+ * The gesture itself, for any kind of target: the strip's items above, and a pane carried
+ * by its header onto another pane or a tab (`PaneTree`'s `beginPaneDrag`). One threshold,
+ * one capture, one Escape, so a pane and a tab are picked up and put down alike.
+ */
+export function beginPointerDrag<T>(options: PointerDragOptions<T>): () => void {
+  const { origin, handle, locate, same } = options;
   let started = false;
-  let over: ReorderPoint | null = null;
+  let over: T | null = null;
   let live = true;
 
   const finish = (dropped: boolean) => {
@@ -139,11 +170,11 @@ export function beginReorderDrag(options: ReorderDragOptions): () => void {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", abandon);
-    window.removeEventListener("keydown", key);
-    handle.releasePointerCapture?.(origin.pointerId);
+    window.removeEventListener("keydown", key, true);
+    releasePointer(handle, origin.pointerId);
     // A drop needs both halves: a drag that began, and somewhere to put it. A release
     // over the strip's padding is a cancel, not a move to the nearest tab.
-    if (dropped && started && over) options.onDrop(over);
+    if (dropped && started && over !== null) options.onDrop(over);
     else options.onCancel();
   };
 
@@ -158,13 +189,13 @@ export function beginReorderDrag(options: ReorderDragOptions): () => void {
       started = true;
       // Taken here rather than on the press, so that an ordinary click never captures a
       // pointer it is about to release.
-      handle.setPointerCapture?.(origin.pointerId);
+      capturePointer(handle, origin.pointerId);
       options.onStart?.();
     }
-    const next = itemUnderPointer(container, attribute, event.clientX, event.clientY, vertical);
+    const next = locate(event.clientX, event.clientY);
     // Guarded because `pointermove` fires while the pointer is still, and an
     // unconditional report would re-render the whole strip per event.
-    if (next?.id === over?.id && next?.before === over?.before) return;
+    if (next === over || (next !== null && over !== null && same(next, over))) return;
     over = next;
     options.onOver(next);
   }
@@ -181,16 +212,19 @@ export function beginReorderDrag(options: ReorderDragOptions): () => void {
 
   function key(event: KeyboardEvent) {
     // Escape abandons a drag in progress, the way it abandons every other gesture in this
-    // product. It does not consume the key when nothing has begun.
+    // product. It does not consume the key when nothing has begun. In the capture phase
+    // and stopped there, because the keyboard is in a pane while its header is carried,
+    // and an Escape that also reached the program there would be a second act.
     if (event.key !== "Escape" || !started) return;
     event.preventDefault();
+    event.stopPropagation();
     finish(false);
   }
 
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", abandon);
-  window.addEventListener("keydown", key);
+  window.addEventListener("keydown", key, true);
 
   return () => finish(false);
 }

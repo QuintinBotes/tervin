@@ -1,0 +1,218 @@
+/**
+ * Settings, Agent tools: the plugins each host reports, and Install on a host that lacks one
+ * (spec 004, US3 and US4).
+ *
+ * A row exists because a host listed the plugin, and each line under it says which host
+ * answered. A host that did not answer says why in one sentence and draws no row; "not
+ * found" is said only when the login shell answered (FR-007).
+ *
+ * Install is offered on a host only when another host reported the plugin from a marketplace
+ * with a git URL (decision T026). Pressing it lists every line first; Run hands them to
+ * `startStepRun`, which is what submits, so the lines are put to Tervin Rules one at a time.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
+import * as api from "../../lib/api";
+import { installSequence, type InstallSequence } from "../../lib/hostinstall";
+import { describeStepRun, livePorts, startStepRun } from "../../lib/steprunner";
+import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { stepPaneAccess } from "../../components/TerminalPane";
+import { StackSection } from "./stack";
+
+const HOST_NAME: Record<api.PluginHost, string> = { claude: "Claude", codex: "Codex" };
+const HOSTS: api.PluginHost[] = ["claude", "codex"];
+
+function absence(host: api.PluginHost, answer: api.HostAnswer): string | null {
+  const binary = host;
+  switch (answer.kind) {
+    case "listed":
+      return null;
+    case "no_plugins":
+      return t("settings.hostPlugins.noPlugins", { binary });
+    case "not_installed":
+      return t("settings.hostPlugins.notInstalled", { binary });
+    case "unproven":
+      return t("settings.hostPlugins.unproven", { binary, reason: answer.reason });
+    case "failed":
+      return t("settings.hostPlugins.failed", { binary, reason: answer.reason });
+    case "timed_out":
+      return t("settings.hostPlugins.timedOut", { binary });
+  }
+}
+
+function cellLine(cell: api.PluginCell): string {
+  const vars = { host: HOST_NAME[cell.host], version: cell.version };
+  const head = cell.enabled ? t("settings.hostPlugins.cell", vars) : t("settings.hostPlugins.cellDisabled", vars);
+  return cell.marketplace ? head + t("settings.hostPlugins.from", { marketplace: cell.marketplace }) : head;
+}
+
+/** The sequences a row offers: one per host that answered and does not list the plugin. */
+function offers(row: api.HostPluginRow, read: api.HostPlugins): Array<{ host: api.PluginHost; sequence: InstallSequence }> {
+  return HOSTS.flatMap((host) => {
+    const report = read.hosts.find((h) => h.host === host);
+    const answered = report?.answer.kind === "listed" || report?.answer.kind === "no_plugins";
+    if (!report || !answered || row.cells.some((c) => c.host === host)) return [];
+    const from = row.cells.find((c) => c.host !== host && c.source_url && c.marketplace);
+    if (!from?.source_url || !from.marketplace) return [];
+    const sequence = installSequence(row.name, host, { marketplace: from.marketplace, url: from.source_url });
+    return sequence ? [{ host, sequence }] : [];
+  });
+}
+
+export function HostPluginRows() {
+  const [read, setRead] = useState<api.HostPlugins | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  /** The offer whose lines are listed. Drawn from the current answer, never kept from an old one. */
+  const [asking, setAsking] = useState<{ row: string; host: api.PluginHost } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const s = useWorkspace();
+  // The store holds one run at a time; a second would overwrite the first one's progress.
+  const busy = running || refreshing || (s.stepRun !== null && s.stepRun.outcome === null);
+  const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
+
+  const load = useCallback(() => {
+    setRefreshing(true);
+    void api
+      .hostPlugins()
+      .then(
+        (r) => {
+          setRead(r);
+          setUnread(null);
+        },
+        (e) => setUnread(describeError(e)),
+      )
+      .finally(() => setRefreshing(false));
+  }, []);
+  useEffect(load, [load]);
+
+  function run(sequence: InstallSequence) {
+    if (!paneId) {
+      setOutcome(t("settings.hostPlugins.noPane"));
+      return;
+    }
+    const started = startStepRun(
+      {
+        name: sequence.name,
+        paneId,
+        cwd: useWorkspace.getState().panes[paneId]?.cwd ?? null,
+        steps: sequence.steps,
+        // A person pressed Run under the listed lines; there is no file to record it against.
+        origin: null,
+      },
+      livePorts(stepPaneAccess),
+    );
+    setRunning(true);
+    void started.outcome.then(() => {
+      const finished = useWorkspace.getState().stepRun;
+      if (finished && finished.id === started.id) setOutcome(describeStepRun(finished));
+      setRunning(false);
+      setAsking(null);
+      // What the host says now, not what the sequence was meant to do.
+      load();
+    });
+  }
+
+  if (unread !== null) {
+    return <SettingsNote testId="host-plugins-unread">{t("settings.hostPlugins.unread", { reason: unread })}</SettingsNote>;
+  }
+  if (read === null) return <SettingsNote>{t("settings.hostPlugins.reading")}</SettingsNote>;
+
+  const time = new Date(read.read_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return (
+    <div data-testid="host-plugins" className="flex min-w-0 flex-col">
+      <SettingsNote>{t("settings.hostPlugins.readAt", { time })}</SettingsNote>
+      {read.hosts.map((report) => {
+        const said = absence(report.host, report.answer);
+        return said === null ? null : (
+          <SettingsNote key={report.host} testId={`host-plugins-${report.host}`}>
+            {said}
+          </SettingsNote>
+        );
+      })}
+      {read.rows.map((row) => (
+        <div key={row.name} data-testid={`host-plugin-${row.name}`}>
+          <SettingsRow
+            label={<span className="font-mono">{row.name}</span>}
+            description={
+              <>
+                {row.cells.map((cell, at) => (
+                  <span key={at} data-testid="host-plugin-cell" className="block">
+                    {cellLine(cell)}
+                  </span>
+                ))}
+                {row.cells
+                  .filter((cell) => cell.skills.length > 0)
+                  .map((cell, at) => (
+                    <span key={`skills-${at}`} className="block">
+                      {t("settings.hostPlugins.skills", { host: HOST_NAME[cell.host], names: cell.skills.join(", ") })}
+                    </span>
+                  ))}
+              </>
+            }
+          >
+            {row.cells.some((cell) => !cell.enabled) && (
+              <Badge variant="secondary" data-testid="host-plugin-disabled">
+                {t("settings.hostPlugins.disabled")}
+              </Badge>
+            )}
+            {offers(row, read).map(({ host }) => (
+              <Button
+                key={host}
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setOutcome(null);
+                  setAsking({ row: row.name, host });
+                }}
+              >
+                {t("settings.hostPlugins.install", { host: HOST_NAME[host] })}
+              </Button>
+            ))}
+          </SettingsRow>
+          {row.name === "stack" && <StackSection />}
+          {/* Tervin sets the variable on a Thread it launches and on nothing typed into a pane. */}
+          {row.name === "unknot" && (
+            <SettingsNote testId="host-plugin-unknot-pane">{t("settings.hostPlugins.unknotPane")}</SettingsNote>
+          )}
+          {(() => {
+            const offer = asking?.row === row.name ? offers(row, read).find((o) => o.host === asking.host) : undefined;
+            if (!offer) return null;
+            return (
+              <div data-testid="host-install-consent" className="flex min-w-0 flex-col gap-2 pb-3 text-xs">
+                <span className="text-muted-foreground">{t("settings.hostPlugins.consent")}</span>
+                <ol className="flex min-w-0 flex-col gap-1">
+                  {offer.sequence.steps.map((step, at) => (
+                    <li key={at} data-testid="host-install-line" className="font-mono break-all">
+                      {step.command}
+                    </li>
+                  ))}
+                </ol>
+                {offer.host === "codex" && (
+                  <span className="text-muted-foreground">{t("settings.hostPlugins.codexTrust")}</span>
+                )}
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => run(offer.sequence)}>
+                    {t("settings.hostPlugins.run")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>
+                    {t("settings.hostPlugins.cancel")}
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      ))}
+      {outcome && (
+        <SettingsNote testId="host-install-outcome">{outcome}</SettingsNote>
+      )}
+    </div>
+  );
+}

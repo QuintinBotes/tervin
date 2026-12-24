@@ -1,0 +1,44 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; I want a second reader to check it before
+I build it. Read-only: do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule)
+- docs/ARCHITECTURE.md, section "Rules" and its subsections
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  "Surface 2: the rules engine's classifier" (piece C1). That is the whole change under review.
+- crates/rules-engine/src/classify.rs: the publishing section (search `--- publishing`), the
+  `Segment` type and its `subcommand` and `has_flag`, how wrappers are looked through, and the
+  four tests at the end of the file's test module named `gh_pr_create_is_publishing`,
+  `gh_pr_merge_is_publishing_and_says_it_cannot_be_undone_from_here`,
+  `gh_pr_view_checks_and_run_view_are_reads` and `gh_release_is_still_publishing` (written before
+  the change; they fail today).
+- crates/rules-engine/src/explain.rs (the Guided sentence).
+
+What the safeguard is for. Tervin rates a command an agent or a person is about to run, and a
+High rating is what makes policy ask before it runs. Today `gh pr create` and `gh pr merge` are
+rated Low, so an agent can open or merge a pull request on the remote with no question asked. The
+change only raises those two verbs; it lowers nothing.
+
+Questions, each to be answered HOLDS or DOES NOT HOLD, with a concrete command line for every
+DOES NOT HOLD:
+1. Does C1 rate High every spelling of `gh pr create` and `gh pr merge` the classifier can read
+   (flags before or between the words, `-R owner/repo`, `--repo=`, `env`, `sudo`, `command`,
+   `exec`, a full path to `gh`, inside `$(...)`, after `&&` or `|`)? Which spellings does it
+   miss, and does any of those get a rating lower than the classifier already gives an
+   unreadable line?
+2. Does C1 rate any read (`gh pr view`, `gh pr checks`, `gh pr list`, `gh pr diff`, `gh pr
+   status`, `gh run view`) High by mistake, for example a branch or title argument that is the
+   word `merge` or `create`? Is a false High here a defect or acceptable?
+3. Is the reason one sentence, true for every form it fires on (including `gh pr create
+   --draft`), and does the side effect claim more than is known?
+4. Does anything else depend on the set of rule names or the publishing finding (policy
+   matching on `matched_rule`, the frozen legacy classifier floor, the corpus in
+   `crates/rules-engine/tests/fixtures/054/`), so that adding `publishing.pull_request` changes a
+   decision elsewhere?
+5. Other `gh` writes (`gh pr close`, `gh pr review --approve`, `gh api -X POST`, `gh repo
+   delete`) stay as they are today. Is leaving them out of this change a defect this change
+   introduces, or a pre-existing gap to file separately?
+
+Severity: P1 or P2 only with a concrete command line that shows the failure; everything else is
+P3 and does not block. Then give a verdict for C1, GO or NO-GO. Keep the answer under 700 words.

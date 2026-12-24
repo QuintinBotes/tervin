@@ -1,0 +1,91 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine; it launches coding agents and answers their permission requests with Tervin Rules. Its
+first rule is that it never claims a capability it does not have: a gate it cannot enforce is drawn
+as observed. Read CLAUDE.md first ("The honesty rule", "Repository-specific agent policy"), then
+docs/AGENTS.md "What an agent can reach" (lines 858-878).
+
+This is round 2 of a design and correctness review of spec 033's plan for ACP version 2, before any
+of its code is written. Under ACP 1 Tervin hosts the agent's file and command work, so the
+permission request is one of two checks; under ACP 2 the agent does that work itself and the
+request is the only one. Round 1 is on record at
+specs/033-protocol-currency/reviews/acp-v2-gate-review-round1.md: NO-GO, with eight numbered
+findings and a verdict per decision. The plan, specs/033-protocol-currency/reviews/us2-gate.md,
+decisions D1 to D12, was amended to answer it. Read its "Rulings after round 1" first: the
+coordinating session made those decisions, and they frame this round. Some findings are met by
+taking a feature out of the spec rather than adding mechanism; the plan's "Deferred" section lists
+each, with the finding it answers. Where spec.md still says what the plan has changed, the plan is
+what is under review; spec.md is amended to match after a GO. Background: spec.md (User Story 2,
+FR-001 to FR-006), research.md R1 to R8, contracts/acp-version-handling.md, data-model.md, and
+tasks.md Phase 4, which names the test that holds each decision. The ACP 2 field names are the
+draft's as read on 2026-11-04 and are not re-verified (D12); review the decisions, not the spelling.
+
+Read the code the plan changes or relies on:
+  crates/agent-runtime/src/acp/mod.rs           start and the handshake (274-290, 450-537), resume
+                                                (705), decide (1104-1132), send_input (1187-1267),
+                                                session_metadata (1333-1350), permissions and
+                                                capabilities (1363-1413), notifications and the
+                                                reader's guard (1538-1558), handle_request
+                                                (1605-1621), handle_permission (1626-1737), the
+                                                write gate (1955-1982), the terminal gate (2023, 2071)
+  crates/agent-runtime/src/acp/protocol.rs      PermissionRequest and parse_permission_request
+                                                (409-487), StopReason (489-527)
+  crates/agent-runtime/src/acp/normalize.rs     the tool lifecycle (170-380), unmodelled updates
+                                                (406-412), decided (454-483), awaiting_permission
+                                                (602), turn_ended (620)
+  crates/agent-runtime/src/runtime.rs           ArbiterRequest and ArbiterDecision (576-646)
+  crates/tervin-app/src/state.rs                TervinArbiter::decide (2567-2795)
+  crates/tervin-app/src/commands.rs             resolve_request's audit rows (2985-3028), the note
+                                                agents_add_acp writes (3636-3645)
+  crates/rules-engine/src/policy.rs             evaluate_with, evaluate_subject, decide (516-660)
+  crates/rules-engine/src/classify.rs           Subject and classify_subject (2548-2640)
+  crates/tervin-core/src/risk.rs                Answering (140-155)
+  crates/tervin-core/src/events.rs              DecisionAuthority (186-199), the permission events
+                                                (484-511)
+  crates/agent-runtime/src/codex/app_server.rs  an unanswered request (1060-1088), for comparison
+  crates/agent-runtime/src/muse/mod.rs          the timeline's copy of a rating (1040-1076), and
+  crates/agent-runtime/src/muse/normalize.rs    keep_raw (88-100), the precedents D5 cites
+  crates/tervin-app/tests/capability_surface.rs every_capability_a_runtime_declares_absent_says_why (797)
+
+Questions:
+
+1. For each round 1 finding, 1 to 8, answer CLOSED or OPEN, and say why in terms of the amended plan
+   and the code. A finding met by a deferral is CLOSED only if nothing the plan keeps still makes
+   the claim or takes the path the finding named.
+2. For each decision D1 to D12, answer GO or NO-GO, and say why in terms of the code.
+3. D5: with HumanOnce, the typed subject and the three new ArbiterRequest fields, can any version 2
+   request be allowed without a person when no deny rule matches? Does the action rendered from the
+   agent's own words reach anything under version 1, or anything that consults or keys a standing
+   grant? Can the timeline's rating ever be lower than the sheet's, and for which input does the
+   plan accept that it is higher?
+4. D5's option repair applies to both versions. Trace round 1 finding 1's input, an option with no
+   kind, and a version 1 Deny when only reject_always is offered: what is sent, and what is recorded
+   on the timeline and in the audit?
+5. D6: for a person's refusal, a rule's refusal and no answer, under each version, name what is
+   sent, what the timeline shows, and which audit and ledger rows are written. Are the three still
+   distinct in Tervin's own records?
+6. D8: walk these sequences under version 2 and say what each event carries (authority,
+   enforceable) and what is drawn: in_progress with no request; pending, then a request, a denial,
+   and cancelled after the call has completed and its record is gone; a denial, then completed; a
+   denial, then failed; an allowed edit, then completed; an update with no toolCallId; the same
+   update twice. Is anything drawn as having run that only reported pending?
+7. D2 takes FR-002's lower-version fallback out: a request for 2 answered with 1 is refused. Is that
+   refusal, and its sentence, correct? Does any branch, table row or sentence the plan keeps still
+   assume an accepted version lower than the one requested?
+8. Is every capability level and sentence D7, D9, D10 and D11 would write true for each version,
+   before any session has run, for an agent that never asks, and after a contradiction? Does
+   anything the plan keeps read first_answer_at, or an answer delivered to the pipe, as evidence of
+   the gate?
+9. D9: under version 2, can resume be offered, a resume_id be returned, or session/load be sent?
+10. The plan's "What is not observed" leaves version 1's PatchApplied attribution as it is. Is that
+    within this plan's scope to change, and if it is, is the plan wrong to leave it?
+
+Severity: P1 when Tervin would allow or run something a person did not approve, or draw a gate it
+does not have; P2 when a claim, a record or a decision is wrong in a way a person would act on; P3
+for everything else. A new P1 or P2 must name a concrete input (the bytes an agent sends, a profile,
+or a sequence of answers) and what Tervin then does at a file:line, or at the plan's decision and
+sentence; a new finding without one is P3.
+
+Report: one line per round 1 finding, CLOSED or OPEN; one line per decision, GO or NO-GO; each new
+finding with its severity, its location, and its concrete input; then GO or NO-GO for starting the
+code, and for a NO-GO exactly what must change in the plan first.

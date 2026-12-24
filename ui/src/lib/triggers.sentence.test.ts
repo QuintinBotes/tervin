@@ -330,6 +330,8 @@ describe("recording when a trigger last matched", () => {
     run: [],
     startThread: [],
     withheld: null,
+    match: null,
+    project: null,
   });
 
   beforeEach(() => {

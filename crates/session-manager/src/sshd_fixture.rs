@@ -1,8 +1,8 @@
 //! A real `sshd`, stood up for one test and torn down with it.
 //!
-//! The remote-integration claims — a hook installed over an `ssh` hop, prompt
-//! marks crossing a real TTY allocated by a real daemon, `LC_TERVIN` surviving
-//! `AcceptEnv` — cannot be made against anything but `sshd` itself, and mocking
+//! The claims that need a daemon, a hook loading over an `ssh` hop, prompt marks
+//! crossing a real TTY allocated by a real daemon, `LC_TERVIN` surviving
+//! `AcceptEnv`, cannot be made against anything but `sshd` itself, and mocking
 //! it would be mocking the thing under test. This module is the far side those
 //! tests speak to: OpenSSH's own daemon, run as the test's own user, on a
 //! loopback port nothing else is using, with keys that exist for minutes.
@@ -73,6 +73,12 @@ impl SshdFixture {
     /// the test cannot make its claim on, and the testing standard's answer to
     /// that is an early return that says so.
     pub fn start() -> Result<Self, String> {
+        Self::start_with("")
+    }
+
+    /// [`SshdFixture::start`] with `extra` appended to the daemon's config: a `SetEnv` that
+    /// gives the host a `PATH`, or a `ForceCommand` that records what reached its shell.
+    pub fn start_with(extra: &str) -> Result<Self, String> {
         let sshd = SSHD_CANDIDATES
             .iter()
             .map(Path::new)
@@ -143,7 +149,8 @@ impl SshdFixture {
              Subsystem sftp internal-sftp\n\
              PrintMotd no\n\
              PrintLastLog no\n\
-             PidFile \"{pid_file}\"\n",
+             PidFile \"{pid_file}\"\n\
+             {extra}\n",
             host_key = host_key.display(),
             authorized_keys = authorized_keys.display(),
             pid_file = dir.path().join("sshd.pid").display(),
@@ -156,6 +163,12 @@ impl SshdFixture {
         // the user's. `BatchMode` is what turns any authentication surprise into
         // an immediate failure instead of a prompt nobody is there to answer.
         let known_hosts = dir.path().join("known_hosts");
+        // The daemon's key, known before the first connection, as a host the person has
+        // reached before is: a launch refuses a host whose key it cannot read.
+        let host_pub = std::fs::read_to_string(host_key.with_extension("pub"))
+            .map_err(|e| format!("could not read the host key: {e}"))?;
+        std::fs::write(&known_hosts, format!("[127.0.0.1]:{port} {host_pub}"))
+            .map_err(|e| format!("could not write known_hosts: {e}"))?;
         let client_config_path = dir.path().join("ssh_config");
         let client_config = format!(
             "Host {ALIAS}\n\

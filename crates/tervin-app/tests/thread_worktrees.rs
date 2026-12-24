@@ -120,7 +120,7 @@ fn isolated(repo: &Repo, root: &Path, cwd: Option<&Path>) -> tervin_app::state::
         false,
     );
     match placement {
-        ThreadPlacement::Isolated { worktree } => worktree,
+        ThreadPlacement::Isolated { worktree, .. } => worktree,
         ThreadPlacement::Shared { path, reason } => {
             panic!("no worktree was created for {}: {reason}", path.display())
         }
@@ -818,7 +818,7 @@ fn a_thread_in_its_own_worktree_records_the_project_it_was_started_from() {
         &worktrees_root(&root_dir),
         false,
     );
-    let ThreadPlacement::Isolated { worktree } = &placement else {
+    let ThreadPlacement::Isolated { worktree, .. } = &placement else {
         panic!("no worktree was cut, so this test proves nothing: {placement:?}");
     };
     let project = repo

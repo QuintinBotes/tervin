@@ -1,0 +1,50 @@
+You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
+terminal workspace with a rules engine that classifies the risk of shell commands). Change no
+file. Read CLAUDE.md first. This is round 4. Rounds 1 to 3 are recorded, unedited, in
+docs/superpowers/plans/2026-11-14-r1-review-round1.md, -round2.md and -round3.md; all returned
+NO-GO. Round 3 named exactly what must close for GO. Fixes were written against it. Say whether
+each round 3 finding is closed; then say GO or NO-GO, and if NO-GO, exactly what must close.
+Answer in plain text.
+
+The base for "lower than before" is commit c1a352a. Read the current state on this branch with
+`git diff c1a352a -- crates/rules-engine/ crates/tervin-app/src/commands.rs crates/tervin-app/tests
+crates/agent-runtime/src/claude SECURITY.md`, and `git log --oneline c1a352a..HEAD`.
+
+1. Classifier (crates/rules-engine/src/classify.rs, crates/rules-engine/legacy/classify_c1a352a.rs).
+   - C1: no line may rate lower than at c1a352a. The fix keeps the c1a352a classifier as a frozen
+     copy and takes the higher of the two readings for every line, in `classify` and `inspect`,
+     with a property test over 21,709 lines. Is the floor applied on every path the gate reads? Can
+     the two readings disagree on segmentation so that the max is taken over the wrong thing? Does
+     anything the gate or a covering grant consults bypass the floor (the fix's author flags
+     `expand_line(...).fully_read()` in policy.rs's covering-grant check)?
+   - C2: a `$` word in a flag position of push, reset, clean, rebase, checkout or branch asks; an
+     assignment the line later expands is kept. Find a git force push, hard reset or clean still Low
+     through expansion. The author lists as still Low: a variable set by an earlier command not on
+     this line, `git push $opts` from the environment (kept Low on purpose, like `"$branch"`),
+     `x=-rf; rm $x build`, and literal `git checkout -f` / `git branch -D`. Say which, if any, must
+     close before GO, given round 3 did not name them.
+   - C3: the subshell scanner is now linear. Find any other super-linear path or unbounded recursion.
+   - P3: `awk 'BEGIN { print "system(" }'` no longer asks. Confirm it cannot reopen round 2's
+     finding f (a wrong regex guess hiding a launch).
+
+2. Policy plan, docs/superpowers/plans/2026-11-14-037-policy-follows-the-classifier.md, "Revision 4":
+   the three old regex rules stay unchanged and three `Git` rules are added beside them, a line
+   asking if either matches. Is that sound, and does it now keep every old match by construction?
+
+3. Write paths (crates/tervin-app/src/commands.rs, SECURITY.md "The files Tervin writes for you").
+   - W1: `authorised_plan` selects the one root the recorded text names (longest prefix) and
+     requires the resolved file inside that same root, with no fallback. Find a path that still
+     reaches another root.
+   - W2: `plan_file_text` reads through a held directory (`read_inside_after`, O_NOFOLLOW,
+     F_GETPATH, openat O_RDONLY|O_NOFOLLOW|O_NONBLOCK, regular files only). Find a swap that still
+     redirects the read.
+   - W3: the notebook directory walk re-checks the held directory after the walk and removes the
+     directories it made, deepest first, if it moved outside. Find a sequence that still leaves a
+     directory outside, or removes one it did not make.
+   - The contract: does SECURITY.md and the doc comment on `replace_beside` now claim exactly what
+     the code guarantees (sampling after the rename; out-and-back not detected; cleanup by name)?
+   - `retrying` is bounded at MAX_INTERRUPTIONS. Review the unsafe blocks again for leaks.
+
+Report: each round 3 finding CLOSED or OPEN with a concrete input; new findings P1 to P3 with
+file:line and a concrete input; then GO or NO-GO for the classifier diff, the plan, and the
+write-path diff, and for each NO-GO exactly what must close.

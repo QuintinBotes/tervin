@@ -92,19 +92,19 @@ function lineRows(): HTMLElement[] {
 /** The output text drawn on the row for `line`, without the number beside it. */
 function rowText(line: number): string {
   const row = lineRows().find((el) => el.getAttribute("data-line") === String(line));
-  return row?.querySelector("span.selectable")?.textContent ?? "";
+  return row?.querySelector('[data-slot="output-text"]')?.textContent ?? "";
 }
 
 /**
  * The lines drawn with the annotation hairline.
  *
- * Read off the rendered border rather than off a flag put there for the test: what is
- * being claimed is that those lines are marked on screen, and a class nothing paints
- * would satisfy an assertion about the class while marking nothing.
+ * Read off the border colour class the row is drawn with rather than off a flag put there
+ * for the test: `border-primary` is what paints the 2px hairline, and a row marked by
+ * anything else would satisfy an assertion about a flag while marking nothing.
  */
 function markedLines(): number[] {
   return lineRows()
-    .filter((el) => (el.getAttribute("style") ?? "").includes("2px solid var(--tervin-accent)"))
+    .filter((el) => el.classList.contains("border-primary"))
     .map((el) => Number(el.getAttribute("data-line")));
 }
 

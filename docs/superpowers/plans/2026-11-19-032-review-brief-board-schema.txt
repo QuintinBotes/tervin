@@ -1,0 +1,72 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the board's SQLite schema changes, because a migration step that ships is
+never edited again and the board file in the user's data directory is shared by every build. That
+is what this review is for: to find a concrete input under which the planned step or store method
+does the wrong thing, before any code exists.
+
+Read, in order: CLAUDE.md; docs/ARCHITECTURE.md lines 222-248 and 405-450 (the board database);
+specs/032-decisions/spec.md (User Story 1, FR-001, FR-002, Key Entities);
+specs/032-decisions/data-model.md; specs/032-decisions/research.md (R1, R2, R5);
+specs/032-decisions/plan.md, section "Protected surfaces", Part S (the design under review), and
+"Findings against the tree" item 1. The code is the head of branch wave-4-032-decisions
+(9ca8a96a); line numbers in the plan are that commit's.
+
+Background you will need, all in crates/tervin-work/src/store.rs unless named:
+- SCHEMA_VERSION is 5 (:56). migrate (:696) returns early on a file stamped current; otherwise
+  the numbered UPGRADES steps (:126), then the CREATE TABLE IF NOT EXISTS batch (:778), then the
+  stamp, all in one immediate transaction. Steps run before the batch, so a step may not depend
+  on a table the batch creates (:765-775). A shipped step number is never reused (:82-86).
+- Spec 012 (merged in the base) put roles.tools and the board_rules table into the batch with no
+  step and no new number, keeping the development stamp 5, with three `shortcut:` comments to
+  remove when a step is numbered and the stamp rises: save_role adds the column on first save
+  (:2208), role_from_row reads a missing column as all six kinds (:3730), holds_board_rules reads a
+  missing table as no rules (:3377-3388). See specs/012-coordinator/plan.md lines 400-450.
+- Spec 001 is being built in parallel on another branch and also plans a board step.
+- spec_questions (:810) holds one row per .tervin/specs question; crates/tervin-app/src/work.rs
+  questions_for (:2203) mints a row for a question the board has not seen, already answered when
+  the file carries a `resolution:` line, with created_at and resolved_at both `now` (:2221-2228).
+  resolve_question (:1377) is the board's only other writer of resolved_at. Timestamps are stored
+  with to_rfc3339 (:3483).
+- is_a_duplicate (:3474) and the rule above it: no write uses INSERT OR REPLACE or
+  ON CONFLICT(<other key>) DO UPDATE.
+- invalidate_approval (:1303) takes a Spec's approval off. Today resolve_spec_question
+  (work.rs:2677) invalidates, then writes the answer, in two statements.
+
+THE DESIGN UNDER REVIEW is plan.md Part S, items 1 to 8. In short: one Upgrade::Shaped step at
+the next free number (6 here) that (a) adds roles.tools if missing, numbering 012's step and
+retiring 012's three shortcuts and moving 012's "earlier build stamped 5" fixtures to
+user_version 5; (b) repeats spec_questions at its schema-5 shape; (c) creates the decisions table
+and its unique key (project_root, source, question_ref); (d) does NOT add the three spec_questions
+columns the spec names, deferring them to the story that writes them; (e) backfills one decision
+per board-answered question, defined as resolved_at <> created_at, with a Rust-computed SHA-256
+of the text, guarded by NOT EXISTS. Plus Store::record_decision: insert first, then the
+approval update, one immediate transaction, a unique violation mapped to
+WorkError::AlreadyDecided { at } with nothing written.
+
+Questions. For each, answer HOLDS or DOES NOT HOLD, and for DOES NOT HOLD give a concrete input
+(a file's rows and stamp, or a sequence of calls) and what goes wrong:
+Q1. Composition with 012: does raising the stamp and adding roles.tools in this step, with the
+    batch creating board_rules, bring every file an earlier build could have stamped 5 (with or
+    without 012's column and table) to the shape 012's code expects, so the three shortcuts can be
+    removed without a file this build opens lacking either? Is leaving the shortcuts in place the
+    better choice, and why?
+Q2. Composition with 001's parallel step: if 001 lands first and this step is renumbered 7, or
+    lands second as 7 after this one, is there a file shape (including one stamped 6 by either
+    branch's development build) that ends up stamped current without something it needs?
+Q3. The backfill predicate: is resolved_at <> created_at exactly "a person pressed Resolve" on
+    every row any build of this file could have written? Name a row it misclassifies.
+Q4. Atomicity: can a step that fails partway leave the file at a stamp that skips it, or leave
+    decisions rows behind? Can record_decision leave an approval taken off without a decision, or
+    a decision without the approval taken off?
+Q5. The unique key and the refusal: can a second answer to one question ever be recorded, or a
+    first answer be refused, given question_ref is the spec_questions row id and the row is
+    matched to the file by text? Consider two windows (two processes on one file).
+Q6. Deferring the three spec_questions columns: is anything in US1 left unable to work, or is a
+    later step made harder?
+Q7. Anything else in Part S that would ship a wrong or unrecoverable state.
+
+Severity: P1 data loss or a wrong record that cannot be repaired; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part S, and a list of the blocking findings if NO-GO.

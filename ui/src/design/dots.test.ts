@@ -2,7 +2,7 @@
  * Every status dot says which kind of thing it is.
  *
  * `docs/DESIGN.md`'s rule is that colour never carries a state by itself and the state's
- * word is always beside it. Most of the product keeps it. A `.dot` is a 6px disc with no
+ * word is always beside it. Most of the product keeps it. A dot is a 6px disc (`size-1.5` and `rounded-full`) with no
  * text, so whether a given one obeys the rule is a question about the row around it, and
  * `docs/ACCESSIBILITY.md` records that the audit behind the current answer **was done by
  * hand**, with two source scans abandoned:
@@ -84,10 +84,13 @@ function valueOf(attribute: ts.JsxAttribute | undefined, tree: ts.SourceFile): s
   return "";
 }
 
-/** Every element in one file whose `className` can produce a `dot` class. */
+/** The classes that draw a dot, in either order. */
+const isDot = (classes: string) => /\bsize-1\.5\b/.test(classes) && /\brounded-full\b/.test(classes);
+
+/** Every element in one file whose `className` can draw a dot. */
 function dotsIn(file: string): Dot[] {
   const source = readFileSync(join(SRC, file), "utf8");
-  if (!source.includes("dot")) return [];
+  if (!source.includes("rounded-full")) return [];
 
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: Dot[] = [];
@@ -95,9 +98,7 @@ function dotsIn(file: string): Dot[] {
   const visit = (node: ts.Node): void => {
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxElement(node)) {
       const classes = valueOf(attribute(node, "className"), tree);
-      // The bare class and the toned ones. `dot-${tone}` is caught by the second half,
-      // which is the shape a text scan gets wrong in the easy direction.
-      if (/(^|[^\w-])dot([^\w-]|$)/.test(classes) || /\bdot-/.test(classes)) {
+      if (isDot(classes)) {
         const hidden = valueOf(attribute(node, "aria-hidden"), tree);
         const role = valueOf(attribute(node, "role"), tree);
         const named =
@@ -142,16 +143,24 @@ describe("the status dots", () => {
 
   it("reads_enough_of_the_tree_that_an_empty_walk_cannot_pass", () => {
     // The assertion above compares against an empty array and a walk that found nothing
-    // would agree with it. This is the same guard `emdash.test.ts` and `glyphs.test.ts`
+    // would agree with it. This is the same guard `emdash.test.ts` and `columns.test.ts`
     // carry, and it is the one that matters most here: the two scans this file replaces
     // failed by measuring the wrong thing rather than by measuring nothing, and a third
     // that measured nothing would look identical to a clean result.
     expect(FILES.length, "the walk found no component files").toBeGreaterThan(40);
-    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(35);
+    // Spec 048 redrew most dots as a glyph and a word, which leaves eight; the
+    // floor stays under them so a walk that read nothing still fails.
+    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(5);
     expect(
       FILES.filter((f) => /\.test\.tsx$/.test(f)),
       "a test file entered the scan, and its markup quotes the product rather than being it",
     ).toEqual([]);
+
+    // And the walk recurses: a walk that stopped at the top folder would go on passing every
+    // assertion above. The Glow library was the second directory named here until phase 8
+    // deleted it; `components/` is one folder down from where the walk starts.
+    expect(DOTS.some((d) => d.file.startsWith("./components/")), "the walk no longer recurses")
+      .toBe(true);
   });
 
   it("finds_a_dot_written_as_a_ternary_and_ignores_one_written_in_a_comment", () => {
@@ -160,12 +169,12 @@ describe("the status dots", () => {
     // in each direction rather than quietly reporting a clean tree.
     const probe = [
       "const x = true;",
-      '// A comment mentioning className="dot dot-amber" which must not be found.',
-      '/* Another: <span className="dot dot-red" /> in prose. */',
-      'const a = <span className="dot dot-amber" aria-hidden="true" />;',
-      'const b = <span className={`dot ${x ? "dot-green" : "dot-muted"}`} />;',
-      'const c = <span className={`dot dot-${x}`} />;',
-      'const d = <span className="row" />;',
+      '// A comment mentioning className="size-1.5 rounded-full" which must not be found.',
+      '/* Another: <span className="size-1.5 rounded-full" /> in prose. */',
+      'const a = <span className="size-1.5 rounded-full bg-foreground" aria-hidden="true" />;',
+      'const b = <span className={`size-1.5 rounded-full ${x ? "bg-success" : "bg-muted"}`} />;',
+      'const c = <span className={`size-1.5 rounded-full ${x}`} />;',
+      'const d = <span className="rounded-full" />;',
     ].join("\n");
 
     const tree = ts.createSourceFile("probe.tsx", probe, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -173,14 +182,14 @@ describe("the status dots", () => {
     const visit = (node: ts.Node): void => {
       if (ts.isJsxSelfClosingElement(node) || ts.isJsxElement(node)) {
         const classes = valueOf(attribute(node, "className"), tree);
-        if (/(^|[^\w-])dot([^\w-]|$)/.test(classes) || /\bdot-/.test(classes)) hits.push(classes);
+        if (isDot(classes)) hits.push(classes);
       }
       ts.forEachChild(node, visit);
     };
     visit(tree);
 
     // Three: the plain one, the ternary, and the computed tone. Not the two in comments,
-    // and not the `row`.
+    // and not the pill.
     expect(hits).toHaveLength(3);
     expect(hits.some((h) => h.includes("?")), "the ternary form was missed").toBe(true);
     expect(hits.some((h) => h.includes("${x}")), "the computed tone was missed").toBe(true);

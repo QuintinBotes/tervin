@@ -197,34 +197,58 @@ async fn read_capped(response: reqwest::Response) -> Option<Vec<u8>> {
     Some(body)
 }
 
-/// `scheme://host:port` for a base URL, with any `user:pass@` dropped.
+/// What every string Tervin shows calls an endpoint whose address it will not print.
+pub const CONFIGURED_ADDRESS: &str = "the configured address";
+
+/// `base_url` as the parser reqwest uses reads it, when it is a URL reqwest would send.
+///
+/// One parse for what is requested and what is printed, so the two cannot disagree about
+/// where the path begins: a string splitter kept `https://host\key\<secret>` as an
+/// "origin" while the request parser read the backslashes as path separators. Only `http`
+/// and `https`, the schemes reqwest sends (`async_impl/client.rs`, 0.12.28): `url` derives a
+/// `blob:` URL's origin from the URL written in its path, so any other scheme's origin can
+/// be the configured path. Other validation or a transport failure can still keep a
+/// request from being sent; this identifies the intended first origin, nothing more.
+fn http_url(base_url: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(base_url).ok()?;
+    matches!(url.scheme(), "http" | "https").then_some(url)
+}
+
+/// How an endpoint is named in every sentence, path, reason and note a person reads:
+/// `scheme://host[:port]`, or [`CONFIGURED_ADDRESS`] for a string that is not an `http` or
+/// `https` URL.
+///
+/// Userinfo, path, query and fragment are removed, because a key can sit in any of them;
+/// the route the user configured goes with them, and the display name they typed still
+/// names the endpoint. It removes URL components and does not detect credentials: a host is
+/// printed, because it is where the request goes, and no parser can tell a hostname from a
+/// token. The origin is the configured one, which is where the first request goes; the
+/// client follows redirects, so it is not always where an answer came from.
+pub fn display_origin(base_url: &str) -> String {
+    origin_of(base_url).unwrap_or_else(|| CONFIGURED_ADDRESS.to_string())
+}
+
+/// `scheme://host[:port]` for an `http` or `https` base URL, by the request parser.
 ///
 /// Identification routes hang off the origin rather than the `/v1` base, because
-/// that is where every product puts its own API. Credentials are stripped because
-/// this string reaches a display name and a note, and a row is not a place to print
-/// a password.
+/// that is where every product puts its own API. `None` for anything reqwest would not
+/// send, so no route is built against it.
 pub fn origin_of(base_url: &str) -> Option<String> {
-    let (scheme, rest) = base_url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let authority = authority.rsplit('@').next().unwrap_or(authority);
-    if authority.is_empty() {
-        return None;
-    }
-    Some(format!("{scheme}://{authority}"))
+    let origin = http_url(base_url)?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
 /// Anything about to be printed, with the `user:pass@` taken out of every URL in it.
 ///
-/// [`origin_of`] already drops credentials, and drops the path with them — which is
-/// right for building a request and wrong for a note, because "nothing is answering at
-/// `https://models.corp`" names a host where the user configured a route. This keeps
-/// everything and removes only the thing a row may never draw.
+/// Not how an endpoint is named: that is [`display_origin`], which drops the path and
+/// query as well, because a key can sit there too. This is the defence for a message
+/// Tervin did not compose, and it runs last over every reason a probe writes.
 ///
 /// It takes a whole message rather than a URL because the dangerous string is rarely
 /// one Tervin wrote. `reqwest` puts the request URL into its own `Display` verbatim,
 /// credentials included, so a timeout against `https://svc:s3cr3t@models.corp/v1`
-/// reports itself as `error sending request for url (https://svc:s3cr3t@…)` — and that
-/// sentence becomes a note in Settings and a field in the onboarding survey.
+/// reports itself as `error sending request for url (https://svc:s3cr3t@…)`, and that
+/// sentence is drawn verbatim under the endpoint's row in Settings.
 /// [`crate::local::normalise_base_url`] accepts such a URL unchanged, because it is
 /// legal and some deployments need it, so the address is *carried* with the secret in
 /// it and *printed* without, on every branch and with no exceptions.
@@ -266,7 +290,8 @@ pub fn without_credentials(message: &str) -> String {
     out
 }
 
-/// `host:port`, as the address a row is named after when nothing identified it.
+/// `host[:port]`, as the address a row is named after when nothing identified it. From
+/// [`origin_of`], so it carries nothing the origin does not.
 pub fn authority_of(base_url: &str) -> Option<String> {
     let origin = origin_of(base_url)?;
     origin
@@ -274,17 +299,10 @@ pub fn authority_of(base_url: &str) -> Option<String> {
         .map(|(_, authority)| authority.to_string())
 }
 
-/// The port an endpoint is on, when it wrote one.
+/// The port an endpoint is on, when it wrote one other than its scheme's default. From the
+/// same parse as [`origin_of`]; no documented local server's port is 80 or 443.
 pub fn port_of(base_url: &str) -> Option<u16> {
-    let authority = authority_of(base_url)?;
-    // An IPv6 literal is bracketed and full of colons, so the port is only what
-    // follows the last colon *outside* the brackets.
-    let tail = match authority.rsplit_once(']') {
-        Some((_, after_bracket)) => after_bracket,
-        None => authority.as_str(),
-    };
-    tail.rsplit_once(':')
-        .and_then(|(_, port)| port.parse::<u16>().ok())
+    http_url(base_url)?.port()
 }
 
 #[cfg(test)]
@@ -371,7 +389,7 @@ mod tests {
 
         // The message that matters is the one Tervin did not write. This is
         // `reqwest`'s own wording, which puts the request URL in the sentence
-        // verbatim, and it reaches a Settings row and the onboarding survey.
+        // verbatim, and it is drawn under the endpoint's row in Settings.
         let reqwest_says = "error sending request for url                             (https://someone:hunter2@models.example.com/v1/models)";
         let printed = without_credentials(reqwest_says);
         assert!(
@@ -400,6 +418,81 @@ mod tests {
             without_credentials("the endpoint answered but has no model loaded"),
             "the endpoint answered but has no model loaded"
         );
+    }
+
+    #[test]
+    fn the_displayed_origin_is_the_one_the_request_parser_reads() {
+        // The request goes to `host` with the path `/key/SENTINEL/v1`: a backslash in a
+        // special scheme's authority is a path separator to the parser reqwest uses.
+        assert_eq!(
+            display_origin(r"https://host\key\SENTINEL/v1"),
+            "https://host"
+        );
+        // Joined at run time so the secret scanner does not read a fixture as a leak.
+        let userinfo = ["https://user", ":hunter2@host/v1"].concat();
+        for input in [
+            userinfo.as_str(),
+            "https://host/v1?api_key=SENTINEL",
+            "https://host/key/SENTINEL/v1",
+            "https://host/v1#SENTINEL",
+            "https://host:443/v1",
+        ] {
+            assert_eq!(display_origin(input), "https://host", "{input}");
+        }
+        assert_eq!(
+            display_origin("http://127.0.0.1:1234/v1"),
+            "http://127.0.0.1:1234"
+        );
+    }
+
+    #[test]
+    fn a_string_the_parser_cannot_read_is_named_the_configured_address() {
+        for input in [
+            "ht tp://host/SENTINEL",
+            "http://[::1/v1",
+            r"foo://host\key\SENTINEL/v1",
+            "127.0.0.1:1234/v1",
+        ] {
+            let shown = display_origin(input);
+            assert_eq!(shown, "the configured address", "{input}");
+            assert!(!shown.contains("SENTINEL"));
+        }
+    }
+
+    #[test]
+    fn the_row_name_and_the_port_come_from_the_same_parse() {
+        let backslash = r"https://host\key\SENTINEL/v1";
+        assert_eq!(authority_of(backslash).as_deref(), Some("host"));
+        assert_eq!(port_of(backslash), None);
+        // The default endpoints' labels are unchanged.
+        assert_eq!(
+            authority_of("http://127.0.0.1:8080/v1").as_deref(),
+            Some("127.0.0.1:8080")
+        );
+        assert_eq!(port_of("http://127.0.0.1:8080/v1"), Some(8080));
+    }
+
+    #[test]
+    fn only_an_http_or_https_url_is_printed_as_an_origin() {
+        // `url` derives a blob URL's origin from the URL written in its path, so a tuple
+        // origin alone would print the configured path. reqwest sends only these two.
+        for input in [
+            "blob:https://SENTINEL.invalid/v1",
+            "blob:http://127.0.0.1:1234/v1",
+            "blob:blob:https://SENTINEL.invalid/v1",
+            "ftp://SENTINEL.invalid/v1",
+            "ws://SENTINEL.invalid/v1",
+            "wss://SENTINEL.invalid/v1",
+            "file:///SENTINEL/v1",
+            "data:text/plain,https://SENTINEL.invalid/v1",
+            "foo://SENTINEL.invalid/v1",
+        ] {
+            assert_eq!(display_origin(input), "the configured address", "{input}");
+            assert_eq!(origin_of(input), None, "{input}");
+            assert_eq!(authority_of(input), None, "{input}");
+            assert_eq!(port_of(input), None, "{input}");
+        }
+        assert_eq!(display_origin("HTTPS://Host/v1"), "https://host");
     }
 
     #[test]

@@ -1,0 +1,23 @@
+You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
+terminal workspace with a rules engine that classifies the risk of shell commands). Change no
+file. Read CLAUDE.md first for the project's rules. Then do the review below and answer in plain
+text.
+
+1. The classifier diff (`git diff -- crates/rules-engine/src/classify.rs`). A command the diff now
+   rates lower than before is a P1. Look for a disguise of a recursive delete of the home
+   directory, or of a force push, that is still Low: quoting, a backslash before a newline,
+   here-documents, the prefixes `command`, `builtin`, `exec`, `nohup` and `time`, `case` arms,
+   look-alike Unicode letters, brace expansion, ANSI-C quoting. Look for a panic or unbounded
+   recursion on deeply nested or unbalanced input. Look for a false positive that would make
+   ordinary work ask constantly.
+2. The plan in docs/superpowers/plans/2026-11-14-037-policy-follows-the-classifier.md. Read it in
+   full. Answer its five questions against `policy.rs`, `explain.rs`, `blast.rs` and the readers
+   of `ParsedCommand.program`. Say whether option (b) is sound.
+3. The write-path diff (`git diff -- crates/tervin-app/src/commands.rs crates/tervin-app/tests`).
+   Is there still a way for a committed symlink, a race between the check and the write, a hard
+   link, or a path holding `..` to make `fs_write_text`, `plan_save` or `notebook_save` write
+   outside the project? Does the home-directory refusal in `navigation_for` hold for a symlink to
+   home, a trailing slash, and a path differing only in case on APFS?
+
+Report: findings P1 to P3, each with file:line and a concrete input, then GO or NO-GO for the
+classifier diff, for the plan, and for the write-path diff.

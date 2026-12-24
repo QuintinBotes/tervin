@@ -1,0 +1,322 @@
+# orbit 0.4.1, recorded 2026-12-17 from the real binary in a scratch repository: orbit doctor --json --repo <repo>, after orbit init; exit 0
+{
+  "repo": "/tmp/orbit-fixture/repo",
+  "ok": true,
+  "counts": {
+    "pass": 20,
+    "warn": 6,
+    "fail": 0
+  },
+  "checks": [
+    {
+      "id": "runtime.node",
+      "area": "runtime",
+      "status": "pass",
+      "summary": "Node v26.13.1",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "runtime.sqlite",
+      "area": "runtime",
+      "status": "pass",
+      "summary": "node:sqlite works and includes FTS5 (the learning layer needs it)",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "git.cli",
+      "area": "git",
+      "status": "pass",
+      "summary": "git 2.54.0",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "git.repo",
+      "area": "git",
+      "status": "pass",
+      "summary": "repository /tmp/orbit-fixture/repo; worktrees supported",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "config",
+      "area": "config",
+      "status": "pass",
+      "summary": ".orbit/config.yaml is valid (mode autonomous)",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "budget.wall-time",
+      "area": "budget",
+      "status": "pass",
+      "summary": "wall time 120 min meets the 38 min minimum for one implementation attempt",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "storage",
+      "area": "storage",
+      "status": "pass",
+      "summary": "no state database yet; it will be created in .orbit/ (WAL works, directory writable)",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "checks",
+      "area": "checks",
+      "status": "warn",
+      "summary": "no checks are defined",
+      "details": [],
+      "missing": "at least one trusted check (a run cannot produce passing evidence without one)",
+      "fix": "define checks in .orbit/config.yaml (see the commented examples)"
+    },
+    {
+      "id": "isolation",
+      "area": "isolation",
+      "status": "pass",
+      "summary": "sandbox-runtime: srt 0.0.78 (install: /Users/person/.claude/plugins/cache/marketplace/orbit/0.4.1/node_modules/.bin/srt); macOS Seatbelt (/usr/bin/sandbox-exec); sandbox probe passed",
+      "details": [
+        "provider: sandbox-runtime",
+        "limitation: sandbox-runtime enforces no CPU, memory or process-count limits; it confines filesystem access and network egress only.",
+        "limitation: The wall-clock limit is not enforced by the sandbox; the caller enforces it by killing the wrapped command's process group.",
+        "limitation: When the process group is killed with SIGTERM or SIGINT, srt exits 0, so the caller must record its own kill and never read that exit status as success.",
+        "limitation: Reads are allowed everywhere except the denied paths; files not on the deny list (for example the rest of the home directory) stay readable.",
+        "limitation: srt always allows writes to /tmp/claude (shared by every srt sandbox on this machine) and, unless read-denied, ~/.npm/_logs and ~/.claude/debug.",
+        "limitation: Egress is filtered by host name through a local proxy: programs that ignore HTTP_PROXY/HTTPS_PROXY get no network at all, and traffic to an allowed host is not inspected.",
+        "limitation: srt, node and the shell tools that start the sandbox run outside it; they get a PATH without relative entries or directories the sandbox can write, and without loader variables (NODE_OPTIONS, LD_*, DYLD_*...). The command's own values are restored inside the sandbox through /usr/bin/env."
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "claude.cli",
+      "area": "providers",
+      "status": "pass",
+      "summary": "claude 2.1.351 at /Users/person/.local/share/cmux-tui/builds/f06394d52778d41a/shims/claude",
+      "details": [
+        "structured output: yes",
+        "read-only sandbox: yes",
+        "usage reporting: exact",
+        "cost reporting: yes"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "claude.auth",
+      "area": "providers",
+      "status": "pass",
+      "summary": "claude credential present (claude.ai); not verified (use --probe for a live check)",
+      "details": [
+        "method: claude.ai",
+        "credential present (claude.ai); claude auth status does not verify it and cannot detect an expired or revoked credential (probeCredentials makes a live check); no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the environment, so workers run in the claude-sandbox tier (a keychain login is invisible inside srt)",
+        "unattended service runs should use API-key authentication (docs/decisions/0003-authentication.md); a subscription login is fine for foreground runs"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "claude.worker-tier",
+      "area": "providers",
+      "status": "warn",
+      "summary": "workers run in the claude-sandbox tier: no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the environment (a keychain login is invisible inside srt)",
+      "details": [
+        "limitation: Edit and Write are confined by Claude Code's permission rules and Orbit's PreToolUse guard, not by the operating system.",
+        "limitation: Only Bash commands run inside Claude Code's sandbox; Read, Edit, Write, hooks and the CLI itself run outside it.",
+        "limitation: The Claude Code process itself can read anything the user can; only the permission deny rules keep its file tools away from credentials.",
+        "limitation: An invalid settings file would silently disable the sandbox in -p mode; Orbit validates the file before every spawn."
+      ],
+      "missing": "an exported Claude credential plus sandbox-runtime for the strongest tier",
+      "fix": "export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token)"
+    },
+    {
+      "id": "claude.plugins",
+      "area": "providers",
+      "status": "pass",
+      "summary": "workers load only Claude Code built-ins",
+      "details": [
+        "not loaded by workers: godot@awesome-gamedev-agent-skills (disabled)",
+        "not loaded by workers: graphify@pleaseai (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: memory@marketplace (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: orbit@marketplace (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: ponytail@ponytail (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: proofmesh@marketplace (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: review-voice@marketplace (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: router@awesome-gamedev-agent-skills (disabled)",
+        "not loaded by workers: stack@my-stack (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: unknot@marketplace (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: engineering@synced (disabled)",
+        "not loaded by workers: atlassian@synced (disabled)",
+        "not loaded by workers: wix@synced (disabled)",
+        "not loaded by workers: design@synced (disabled)",
+        "not loaded by workers: slack-by-salesforce@synced (disabled)",
+        "not loaded by workers: product-management@synced (disabled)",
+        "not loaded by workers: cowork-plugin-management@synced (disabled)",
+        "not loaded by workers: cc-plugin-agents-md@builtin (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: cc-plugin-flag-gate@builtin (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: cc-plugin-flag@builtin (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: cc-plugin-plugin-authoring@builtin (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: cc-plugin-privacy@builtin (scope user; workers load no user, project or local settings)",
+        "not loaded by workers: cc-plugin-verbs@builtin (scope user; workers load no user, project or local settings)"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "codex.cli",
+      "area": "providers",
+      "status": "pass",
+      "summary": "codex 0.178.0 at /Users/person/.local/share/cmux-tui/builds/f06394d52778d41a/shims/codex",
+      "details": [
+        "structured output: yes",
+        "read-only sandbox: yes",
+        "usage reporting: partial",
+        "cost reporting: no"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "codex.auth",
+      "area": "providers",
+      "status": "pass",
+      "summary": "codex credential valid (chatgpt)",
+      "details": [
+        "method: chatgpt",
+        "codex doctor: credentials ok and an authenticated handshake succeeded",
+        "unattended service runs should use API-key authentication (docs/decisions/0003-authentication.md); a subscription login is fine for foreground runs"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "codex.worker-tier",
+      "area": "providers",
+      "status": "warn",
+      "summary": "the Codex reviewer runs in the codex-sandbox tier: no CODEX_API_KEY or OPENAI_API_KEY in the environment, and a ChatGPT login cannot run under srt (Codex fails with \"workspace routing discovery failed\")",
+      "details": [
+        "limitation: Reads are unrestricted: Codex's read-only sandbox blocks writes and network for the commands it runs, not reads, so any file the user can read may reach the provider.",
+        "limitation: Project configuration (<checkout>/.codex/config.toml) still loads under --ignore-user-config, and user hooks in CODEX_HOME may still fire (unverified)."
+      ],
+      "missing": "an exported API key (CODEX_API_KEY or OPENAI_API_KEY) plus sandbox-runtime for the os-sandbox tier",
+      "fix": "export CODEX_API_KEY or OPENAI_API_KEY (an API-key login, not a ChatGPT login)"
+    },
+    {
+      "id": "review",
+      "area": "providers",
+      "status": "warn",
+      "summary": "same-provider review: no independent reviewer is usable (providers.codex.data_policy_eligible is not true, so the review packet may not be sent to it); claude/claude-opus-5-5 reviews in a separate session at the opus-class floor, and reports say the review was not independent (review.when_unavailable: claude)",
+      "details": [
+        "independent reviewers codex (in preference order); when none is usable (review.when_unavailable: claude), Claude reviews in a separate session at the safety-review quality floor and the report says the review was not independent",
+        "not used: codex: providers.codex.data_policy_eligible is not true, so the review packet may not be sent to it",
+        "not used: claude: ineligible: availability on claude-cli not yet validated; not in routing.allowed_models",
+        "not used: claude: haiku is below the review quality floor (opus-class)",
+        "not used: claude: sonnet is below the review quality floor (opus-class)"
+      ],
+      "missing": "a usable, data-policy-eligible reviewer from another provider",
+      "fix": "for codex: set providers.codex.data_policy_eligible: true if sending sanitized code to it is permitted; A person, not an agent, must make any edit to agents.allowed_plugins, providers.codex.data_policy_eligible or providers.muse.data_policy_eligible in .orbit/config.yaml. Do not ask an agent to apply this fix. An auto-mode classifier may flag worker launches. Orbit does not enforce this: only worker sessions are blocked from editing .orbit/config.yaml.; or set review.when_unavailable to ask or block to change what happens"
+    },
+    {
+      "id": "models",
+      "area": "models",
+      "status": "pass",
+      "summary": "3 Claude model(s) eligible under the policy",
+      "details": [
+        "claude-fable-5-1: excluded, not in routing.allowed_models",
+        "claude-haiku-4-5-20251001: eligible, unvalidated (validated on first use, or \"orbit models refresh --probe\")",
+        "claude-opus-5-5: eligible, unvalidated (validated on first use, or \"orbit models refresh --probe\")",
+        "claude-sonnet-5-5: eligible, unvalidated (validated on first use, or \"orbit models refresh --probe\")"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "playwright",
+      "area": "ui",
+      "status": "pass",
+      "summary": "not required: no ui section and no playwright check is configured",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "ui.browser-isolation",
+      "area": "ui",
+      "status": "pass",
+      "summary": "not required: no ui section and no playwright check is configured",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "checks.sandbox",
+      "area": "checks",
+      "status": "pass",
+      "summary": "not needed: no command check is defined",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "workers.loopback",
+      "area": "isolation",
+      "status": "pass",
+      "summary": "on macOS workers cannot run test hosts that need a loopback socket (dotnet test's VSTest test host, Gradle's test workers, a test that starts a server), in either worker tier; this repository uses no runner that needs one on every run (.NET, Gradle), and a test that starts its own server runs in the checks",
+      "details": [
+        "neither worker sandbox on macOS (sandbox-runtime, or Claude Code's own) can limit a listener to loopback: Seatbelt lets a process listen on every address of this machine or on none, so a test server on 0.0.0.0 would be reachable from the network, and a worker runs model-driven commands (ADR 0001, \"Workers and loopback\")"
+      ],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "delivery",
+      "area": "delivery",
+      "status": "pass",
+      "summary": "not required: mode autonomous does not deliver",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "gitleaks",
+      "area": "security",
+      "status": "pass",
+      "summary": "gitleaks at /opt/homebrew/bin/gitleaks (the secret scan uses Orbit's trusted configuration)",
+      "details": [],
+      "missing": null,
+      "fix": null
+    },
+    {
+      "id": "service",
+      "area": "service",
+      "status": "warn",
+      "summary": "no service is installed, so runs only progress while a terminal is attached",
+      "details": [
+        "label: dev.orbit.controller.3b45fc58245a",
+        "definition: /Users/person/Library/LaunchAgents/dev.orbit.controller.3b45fc58245a.plist",
+        "heartbeat: no controller has registered in this repository"
+      ],
+      "missing": "an installed background service (survives terminal closure and restarts after failure)",
+      "fix": "orbit service install in Claude Code's Bash tool"
+    },
+    {
+      "id": "guard.terms",
+      "area": "guard",
+      "status": "warn",
+      "summary": "no publish-guard terms file at /Users/person/.config/publish-guard/terms.txt",
+      "details": [],
+      "missing": "the private-terms file (checked before anything leaves this repository)",
+      "fix": "create it to have private terms checked before publication; Orbit never reads or copies its contents into a repository"
+    }
+  ]
+}

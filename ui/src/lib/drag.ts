@@ -154,7 +154,7 @@ export function beginAxisDrag({
  * drag not to happen: the `window` listeners carry it either way, and capture is the
  * improvement rather than the mechanism.
  */
-function capturePointer(handle: Element, pointerId: number): void {
+export function capturePointer(handle: Element, pointerId: number): void {
   try {
     handle.setPointerCapture?.(pointerId);
   } catch {
@@ -162,7 +162,7 @@ function capturePointer(handle: Element, pointerId: number): void {
   }
 }
 
-function releasePointer(handle: Element, pointerId: number): void {
+export function releasePointer(handle: Element, pointerId: number): void {
   try {
     if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture?.(pointerId);
   } catch {

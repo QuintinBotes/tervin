@@ -217,7 +217,7 @@ describe("a layout mode arranges the zones that already exist", () => {
     const bench = mode("debug-bench");
 
     expect({ surface: bench.surface, inspector: bench.inspector }).toEqual({
-      surface: "debug",
+      surface: "diagnostics",
       // Open, because selecting a diagnostic moves zone 4's subject to the Thread whose
       // Block produced it — which is how spec 21.3 meets "selected Thread context"
       // without a sixth zone. A bench with the inspector closed has nowhere to put it.

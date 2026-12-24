@@ -23,11 +23,13 @@
 //! endpoint feels safe enough that quietly including scrollback would be tempting;
 //! it is exactly as forbidden here as anywhere else.
 
+pub mod embeddings;
 pub mod identify;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
+    AgentRuntime, AgentSession, Attachment, Discovery, LaunchChoice, LaunchConfig, LaunchOptions,
+    LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -47,7 +49,11 @@ use tokio::sync::mpsc;
 ///
 /// Short: discovery runs at startup for every configured endpoint, and a machine
 /// with none of them running must not pay for that.
-const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+pub(crate) const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// An endpoint that answered with an empty list: there, and nothing to choose.
+const NO_MODEL_LOADED: &str =
+    "The endpoint answered but has no model loaded. Load one and refresh.";
 
 /// Largest response Tervin will accumulate from one turn.
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
@@ -297,6 +303,9 @@ pub struct LocalModelRuntime {
     /// what was there. It could: the variable the user named is not set.
     api_key_env: Option<String>,
     client: reqwest::Client,
+    /// Choices reuse the existing probe; opening a composer sends no request. The list and
+    /// why there is none are one value: see [`crate::runtime::Models`].
+    observed_models: Mutex<crate::runtime::Models<String>>,
 }
 
 impl LocalModelRuntime {
@@ -305,7 +314,8 @@ impl LocalModelRuntime {
             endpoint,
             api_key: None,
             api_key_env: None,
-            client: reqwest::Client::new(),
+            client: endpoint_client(),
+            observed_models: Mutex::new(crate::runtime::Models::new()),
         }
     }
 
@@ -414,11 +424,14 @@ impl LocalModelRuntime {
                 "Token counts are reported when the endpoint returns them. There is no \
                  price for a model running on your own machine.",
             ),
-            // The point of the adapter: pick from what the server actually has.
+            // The point of the adapter: pick from what the server actually has. Observed:
+            // `discovery_reports_the_models_the_server_actually_has` (tests/local_model.rs),
+            // against a hand-written HTTP server, since the choice is Tervin's request.
             model_selection: CapabilityLevel::Supported,
             remote_execution: CapabilityLevel::unsupported(
                 "Runs wherever the endpoint is. Tervin does not execute anything for it.",
             ),
+            // Observed: `the_conversation_is_carried_because_the_server_keeps_nothing`.
             multi_turn: CapabilityLevel::Supported,
             // Not a server limit — a correctness one. The conversation is assembled
             // here, and the assistant reply only joins it once the stream ends, so a
@@ -430,6 +443,17 @@ impl LocalModelRuntime {
                  would be missing the reply that has not finished arriving. Interrupt \
                  it, or start a second Thread.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "An endpoint answers one request at a time and cannot take more input into \
+                 an answer in progress. Interrupt it and send the prompt as the next turn.",
+            ),
+            channel_relay: CapabilityLevel::unsupported(
+                "An endpoint cannot act, so it asks nothing that could be relayed to a channel.",
+            ),
+            skills: CapabilityLevel::unsupported(
+                "An endpoint answers and cannot act, so it loads no skill. Launch an agent to use one.",
+            ),
+            // Observed: `interrupting_mid_stream_is_not_reported_as_a_failure`.
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -452,6 +476,35 @@ impl LocalModelRuntime {
     /// there, "nothing is listening" and "Tervin could not tell" are different things
     /// to put in front of a user, and only one of them was observed.
     pub async fn probe(&self) -> ProbeOutcome {
+        use crate::runtime::ModelList;
+        // A failed refresh must not keep offering the previous server's catalogue: the
+        // list is cleared and said to be being read in one write, and of two refreshes
+        // the one started last is kept. No lock is held across the request.
+        let generation = self.observed_models.lock().begin();
+        let outcome = self.ask_for_models().await;
+        let list = match &outcome {
+            ProbeOutcome::Answered(models) => ModelList::Read(models.clone()),
+            ProbeOutcome::Refused => ModelList::Failed(self.refused_sentence()),
+            ProbeOutcome::Undecided(reason) => ModelList::Failed(self.undecided_sentence(reason)),
+        };
+        self.observed_models.lock().finish(generation, list);
+        outcome
+    }
+
+    /// How every string a person reads names this endpoint: see [`identify::display_origin`].
+    fn shown(&self) -> String {
+        identify::display_origin(&self.endpoint.base_url)
+    }
+
+    fn refused_sentence(&self) -> String {
+        format!("Nothing is answering at {}.", self.shown())
+    }
+
+    fn undecided_sentence(&self, reason: &str) -> String {
+        format!("Could not establish what is at {}: {reason}", self.shown())
+    }
+
+    async fn ask_for_models(&self) -> ProbeOutcome {
         let response = match self
             .authorized(self.client.get(self.url("models")))
             .timeout(PROBE_TIMEOUT)
@@ -460,27 +513,25 @@ impl LocalModelRuntime {
         {
             Ok(response) => response,
             Err(e) if is_refusal(&e) => return ProbeOutcome::Refused,
+            Err(e) if e.is_redirect() => return self.undecided(REDIRECTED.to_string()),
             // Scrubbed here rather than where it is drawn, because this string leaves
             // through more than one door: `discover` writes it into a note, and
             // `models` turns it into a `RuntimeError` a Thread reports. `reqwest`
             // writes the request URL into its own message with the credentials still
-            // in it, and the endpoint may well have been configured with some.
-            Err(e) => return self.undecided(e.to_string()),
+            // in it, and the endpoint may well have been configured with some. Without
+            // its URL first, because a key can sit in the path or the query as well.
+            Err(e) => return self.undecided(e.without_url().to_string()),
         };
 
         if !response.status().is_success() {
             // Something is there — it answered with a status — so this is not an
             // absence, however unhelpful the answer was.
-            return self.undecided(format!(
-                "{} returned {}",
-                self.url("models"),
-                response.status()
-            ));
+            return self.undecided(format!("{} returned {}", self.shown(), response.status()));
         }
 
         match response.json::<Value>().await {
             Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
-            Err(e) => self.undecided(e.to_string()),
+            Err(e) => self.undecided(e.without_url().to_string()),
         }
     }
 
@@ -495,7 +546,7 @@ impl LocalModelRuntime {
             ProbeOutcome::Answered(models) => Ok(models),
             ProbeOutcome::Refused => Err(RuntimeError::Protocol(format!(
                 "nothing is listening at {}",
-                identify::without_credentials(&self.endpoint.base_url)
+                self.shown()
             ))),
             ProbeOutcome::Undecided(reason) => Err(RuntimeError::Protocol(reason)),
         }
@@ -506,7 +557,7 @@ impl LocalModelRuntime {
 ///
 /// Three outcomes rather than two, because the two ways of failing are different
 /// claims about the machine. Collapsing them is what made every port nobody runs
-/// appear in the first-run survey as a server that was found and then broke.
+/// appear in Settings as a server that had been found and then failed.
 #[derive(Debug)]
 pub enum ProbeOutcome {
     /// The endpoint answered. The list may be empty: a server with nothing loaded is
@@ -521,6 +572,20 @@ pub enum ProbeOutcome {
     Undecided(String),
 }
 
+impl From<&ProbeOutcome> for crate::runtime::Presence {
+    fn from(outcome: &ProbeOutcome) -> Self {
+        use crate::runtime::Presence;
+        match outcome {
+            // Whatever the list holds: `available` is what says whether a model is loaded.
+            ProbeOutcome::Answered(_) => Presence::Observed,
+            ProbeOutcome::Refused => Presence::Absent,
+            ProbeOutcome::Undecided(reason) => Presence::Unproven {
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
 /// Whether a transport failure established that nothing is listening.
 ///
 /// Only a refusal does. The host's network stack answered, and its answer was that no
@@ -532,7 +597,7 @@ pub enum ProbeOutcome {
 ///
 /// The kind is read off the `io::Error` at the bottom of the chain rather than from
 /// `reqwest::Error::is_connect`, which is also true of a name that would not resolve.
-fn is_refusal(err: &reqwest::Error) -> bool {
+pub(crate) fn is_refusal(err: &reqwest::Error) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
     while let Some(e) = source {
         if let Some(io) = e.downcast_ref::<std::io::Error>() {
@@ -608,26 +673,35 @@ impl AgentRuntime for LocalModelRuntime {
         // Everything on this row that a person reads names the endpoint by this, and
         // never by `endpoint.base_url` itself. `normalise_base_url` accepts
         // `https://svc:s3cr3t@models.corp/v1` unchanged, so the configured string is
-        // the one place a bearer token can be sitting in plain sight — and a note and a
-        // path are both drawn in Settings and both carried in the onboarding survey.
-        let shown = identify::without_credentials(&self.endpoint.base_url);
+        // the one place a bearer token can be sitting in plain sight, and Settings
+        // draws these notes verbatim under the row.
+        let shown = self.shown();
         // `path` is load-bearing rather than decorative, which is why it is decided
-        // here alongside `available` instead of being filled in below. The onboarding
-        // survey reads a path on an unavailable runtime as "found, and then did not
-        // work" and draws an open question for it; setting it from the configured base
-        // URL made every endpoint nobody is running a row about a broken server.
+        // here alongside `available` instead of being filled in below: the two are one
+        // answer about one endpoint, and a path is the claim that something really is
+        // at that address. Filling it in from the configured base URL made every
+        // endpoint nobody is running look like a server that had been reached and had
+        // then failed, which is why the refused branch below carries no address at all.
         let address = || Some(shown.clone());
         let outcome = self.probe().await;
 
         // Identification runs only against an endpoint that has already answered
         // `/v1/models`. Nothing is sent to a port that has not proved it speaks the
         // dialect, and a refusal or a timeout ends the exchange where it stands.
+        // Taken before the match below consumes the outcome.
+        let presence = crate::runtime::Presence::from(&outcome);
         let answered = matches!(outcome, ProbeOutcome::Answered(_));
+        let listed = match &outcome {
+            ProbeOutcome::Answered(models) => models.len(),
+            ProbeOutcome::Refused | ProbeOutcome::Undecided(_) => 0,
+        };
         let identified = if answered {
             identify::identify(&self.client, &self.endpoint.base_url, PROBE_TIMEOUT).await
         } else {
             None
         };
+        // After identification, which is this row's last request.
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version, path) = match outcome {
             ProbeOutcome::Answered(models) if !models.is_empty() => {
@@ -646,14 +720,11 @@ impl AgentRuntime for LocalModelRuntime {
                 (true, models.first().cloned(), address())
             }
             ProbeOutcome::Answered(_) => {
-                notes.push(
-                    "The endpoint answered but has no model loaded. Load one and refresh."
-                        .to_string(),
-                );
+                notes.push(NO_MODEL_LOADED.to_string());
                 (false, None, address())
             }
             ProbeOutcome::Refused => {
-                notes.push(format!("Nothing is answering at {shown}."));
+                notes.push(self.refused_sentence());
                 if !self.endpoint.install_hint.is_empty() {
                     notes.push(self.endpoint.install_hint.clone());
                 }
@@ -662,7 +733,7 @@ impl AgentRuntime for LocalModelRuntime {
             ProbeOutcome::Undecided(reason) => {
                 // No install hint here: it would be advice to start a server that may
                 // already be running, which is the guess this branch exists to avoid.
-                notes.push(format!("Could not establish what is at {shown}: {reason}"));
+                notes.push(self.undecided_sentence(&reason));
                 // This is the branch AirPlay Receiver lands in — it answers, and its
                 // answer says nothing — so it is where the port's own caveat is worth
                 // most.
@@ -745,7 +816,15 @@ impl AgentRuntime for LocalModelRuntime {
                 .to_string(),
         );
 
+        let endpoint = crate::runtime::EndpointObservation {
+            models: listed,
+            product: identified.as_ref().map(|found| found.product.to_string()),
+            unset_key_variable: self.key_variable_is_unset().map(str::to_string),
+        };
+
         Discovery {
+            presence,
+            checked_at,
             runtime_id: self.endpoint.runtime_id.clone(),
             display_name,
             available,
@@ -753,6 +832,7 @@ impl AgentRuntime for LocalModelRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: Some(endpoint),
         }
     }
 
@@ -760,9 +840,52 @@ impl AgentRuntime for LocalModelRuntime {
         Self::static_capabilities()
     }
 
+    fn launch_options(&self) -> LaunchOptions {
+        use crate::runtime::ModelList;
+        let shown = self.shown();
+        // One lock, so the list and the sentence are from the same moment.
+        let (observed, models_absent) = match &self.observed_models.lock().list {
+            ModelList::NotRead => (
+                Vec::new(),
+                Some(
+                    "This endpoint's models are read during discovery, which has not run yet."
+                        .to_string(),
+                ),
+            ),
+            ModelList::Reading => (
+                Vec::new(),
+                Some("This endpoint's models are being read.".to_string()),
+            ),
+            ModelList::Read(list) if list.is_empty() => {
+                (Vec::new(), Some(NO_MODEL_LOADED.to_string()))
+            }
+            ModelList::Read(list) => (list.clone(), None),
+            ModelList::Failed(sentence) => (Vec::new(), Some(sentence.clone())),
+        };
+        let mut models: Vec<_> = observed
+            .iter()
+            .map(|model| LaunchChoice::new(model, model).with_note(&shown))
+            .collect();
+        if !models.is_empty() {
+            // The empty value clears an override; it is not an enumerated model.
+            models.insert(
+                0,
+                LaunchChoice::new("", "Profile default").with_note(&shown),
+            );
+        }
+        LaunchOptions {
+            models,
+            models_absent,
+            token_limit: CapabilityLevel::unsupported(
+                "A local model takes no actions, so a token limit never stops it.",
+            ),
+            ..LaunchOptions::default()
+        }
+    }
+
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        // A model is chosen, not discovered mid-conversation: fixing it at launch
-        // keeps a Thread's answers attributable to one model.
+        // Keep the request stable across turns. The endpoint's response decides
+        // which model the session can report.
         let model = match config.model.clone() {
             Some(model) => model,
             None => self.models().await?.into_iter().next().ok_or_else(|| {
@@ -913,18 +1036,23 @@ pub struct LocalSession {
 
 #[async_trait]
 impl AgentSession for LocalSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         if self
             .shared
             .turn_active
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(RuntimeError::Protocol(
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "the model is still answering; interrupt it first".into(),
-            ));
+            )));
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
+        // A new turn may be routed differently; only its answer can name its model.
+        self.shared.cost.lock().model = None;
 
         // Attachments become visible prompt text. Nothing implicit is sent: a local
         // endpoint feels safe enough that including scrollback would be tempting,
@@ -954,6 +1082,9 @@ impl AgentSession for LocalSession {
             first_line(&content, 120),
             EventPayload::UserPrompted { text: content },
         ));
+        let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
+            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+        })?;
         self.shared.emit(events);
 
         self.shared.history.lock().push(ChatMessage {
@@ -967,7 +1098,10 @@ impl AgentSession for LocalSession {
         let url = self.url.clone();
         let api_key = self.api_key.clone();
 
-        // Answered off-thread so the call returns as soon as the turn has started.
+        // Answered off-thread so the call returns as soon as the turn is queued. reqwest says
+        // a request was taken only when the response headers arrive, and waiting for them
+        // would tie every send to how long the server takes to start answering, so this
+        // returns `handed_over: false`: queued, not yet handed to the server.
         tokio::spawn(async move {
             // Raced against cancellation so an interrupt lands even while waiting for
             // the first byte, not only between chunks.
@@ -1007,7 +1141,10 @@ impl AgentSession for LocalSession {
             }
         });
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: false,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -1031,16 +1168,21 @@ impl AgentSession for LocalSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: None,
-            model: Some(self.shared.model.clone()),
+            model: self.shared.cost.lock().model.clone(),
             permission_mode: None,
+            reported_mode: None,
             runtime_version: None,
             tools: Vec::new(),
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             hook_runs: Vec::new(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
+            skills: Vec::new(),
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
+            protocol: None,
         }
     }
 
@@ -1155,11 +1297,18 @@ async fn stream_turn(
                 continue;
             };
 
+            if let Some(model) = value
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| !model.trim().is_empty())
+            {
+                shared.cost.lock().model = Some(model.to_string());
+            }
+
             if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
                 let mut cost = shared.cost.lock();
                 cost.input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64);
                 cost.output_tokens = usage.get("completion_tokens").and_then(Value::as_u64);
-                cost.model = Some(shared.model.clone());
                 // No `total_cost_usd`: a model on your own machine has no price, and
                 // inventing one would be worse than leaving it blank.
             }
@@ -1220,8 +1369,161 @@ async fn stream_turn(
     Ok(())
 }
 
+/// The words sent ahead of what the person typed when they ask for a command line (#566).
+///
+/// Fixed text and nothing about the machine: no shell, no directory, no history. The person
+/// attached their description by typing it into the box and asking; this is the request it
+/// is wrapped in, and SECURITY.md's row for this file says both are what is sent.
+pub const PROPOSE_INSTRUCTION: &str = "Reply with exactly one shell command line that does what \
+     is described below, and nothing else: no explanation, no code fence, no second line.\n\n";
+
+/// The longest description accepted, in characters. A sentence or a paragraph describes a
+/// command; anything longer is a paste of something else, which this box does not send.
+pub const MAX_DESCRIPTION_CHARS: usize = 2_000;
+
+/// How long a proposal may take. Two minutes, because a local model loading its weights on
+/// the first request can take most of one, and a box that gave up sooner would report a
+/// failure for an endpoint that was about to answer.
+const PROPOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Ask a model endpoint for one command line that does what `description` says (#566).
+///
+/// Only a runtime of the [`Tier::Conversational`] tier is asked: a model endpoint answers and
+/// cannot act, while an agent given the same words could run something on its own, and a
+/// proposal is a line for the person to read and never something run. The session is one
+/// turn, started with the endpoint's first listed model and shut down when it answers. The
+/// answer is reduced to one line by [`one_command_line`].
+pub async fn propose_command_line(runtime: &dyn AgentRuntime, description: &str) -> Result<String> {
+    if runtime.capabilities().tier != Tier::Conversational {
+        return Err(RuntimeError::Unsupported {
+            runtime: runtime.runtime_id().to_string(),
+            feature: "proposing a command line (only a model endpoint, which cannot act, is asked)"
+                .into(),
+        });
+    }
+    let description = description.trim();
+    if description.is_empty() {
+        return Err(RuntimeError::Protocol(
+            "there is no description to send".into(),
+        ));
+    }
+    if description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return Err(RuntimeError::Protocol(format!(
+            "a description is at most {MAX_DESCRIPTION_CHARS} characters"
+        )));
+    }
+    // No directory of the person's: the session records one on its events, and none is sent.
+    let config = LaunchConfig::new(ThreadId::new(), "/")
+        .with_prompt(format!("{PROPOSE_INSTRUCTION}{description}"));
+    let LaunchedSession {
+        session,
+        mut events,
+    } = runtime.launch(config).await?;
+    let answer = tokio::time::timeout(PROPOSE_TIMEOUT, async {
+        // The session waits for input once before the prompt and once after the answer; only
+        // the second ends the turn, and it ends it without a message when the reply was empty.
+        let mut prompted = false;
+        while let Some(event) = events.recv().await {
+            match event.payload {
+                EventPayload::UserPrompted { .. } => prompted = true,
+                EventPayload::AgentMessage { text, .. } => return Ok(text),
+                EventPayload::ThreadFailed { reason, .. } => {
+                    return Err(RuntimeError::Protocol(reason))
+                }
+                EventPayload::ThreadState {
+                    state: ThreadState::AwaitingInput,
+                } if prompted => {
+                    return Err(RuntimeError::Protocol(
+                        "the model answered with nothing".into(),
+                    ))
+                }
+                _ => {}
+            }
+        }
+        Err(RuntimeError::SessionEnded)
+    })
+    .await;
+    let _ = session.shutdown().await;
+    let text = answer.map_err(|_| {
+        RuntimeError::Protocol(format!(
+            "no answer within {} seconds",
+            PROPOSE_TIMEOUT.as_secs()
+        ))
+    })??;
+    one_command_line(&text)
+}
+
+/// The command line in a model's answer: the first non-blank line, outside a code fence's
+/// markers and without a `$ ` prompt in front of it.
+///
+/// Refused rather than cleaned when what is left holds a control character, because the line
+/// is typed at a prompt and a line editor reads one as a key.
+pub fn one_command_line(answer: &str) -> Result<String> {
+    let line = answer
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("```"))
+        .map(|line| line.strip_prefix("$ ").unwrap_or(line).trim())
+        .unwrap_or("");
+    if line.is_empty() {
+        return Err(RuntimeError::Protocol(
+            "the model answered with no command line".into(),
+        ));
+    }
+    if line.chars().any(char::is_control) {
+        return Err(RuntimeError::Protocol(
+            "the model's line holds a control character, so it is not offered".into(),
+        ));
+    }
+    Ok(line.to_string())
+}
+
+/// The client every request to an endpoint goes out on. A redirect is followed only within the
+/// origin the person configured: to another, it would carry the conversation, and a key in the
+/// URL or its `Referer`, to a host they never named (#611).
+fn endpoint_client() -> reqwest::Client {
+    endpoint_client_from(reqwest::Client::builder)
+}
+
+/// [`endpoint_client`] starting from `builder`, which may set more than it does.
+fn endpoint_client_from(builder: impl Fn() -> reqwest::ClientBuilder) -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt
+            .previous()
+            .last()
+            .is_some_and(|from| from.origin() == attempt.url().origin());
+        match (same, attempt.previous().len()) {
+            (false, _) => attempt.error(OFF_ORIGIN),
+            (true, 10..) => attempt.stop(),
+            (true, _) => attempt.follow(),
+        }
+    });
+    // A client that follows nothing in its place, never one that follows anywhere. Should
+    // both fail, `Client::default` fails the same way, as the `Client::new` before this did.
+    builder()
+        .redirect(policy)
+        .build()
+        .or_else(|_| {
+            builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+        })
+        .unwrap_or_default()
+}
+
+const OFF_ORIGIN: &str = "the endpoint redirected to another address";
+
+/// What the person is told when [`endpoint_client`] did not follow a redirect.
+const REDIRECTED: &str = "The endpoint redirected this request to another address. Tervin did \
+     not follow it, because that would send the conversation, and any key, to a server you did \
+     not configure. Use the address it redirects to in Settings if you trust it.";
+
 /// Turn a transport failure into something a user can act on.
 fn describe_transport_error(error: &reqwest::Error, url: &str) -> String {
+    // Only [`endpoint_client`]'s policy ends a redirect in an error.
+    if error.is_redirect() {
+        return REDIRECTED.to_string();
+    }
     if error.is_connect() {
         return format!(
             "Nothing is answering at {url}. Start the server, or change its address in \
@@ -1246,6 +1548,21 @@ fn first_line(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proposal_is_reduced_to_one_line_and_a_control_character_is_refused() {
+        assert_eq!(one_command_line("ls -la\n").unwrap(), "ls -la");
+        assert_eq!(
+            one_command_line("```bash\n$ git log -1\n```").unwrap(),
+            "git log -1"
+        );
+        assert_eq!(
+            one_command_line("\n\n  du -sh .  \nthen more").unwrap(),
+            "du -sh ."
+        );
+        assert!(one_command_line("```\n```").is_err());
+        assert!(one_command_line("echo \u{1b}[31m").is_err());
+    }
 
     #[test]
     fn a_model_endpoint_never_claims_it_can_act() {
@@ -1522,6 +1839,53 @@ mod tests {
         port
     }
 
+    /// A 307 to another origin would re-send the body and its key there (#611).
+    #[tokio::test]
+    async fn a_redirect_to_another_origin_is_not_followed_and_says_why() {
+        use std::io::{Read, Write};
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let elsewhere_port = elsewhere.local_addr().unwrap().port();
+        elsewhere.set_nonblocking(true).unwrap();
+        let endpoint = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = endpoint.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = endpoint.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{elsewhere_port}/v1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+
+        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        let error = endpoint_client()
+            .post(&url)
+            .bearer_auth("sk-secret")
+            .body("{}")
+            // The other origin never answers, so a client that follows waits on it.
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await
+            .expect_err("the redirect was followed");
+        assert!(
+            elsewhere.accept().is_err(),
+            "the request reached the other origin"
+        );
+        let said = describe_transport_error(&error, &url);
+        assert!(said.contains("did not follow"), "{said}");
+
+        // Listing its models, as a launch with none chosen does, says the same.
+        let rt = LocalModelRuntime::custom("r", "R", format!("http://127.0.0.1:{port}/v1"));
+        let error = rt.models().await.expect_err("the redirect was followed");
+        assert!(error.to_string().contains("did not follow"), "{error}");
+        assert!(
+            elsewhere.accept().is_err(),
+            "the probe reached the other origin"
+        );
+    }
+
     #[tokio::test]
     async fn a_refused_connection_is_an_absence_and_a_silent_socket_is_not() {
         // The whole point of the split. A refusal is the host's network stack saying
@@ -1670,6 +2034,23 @@ mod tests {
             started.elapsed() < std::time::Duration::from_secs(5),
             "probing a dead endpoint took {:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why() {
+        use crate::runtime::Presence;
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Answered(vec![])),
+            Presence::Observed,
+            "a server with no model loaded still answered"
+        );
+        assert_eq!(Presence::from(&ProbeOutcome::Refused), Presence::Absent);
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Undecided("timed out after 2s".into())),
+            Presence::Unproven {
+                reason: "timed out after 2s".into()
+            }
         );
     }
 }

@@ -529,7 +529,13 @@ fn catch_stop_signals() -> std::io::Result<()> {
 
 /// `tervin daemon start`.
 fn start(socket: &Path, idle_timeout: Duration) -> i32 {
-    if let Err(err) = paths::ensure_dirs() {
+    // The socket's directory as well: under a deep home `ensure_dirs` may leave the temp
+    // fallback to whoever binds in it (#407), and the daemon binds there.
+    let made = paths::ensure_dirs().and_then(|()| match socket.parent() {
+        Some(dir) => paths::create_socket_dir(dir),
+        None => Ok(()),
+    });
+    if let Err(err) = made {
         eprintln!("tervin: could not create Tervin's own directories: {err}");
         return EXIT_FAILED;
     }
@@ -808,7 +814,7 @@ fn open_log_at(path: &Path) -> std::io::Result<std::fs::File> {
 /// a subscriber — it is dispatched before anything in `lib.rs` runs — and a line that
 /// went nowhere would be worse than no line.
 fn note(message: &str) {
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{stamp} tervin-daemon: {message}");
     let _ = stderr.flush();
@@ -1031,7 +1037,7 @@ mod tests {
             "a log naming when panes were open and what ended them stayed readable by \
              every other account on the machine"
         );
-        // And narrowed rather than replaced. `paths::write_private` truncates, which is
+        // And narrowed rather than replaced. `paths::write_private` replaces the file, which is
         // right for a settings file and wrong here: reusing it would take the reason a
         // daemon exited with it.
         assert_eq!(

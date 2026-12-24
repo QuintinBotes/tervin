@@ -27,14 +27,17 @@
 //! The readership table below is not from documentation. `AGENTS.md` handling in
 //! particular is easy to get wrong: the obvious assumption is that Claude Code reads
 //! `CLAUDE.md` only and needs `AGENTS.md` passed in. That is false. Claude Code
-//! 2.1.220 contains the string:
+//! 2.1.352 contains the string:
 //!
 //! ```text
 //! Claude Code hardcodes CLAUDE.md / AGENTS.md discovery.
 //! ```
 //!
 //! and treats the two as one discovery mechanism. Injecting `AGENTS.md` into Claude
-//! Code would therefore duplicate it. The same binary also knows about
+//! Code would therefore duplicate it. Since 2.1.277 that mechanism loads `AGENTS.md`
+//! only where the project has no `CLAUDE.md` ("AGENTS.md as project instructions: by
+//! default loaded where the project has no CLAUDE.md" in the 2.1.352 binary), so
+//! beside one it is reported as ignored. The same binary also knows about
 //! `.cursorrules`, `.github/copilot-instructions.md`, `GEMINI.md` and
 //! `.windsurfrules`, but only inside its `/init` prompt and its migration adapter,
 //! **not** in discovery, so those are correctly reported as ignored. Distinguishing
@@ -59,7 +62,7 @@ use std::path::{Path, PathBuf};
 /// these changes behaviour, the honest failure is a stale note here rather than a
 /// confident wrong answer in the UI.
 pub const VERIFIED_AGAINST: &[(&str, &str)] = &[
-    ("claude-code", "2.1.220"),
+    ("claude-code", "2.1.352"),
     // Checked earlier in development against the JSON event envelope and
     // `codex app-server generate-json-schema`.
     ("codex", "0.146.0"),
@@ -184,7 +187,11 @@ pub enum Readership {
     },
     /// Found, but this runtime does not read it. Reported so nobody assumes it is
     /// in force.
-    Ignored,
+    Ignored {
+        /// Why, where it is not simply that the runtime never reads this kind of file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<String>,
+    },
     /// The runtime reads no instruction files, so Tervin can supply the text. Still
     /// not automatic: injecting changes what the agent was told.
     Injectable,
@@ -198,7 +205,7 @@ impl Readership {
     pub fn summary(&self) -> String {
         match self {
             Self::Native { .. } => "read by the runtime itself".to_string(),
-            Self::Ignored => "not read by this runtime".to_string(),
+            Self::Ignored { .. } => "not read by this runtime".to_string(),
             Self::Injectable => "Tervin can pass this in".to_string(),
             Self::Unknown => "unknown whether this runtime reads it".to_string(),
         }
@@ -216,7 +223,11 @@ impl Readership {
 /// Evidence strings, kept as constants so the same claim reads identically wherever
 /// it appears and there is exactly one place to correct it.
 const CC_HARDCODED: &str =
-    "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)";
+    "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)";
+const CC_AGENTS_BESIDE_CLAUDE_MD: &str = "Claude Code loads AGENTS.md on its own only where the \
+     project has no CLAUDE.md or CLAUDE.local.md (since 2.1.277; verified in 2.1.352). A CLAUDE.md \
+     that imports @AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin \
+     reads neither";
 const CODEX_AGENTS: &str = "Codex reads AGENTS.md as its instruction file";
 const GEMINI_CONTEXT: &str = "Gemini CLI reads GEMINI.md as its context file";
 const CURSOR_RULES: &str = "Cursor reads .cursorrules and .cursor/rules/";
@@ -238,14 +249,14 @@ pub fn readership(kind: InstructionKind, runtime_id: &str) -> Readership {
             K::Agents | K::ClaudeMd | K::ClaudeLocal => Readership::Native {
                 evidence: CC_HARDCODED.to_string(),
             },
-            _ => Readership::Ignored,
+            _ => Readership::Ignored { evidence: None },
         },
 
         "codex" => match kind {
             K::Agents => Readership::Native {
                 evidence: CODEX_AGENTS.to_string(),
             },
-            _ => Readership::Ignored,
+            _ => Readership::Ignored { evidence: None },
         },
 
         "gemini" | "gemini-acp" => match kind {
@@ -254,21 +265,21 @@ pub fn readership(kind: InstructionKind, runtime_id: &str) -> Readership {
             },
             // Gemini CLI is not known to read AGENTS.md, so it is reported as
             // ignored rather than assumed. If that changes, this is the line.
-            _ => Readership::Ignored,
+            _ => Readership::Ignored { evidence: None },
         },
 
         "cursor-agent" => match kind {
             K::CursorRules => Readership::Native {
                 evidence: CURSOR_RULES.to_string(),
             },
-            _ => Readership::Ignored,
+            _ => Readership::Ignored { evidence: None },
         },
 
         "copilot-acp" => match kind {
             K::CopilotInstructions => Readership::Native {
                 evidence: COPILOT_FILE.to_string(),
             },
-            _ => Readership::Ignored,
+            _ => Readership::Ignored { evidence: None },
         },
 
         // Local model endpoints are conversational: they receive a prompt and
@@ -311,11 +322,29 @@ pub struct Discovered {
 impl Discovered {
     /// Pair every file with what `runtime_id` does about it.
     pub fn for_runtime(&self, runtime_id: &str) -> Vec<InForce> {
+        // The one answer that depends on a sibling rather than on the file alone, so it
+        // lives here and `readership` keeps answering per kind.
+        let claude_md_at_root = matches!(runtime_id, "claude-code" | "claude-code-acp")
+            && self.files.iter().any(|f| {
+                matches!(
+                    f.kind,
+                    InstructionKind::ClaudeMd | InstructionKind::ClaudeLocal
+                ) && f.scope == Scope::ProjectRoot
+            });
         self.files
             .iter()
             .map(|f| InForce {
                 file: f.clone(),
-                readership: readership(f.kind, runtime_id),
+                readership: if claude_md_at_root
+                    && f.kind == InstructionKind::Agents
+                    && f.scope == Scope::ProjectRoot
+                {
+                    Readership::Ignored {
+                        evidence: Some(CC_AGENTS_BESIDE_CLAUDE_MD.to_string()),
+                    }
+                } else {
+                    readership(f.kind, runtime_id)
+                },
             })
             .collect()
     }
@@ -326,7 +355,7 @@ impl Discovered {
         let native = paired.iter().filter(|p| p.readership.in_force()).count();
         let ignored = paired
             .iter()
-            .filter(|p| matches!(p.readership, Readership::Ignored))
+            .filter(|p| matches!(p.readership, Readership::Ignored { .. }))
             .count();
         let unknown = paired
             .iter()
@@ -794,28 +823,117 @@ mod tests {
         d.files.iter().map(|f| f.kind).collect()
     }
 
+    fn agents_md_for(d: &Discovered, runtime: &str) -> Readership {
+        d.for_runtime(runtime)
+            .into_iter()
+            .find(|p| p.file.kind == InstructionKind::Agents && p.file.scope == Scope::ProjectRoot)
+            .expect("a root AGENTS.md")
+            .readership
+    }
+
     #[test]
     fn claude_code_reads_agents_md_natively_so_tervin_must_not_inject_it() {
-        // The single most important row in the table, and the one an implementation
-        // gets wrong by assuming CLAUDE.md is the only file Claude Code knows.
-        // Verified against the shipped 2.1.220 binary, which contains
-        // "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery".
-        let r = readership(InstructionKind::Agents, "claude-code");
-        assert!(
-            r.in_force(),
-            "Claude Code reads AGENTS.md itself; reporting otherwise leads to it \
-             being injected twice"
-        );
-        match r {
-            Readership::Native { evidence } => assert!(evidence.contains("hardcodes")),
-            other => panic!("expected Native, got {other:?}"),
+        // Only where the project has no CLAUDE.md: then Claude Code loads AGENTS.md
+        // itself, and injecting it as well would hand the agent the text twice.
+        let proj = TempDir::new("only-agents");
+        let home = TempDir::new("only-agents-home");
+        proj.write("AGENTS.md", "# rules\n");
+        let d = discover(proj.path(), home.path());
+        for runtime in ["claude-code", "claude-code-acp"] {
+            match agents_md_for(&d, runtime) {
+                Readership::Native { evidence } => assert!(evidence.contains("hardcodes")),
+                other => panic!("{runtime}: expected Native, got {other:?}"),
+            }
         }
-        // And it is never Injectable, which is the state that would cause the
-        // duplicate.
-        assert!(!matches!(
-            readership(InstructionKind::Agents, "claude-code"),
-            Readership::Injectable
+    }
+
+    #[test]
+    fn claude_code_ignores_agents_md_beside_a_claude_md() {
+        let proj = TempDir::new("beside");
+        let home = TempDir::new("beside-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write("CLAUDE.md", "# claude\n");
+        let d = discover(proj.path(), home.path());
+        for runtime in ["claude-code", "claude-code-acp"] {
+            assert!(
+                matches!(
+                    agents_md_for(&d, runtime),
+                    Readership::Ignored { evidence: Some(_) }
+                ),
+                "{runtime} loads AGENTS.md only where the project has no CLAUDE.md"
+            );
+            let claude_md = d
+                .for_runtime(runtime)
+                .into_iter()
+                .find(|p| p.file.kind == InstructionKind::ClaudeMd)
+                .unwrap();
+            assert!(claude_md.readership.in_force());
+        }
+    }
+
+    #[test]
+    fn claude_code_ignores_agents_md_beside_a_claude_local_md() {
+        let proj = TempDir::new("beside-local");
+        let home = TempDir::new("beside-local-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write("CLAUDE.local.md", "# mine\n");
+        let d = discover(proj.path(), home.path());
+        assert!(matches!(
+            agents_md_for(&d, "claude-code"),
+            Readership::Ignored { evidence: Some(_) }
         ));
+    }
+
+    #[test]
+    fn claude_code_reads_agents_md_when_no_claude_md_is_at_or_above_the_root() {
+        let proj = TempDir::new("no-claude-md");
+        let home = TempDir::new("no-claude-md-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write(".cursorrules", "c\n");
+        let d = discover(proj.path(), home.path());
+        assert!(agents_md_for(&d, "claude-code").in_force());
+    }
+
+    #[test]
+    fn the_ignored_answer_names_the_rule_and_that_instruction_files_is_not_read() {
+        let proj = TempDir::new("evidence");
+        let home = TempDir::new("evidence-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write("CLAUDE.md", "# claude\n");
+        let d = discover(proj.path(), home.path());
+        match agents_md_for(&d, "claude-code") {
+            Readership::Ignored {
+                evidence: Some(evidence),
+            } => {
+                assert!(evidence.contains("no CLAUDE.md"), "{evidence}");
+                assert!(evidence.contains("2.1.277"), "{evidence}");
+                assert!(evidence.contains("instructionFiles"), "{evidence}");
+                // Discovery reads names, not contents, so an import it cannot see is named.
+                assert!(evidence.contains("@AGENTS.md"), "{evidence}");
+            }
+            other => panic!("expected Ignored with evidence, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_nested_claude_md_does_not_silence_the_root_agents_md() {
+        let proj = TempDir::new("nested-silence");
+        let home = TempDir::new("nested-silence-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write("crates/engine/CLAUDE.md", "engine only\n");
+        let d = discover(proj.path(), home.path());
+        assert!(agents_md_for(&d, "claude-code").in_force());
+    }
+
+    #[test]
+    fn codex_still_reads_agents_md_beside_a_claude_md() {
+        // The sibling rule is Claude Code's; it must not leak into another runtime.
+        let proj = TempDir::new("codex-beside");
+        let home = TempDir::new("codex-beside-home");
+        proj.write("AGENTS.md", "# rules\n");
+        proj.write("CLAUDE.md", "# claude\n");
+        let d = discover(proj.path(), home.path());
+        assert!(agents_md_for(&d, "codex").in_force());
     }
 
     #[test]
@@ -850,7 +968,7 @@ mod tests {
         ] {
             assert_eq!(
                 readership(kind, "claude-code"),
-                Readership::Ignored,
+                Readership::Ignored { evidence: None },
                 "{kind:?} should be reported as ignored by Claude Code"
             );
         }
@@ -861,7 +979,7 @@ mod tests {
         assert!(readership(InstructionKind::Agents, "codex").in_force());
         assert_eq!(
             readership(InstructionKind::ClaudeMd, "codex"),
-            Readership::Ignored
+            Readership::Ignored { evidence: None }
         );
     }
 
@@ -1319,7 +1437,7 @@ mod tests {
             evidence: "x".to_string()
         }
         .in_force());
-        assert!(!Readership::Ignored.in_force());
+        assert!(!Readership::Ignored { evidence: None }.in_force());
         assert!(!Readership::Unknown.in_force());
     }
 

@@ -173,6 +173,70 @@ pub struct Thread {
     /// Thread. The records themselves live in their own stores and are joined
     /// on demand, so a Thread row stays small.
     pub counts: ThreadCounts,
+    /// The Role a board launch started this Thread under, as it was then (spec 005).
+    ///
+    /// Written once by `task_launch` and never updated, so it is a record rather than a
+    /// link: `None` for a Thread the composer started, a pane observed, or a row written
+    /// before the field, and no reader guesses one. `serde(default)` is the whole of the
+    /// migration, since the row is the `threads.json` column.
+    #[serde(default)]
+    pub role: Option<crate::work::ThreadRole>,
+    /// How Tervin launched this Thread, kept so a person can resume it after a restart with
+    /// what it ran under. `None` for a Thread Tervin did not launch, one launched into a
+    /// container, one stopped since, and a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchRecord>,
+}
+
+/// A mode an agent said it was in when its session opened.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ReportedMode {
+    pub id: String,
+    /// Its id or its name says it turns every permission check off, so Tervin never sets it. Kept
+    /// here because the name is not: a later answer may give the id alone.
+    #[serde(default)]
+    pub bypass: bool,
+}
+
+/// What a resume needs to start a Thread's agent again as it was launched.
+///
+/// Facts settled at launch, never a profile's current defaults: a resume under another
+/// account, mode or directory would be a different agent wearing the old Thread's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRecord {
+    pub profile_id: String,
+    /// A digest of what the profile ran as: runtime, program, arguments, environment and the
+    /// values of the secrets it read. A profile edited since, say to another account's
+    /// configuration directory, is a different agent, and is not resumed.
+    #[serde(default)]
+    pub identity: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The mode the adapter was started with, or last accepted; `None` where none was passed,
+    /// which is not the same as the literal `default`.
+    pub permission_mode: Option<String>,
+    /// The mode the agent itself said it was in when its session opened. An observation beside
+    /// [`Self::permission_mode`], which is what was asked for. `None` where it reported none, and
+    /// on a row written before the field: neither is a mode a resume may say it checked.
+    #[serde(default)]
+    pub reported_mode: Option<ReportedMode>,
+    pub project: Option<String>,
+    /// The repository the worktree was cut from, for an isolated Thread.
+    pub repo: Option<String>,
+    /// The commit checked out where a Thread that shared a working tree ran, so a different
+    /// checkout put at the same path is not taken for it.
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub tier: crate::work::Isolation,
+    /// The Task a board launch started this Thread for.
+    pub task_id: Option<crate::TaskId>,
+    pub port: Option<u16>,
+    /// The Thread that Task named when this one was started to go on with its session. A runtime
+    /// may give the session a new id then, and this is what still leads from it to the Thread the
+    /// Task is held under. `None` for any other launch, and on a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -213,6 +277,8 @@ impl Thread {
             updated_at: now,
             cost: CostSnapshot::default(),
             counts: ThreadCounts::default(),
+            role: None,
+            launch: None,
         }
     }
 }

@@ -66,6 +66,8 @@ export interface ThreadLike {
    * response — so reading this one is not a choice between two answers.
    */
   permissions: api.PermissionState | null;
+  /** The runtime the Thread is filed under; `scf` is a followed SCF run (spec 042). */
+  runtimeId?: string | null;
 }
 
 /**
@@ -96,7 +98,9 @@ export function threadStatus(
     enforceable,
     note: enforceable
       ? null
-      : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
+      : thread.runtimeId === "scf"
+        ? "SCF's gates decide this run. Tervin only reads it; answer and steer it in SCF."
+        : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
   };
 }
 
@@ -116,6 +120,8 @@ function enforceableFor(
   thread: ThreadLike,
   pendingApprovals: readonly api.ApprovalRequest[],
 ): boolean {
+  // A followed SCF run is gated by SCF, never held by Tervin, whatever else is absent.
+  if (thread.runtimeId === "scf") return false;
   const mine = pendingApprovals.filter((request) => request.thread_id === thread.id);
   // The weakest of the things waiting is what the word has to describe: one request
   // Tervin cannot intercept means the state as a whole is not a gate.
@@ -163,14 +169,19 @@ export function tierLabel(tier: api.Capabilities["tier"]): string {
  * with every adapter: an unrecognised kind takes the neutral line, which is what
  * `runtime.unclassified` looks like and is the honest answer for an event Tervin can
  * record but cannot categorise.
+ *
+ * The redesign's tokens (spec 048): a permission is the foreground ink rather than a
+ * colour of its own, because the attention colour belongs to the waiting components and
+ * the old amber became ink. The kind is also the row's `title`, so the rule is never the
+ * only statement of it.
  */
 export function borderForKind(kind: string): string {
-  if (kind.startsWith("permission")) return "var(--tervin-amber)";
-  if (kind === "thread.failed" || kind.includes("denied")) return "var(--tervin-red)";
-  if (kind === "thread.completed" || kind === "test.completed") return "var(--tervin-green)";
+  if (kind.startsWith("permission")) return "var(--foreground)";
+  if (kind === "thread.failed" || kind.includes("denied")) return "var(--destructive)";
+  if (kind === "thread.completed" || kind === "test.completed") return "var(--success)";
   if (kind.startsWith("command") || kind.startsWith("patch") || kind.startsWith("plan"))
-    return "var(--tervin-accent)";
-  return "var(--tervin-line)";
+    return "var(--primary)";
+  return "var(--border)";
 }
 
 /**
@@ -239,6 +250,35 @@ export function deckGroup(state: api.ThreadState): DeckGroup {
   // working group `toneForState` used to default to. "This agent is working" is a claim
   // about an agent; "Tervin cannot say" is what is true about a value it cannot read.
   return GROUP_FOR_STATE[state] ?? "idle";
+}
+
+/**
+ * Whether a Thread in this state is still in flight: an agent is working, or a person is
+ * being waited on.
+ *
+ * The one predicate for "something is happening now", because two readers ask it and they
+ * must not answer differently. `surfaces/terminal/useThreads.ts` runs its ages clock on it,
+ * so a column of finished cards has no timer; `surfaces/graph/useFleet.ts` reads it for
+ * the dock, where the answer decides whether a pulse is drawn. Written here rather than in
+ * either hook because a copy in the second one is how a dot comes to loop beside a column
+ * that has stopped ticking.
+ *
+ * The two failure groups and `done` are not in flight, and neither is `idle`, which holds
+ * `unknown` as well: a state this build cannot read is not evidence that anything is
+ * running.
+ */
+export function inFlight(state: api.ThreadState): boolean {
+  const group = deckGroup(state);
+  return group === "working" || group === "waiting";
+}
+
+/**
+ * Whether a turn is in flight for a Thread in this state: what an interrupt can stop. A
+ * permission wait is part of the turn that asked; waiting for a prompt is between turns,
+ * where an interrupt finds nothing (#314).
+ */
+export function turnInFlight(state: api.ThreadState): boolean {
+  return deckGroup(state) === "working" || state === "waiting_for_permission";
 }
 
 /**

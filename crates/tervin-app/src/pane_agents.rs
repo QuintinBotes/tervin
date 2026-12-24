@@ -306,7 +306,20 @@ impl Observed {
         if existing.is_some() {
             session.prompts = 1;
         }
-        let thread = existing.unwrap_or_else(|| session.thread(activity));
+        // From here: what the log already holds was said before Tervin was following this
+        // session (a resume, a restart, a forgotten Thread), and read again it would be
+        // recorded as commands run now (#303).
+        session.reader = activity
+            .transcript_path
+            .as_ref()
+            .map(TranscriptReader::from_end);
+        let mut thread = existing.unwrap_or_else(|| session.thread(activity));
+        // The pane on record is from the run that stored it, and the window finds the pane to
+        // name this agent in by this id. Only for a Thread that began in a pane: on one Tervin
+        // launched, no pane is how a resume tells that its restrictions must be on record.
+        if thread.pane_id.is_some() {
+            thread.pane_id = Some(pane_id.clone());
+        }
         (session, thread)
     }
 
@@ -528,6 +541,37 @@ mod tests {
     }
 
     #[test]
+    fn a_session_resumed_after_a_restart_names_the_pane_it_is_in_now() {
+        let store = store();
+        let first = PaneAgents::new()
+            .observe(&activity(AgentEvent::SessionStart, "s1"), &pane(), &store)
+            .thread
+            .unwrap();
+        store.upsert_thread(&first).unwrap();
+        let mut launched = first.clone();
+        launched.id = ThreadId::new();
+        launched.resume_id = Some("s2".into());
+        launched.pane_id = None;
+        store.upsert_thread(&launched).unwrap();
+
+        let restarted = PaneAgents::new();
+        let now = PaneId::from_external("pane_2");
+        let adopted = |session: &str| {
+            restarted
+                .observe(&activity(AgentEvent::SessionStart, session), &now, &store)
+                .thread
+                .unwrap()
+                .pane_id
+        };
+        assert_eq!(adopted("s1"), Some(now.clone()));
+        assert_eq!(
+            adopted("s2"),
+            None,
+            "a Thread Tervin launched was marked as one that began in a pane"
+        );
+    }
+
+    #[test]
     fn an_adopted_thread_keeps_its_title() {
         let store = store();
         let agents = PaneAgents::new();
@@ -589,6 +633,33 @@ mod tests {
         );
         // Idle rather than Completed: the agent is still sitting there waiting.
         assert_eq!(obs.state.map(|(_, s)| s), Some(ThreadState::Idle));
+    }
+
+    #[test]
+    fn a_session_first_seen_part_way_through_reads_only_what_comes_after() {
+        // #303, review round 1: a resumed session, or one whose Thread was forgotten, read
+        // its transcript from the start, and its old commands were recorded as run now.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s1.jsonl");
+        let old_call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let old_result = r#"{"type":"user","toolUseResult":{"stdout":"ok","stderr":"","interrupted":false},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":"ok"}]},"timestamp":"2026-08-02T15:29:01.000Z"}"#;
+        std::fs::write(&path, format!("{old_call}\n{old_result}\n")).unwrap();
+
+        let (store, agents) = (store(), PaneAgents::new());
+        let mut start = activity(AgentEvent::SessionStart, "s1");
+        start.transcript_path = Some(path.display().to_string());
+        agents.observe(&start, &pane(), &store);
+        let mut prompt = activity(AgentEvent::PromptSubmit, "s1");
+        prompt.query = Some("again".to_string());
+        agents.observe(&prompt, &pane(), &store);
+        let mut stop = activity(AgentEvent::Stop, "s1");
+        stop.transcript_path = Some(path.display().to_string());
+        let obs = agents.observe(&stop, &pane(), &store);
+        assert!(
+            !kinds(&obs).contains(&"command.started"),
+            "{:?}",
+            kinds(&obs)
+        );
     }
 
     #[test]

@@ -1,0 +1,171 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: it never claims a capability it does not have (Supported
+only once observed working); nothing leaves the machine that the person did not attach; no
+third-party code runs in Tervin's process. Read CLAUDE.md and SECURITY.md first.
+
+This is round 3 of the design and correctness review of the code that builds wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md (specs 007, 008 and 009). Round 1 is recorded
+in docs/superpowers/plans/2026-11-16-wave1-code-review-round1.md and round 2 in
+docs/superpowers/plans/2026-11-16-wave1-code-review-round2.md. Round 2 closed round 1's six
+findings and returned NO-GO on two new ones, each with a concrete input: N1 (P1), an ACP agent's
+file write leaving the container's mounts through a file swapped for a link while the approval was
+pending; and N2 (P2), record reads, listing and removal following a linked records directory.
+
+What to review: `git diff ac8d128d..HEAD`, excluding the base merge's own changes. That is:
+
+- 3d69a619, the answer to N1;
+- 6e37e9fd, the answer to N2;
+- in the merge commit 468560e2 (origin/v3-p4-models, which brought specs 027, 003, 029 and 039),
+  only its resolution: `git show --remerge-diff 468560e2`. What the base itself changed was
+  reviewed on its own branch and is not in scope;
+- this brief's own commit, which adds only this file.
+
+Read specs/008-isolation/tasks.md (T052 and the new T053) and specs/008-isolation/plan.md ("Code
+review round 2 amendments") for the two decisions the answers had to keep. Both were made by the
+coordinating session, which holds the architecture decisions.
+
+The two answers, and where to look:
+
+1. N1. Decided: in a container session Tervin hosts no file methods, as round 1 decided for
+   terminals. A session whose launch tier is not Worktree (`contained` in
+   crates/agent-runtime/src/acp/mod.rs) is offered `fs.readTextFile: false` and
+   `fs.writeTextFile: false` at `initialize`, and `handle_request` answers every
+   `fs/read_text_file` and `fs/write_text_file` it sends with `CONTAINED_FILES` before
+   `handle_read` or `handle_write` runs, so before Tervin Rules and before any filesystem call. A
+   session on the host keeps the file methods unchanged. A writer confined by descriptor is not
+   attempted: it is T053, for the owner, with its own plan and review. Test, over a real pipe with
+   round 2's own message: crates/agent-runtime/tests/acp_session.rs,
+   `a_container_session_hosts_no_file_methods_so_a_link_swapped_in_during_approval_writes_nothing_outside`.
+   Its arbiter, when asked about a write, replaces the file with a link to a file outside the
+   checkout and then allows, standing for the agent's own tools acting while a person reads the
+   approval. It was seen failing first, with the outside file overwritten by "replaced\n".
+2. N2. Decided: apply the checked-directory boundary to direct reads, listing and removal.
+   `tervin_core::paths::CheckedDir` (crates/tervin-core/src/paths.rs) opens a directory below a
+   trusted base the way `write_private_within` already walked it (the base as given, each
+   directory below it with `O_NOFOLLOW | O_DIRECTORY`), then reads with `openat(..., O_NOFOLLOW)`,
+   lists with `fdopendir` on a fresh descriptor for "." (errno cleared before each `readdir`), and
+   removes with `unlinkat` followed by `fsync` of the directory, all relative to that descriptor.
+   `write_private_within` now shares the walk (`names_below`, `open_below`). In
+   crates/agent-runtime/src/isolation.rs, `read_record`, `remove_record` and `read_records` go
+   through it with the configuration directory as the base, which is what `write_record` already
+   used. `libc` was already a dependency; nothing was added to Cargo.toml or the lockfile. Tests:
+   crates/tervin-app/tests/container_records.rs,
+   `a_stop_with_a_linked_records_directory_removes_nothing_through_it_and_says_why` (round 2's
+   input with docker confirming the removal) and
+   `a_failed_stop_with_a_linked_records_directory_reads_no_record_through_it_and_hands_nothing_on`
+   (the same with the removal failing), both with a real symlink in the fixture's configuration
+   directory and both seen failing first (Stop reported success and the archived file was gone;
+   the failed stop promised a retry). Also `a_record_is_neither_written_nor_read_through_a_link`
+   (isolation.rs, extended) and
+   `a_checked_directory_is_opened_through_no_link_and_reads_lists_and_removes_inside_itself`
+   (paths.rs, new). The sentence round 2 called too broad, in docs/ARCHITECTURE.md, said
+   `open_not_following` refuses a link at a directory between the configuration directory and the
+   file; it is corrected there and in SECURITY.md.
+
+Two choices in the N2 answer to examine rather than take as given:
+
+- `containers::forget` still asks `path.exists()` before removing, which is a stat through the
+  path. With the records directory a link to a directory that holds no file by the record's name,
+  Stop removes nothing and reports success, and the next releasing verdict refuses at the listing
+  with the link named. With a file by that name there, as in round 2's input, the removal is
+  refused and Stop says why. Is that acceptable, or is there an input where the stat leads Tervin
+  to read, remove, release or claim something it should not?
+- `Reaper::take_after_failed_stop` still returns a bool, so when its read is refused the failed
+  stop answers with the session's own sentence (the removal could not be confirmed) and promises no
+  retry; the link's reason is said at the next release's listing rather than in the Stop answer.
+  Is that honest enough, or does the Stop answer need the reason?
+
+Questions:
+1. N1: run round 2's input against the new code and answer CLOSED or OPEN. Can a container session
+   still reach a host path, start a host process, or have Tervin open a host file on its behalf
+   through any ACP client method? Is `contained` true for every tier that is not Worktree
+   (Container and gVisor alike)? Is the agent told why, and is a host session's behaviour
+   unchanged?
+2. N2: run round 2's input, on both the successful Stop and the failed-stop handoff, and answer
+   CLOSED or OPEN. Is any read, listing or removal of a container record still made by path
+   through the records directory? Is `CheckedDir::names` correct at the end of a directory and on
+   a read error, and does any listing share an offset with another? Is the `write_private_within`
+   rewrite the same behaviour as before (modes, `mkdirat`, the link refusals, the error texts)?
+3. The merge resolution (`git show --remerge-diff 468560e2`): two textual conflicts and one
+   semantic one. In crates/agent-runtime/src/lib.rs both modules (`models`, `muse`) are kept. In
+   crates/agent-runtime/src/claude/mod.rs the reaper task keeps this branch's
+   `isolation::reaped_and_said` and the base's `Shared::publish`. In
+   crates/agent-runtime/src/muse/mod.rs the base's new adapter builds a `Discovery` without spec
+   009's `presence`, `checked_at` and `endpoint`, which have no serde default; it now fills them as
+   the ACP adapter does (`Presence::from(&located)`, `checked_now()` after its probe returns, no
+   endpoint). Does the resolution keep both sides' behaviour? Does Muse's row now claim anything
+   spec 009's display rule does not allow (a `muse` found that is not Muse Code reads Observed with
+   `available: false`)?
+4. Does any new text in the code, SECURITY.md, docs/AGENTS.md, docs/ARCHITECTURE.md, the plan or
+   tasks.md claim more than the code does, or claim Supported or observed on the strength of a
+   stand-in docker, a scripted peer or configuration alone?
+5. Confirm from the diff that the two answer commits change no IPC command, no SQLite schema, no
+   rules-engine file and no shell-integration hook.
+
+The gates, run on the merged tree (468560e2, HEAD before this brief's commit), with logs kept by
+the session that ran them:
+
+- `cargo test --workspace --no-fail-fast`: 104 test binaries, 3100 passed, 2 failed, 0 ignored.
+  Both failures are assertions, and both pass when their file is run alone.
+  `an_answer_codex_cannot_receive_ends_the_session_and_says_so` (agent-runtime,
+  tests/codex_app_server.rs) saw "codex app-server exited (exit status: 0)" where it waits for
+  "could not reach Codex", that is, which of two endings was seen first; alone the file passed 59
+  of 59, and the test alone passed 8 times of 8.
+  `a_pane_whose_shell_stops_marking_commands_at_all_stops_claiming_to_record` (tervin-app,
+  tests/blocks_end_to_end.rs) failed its own precondition ("the shell was still marking
+  commands"); alone the file passed 15 of 15. Both tests predate this branch and the base, and
+  neither file is touched by the two answers; whether they also fail under load at ac8d128d was
+  not checked.
+- `pnpm exec vitest run --maxWorkers=4`: 389 files, 5576 tests, 5575 passed, 1 failed:
+  `names_the_renderer_that_attached_rather_than_the_one_that_was_asked_for` in
+  ui/src/app.renderer.dom.test.tsx, a `waitFor` that did not see its element in a 525 s run. No
+  file timed out. Alone the file passed 10 of 10. Neither side of the merge touched it.
+- `pnpm lint`: exit 0, no warnings. `pnpm typecheck`: exit 0 for both projects.
+- Docker: OrbStack's daemon was not answering, so 31 docker-backed tests returned early, saying so
+  (`docker info` did not answer, or docker found and its daemon not answering), and are counted
+  above as passed. Nothing they hold was observed in this run. In
+  crates/agent-runtime/tests/isolation_container.rs, 16:
+  a_client_that_exits_before_the_agent_spoke_fails_the_launch_with_its_own_last_stderr_line,
+  a_container_cannot_write_outside_its_mount_and_holds_no_capabilities,
+  a_daemon_that_changed_behind_the_socket_refuses_the_launch_and_leaves_removal_unconfirmed,
+  a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container,
+  a_gvisor_container_started_under_runsc_and_held_the_same_checks,
+  a_path_with_a_colon_is_mounted_where_the_plan_says,
+  a_version_read_or_observation_past_its_deadline_leaves_no_container,
+  an_acp_launch_whose_container_cannot_be_removed_returns_container_unconfirmed,
+  an_image_entrypoint_never_runs_in_a_version_read_an_observation_or_a_launch,
+  an_observation_carries_when_it_was_taken_and_on_which_daemon,
+  docker_reports_the_endpoint_each_single_selector_names,
+  observe_reports_partial_when_the_write_reaches_the_host_owned_by_another_uid,
+  observing_a_tier_reports_supported_only_when_every_check_held,
+  reaped_is_published_only_after_the_container_is_gone,
+  the_probes_answer_about_runsc_matches_what_docker_says_on_this_machine,
+  the_version_read_runs_under_the_launchs_hardening. In crates/tervin-app/tests/container_records.rs,
+  1: a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_removed. In
+  crates/tervin-app/tests/isolation_defaults.rs, 4:
+  a_mount_source_that_moved_after_the_preview_is_refused,
+  a_saved_image_is_pinned_by_the_id_docker_printed_when_it_was_chosen,
+  a_tag_that_moved_since_the_image_was_chosen_refuses_the_launch,
+  defaults_saved_after_the_preview_do_not_change_what_the_launch_runs. In
+  crates/tervin-app/tests/task_launch.rs, 10:
+  a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch,
+  a_plan_that_can_no_longer_run_is_refused_at_submit_and_never_replaced,
+  a_probe_read_after_the_preview_does_not_change_what_the_launch_runs,
+  a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup,
+  a_worktree_owned_by_another_user_than_the_plan_names_is_refused,
+  a_worktree_that_resolves_elsewhere_than_the_preview_mounted_is_refused_and_nothing_starts,
+  no_environment_value_reaches_the_preview_or_the_ledger_row,
+  the_guest_working_directory_is_the_one_the_preview_mounted_when_the_worktrees_directory_is_a_link,
+  the_ledger_row_records_the_same_detail_the_preview_showed,
+  the_task_the_placement_and_the_ledger_row_carry_the_retained_plans_tier. The N1 and N2
+  regressions use no docker: the N1 test's agent is a host process over a real pipe, and the N2
+  tests drive the stand-in docker script the file's other tests use, which is not a container.
+
+Severity: a new P1 or P2 needs a concrete input (an IPC call with its arguments, a file on disk, a
+docker answer, a launch configuration, a protocol message) and what Tervin would then do or claim.
+Anything without one is P3.
+
+Report: CLOSED or OPEN for N1 and for N2, with the evidence; the review of the merge resolution;
+any new finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.

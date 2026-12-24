@@ -5,17 +5,25 @@
  * definition and a rename in Rust breaks the build rather than failing at
  * runtime. The types mirror the `serde` shapes on the other side.
  *
- * This is deliberately *not* a mirror of every registered Tauri command. A wrapper
- * exists when something calls it and is deleted when nothing does — fourteen were
- * removed at once after each had sat here uncalled long enough for a survey to read
- * the file and conclude the feature existed. Restoring one is a single line against
- * a command that is still registered; keeping it against no caller is how a list of
- * function names becomes a claim about what Tervin can do. `exports.reachable.test.ts`
- * is what holds the line.
+ * This is deliberately *not* a mirror of every registered Tauri command. A
+ * wrapper exists when something calls it and is deleted when nothing does:
+ * fourteen were removed at once after each had sat here uncalled long enough
+ * for a survey to read the file and conclude the feature existed. Restoring
+ * one is a single line against a command that is still registered; keeping it
+ * against no caller is how a list of function names becomes a claim about what
+ * Tervin can do. `exports.reachable.test.ts` is what holds the line.
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Screen } from "../terminal/screen";
+// The board's transition table lives in `lib/board.ts`, which mirrors
+// `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
+// that already imports `api` does not import the same union from two modules, and so
+// there is still only one list of the eight words.
+import type { TaskStatus } from "./board";
+
+export type { TaskStatus };
 
 // ------------------------------------------------------------------ types
 
@@ -226,6 +234,8 @@ export interface Hunk {
   new_lines: number;
   section: string | null;
   lines: DiffLine[];
+  /** What names this hunk to `git_apply_hunks`; empty where it cannot be applied. */
+  digest: string;
 }
 
 export interface FileDiff {
@@ -239,7 +249,11 @@ export interface FileDiff {
   raw_header: string[];
 }
 
-export type DiffMode = "unstaged" | "staged" | "working_tree";
+export type DiffMode =
+  | "unstaged"
+  | "staged"
+  | "working_tree"
+  | { range: { base: string; candidate: string } };
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
@@ -400,7 +414,7 @@ const RISK_TONE: Record<RiskLevel, string> = {
   critical: "red",
 };
 
-/** The `tone-`, `dot-` and `--tervin-` suffix for a risk level. See {@link RISK_TONE}. */
+/** The `tone-` and `dot-` suffix for a risk level. See {@link RISK_TONE}. */
 export function riskTone(level: RiskLevel): string {
   return RISK_TONE[level];
 }
@@ -474,6 +488,15 @@ export interface ApprovalRequest {
   holds_until?: string | null;
   created_at: string;
   available_scopes: ApprovalScope[];
+  /**
+   * Asked under `Answering::HumanOnce`: only Allow once or Deny answers it. Absent on a
+   * request from a build that predates it, which reads as an ordinary request.
+   */
+  once_only?: boolean;
+  /** The token limit that stopped this, where one did (#111). */
+  limit?: { task_id: string; used: number; limit: number } | null;
+  /** The `tool_use_id` of the call this holds, where the runtime gave one (#851). */
+  call_id?: string;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -488,6 +511,14 @@ export function wideningSentence(widening: Widening): string {
     case "recursive":
       return `\`${widening.program}\` was given a recursive flag, so it reaches everything beneath the paths below, not only the paths themselves.`;
   }
+}
+
+/**
+ * Whether the request asks the person to attach a read of a browser preview an agent asked for
+ * (spec 034 US3): the host puts it as a tool call whose action starts with the verb.
+ */
+export function attachesARead(request: ApprovalRequest): boolean {
+  return request.kind === "tool_call" && request.action.startsWith("browser-read ");
 }
 
 /**
@@ -506,13 +537,88 @@ export type Decision =
   | { decision: "require_approval"; request: ApprovalRequest }
   | { decision: "deny"; reason: string; matched_rule?: string };
 
+/** How a rule a person writes matches a line, tagged as `rules_engine::Pattern` serialises. */
+export type DraftPattern =
+  | { match: "exact"; command: string }
+  | { match: "prefix"; prefix: string }
+  | { match: "program"; program: string }
+  | { match: "regex"; pattern: string };
+
+/** A built-in rule may instead be the classifier's own checks, with no pattern to show; a
+ * project's rule may name one request over the control socket (spec 040 Part C). */
+export type RulePattern =
+  | DraftPattern
+  | { match: "classified" }
+  | { match: "control"; request: string };
+
+/** What a built-in rule is about, one Settings switch each (`rules_engine::RuleCategory`). */
+export type RuleCategory =
+  | "deleting_files"
+  | "git_history"
+  | "installing_packages"
+  | "publishing_packages"
+  | "sudo"
+  | "ssh_keys"
+  | "network";
+
 export interface PolicyRule {
   id: string;
   name: string;
-  pattern: Record<string, unknown>;
+  pattern: RulePattern;
   effect: "allow" | "require_approval" | "deny";
   reason: string;
   enabled: boolean;
+  /** Who may take it away: the person's own, shipped with Tervin, or the project's file. */
+  source: "user" | "built_in" | "project";
+  /** Absent on a person's own rule. */
+  category?: RuleCategory;
+  /** The project a `.tervin/policy.yaml` rule speaks for; absent on every other. */
+  within?: string;
+}
+
+/** What Tervin Rules would answer for a line, with nothing run, held or recorded. */
+export interface RulePreview {
+  decision: "allow" | "ask" | "deny";
+  reason: string;
+  /** The rule that decided, when one did. */
+  rule: string | null;
+  /** The classifier's check that asks, when no rule did. */
+  check: string | null;
+  /** Tervin's reading of the line, observed: not what decided. */
+  risk: RiskAssessment;
+  sentence: string | null;
+  /** The line the rules read, when an alias changed it. */
+  expansion: string | null;
+}
+
+/**
+ * A project's `.tervin/policy.yaml`, as it was just read and put in force. `root` is the project
+ * it was read from, the one an answer names; `problem` is why what is in force is not what was
+ * read, when a record could not be written.
+ */
+export type ProjectPolicy =
+  | { state: "absent"; root: string; path: string; problem: string | null }
+  | { state: "unusable"; root: string; path: string; reason: string; problem: string | null }
+  | {
+      state: "read";
+      root: string;
+      path: string;
+      text: string;
+      digest: string;
+      rules: PolicyRule[];
+      approved: boolean;
+      problem: string | null;
+    };
+
+/**
+ * What the window sends to add a rule: never an id or a source, which the host assigns and
+ * refuses to be sent. Deny is the only effect this build adds (spec 006).
+ */
+export interface RuleDraft {
+  name: string;
+  pattern: DraftPattern;
+  effect: "deny";
+  reason: string | null;
 }
 
 export interface AuditRecord {
@@ -527,6 +633,10 @@ export interface AuditRecord {
   scope: string | null;
   risk: string | null;
   detail: string | null;
+  /** Why the host could not save this row, on one it could not. */
+  unrecorded?: string | null;
+  /** On a `decided` row, when its one request was written; absent where it cannot be paired. */
+  asked_at?: string | null;
 }
 
 export type CapabilityLevel =
@@ -566,6 +676,12 @@ export interface Capabilities {
    * has to refuse a prompt — so a limit is read before it is met.
    */
   concurrent_turns: CapabilityLevel;
+  /** Whether a prompt can be put into the running turn; what the composer's steer reads. */
+  steer: CapabilityLevel;
+  /** Whether a held prompt can be relayed to a channel and answered there; drawn in Bridge. */
+  channel_relay: CapabilityLevel;
+  /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). `unsupported` everywhere until a surface lists them. */
+  skills: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 
@@ -599,14 +715,114 @@ export interface AgentProfile {
   sensitive: boolean;
 }
 
+/**
+ * Which of three answers a discovery gave: found, not found, or could not be checked.
+ * "Observed" is found (located, spawned, or an endpoint that answered), never "answered".
+ */
+export type Presence = { kind: "observed" } | { kind: "absent" } | { kind: "unproven"; reason: string };
+
 export interface Discovery {
   runtime_id: string;
   display_name: string;
+  /** Ready to start, which each adapter decides its own way. Implies `presence` is observed. */
   available: boolean;
+  presence: Presence;
+  /** RFC 3339 UTC, taken when this row's last probe returned. */
+  checked_at: string;
   version: string | null;
   path: string | null;
   notes: string[];
   capabilities: Capabilities;
+  /** A model endpoint's counts and names (spec 009). Absent on every other runtime. */
+  endpoint?: EndpointObservation;
+}
+
+// ------------------------------------------------------- model providers (spec 009)
+
+/** `models.rs`'s `ProviderId`: one lowercase word each, held by a test on the Rust side. */
+export type ProviderId = "anthropic" | "openai" | "google" | "meta" | "local";
+
+/** Which of a row's two tests a press asks for. The host refuses one the row does not offer. */
+export type TestAction = "request" | "cli_status";
+
+/** What a row's button will do, decided by the host so the label and the act cannot differ. */
+export type TestPlan =
+  | { kind: "request"; host: string; path: string; variable: string }
+  | { kind: "cli"; command: string };
+
+/** A variable by name and presence in Tervin's own environment. Never its value. */
+export interface VariableStatus {
+  name: string;
+  set: boolean;
+  /** Ids of the agent profiles whose `secrets_from_env` names it. */
+  named_by: string[];
+}
+
+/** `located` is null where Tervin has not read the login shell's PATH and so did not look. */
+export interface CliPresence {
+  binary: string;
+  located: Located | null;
+}
+
+/** What a model endpoint's probe established beside its presence. No address, no reason. */
+export interface EndpointObservation {
+  /** How many models the answer listed; 0 unless it answered. */
+  models: number;
+  /** The product its reply proved, if any. */
+  product: string | null;
+  /** A key variable the endpoint names that was unset, by name. */
+  unset_key_variable: string | null;
+}
+
+export interface EndpointRow {
+  runtime_id: string;
+  name: string;
+  /** The endpoint's origin, never its configured base URL; null where nothing answered. */
+  address: string | null;
+  presence: Presence;
+  observation: EndpointObservation | null;
+}
+
+export interface ProviderRow {
+  provider: ProviderId;
+  name: string;
+  runtimes: string[];
+  variable: VariableStatus | null;
+  cli: CliPresence | null;
+  tests: TestPlan[];
+  endpoints: EndpointRow[];
+}
+
+export interface ProvidersStatus {
+  rows: ProviderRow[];
+  /** Display names of registered agents whose provider is set in their own configuration. */
+  own_configuration: string[];
+  /** When the cached discovery the endpoint rows come from was taken; null before one. */
+  discovered_at: string | null;
+}
+
+export type TestOutcome =
+  | "answered"
+  | "refused"
+  | "undecided"
+  | "signed_in"
+  | "not_signed_in"
+  | "variable_unset"
+  | "variable_unusable"
+  | "could_not_check";
+
+/** One press's answer. Nothing in it is filled from a key or from a CLI's own output. */
+export interface TestResult {
+  kind: "request" | "cli";
+  outcome: TestOutcome;
+  /** Listed in this reply. */
+  models: number;
+  /** The reply said there are more than it listed. */
+  more: boolean;
+  reason: string | null;
+  from: "tervin" | "login_shell" | null;
+  /** RFC 3339, when the reply arrived. */
+  checked_at: string;
 }
 
 export interface ImportCandidate {
@@ -626,6 +842,15 @@ export interface LaunchChoice {
   value: string;
   label: string;
   note?: string | null;
+  /**
+   * The efforts this *model* accepts, where the runtime names them per model.
+   *
+   * Absent or empty means {@link LaunchOptions.efforts} still applies; it is never a
+   * claim that the model has no efforts. Codex is why this exists: its catalogue
+   * publishes a different set of reasoning levels for each model, so no one list can
+   * describe the runtime. One level only — a choice inside `efforts` carries none.
+   */
+  efforts?: LaunchChoice[];
 }
 
 /**
@@ -637,14 +862,19 @@ export interface LaunchChoice {
  */
 export interface LaunchOptions {
   models: LaunchChoice[];
+  /**
+   * The adapter's own sentence for an empty `models`, drawn where the picker would be.
+   * Null beside a list, and beside a declared refusal, whose reason is the sentence.
+   */
+  models_absent?: string | null;
   efforts: LaunchChoice[];
   /**
    * Permission modes selectable before a Thread starts.
    *
    * Not the same as the modes a live session reports. Plan mode only means
    * anything at launch: an agent proposes a plan by calling `ExitPlanMode`, and it
-   * only does that when it started in plan mode. A Thread launched in `auto` can
-   * never produce one, so the Plan surface stays empty however long you wait.
+   * does that to leave plan mode. A Thread launched in `auto` produces one only if
+   * the agent enters plan mode itself.
    */
   modes: LaunchChoice[];
 }
@@ -664,9 +894,33 @@ export interface AgentsOverview {
    * nothing rather than as a guess.
    */
   tiers: Record<string, Capabilities["tier"]>;
+  /**
+   * Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+   * declaration, never an observation. Here for the reason `tiers` is, so a surface that
+   * draws a model can leave it out for a runtime that declared it cannot take one before
+   * any probe has run. A runtime the map does not name has declared nothing, which is no
+   * refusal.
+   */
+  model_selection: Record<string, CapabilityLevel>;
+  /**
+   * The program names the host knows as agents, for telling a saved pane that can start one
+   * (#434). Absent is "not known", never "none".
+   */
+  agent_programs?: string[];
+  /** Mirrors `commands::RoutingInUse`. Absent is "not known", never "no rules". */
+  routing?: RoutingInUse;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
+}
+
+/** The routing rules in force, and why the file on disk cannot be them, as one answer. */
+export interface RoutingInUse {
+  rules: number;
+  /** How many of {@link rules} the file switches off. */
+  off: number;
+  default_runtime: string | null;
+  problem: string | null;
 }
 
 /**
@@ -676,7 +930,8 @@ export interface AgentsOverview {
  * edited by hand, and until this existed an edit did nothing until the next launch.
  */
 export interface ConfigReloaded {
-  file: "profiles" | "terminals" | "mcp";
+  /** `settings` is `settings.toml`, applied by the host into the rows the window reads (#333). */
+  file: "profiles" | "terminals" | "mcp" | "settings";
   /** Already abbreviated by the host. The real location differs by platform. */
   path: string;
   /**
@@ -756,7 +1011,7 @@ export interface InstructionFile {
  */
 export type Readership =
   | { readership: "native"; evidence: string }
-  | { readership: "ignored" }
+  | { readership: "ignored"; evidence?: string }
   | { readership: "injectable" }
   | { readership: "unknown" };
 
@@ -792,6 +1047,65 @@ export interface McpAdoption {
   conflicts: boolean;
 }
 
+/** `agent_runtime::skills::Scope`: under the home, or under the project root. */
+export type SkillScope = "user" | "project";
+
+/** One row of `HOST_SKILL_DIRS`: a directory one host is documented to read, and where that was read. */
+export interface SkillHostDir {
+  runtime_id: string;
+  host: string;
+  scope: SkillScope;
+  dir: string;
+  source: string;
+  read: string;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  folder: string;
+  scope: SkillScope;
+  dir: string;
+  /** The runtimes whose rows cover `dir`. */
+  read_by: string[];
+  files: { path: string; bytes: number }[];
+  /** Counted; Tervin runs none of them. */
+  script_count: number;
+  frontmatter: string;
+  digest: string;
+}
+
+export interface SkillProblem {
+  path: string;
+  scope: SkillScope;
+  reason: string;
+}
+
+/** `DirState`, flattened beside the directory: every state the host can send. */
+export type SkillSearched = { scope: SkillScope; dir: string } & (
+  | { state: "absent" }
+  | { state: "read" }
+  | { state: "partial" }
+  | { state: "unreadable"; detail: string }
+  | { state: "inside_project" }
+);
+
+export interface DiscoveredSkills {
+  skills: Skill[];
+  problems: SkillProblem[];
+  searched: SkillSearched[];
+  project_digest: string;
+  project_whole: boolean;
+}
+
+export interface SkillsView {
+  discovered: DiscoveredSkills;
+  hosts: SkillHostDir[];
+  project_root: string;
+  /** The project as `ShellEnvironment.project_key` names it. */
+  project_key: string;
+}
+
 export interface ProjectInstructions {
   discovered: DiscoveredInstructions;
   adoptable: McpAdoption[];
@@ -823,6 +1137,12 @@ export interface HookRun {
   is_tervin: boolean;
 }
 
+/** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
+export interface TervinHookEvent {
+  event: string;
+  fired: boolean;
+}
+
 export interface SessionMetadata {
   resume_id: string | null;
   model: string | null;
@@ -834,6 +1154,13 @@ export interface SessionMetadata {
   instruction_sources: string[];
   /** The user's own hooks, as they actually ran. */
   hook_runs: HookRun[];
+  /**
+   * Each event Tervin's own hook is registered on for this session, and whether a valid
+   * payload for it has reached Tervin. The panel's "fired" is this flag and nothing else:
+   * a `HookRun` from a Tervin hook that answered with silence carries no marker. Absent
+   * from a host built before it was sent.
+   */
+  tervin_hook_events?: TervinHookEvent[];
   /**
    * Where this Thread is working, as the runtime reports it.
    *
@@ -848,6 +1175,25 @@ export interface SessionMetadata {
    * UI shows no mode control rather than guessing at one.
    */
   modes: SessionMode[];
+  /** The protocol version this session's handshake settled on, as observed. */
+  protocol?: ProtocolSeen | null;
+  /**
+   * The plugins the runtime says it loaded, by name. Shown as a list and never judged:
+   * every Claude Code session names its built-ins here, so what a sentence may say about
+   * one waits on the owner. Absent from a host built before it was read.
+   */
+  plugins?: string[];
+  /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
+  skills?: string[];
+}
+
+/** Mirrors `agent_runtime::ProtocolSeen`. */
+export interface ProtocolSeen {
+  family: "acp";
+  requested: string | null;
+  negotiated: string | null;
+  first_answer_at?: string | null;
+  last_session_at: string;
 }
 
 export type ThreadState =
@@ -886,6 +1232,8 @@ export interface TervinEvent {
   raw: { kind: string; pointer: string; byte_len: number; redacted: boolean } | null;
   links: Record<string, unknown>[];
   payload: { type: string } & Record<string, unknown>;
+  /** Set by the window when the host could not store it, so this copy is the only one. */
+  unstored?: true;
 }
 
 export interface ThreadInfo {
@@ -913,6 +1261,8 @@ export interface ThreadInfo {
   permissions: PermissionState;
   capabilities: Capabilities;
   diagnostics: { severity: Severity; message: string; at: string }[];
+  /** Where Tervin put this Thread, as `thread_start` answered it. */
+  placement: ThreadPlacement;
 }
 
 export interface Expansion {
@@ -998,6 +1348,8 @@ export interface ShellEnvironment {
   integration: IntegrationStatus[];
   aliases: ShellAliases;
   project_root: string;
+  /** What the board calls this project. Sent back with a new Task (`taskCreate`). */
+  project_key: string;
   home: string | null;
   notices: string[];
   /**
@@ -1021,224 +1373,6 @@ export interface ShellEnvironment {
    * from `package.json`, which is a different file whose version nobody bumps.
    */
   version: string;
-}
-
-// --------------------------------------------------------------- onboarding
-
-/**
- * What Tervin observed on this machine, for the import step of first run.
- *
- * Every field is optional in the strict sense, and that is the shape rather than a
- * convention: `onboarding.rs` omits the key entirely for a source that is not on this
- * machine, so a machine without VS Code produces an object with no `vscode` in it. Read
- * a present key as "there is something to show" — there is no shape here that can draw
- * a row saying zero.
- *
- * Which is also why nothing below is a count. Every quantity a screen puts on the
- * page has to be the `length` of one of these lists, so "6 folders added" can only ever
- * be six paths the user can also see. A count field arriving here would be a number
- * nobody reading the screen could check.
- */
-export interface OnboardingSurvey {
-  /** Agent installs found and not adopted — two Claude accounts arrive as two entries. */
-  profiles?: ImportCandidate[];
-  agents?: AgentFound[];
-  shell?: ShellFound;
-  prompt?: PromptFinding[];
-  ssh?: SshFound;
-  multiplexers?: MultiplexerSession[];
-  project?: ProjectFound;
-  vscode?: VsCodeFound;
-  /** One entry per terminal on this machine that keeps a palette in a file. */
-  palettes?: PaletteImport[];
-  /** Folders an agent has already been run in. Each one exists right now. */
-  folders?: FolderFound[];
-}
-
-/**
- * The sixteen ANSI colours of one terminal, or the reason there are not sixteen.
- *
- * A refused entry is still an entry, which is the one place this response deliberately
- * breaks the "absent means not there" rule above, and for the same reason that rule
- * exists: a terminal Tervin found and would not import from has to say so, or a list of
- * three terminals that skips the fourth reads as one that checked it and found nothing.
- *
- * The colours are what a prompt framework draws itself out of, so they are exact or they
- * are not offered — `session_manager::palette` converts only from sRGB and refuses any
- * other colour space by name.
- */
-export interface PaletteImport {
-  source: "iterm2" | "ghostty" | "alacritty" | "terminal_app";
-  /** The application's own spelling of its name, e.g. `iTerm2`. */
-  display_name: string;
-  /** The file the colours were read from. The evidence for the row. */
-  path: string;
-  /** The profile inside that file, when the format has profiles in it. */
-  profile?: string;
-  outcome: PaletteOutcome;
-}
-
-export type PaletteOutcome =
-  /** Sixteen `#rrggbb` colours in ANSI order: eight normal, then eight bright. */
-  | { state: "read"; colors: string[]; notes?: string[] }
-  /** The file is there and Tervin will not offer what is in it. */
-  | { state: "refused"; reason: string };
-
-export interface AgentFound {
-  runtime_id: string;
-  display_name: string;
-  /** Read from the runtime's own capabilities, so the badge cannot outlive them. */
-  tier: Capabilities["tier"];
-  presence: AgentPresence;
-  /**
-   * Whatever the probe wanted the user to know, verbatim and in its own order.
-   *
-   * Drawn under the row on step 2. Codex's is why: an install that answered `--version`
-   * still carries "Tervin reads Codex but cannot gate it", and a tier badge with that
-   * sentence left off is a claim about what Tervin can hold.
-   */
-  notes?: string[];
-}
-
-/**
- * What a probe concluded. There is deliberately no "absent" — an agent whose absence
- * was established is not in the survey at all, so the only two things this can say are
- * "it is here" and "Tervin could not tell". The second must never be drawn as the first
- * or as a missing agent: it is an open question, and the reason says whose.
- */
-export type AgentPresence =
-  | { state: "installed"; version?: string; path?: string }
-  | { state: "unknown"; reason: string };
-
-export interface ShellFound {
-  shell?: IntegrationStatus["shell"];
-  /** `$SHELL` itself, which is what the version came from. */
-  program?: string;
-  /** The first line of `--version`, verbatim. Absent means the shell did not answer. */
-  version?: string;
-  /** Tervin's hook, for the shell the user actually runs. */
-  integration?: IntegrationStatus;
-  installed?: ShellProfile[];
-}
-
-/** One thing found in the prompt setup, and the file that says so. */
-export interface PromptFinding {
-  kind: "framework" | "theme";
-  /** The framework's own name, or the theme exactly as the rc file spells it. */
-  name: string;
-  source: string;
-}
-
-export interface SshFound {
-  hosts: SshHostFound[];
-  /** Includes that could not be read, reported rather than quietly skipped. */
-  warnings?: string[];
-  config_path: string;
-}
-
-/** One host, as read. Nothing here was reached — see `ssh_probe` for that. */
-export interface SshHostFound {
-  alias: string;
-  /** What `ssh <alias>` would connect to, resolved by the config itself. */
-  target: string;
-  source_file?: string;
-}
-
-export interface ProjectFound {
-  root: string;
-  /** True when the walk stopped at its limit, so the index holds part of the tree. */
-  truncated: boolean;
-}
-
-export interface VsCodeFound {
-  settings_path?: string;
-  font_family?: string;
-  font_size?: number;
-  tab_size?: number;
-  /**
-   * The file, and deliberately not what is in it.
-   *
-   * The bindings crossed this boundary once and no component ever drew them: a command
-   * id from another application does not name anything Tervin can do, so there is no row
-   * for a chord to go into. Step 2 names the path and says nothing was mapped, which is
-   * the whole of what the flow does with the file.
-   */
-  keybindings_path?: string;
-  /** Files that were found and could not be read, which is not the same as absent. */
-  notes?: string[];
-}
-
-/** One folder somebody has already worked in, and where Tervin learned about it. */
-export interface FolderFound {
-  /**
-   * The directory as it is on disk, and the only value that may be sent back to be
-   * remembered. {@link display} has a `~` in it and opens nothing.
-   */
-  path: string;
-  /** The same path with the home prefix replaced, for display only. */
-  display: string;
-  /** The project list this came out of, abbreviated. */
-  source: string;
-}
-
-// ------------------------------------------------------ onboarding: applying
-
-/**
- * What the user left ticked on the second step of first run.
- *
- * Item by item, never a flag meaning "all of it". The host applies exactly this and
- * re-reads nothing, so an import cannot apply something that was not on the screen when
- * the question was asked.
- *
- * The two halves of the import are split by who owns the destination, and this carries
- * only the host's half. The terminal font and an imported palette are settings rows the
- * running workspace owns and rewrites whole — a second writer would lose whichever
- * update landed first — so those are applied in `applyOnboardingChoices` through the
- * setters that already own them.
- */
-export interface OnboardingChoices {
-  /**
-   * Agent installs to carry across, exactly as the survey offered them.
-   *
-   * The profile is sent back as it arrived, which is what keeps a key out of
-   * `agents.toml`: an alias reading `ANTHROPIC_API_KEY=sk-… claude` arrives with the
-   * *name* in `secrets_from_env` and no value anywhere, so there is nothing here to
-   * write down.
-   */
-  profiles: AgentProfile[];
-  /** Absolute paths — {@link FolderFound.path}, never `display`. */
-  folders: string[];
-}
-
-/** One accepted item and what became of it. */
-export interface AppliedItem {
-  /** The checklist row this answers, so a summary line ties back to the box ticked. */
-  id: string;
-  label: string;
-  detail?: string;
-  outcome: ApplyOutcome;
-}
-
-/**
- * Where an accepted item went, or why it did not go anywhere.
- *
- * There is deliberately no "applied" without a destination: a line that said only
- * "done" is the shape of claim this product refuses, because the reader cannot open it.
- */
-export type ApplyOutcome =
-  | { state: "wrote"; path: string }
-  | { state: "failed"; reason: string };
-
-export interface ApplyReport {
-  items: AppliedItem[];
-  /**
-   * The workspace database, abbreviated.
-   *
-   * Resolved by the host rather than written down here: the location differs by
-   * platform, and a summary that said `~/.config/tervin` would name a directory that
-   * does not exist on macOS. It is what the rows applied on this side name.
-   */
-  settings_path: string;
 }
 
 export interface CommandError {
@@ -1316,12 +1450,16 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * Named by the pane id `pty_spawn` returned rather than the one the store keys panes
  * by, so this is filtered inside `TerminalPane` like `pane://cwd`.
  *
- * Three states and only one of them is a conclusion. `reporting` follows an OSC 133
+ * Four states and only one of them is a conclusion. `reporting` follows an OSC 133
  * mark that actually arrived — the builder starts in that state and never announces
  * it, so every one of these is evidence. `entered` is a hypothesis about a command
  * line: `ssh build-server` *may* reach a host that already loads the hook. `unreported`
  * is the confirmation — bytes came back from inside that command with no mark attached,
  * so nothing in the pane is marking command boundaries any more.
+ *
+ * `partial` is the fourth and it is about this pane's own shell rather than about
+ * somewhere else: the marks are still arriving and not all of them are. `missing` says
+ * which half went, because the two cost different things — see `MissingMark`.
  *
  * `target` is the token a person typed and `configuredTarget` is what `~/.ssh/config`
  * says that token means. Neither is an observation of a machine, which is why neither
@@ -1329,7 +1467,32 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  */
 export type PaneIntegrationEvent =
   | { paneId: string; state: "reporting"; host: string }
+  | PanePartialEvent
   | PaneNestedEvent;
+
+/**
+ * Which of the shell's own marks this pane was observed to stop sending.
+ *
+ * An observation about the byte stream and never a reading of a configuration file,
+ * which is what lets it cover causes nobody predicted — and why neither arm can name
+ * a program. Tervin saw a mark go missing; it did not see what removed it.
+ *
+ * - `prompt_end` — a command started with no `133;B` behind it. Blocks still form;
+ *   what is lost is everything keyed to where on screen the prompt ended.
+ * - `command_boundary` — a prompt was drawn, output followed, and the next prompt
+ *   mark arrived with neither an end mark nor a command mark in between. Nothing is
+ *   being recorded.
+ */
+export type MissingMark = "prompt_end" | "command_boundary";
+
+/** The state that describes this pane's own shell going half-quiet. */
+export interface PanePartialEvent {
+  paneId: string;
+  state: "partial";
+  missing: MissingMark;
+  /** Whatever OSC 7 last said, on the same terms as `reporting`'s. */
+  host: string;
+}
 
 /** The two states that describe a command line, carrying what it named. */
 export interface PaneNestedEvent {
@@ -1348,6 +1511,8 @@ export interface PaneNestedEvent {
 
 export interface SpawnRequest {
   cwd?: string | null;
+  /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
+  fallback_cwd?: string | null;
   cols: number;
   rows: number;
   program?: string | null;
@@ -1371,6 +1536,8 @@ export interface SpawnResponse {
    * own. `pane://integration` is what settles the second.
    */
   integration_note: string | null;
+  /** The shell was started in `fallback_cwd`, because `cwd` was not there. */
+  fell_back?: boolean;
 }
 
 /**
@@ -1394,6 +1561,22 @@ export async function ptySpawn(
   };
   return invoke<SpawnResponse>("pty_spawn", { request, onOutput: channel });
 }
+
+/**
+ * Where one pane sits, for a program's banner. Mirrors `macos::notify::program::Place`.
+ *
+ * No title: a pane's and a tab's can both be the program's own words.
+ */
+export interface PanePlace {
+  /** The host's id for the pane's session. */
+  paneId: string;
+  tab: number;
+  pane: number;
+  sshProfile?: string;
+}
+
+/** Every pane's place, replacing what the host last had. */
+export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -1520,8 +1703,57 @@ export interface PaneProgressEvent {
   progress: PaneProgress;
 }
 
-export const ptyWrite = (paneId: string, data: Uint8Array) =>
-  invoke<void>("pty_write", { paneId, data: Array.from(data) });
+/**
+ * What OSC 7501 said — the Program Status Protocol, `ProgramStatus` in Rust.
+ *
+ * The program's own claim about itself. Any process can print it, including one on a
+ * remote host, and Tervin cannot check it, so nothing drawn from this may read as
+ * Tervin's word. One member per state revision 0.4 of the protocol defines.
+ */
+export type ProgramStatus =
+  | { state: "idle" }
+  | { state: "working" }
+  | { state: "done" }
+  | { state: "blocked" }
+  | { state: "error" };
+
+/**
+ * What a chunk of output did to a pane's program status, `ProgramStatusChange` in Rust.
+ *
+ * `prompt_started` is not a report: a shell prompt began after the last one, which is
+ * where the protocol ends the claim of a program that was killed before it could say so.
+ */
+export type ProgramStatusChange =
+  | { change: "reported"; status: ProgramStatus }
+  | { change: "withdrawn" }
+  | { change: "prompt_started" };
+
+/**
+ * `pane://program-status` — a program in this pane stating its own status.
+ *
+ * Named by the backend's pane id and live output only, as `pane://progress` is.
+ */
+export interface PaneProgramStatusEvent {
+  paneId: string;
+  change: ProgramStatusChange;
+}
+
+/**
+ * `origin` is the dispatch these bytes are, from {@link EvaluationResult.origin}, and
+ * `triggerMatch` the match that asked for them, from {@link TriggerFired.match}.
+ */
+export const ptyWrite = (
+  paneId: string,
+  data: Uint8Array,
+  origin: number | null = null,
+  triggerMatch: number | null = null,
+) => invoke<void>("pty_write", { paneId, data: Array.from(data), origin, triggerMatch });
+
+/**
+ * The write that carried dispatch `origin` ran as another command (#666), so the host files the
+ * Block that would have been its without the dispatch's name or approval.
+ */
+export const ptyWriteNotRun = (origin: number) => invoke<void>("pty_write_not_run", { origin });
 
 export const ptyResize = (paneId: string, cols: number, rows: number) =>
   invoke<void>("pty_resize", { paneId, cols, rows });
@@ -1548,6 +1780,30 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
+
+/** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
+export interface OutputPage {
+  /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */
+  start: number;
+  /** Lines of output above the page. */
+  linesAbove: number;
+  bytes: Uint8Array;
+  /** Only the pane it ran in can draw this output, and `bytes` is empty (`OutputPage::pane_only`). */
+  paneOnly: boolean;
+}
+
+/** The page ending at byte `before`, or the last one. Raw bytes: three `u64`s, then the page. */
+export async function blockOutputPage(blockId: string, before: number | null): Promise<OutputPage> {
+  const answer = await invoke<ArrayBuffer | number[]>("block_output_page", { blockId, before });
+  const wire = answer instanceof ArrayBuffer ? new Uint8Array(answer) : Uint8Array.from(answer);
+  const head = new DataView(wire.buffer, 0, 24);
+  return {
+    start: Number(head.getBigUint64(0, true)),
+    linesAbove: Number(head.getBigUint64(8, true)),
+    paneOnly: head.getBigUint64(16, true) !== 0n,
+    bytes: wire.subarray(24),
+  };
+}
 
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
@@ -1653,6 +1909,56 @@ export const historyRetention = () => invoke<RetentionInfo>("history_retention")
 export const historySetRetention = (days: number) =>
   invoke<number>("history_set_retention", { days });
 
+/** Only a stored reply can establish that a connector worked. */
+export interface IntegrationTest {
+  at: string;
+  words: string;
+  ok: boolean;
+}
+
+/** Settings needs the variable's name and presence. Its value stays with the host. */
+export interface IntegrationRow {
+  kind: string;
+  display: string;
+  /** One of the seven outside trackers, which are drawn under Board sync. */
+  tracker: boolean;
+  /** The host the person named, `""` while there is none; `null` where the host is fixed. */
+  host: string | null;
+  host_example: string | null;
+  hosts: string[];
+  sends: string[];
+  variable: string;
+  variable_words: string;
+  variable_set: boolean;
+  last_test: IntegrationTest | null;
+  connected: boolean;
+  note: string;
+  proxy: string | null;
+}
+
+/** A failed post belongs in the log alongside successful deliveries. */
+export interface Delivery {
+  id: number;
+  event: string;
+  channel: string;
+  destination_host: string;
+  posted_at: string;
+  outcome: string;
+  ok: boolean;
+  thread_id: string | null;
+  task_id: string | null;
+}
+
+/** Sending command text requires a separate choice from sending the event. */
+export interface SlackCells {
+  approval: boolean;
+  runFailed: boolean;
+  gateRefused: boolean;
+  threadEnd: boolean;
+  longCommand: boolean;
+  includeCommand: boolean;
+}
+
 /**
  * Which system notifications Tervin posts.
  *
@@ -1670,6 +1976,16 @@ export interface NotificationPrefs {
   approval: boolean;
   /** A Thread reaching a state it will not leave. */
   threadEnd: boolean;
+  /**
+   * A program in a pane asking to notify you (OSC 9, 99, 777). Off until turned on; the
+   * notice rail shows every one either way.
+   */
+  program: boolean;
+  /**
+   * The Slack column (spec 015). Optional here only because a row stored before it existed
+   * has none; the host always sends it, every cell off until switched on.
+   */
+  slack?: SlackCells;
 }
 
 /**
@@ -1689,7 +2005,8 @@ export type NotificationAuthorisation = "notAsked" | "granted" | "refused" | "un
  * `systemNotice` is the half that keeps this from being three silent disabled controls.
  * Where macOS has been told to deliver nothing from Tervin, a switch here decides
  * nothing, and a surface that drew it anyway would be claiming a control it does not
- * have — the honesty rule pointed at a preference instead of at a capability.
+ * have — the honesty rule pointed at a preference instead of at a capability. It says
+ * nothing about Slack, whose cells are posted by Tervin itself.
  */
 export interface NotificationSettings {
   prefs: NotificationPrefs;
@@ -1709,7 +2026,13 @@ export type LedgerActor =
   | { kind: "human" }
   | { kind: "agent"; runtime_id: string }
   | { kind: "trigger"; name: string }
-  | { kind: "external"; tool: string };
+  | { kind: "external"; tool: string }
+  /** A `.tervin/sidecars.toml` program Tervin started, named by the nonce it was handed (spec 041). */
+  | { kind: "sidecar"; name: string }
+  /** Run in a pane opened for a Thread, and matched to no dispatch (#307). Names nobody. */
+  | { kind: "unresolved" }
+  /** A kind this build cannot read (#304). Never drawn as a known actor. */
+  | { kind: "unreadable" };
 
 /**
  * Whether anything was actually stopping a run, and what it decided.
@@ -1728,10 +2051,12 @@ export type LedgerGate =
   | "enforced_deny"
   | "enforced_unanswered"
   | "observed"
-  | "ungated";
+  | "ungated"
+  /** A stored word this build cannot read (#195). Never drawn as a known gate. */
+  | "unreadable";
 
 /** How a run ended. `unobserved` is not a failure: nothing was seen to fail. */
-export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused";
+export type LedgerOutcome = "ok" | "failed" | "interrupted" | "unobserved" | "refused" | "unreadable";
 
 /** One thing that ran, with its position in the chain and its seal. */
 export interface SealedRun {
@@ -1753,11 +2078,89 @@ export interface SealedRun {
   thread_id: string | null;
   block_id: string | null;
   cost_json: string | null;
+  /**
+   * The board Task this run was caused by, and the Spec that Task was launched under.
+   *
+   * Both are inside the hash chain, per spec 8.3, and both are null on every row written
+   * before phase 3 and on every row a person's own command writes. They are declared here
+   * because the window is inside the trust boundary and reads the row as the struct sends
+   * it; a reader outside the process is served by `disclosure::run_row`, which withholds
+   * both on purpose and says why.
+   */
+  task_id: string | null;
+  spec_hash: string | null;
+  /**
+   * The Role a Task launch ran under, by id and by the name it had then (spec 005). Inside the
+   * chain as the two above, null on every row written before spec 005 and on every row with no
+   * Role behind it, and withheld by `disclosure::run_row` for the same reason.
+   */
+  role_id: string | null;
+  role_name: string | null;
   /** Position in the chain, from 1. */
   seq: number;
   prev_hash: string;
   hash: string;
 }
+
+/** A bounded ledger page, newest first; the cursor is the last row's sequence. */
+export interface RunFilter {
+  task_id?: string | null;
+  spec_hash?: string | null;
+  limit: number;
+  cursor?: string | null;
+}
+
+/** The stored Block, without BlockSummary's flattened presentation fields. */
+export type TraceBlock = Pick<Block,
+  | "id" | "pane_id" | "thread_id" | "command" | "cwd" | "host" | "shell" | "project"
+  | "started_at" | "ended_at" | "duration_ms" | "exit_code" | "status" | "output"
+  | "git" | "tags" | "note" | "bookmarked"
+> & {
+  session_id: string;
+  artifacts: string[];
+  parsed: Omit<Block["parsed"], "paths"> & {
+    paths: { path: string; line: number | null; column: number | null; exists: boolean }[];
+  };
+};
+
+/** Read-only assembly: one sealed Run, its named Block and its Thread's events. */
+export interface Trace {
+  run: SealedRun;
+  block: TraceBlock | null;
+  events: TervinEvent[];
+  /** Orbit's own timeline is outside the seal and absent on older traces. */
+  reported?: OrbitTimelineLine[] | null;
+  /** What a sidecar's own Run kept on a Task's board, dropped ones too; outside the seal (#829). */
+  findings?: KeptFinding[];
+  event_rows_read: number;
+  event_limit: number;
+  event_limit_reached: boolean;
+  thread_present: boolean;
+  /**
+   * Present only when the Block ran `scripts/warden.mjs` (spec 019 US3): the steps the script
+   * wrote into `run.json`, or `run: null` with the path it was looked for at.
+   */
+  warden: {
+    looked_at: string;
+    run: {
+      endpoint_sentence: string | null;
+      steps: {
+        name: string;
+        argv: string[] | null;
+        exit: number | null;
+        last_line: string;
+        duration_ms: number | null;
+        refused_because: string | null;
+      }[];
+    } | null;
+  } | null;
+}
+
+export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
+export const runTrace = (id: string) => invoke<Trace>("run_trace", { id });
+export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdown", { id });
+/** The same trace as an unsigned in-toto v1 Statement (spec 023 US4); copied, never sent. */
+export const runTraceStatement = (id: string) => invoke<string>("run_trace_statement", { id });
 
 /**
  * What a verification pass found.
@@ -1767,11 +2170,60 @@ export interface SealedRun {
  * hundreds of problems and bury the only one anybody can act on.
  */
 export type LedgerVerification =
-  | { result: "intact"; checked: number }
-  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string };
+  /**
+   * `head` is the last row walked, null for an empty ledger. Since #155 it is also the end
+   * the ledger recorded; rows cut together with that record still cannot be told apart.
+   */
+  | { result: "intact"; checked: number; head?: { seq: number; hash: string } | null }
+  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string }
+  /**
+   * A row whose seal cannot decide, which is not a row that failed its seal.
+   *
+   * It carries the byte the canonical form separates fields with, so its bytes can be
+   * read as more than one set of fields and a matching hash proves nothing about it.
+   * Drawn apart from `broken` because "somebody changed this row" is a claim nothing
+   * here observed.
+   */
+  | {
+      result: "unsealable";
+      checked: number;
+      at_seq: number;
+      run_id: string;
+      field: string;
+      detail: string;
+    }
+  /**
+   * A row whose gate, outcome or actor kind this build cannot read (#195, #304). Neither
+   * intact nor broken: the seal is over a word this build does not hold.
+   */
+  | {
+      result: "unreadable";
+      checked: number;
+      at_seq: number;
+      run_id: string;
+      field: string;
+      detail: string;
+    }
+  /**
+   * Every row present verifies, and the last of them is not the end the ledger recorded
+   * beside its rows (#155). A disagreement, not a cause: a cut at the tail and a rewritten
+   * record of the end read the same.
+   */
+  | {
+      result: "end_mismatch";
+      checked: number;
+      recorded_seq: number | null;
+      last_seq: number | null;
+      detail: string;
+    };
+
+/** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
+export interface LedgerRow extends SealedRun {
+  refusal?: { by: string; detail: string };
+}
 
 export const ledgerRecent = (limit?: number) =>
-  invoke<SealedRun[]>("ledger_recent", { limit });
+  invoke<LedgerRow[]>("ledger_recent", { limit });
 
 /**
  * Walk the whole ledger and check its seals.
@@ -1779,8 +2231,9 @@ export const ledgerRecent = (limit?: number) =>
  * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
- * the file has not been edited by something that did not know how — the realistic threat
- * to a local file, and a real thing to be able to say.
+ * every row present agrees with the one before it, so an edit inside the chain by something
+ * that did not recompute it is named. Rows removed from the end are named against the end
+ * the ledger recorded, a record that anything able to write the file can rewrite too.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
@@ -1802,6 +2255,7 @@ export const GATE_LABEL: Record<LedgerGate, string> = {
   enforced_unanswered: "Held, and nobody answered",
   observed: "Observed, not gated",
   ungated: "Nothing asked",
+  unreadable: "A gate this build cannot read",
 };
 
 export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
@@ -1810,20 +2264,73 @@ export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
   interrupted: "Interrupted",
   unobserved: "Ended, unobserved",
   refused: "Never ran",
+  unreadable: "An ending this build cannot read",
 };
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
 /**
- * Record all three switches together.
+ * Record every switch together, desktop and Slack.
  *
- * All three rather than one at a time, because the host stores them as one row: a
+ * All of them rather than one at a time, because the host stores them as one row: a
  * per-switch call would read, modify and write, and two of them racing would drop one of
  * the answers. Returns the settings as they now stand, so the caller renders what was
  * stored rather than what it sent.
  */
 export const notificationSettingsSave = (prefs: NotificationPrefs) =>
   invoke<NotificationSettings>("notification_settings_save", { prefs });
+
+/** Opening Settings must be able to show the last answer without sending a request. */
+export const integrationList = (kind: string | null = null) =>
+  invoke<IntegrationRow[]>("integration_list", { kind });
+
+/**
+ * The host resolves the variable so its value never has to pass through the window. `host` is
+ * for a service reached at a host the person names, and `null` for the rest.
+ */
+export const integrationSave = (kind: string, variable: string, host: string | null) =>
+  invoke<IntegrationRow>("integration_save", { kind, variable, host });
+
+/** Only an explicit test press authorises a request to the connector's host. */
+export const integrationTest = (kind: string) => invoke<IntegrationRow>("integration_test", { kind });
+
+/** The log needs the host's record because an enabled switch cannot prove delivery. */
+export const notificationList = () => invoke<Delivery[]>("notification_list");
+
+/** Spec 042: the SCF server and the name of the variable its token is in. Never the token. */
+export interface ScfSettings {
+  url: string | null;
+  token_env: string | null;
+}
+
+/** One of SCF's reads, as `forge-cli --json` printed it: SCF's rows, whole, with provenance. */
+export interface ScfRead {
+  /** `scf-cli` or `forge-cli`: the name that ran. */
+  cli: string;
+  kind: string;
+  observed_by: string;
+  recorded_at: string;
+  rows: Array<Record<string, unknown>>;
+}
+
+/** The four reads `forge-cli` has. There is no list of runs. */
+export type ScfCommand = "board" | "specs" | "approvals" | "runs";
+
+export const scfSettingsGet = () => invoke<ScfSettings>("scf_settings_get");
+
+/** Saves a URL and a variable's name; the host refuses a token pasted into the name. */
+export const scfSettingsSave = (url: string, tokenEnv: string) =>
+  invoke<ScfSettings>("scf_settings_save", { url, tokenEnv });
+
+/** One press, one spawn of SCF's command line, one Ledger row. */
+export const scfRead = (command: ScfCommand, argument: string | null) =>
+  invoke<ScfRead>("scf_read", { command, argument });
+
+/** Follow one run's events into a read-only Thread, drawn as SCF's. */
+export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
+
+/** Stop following, by the run's id or the Thread it is drawn in. The run in SCF is not touched. */
+export const scfUnfollow = (id: string) => invoke<boolean>("scf_unfollow", { id });
 
 /** One entry in a directory listing. */
 export interface DirEntry {
@@ -2039,6 +2546,29 @@ export const FILE_CHANGED_EVENT = "file://changed";
 export const gitStatus = (path?: string) =>
   invoke<RepoStatus | null>("git_status", { path: path ?? null });
 
+/**
+ * Who git would put on a commit made here. Mirrors `git_service::Identity`.
+ *
+ * Both fields are null far more often than they look: a clone on a machine with no global
+ * identity has neither, and a directory that is not a repository has neither. Null is
+ * therefore drawn as *no name*, never as an empty one: a blank where a person's name goes
+ * reads as a person whose name is nothing.
+ */
+export interface GitIdentity {
+  name: string | null;
+  email: string | null;
+}
+
+/**
+ * The identity git would commit with in the open project.
+ *
+ * One `git config` subprocess per field, so this is read when the project changes rather
+ * than on a keystroke, which is the rule {@link gitBranches} states. The host confines `path`
+ * to the project the way {@link gitStatus} is confined.
+ */
+export const gitIdentity = (path?: string) =>
+  invoke<GitIdentity>("git_identity", { path: path ?? null });
+
 /** One local branch. Mirrors `git_service::Branch`. */
 export interface Branch {
   name: string;
@@ -2091,11 +2621,14 @@ export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths }
 
 export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
 
-/** Stage or revert selected hunks, in the same tree the diff was read from. */
+/**
+ * Stage or revert selected hunks, in the same tree the diff was read from. Each is named by
+ * its `digest`, and the host refuses with `diff_changed` when the file changed since (#156).
+ */
 export const gitApplyHunks = (
   path: string,
   mode: DiffMode,
-  hunks: number[],
+  hunks: string[],
   reverse: boolean,
   cached: boolean,
   root?: string,
@@ -2117,6 +2650,11 @@ export interface ThreadClaim {
   runtime_name: string;
   /** RFC3339, when Tervin recorded the change. */
   ts: string;
+  /** The key of the Task on this board whose Thread this is, or null where none is. */
+  task_key: string | null;
+  /** The Role that Task holds now: its current assignment, not who made the change. */
+  role_name: string | null;
+  role_colour: string | null;
 }
 
 /** Who changed one file, and who else did. */
@@ -2149,10 +2687,753 @@ export interface PathAttribution {
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
 
+// ------------------------------------------------------------------ Review's git views
+
+/** One checkout of this project, and whose it is. Mirrors `Checkout` in `review_git.rs`. */
+export interface Checkout {
+  /** The path that names it to the host; null is the project's own checkout. */
+  root: string | null;
+  task_key: string | null;
+  task_id: string | null;
+  role_name: string | null;
+  thread_id: string | null;
+  /** Null where this window does not hold the Thread. */
+  runtime_name: string | null;
+  /** Whether its session can take another prompt, as observed in this window. */
+  live: boolean;
+}
+
+/** Mirrors `OverlapReport`. */
+export interface OverlapReport {
+  /** RFC3339, when git was asked. */
+  observed_at: string;
+  rows: { path: string; changed_in: Checkout[] }[];
+  /** Checkouts git could not be asked about, in git's words. */
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** Which files more than one live checkout of this project changed, per git. */
+export const overlapReport = () => invoke<OverlapReport>("overlap_report");
+
+/** Mirrors `proofmesh::Reach`: Proofmesh's words about what a change reaches (#340). */
+export interface ProofmeshReach {
+  base: string;
+  head: string;
+  snapshot: string | null;
+  commit: string | null;
+  changed_symbols: number;
+  dependents: number;
+  neither_count: number;
+  neither: {
+    name: string; path: string; line: number; relation: string; basis: string;
+    on_name: string; on_path: string; on_line: number;
+  }[];
+  tests: string[];
+  tests_incomplete: string[];
+  limitations: string[];
+  uncommitted: boolean;
+}
+
+/** What one checkout's committed change reaches, per Proofmesh; `root` null is the project. */
+export const proofmeshReach = (root: string | null) =>
+  invoke<ProofmeshReach>("proofmesh_reach", { root });
+
+/** Which `cb` Tervin would ask, or why it has none. Mirrors `circuit_breaker::Found`. */
+export interface BreakerFound {
+  path: string | null;
+  version: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerFound = () => invoke<BreakerFound>("circuit_breaker_found");
+
+/**
+ * circuit-breaker's session in one checkout (spec 022). Mirrors `circuit_breaker::Reading`.
+ * `status` is `cb status --json` as `cb` printed it, so every field in it is `cb`'s.
+ */
+export type BreakerReading =
+  | { kind: "none" }
+  | { kind: "unread"; reason: string }
+  | {
+    kind: "open";
+    version: string | null;
+    status: BreakerStatus;
+    /** What `cb check-stop` answered, in the clause the merge queue draws too. */
+    words: string;
+    /** The Block Tervin saw run what a record names; a record not here is the agent's word. */
+    experiments_seen: Record<string, string>;
+    gates_seen: Record<string, string>;
+  };
+
+export interface BreakerStatus {
+  state: string;
+  since?: string;
+  treeNow?: string | null;
+  hypotheses?: { id: string; claim: string; blames?: string; cites?: string | null; undocumented?: string | null;
+    status?: string; verdict?: { verdict: string } | null; acknowledged?: unknown }[];
+  experiments?: { id: string; hypothesis?: string | null; command: string; exit: number; classification?: string }[];
+  verification?: { diffHash?: string | null;
+    gates?: Record<string, { result: string; evidence?: string | null; by?: string }> } | null;
+}
+
+/** `project` is the one drawn, refused if another is open; `root` null is that project; `message` is what the Thread there said last. */
+export const circuitBreakerSession = (project: string, root: string | null, message: string | null) =>
+  invoke<BreakerReading>("circuit_breaker_session", { project, root, message });
+
+/** Mirrors `circuit_breaker::Phase`; a null `state` is a session that could not be read. */
+export interface BreakerPhase {
+  thread_id: string;
+  state: string | null;
+  since: string | null;
+  problem: string | null;
+}
+
+export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
+
+/** What only a person may tell the session. Answers with what `cb` said. */
+export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
+  invoke<string>("circuit_breaker_verb", { project, root, verb, hypothesis });
+
+/**
+ * Which map an Unknot answer was read from, and by which Unknot (spec 021). Mirrors
+ * `unknot::UnknotMap`. Every Unknot row draws "per unknot <version> at <mapped_commit>", and a
+ * stale map is drawn stale.
+ */
+export interface UnknotMap {
+  version: string;
+  mapped_commit: string | null;
+  head: string | null;
+  stale: boolean;
+}
+
+/** Mirrors `unknot::UnknotStatus`. */
+export interface UnknotStatus {
+  map: UnknotMap;
+  mode: string | null;
+  /** Unknot's own record of a run in progress; null when none is. */
+  active_run: unknown;
+  campaigns: { id: string; status: string; objective: string }[];
+  slices: { id: string; campaign_id: string; state: string; risk: string }[];
+}
+
+/** One fact's source, as `unknot graph node` printed it. */
+export interface UnknotProvenance {
+  source_type: string;
+  source_ref: string;
+  extractor: string;
+  confidence: string;
+}
+
+/** Mirrors `unknot::UnknotReach`: who imports or calls one path, per Unknot's map. */
+export interface UnknotReach {
+  map: UnknotMap;
+  path: string;
+  /** The map holds no node at this path. */
+  outside_map: boolean;
+  importers: string[];
+  edge_count: number;
+  /** Unknot cut the list at its `--limit` or its node cap. */
+  cut: boolean;
+  hub: { rank: number; listed: number; edge_type: string } | null;
+  /** The importer the person opened; `provenance` null where Unknot holds no such node. */
+  expanded: { id: string; provenance: UnknotProvenance[] | null } | null;
+}
+
+/** Mirrors `unknot::UnknotArchitecture`: hubs and cycles, reads that start no Unknot run. */
+export interface UnknotArchitecture {
+  map: UnknotMap;
+  edge_type: string;
+  hubs: { id: string; n: number }[];
+  /** As Unknot wrote them: `{size, members, cycles, cycles_truncated, cut}`. */
+  cycles: { size?: number; members?: string[]; cycles_truncated?: boolean; cut?: unknown }[];
+}
+
+/** Mirrors `unknot::UnknotExplain`: the ten answers under Unknot's own keys, in its order. */
+export interface UnknotExplain {
+  map: UnknotMap;
+  id: string;
+  answers: { key: string; answer: unknown }[];
+  alternatives: unknown;
+}
+
+/** Mirrors `unknot::UnknotFinding`. */
+export interface UnknotFinding {
+  id: string;
+  title: string;
+  kind: string;
+  risk: string;
+  priority: number | null;
+  evidence: { label: string; summary: string; source_ref: string | null }[];
+}
+
+/** Mirrors `unknot::UnknotDiagnosis`. */
+export interface UnknotDiagnosis {
+  map: UnknotMap;
+  ran_at: string;
+  findings: UnknotFinding[];
+}
+
+/** Mirrors `unknot::UnknotCampaign`: a campaign, and the Tasks the plan gate would file. */
+export interface UnknotCampaign {
+  map: UnknotMap;
+  id: string;
+  objective: string;
+  selected: unknown;
+  alternatives: unknown;
+  rationale: unknown;
+  slices: { id: string; state: string; risk: string; objective: string }[];
+  proposed: { title: string; body: string }[];
+  /** `unknot:<CMP-id>`, what makes approving twice file once. */
+  plan_id: string;
+}
+
+/** Mirrors `unknot::UnknotBundle`: a proof bundle Unknot's verifier wrote, as on disk. */
+export interface UnknotBundle {
+  run_id: string;
+  slice_id: string;
+  path: string;
+  diff: string;
+  obligations: {
+    id: string;
+    kind: string;
+    status: string;
+    evidence: unknown;
+    human: boolean;
+    description: string;
+  }[];
+  uncertainties: string;
+  recovery: string;
+  recorded: boolean;
+}
+
+/** Unknot's map of the open project. Two short processes; nothing is written. */
+export const unknotStatus = () => invoke<UnknotStatus>("unknot_status");
+
+/** Who imports `path`; `expand` opens one importer's provenance, on the person's click. */
+export const unknotReach = (path: string, expand: string | null = null) =>
+  invoke<UnknotReach>("unknot_reach", { path, expand });
+
+/** Unknot's hubs and cycles. */
+export const unknotArchitecture = () => invoke<UnknotArchitecture>("unknot_architecture");
+
+/** `unknot explain <F-id>`. */
+export const unknotExplain = (finding: string) =>
+  invoke<UnknotExplain>("unknot_explain", { finding });
+
+/** `unknot diagnose`: records a run in `.unknot/`, so only ever on a press. */
+export const unknotDiagnose = () => invoke<UnknotDiagnosis>("unknot_diagnose");
+
+/** An Unknot campaign with its slices and proposed Tasks. */
+export const unknotCampaign = (campaign: string) =>
+  invoke<UnknotCampaign>("unknot_campaign", { campaign });
+
+/** Write the campaign's Spec file, refused where one is already there. */
+export const unknotCampaignSpec = (campaign: string) =>
+  invoke<SpecSummary>("unknot_campaign_spec", { campaign });
+
+/** The newest proof bundle for a slice, recorded once in the ledger as Unknot's report. */
+export const unknotBundle = (slice: string) => invoke<UnknotBundle>("unknot_bundle", { slice });
+
+/** The slice a Task's body names in its first line, `From Unknot slice <id> of <CMP-id>`. */
+export function unknotSliceOf(body: string): { slice: string; campaign: string } | null {
+  const match = /^From Unknot slice (\S+) of (\S+)/.exec(body.split("\n", 1)[0] ?? "");
+  return match ? { slice: match[1]!, campaign: match[2]! } : null;
+}
+
+/** Mirrors `proofmesh_watch::Freshness`: how stale Proofmesh's snapshot is, and its watch (#343). */
+export interface ProofmeshFreshness {
+  /** The project this describes; a Start names it back and is refused once another is open. */
+  project: string;
+  state: "current" | "behind" | "indexing" | "failed" | "unknown";
+  line: string;
+  watch: { command: string | null; running: boolean; note: string; last: string | null; budget: string };
+}
+
+/** The open project's snapshot staleness. Starts nothing. */
+export const proofmeshFreshness = () => invoke<ProofmeshFreshness>("proofmesh_freshness");
+/** Start `proofmesh watch` for the open project; `expected` is only compared with it. */
+export const proofmeshWatchStart = (expected: string) =>
+  invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
+export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
+
+/** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
+export interface SidecarFile {
+  path: string;
+  sha256: string;
+}
+/** Mirrors `sidecar::SidecarRow` (spec 041). */
+export interface SidecarRow {
+  name: string;
+  /** The whole command line, as Tervin Rules read it. */
+  command: string;
+  cwd: string | null;
+  restart: "never" | "on_failure";
+  running: boolean;
+  note: string;
+  stopped: string | null;
+  /** Each condition for a start that does not hold now, in Tervin's words. */
+  unmet: string[];
+  files: SidecarFile[];
+}
+/** Mirrors `sidecar::SidecarList`. */
+export interface SidecarList {
+  project: string;
+  shown: string;
+  digest: string;
+  problem: string | null;
+  rows: SidecarRow[];
+  capability: string;
+  not_covered: string;
+}
+export type SidecarStarted = { state: "running" } | { state: "held"; request_id: string };
+
+/** The open project's sidecars. Starts nothing. */
+export const sidecarList = () => invoke<SidecarList>("sidecar_list");
+/** Start one, for exactly what the listing showed; a hold goes to the approval sheet. */
+export const sidecarStart = (list: SidecarList, row: SidecarRow) =>
+  invoke<SidecarStarted>("sidecar_start", {
+    name: row.name,
+    shown: { project: list.project, digest: list.digest, files: row.files },
+  });
+export const sidecarStop = (name: string) => invoke<void>("sidecar_stop", { name });
+/** What it printed, as its own words, or null when Tervin has not started it. */
+export const sidecarLog = (name: string) => invoke<string | null>("sidecar_log", { name });
+
+export interface SidecarBadge {
+  target: string;
+  text: string;
+  tone: "neutral" | "info" | "warn";
+}
+export type SidecarFormField = { name: string; label?: string; required?: boolean } & (
+  | { type: "string" | "number" | "integer" | "boolean" }
+  | { type: "one-of"; options: string[] }
+);
+export interface SidecarForm {
+  form_id: string;
+  title: string;
+  fields: SidecarFormField[];
+}
+/** What Tervin can draw for one sidecar. Only pending forms reach the window. */
+export interface SidecarGroup {
+  sidecar: string;
+  status: { text: string; done: number | null; unit: string | null } | null;
+  badges: SidecarBadge[];
+  rows: { list: string; id: string; main: string; sub: string | null; tag: string | null }[];
+  forms: SidecarForm[];
+  ended: string | null;
+}
+export type FormReply =
+  | { state: "answered"; values: Record<string, string | number | boolean> }
+  | { state: "declined" }
+  | { state: "cancelled" };
+
+export const SIDECAR_CONTRIBUTIONS_EVENT = "sidecar://contributions";
+export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contributions");
+export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
+  invoke<void>("form_answer", { sidecar, formId, answer });
+
+/** A host relays the question. Only the adapter that issued the id receives the answer. */
+export interface ThreadFormRequest {
+  thread_id: string;
+  form_id: string;
+  server: string;
+  message: string;
+  fields: SidecarFormField[];
+}
+export const THREAD_FORM_EVENT = "thread://form";
+export const THREAD_FORM_CLOSED_EVENT = "thread://form-closed";
+export const threadFormAnswer = (formId: string, answer: FormReply) =>
+  invoke<void>("thread_form_answer", { formId, answer });
+
+/** Mirrors `verification::Recipe`: a recipe an agent prepared, as the person's Proofmesh holds it (#344). */
+export interface ProofmeshRecipe {
+  id: string;
+  state: string;
+  /** Everything an approval binds, as indented JSON. */
+  binding: string;
+  binding_hash: string;
+  expires_at: string;
+}
+/** Mirrors `verification::Ran`: what approving and running it printed. */
+export interface ProofmeshRecipeRan {
+  approved: string[];
+  ran: string[];
+  /** `proofmesh verification run`'s exit, not the recipe's. */
+  exit_code: number | null;
+}
+/** Read a recipe from the person's Proofmesh. Runs nothing. */
+export const proofmeshRecipe = (id: string) => invoke<ProofmeshRecipe>("proofmesh_recipe", { id });
+/** Approve and run it, as the person; `bindingHash` is the binding they were shown. */
+export const proofmeshRecipeRun = (id: string, bindingHash: string) =>
+  invoke<ProofmeshRecipeRan>("proofmesh_recipe_run", { id, bindingHash });
+
+/** One conflicted region, each side's lines as git wrote them. `base` is null where git
+ * wrote none, which is not "empty". */
+export interface ConflictBlock {
+  index: number;
+  ours: string;
+  base: string | null;
+  theirs: string;
+}
+
+/** Mirrors `ConflictedFile` in `crates/git-service/src/conflict.rs`. */
+export interface ConflictedFile {
+  path: string;
+  /** Handed back with a resolution, so one made after the file moved is refused. */
+  snapshot: string;
+  binary: boolean;
+  blocks: ConflictBlock[];
+  /** Why its blocks cannot be resolved one at a time, when they cannot. */
+  problem: string | null;
+  /** Whether taking one whole side is offered. */
+  whole: boolean;
+  ours_exists: boolean;
+  theirs_exists: boolean;
+  /** Nothing in it reads as a conflict any more. */
+  settled: boolean;
+}
+
+/** What is unmerged in one checkout. Mirrors `Conflicts`. */
+export interface Conflicts {
+  /** `token` is null for an operation Tervin does not finish; `runs` is what Continue would run. */
+  operation: { label: string; token: string | null; runs: string[] } | null;
+  files: ConflictedFile[];
+  /** Every other tracked path that differs from HEAD. */
+  changed: string[];
+}
+
+export type Choice =
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "both" }
+  | { kind: "edited"; text: string };
+
+/** Mirrors `Resolution`. */
+export type Resolution =
+  | { kind: "block"; index: number; choice: Choice }
+  | { kind: "ours" }
+  | { kind: "theirs" }
+  | { kind: "as_it_stands" };
+
+export interface ConflictReport {
+  /** Only checkouts with something to settle. */
+  checkouts: { checkout: Checkout; conflicts: Conflicts }[];
+  unread: { checkout: Checkout; why: string }[];
+}
+
+/** What is unmerged in every checkout of this project. */
+export const gitConflicts = () => invoke<ConflictReport>("git_conflicts");
+
+/** Settle one block or a whole file; true once git has the file marked resolved. */
+export const gitResolveConflict = (root: string | null, path: string, snapshot: string, resolution: Resolution) =>
+  invoke<boolean>("git_resolve_conflict", { root, path, snapshot, resolution });
+
+/** `git merge --continue` or `git rebase --continue`, as drawn under `token`. */
+export const gitOperationContinue = (root: string | null, token: string) =>
+  invoke<void>("git_operation_continue", { root, token });
+
+export const gitOperationAbort = (root: string | null, token: string) =>
+  invoke<void>("git_operation_abort", { root, token });
+
+/** Every checkout of this project Review's git views may name, the project's own first. */
+export const gitCheckouts = () => invoke<Checkout[]>("git_checkouts");
+
+/** Mirrors `GraphCommit` in `crates/git-service/src/history.rs`. */
+export interface GraphCommit {
+  sha: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  /** From a trailer in the message, which anyone can type. */
+  runtime_id: string | null;
+}
+
+/** A Task on this board that a commit's own message names. Mirrors `CommitRecord`. */
+export interface CommitRecord {
+  task_key: string;
+  /** The Role that Task holds now. */
+  role_name: string | null;
+  runtime_id: string;
+  /** The newest Run recorded for that Task. */
+  run_id: string | null;
+}
+
+export interface GraphReport {
+  tips: { sha: string; checkout: Checkout }[];
+  rows: (GraphCommit & { record: CommitRecord | null })[];
+  capped: boolean;
+}
+
+/** The commits behind the project and every live Task. */
+export const gitGraph = () => invoke<GraphReport>("git_graph");
+
+export interface BlameReport {
+  /** Consecutive lines one commit last changed; `start` counts from 1. */
+  rows: { commit: GraphCommit; record: CommitRecord | null; start: number; lines: string[] }[];
+  binary: boolean;
+  capped: boolean;
+}
+
+/** Who last changed each line of `path`, as last committed in that checkout. */
+export const gitBlame = (root: string | null, path: string) =>
+  invoke<BlameReport>("git_blame_with_agent", { root, path });
+
+/** One stash, newest first. Mirrors `Stash` in `crates/git-service/src/rewrite.rs`. */
+export interface Stash {
+  sha: string;
+  date: string;
+  subject: string;
+}
+
+export const gitStashList = () => invoke<Stash[]>("git_stash_list");
+
+export const gitStashShow = (sha: string) => invoke<FileDiff[]>("git_stash_show", { sha });
+
+/** Put a stash's changes into one checkout, and keep it. */
+export const gitStashApply = (root: string | null, sha: string) => invoke<void>("git_stash_apply", { root, sha });
+
+/** The same, and drop it once all of it has applied. */
+export const gitStashPop = (root: string | null, sha: string) => invoke<void>("git_stash_pop", { root, sha });
+
+/** Refused without `confirm`. */
+export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
+
+/**
+ * One checkpoint of an agent's copy of the repo, newest first (spec 017). Mirrors
+ * `Checkpoint` in `crates/git-service/src/checkpoint.rs`.
+ */
+export interface Checkpoint {
+  sha: string;
+  date: string;
+  label: string;
+}
+
+export const checkpointList = (root: string) => invoke<Checkpoint[]>("checkpoint_list", { root });
+
+/** Answers with the checkpoint of what was there before, which restoring puts back. */
+export const checkpointRestore = (root: string, sha: string) => invoke<string>("checkpoint_restore", { root, sha });
+
+/** What `block://checkpoint` carries. Mirrors `Announced` in `crates/tervin-app/src/checkpoints.rs`. */
+export interface BlockCheckpoint {
+  block_id: string;
+  command: string;
+  /** The Thread whose copy of the repo it is. */
+  thread_id: string;
+  /** The Thread that ran the command, or null for the person's own. */
+  ran_by: string | null;
+  /** That copy, as Review names it. */
+  root: string;
+  /** Null when none could be taken, and then `refusal` says why. */
+  sha: string | null;
+  refusal: string | null;
+}
+
+/** One command of a Thread and the checkpoint taken after it. */
+export interface CheckpointRow {
+  block_id: string;
+  command: string;
+  started_at: string;
+  duration_ms: number | null;
+  tests: TestSummary | null;
+  sha: string;
+  clean: boolean;
+  unchanged: boolean;
+  /** What changed since the checkpoint before, in git's words, where git can say. */
+  changed: string | null;
+}
+
+export interface ThreadCheckpoints {
+  /** The Thread's copy of the repo while Tervin holds it: where Review can restore one. */
+  root: string | null;
+  rows: CheckpointRow[];
+}
+
+export const checkpointBlocks = (threadId: string) =>
+  invoke<ThreadCheckpoints>("checkpoint_blocks", { threadId });
+
+/** What becomes of one commit. `message` is read for `reword` alone. */
+export interface RebaseStep {
+  sha: string;
+  verb: "pick" | "squash" | "reword" | "drop";
+  message: string;
+}
+
+/** Mirrors `RebasePlan`: the commits a rebase would replay, oldest first. */
+export interface RebasePlan {
+  branch: string;
+  head_sha: string;
+  target_sha: string;
+  rows: { sha: string; subject: string; message: string }[];
+  /** The one command that runs these steps; null where `problem` says why none does. */
+  command_line: string | null;
+  problem: string | null;
+}
+
+export interface Rebased {
+  /** The branch's tip before it ran. */
+  before: string;
+  /** git's words where it stopped partway. */
+  stopped: string | null;
+}
+
+/** What rebasing one agent's branch onto the project would replay; every commit picked where
+ * `steps` is null. */
+export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
+  invoke<RebasePlan>("git_rebase_plan", { root, steps });
+
+/** Run `steps`, refused unless they still come to the command line `shown`. */
+export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
+  invoke<Rebased>("git_rebase_run", { root, steps, shown });
+
+// ------------------------------------------------------------------ code map
+
+/** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */
+export type CodeMapSource = "cargo" | "node" | "graph_file" | "proofmesh";
+
+/** Mirrors `CodeNode`. `dir` is project-relative; `""` is the root. */
+export interface CodeNode {
+  id: string;
+  name: string;
+  dir: string;
+  kind: "crate" | "package" | "tsproject" | "directory";
+  /** Dependencies on something that is not a member of the map: counted, never drawn. */
+  external_dependencies: number;
+  /** Dev-dependencies on members, listed and not drawn; the node's own name is itself. */
+  dev_dependencies: string[];
+}
+
+/** Mirrors `CodeEdge`. `label` is the edge's words, never "uses". */
+export interface CodeEdge {
+  from: string;
+  to: string;
+  kind: "path_dep" | "build_dep" | "declares" | "references";
+  label: string;
+}
+
+/** Mirrors `FilePair`: graphify's `EXTRACTED` links from one repository file to another. */
+export interface FilePair {
+  from: string;
+  to: string;
+  relations: Record<string, number>;
+}
+
+/** Mirrors `CodeMap`: structure only, and no file's text. */
+export interface CodeMap {
+  source: CodeMapSource;
+  /** The project root the host read under, which is how a late answer is told apart. */
+  root: string;
+  read_at: string;
+  origin: {
+    program: string | null;
+    file: string | null;
+    version: string | null;
+    built_at_commit: string | null;
+    modified_at: string | null;
+  };
+  nodes: CodeNode[];
+  edges: CodeEdge[];
+  /** A graph file's pairs, rolled up by the window; empty for the other sources. */
+  file_pairs: FilePair[];
+  cannot_tell: string;
+  not_drawn: Record<string, number>;
+  truncated: string | null;
+  outside: string[];
+  /** Sentences about the read: a file refused by name, a form not read, a cycle stopped. */
+  notes: string[];
+}
+
+/**
+ * Read one source of the code map (spec 053). Takes no path: the host reads the project it
+ * holds. The cargo source runs `cargo metadata --no-deps --offline` from the home directory,
+ * so this is called on a press and never when a view opens.
+ */
+export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_read", { source });
+
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
+/** Add a deny rule; refused with the field's reason, and recorded before it is in force. */
+export const rulesAdd = (draft: RuleDraft) => invoke<PolicyRule>("rules_add", { draft });
+/** Remove a rule you added: false when this Tervin does not hold it. */
+export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
+/** Switch built-in rules that ask off or on, all of them or none. */
+export const rulesSwitch = (ids: string[], on: boolean) => invoke<void>("rules_switch", { ids, on });
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
+/** Try a line against Tervin Rules as yours; nothing runs, is held or is recorded. */
+export const rulesPreview = (command: string, cwd: string | null) =>
+  invoke<RulePreview>("rules_preview", { command, cwd });
+/** Read the project's `.tervin/policy.yaml` and put in force what it may. */
+export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
+/** Approve the file's bytes the window showed, or withdraw the approval with `null`. */
+export const rulesProjectAnswer = (root: string, digest: string | null) =>
+  invoke<ProjectPolicy>("rules_project_answer", { root, digest });
+
+/** One thing Proofmesh found, where it is. Its text, cleaned by the host and drawn as text. */
+export interface ImpactPlace {
+  name: string;
+  path: string;
+  line: number | null;
+  /** Proofmesh found it by a name or a convention, not a resolved call. */
+  inferred: boolean;
+}
+
+/** What Proofmesh found, the first of it, and whether it stopped before it had looked everywhere. */
+export interface ImpactFound {
+  total: number;
+  at_least: boolean;
+  /** Some of `total` rest on a name or a convention, so they may not reach it. */
+  inferred: boolean;
+  shown: ImpactPlace[];
+}
+
+/**
+ * What an agent's file edit reaches, as the person's own Proofmesh has it (#342).
+ *
+ * `nothing` is most requests: not an edit, no Proofmesh, or a project it was never given.
+ * `difference` is what Tervin saw of the agent's copy of the file beside the bytes Proofmesh read,
+ * and `none_seen` is not that there is none elsewhere. An empty `subjects` is a question about the whole of `file`.
+ */
+export type EditImpact =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | {
+      state: "reach";
+      commit: string;
+      difference: "none_seen" | "other_file" | "not_compared";
+      subjects: string[];
+      file: string;
+      dependents: ImpactFound;
+      tests: ImpactFound;
+      limitations: string[];
+    };
+
+/** One declaration a file's change deletes, and what Proofmesh says uses it (#344). */
+export interface Deletion {
+  name: string;
+  /** Its first line on the diff's old side. */
+  line: number;
+  /** Proofmesh's verdict on "nothing uses it". */
+  verdict: "supported" | "refuted" | "inconclusive" | "invalid";
+  used: number;
+  users: { path: string; line: number | null }[];
+  /** Why Proofmesh says it is used, when it names no place that uses it. */
+  why: string | null;
+  limitations: string[];
+}
+
+export type DeletionCheck =
+  | { state: "nothing" }
+  | { state: "unanswered"; why: string }
+  | { state: "deleted"; commit: string; deleted: Deletion[] };
+
+/** What the person's Proofmesh says of what a file's change deletes, in the mode Review draws it. */
+export const reviewDeletions = (path: string, mode: DiffMode, root?: string) =>
+  invoke<DeletionCheck>("review_deletions", { path, mode, root: root ?? null });
+
+/** Information beside a waiting request, and never a reason to keep its buttons waiting. */
+export const approvalImpact = (requestId: string) =>
+  invoke<EditImpact>("approval_impact", { requestId });
 
 /**
  * What Tervin Rules would do with a command that has not run yet.
@@ -2165,6 +3446,8 @@ export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 export interface EvaluationResult {
   decision: Decision;
   expansion: Expansion | null;
+  /** Names the dispatch an allow recorded, for the write that carries it out. */
+  origin?: number | null;
 }
 
 /**
@@ -2193,19 +3476,33 @@ export interface EvaluationResult {
  * `lib/steprunner.ts` and only that. It changes no actor: what it changes is that the
  * host records the decision, so the ledger Run written when that command ends can name
  * the gate it passed instead of saying no rule asked about it. False, the default, is a
- * caller whose allow is not followed by bytes at a prompt — `runZellijVerb` in `store.ts`
- * — and for those the host records nothing. The three together are the host's `Asker`,
- * whose doc carries the argument for each.
+ * caller whose allow is not followed by bytes at a prompt, and for those the host
+ * records nothing. The three together are the host's `Asker`, whose doc carries the
+ * argument for each.
+ *
+ * `pane` is the backend id of the pane the line would be submitted in. The host then reads
+ * the pane's own directory and host, so a line in a pane that ssh'd away is not met by this
+ * machine's project rules (#659).
  */
 export const rulesEvaluate = (
   command: string,
   cwd: string | null,
   trigger: string | null = null,
   sequence = false,
-) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence });
+  pane: string | null = null,
+) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger, sequence, pane });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
-  invoke<{ result: string; command: string | null }>("rules_resolve", {
+  // `notice`: an approval that stood but could not be written to the audit log (#587).
+  // `origin`: the dispatch an approved trigger's or step's request was filed as (#306).
+  invoke<{
+    result: string;
+    command: string | null;
+    origin?: number | null;
+    notice?: string | null;
+    /** On a denial: whether its audit row was written (spec 016 E9). */
+    recorded?: boolean;
+  }>("rules_resolve", {
     requestId,
     outcome,
   });
@@ -2233,18 +3530,286 @@ export interface ApprovalResolved {
   requestId: string;
   result: string | null;
   command: string | null;
+  /** The dispatch an approval was filed as, for the runner waiting on it (#306). */
+  origin?: number | null;
   notice: string | null;
+  /**
+   * The tool a refusal over the control socket names itself as (spec 030), and null from
+   * every other producer: the banner, the menu bar and the sheet are all this window.
+   */
+  via: string | null;
 }
 
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
 
+/**
+ * A command from outside was put to the person, or ended with nobody's answer (#555). The
+ * pending set is re-read; `notice` is the sentence for an ending, null for an ask.
+ */
+export const CTL_REQUESTS_EVENT = "ctl://requests";
+
+/**
+ * The name a request from outside gave itself, read back out of the actor the host frames it
+ * in (`ActionContext::external`): `null` for a tool that gave none, `undefined` for a request
+ * that is not from outside at all.
+ */
+export function externalName(actor: string): string | null | undefined {
+  if (actor === "an unnamed external tool") return null;
+  const named = /^external tool \u201c([\s\S]*)\u201d$/u.exec(actor);
+  return named ? named[1] : undefined;
+}
+
+/**
+ * A program's macOS banner was clicked: `{ paneId }`, the backend's pane id. The host's
+ * `commands::PANE_FOCUS_REQUEST_EVENT`; an event the host emits, never a command the
+ * window can send.
+ */
+export const PANE_FOCUS_REQUEST_EVENT = "pane://focus-request";
+
+/**
+ * Spec 050: the menu bar extra asks the window to run a keymap action, `{ action }`. The
+ * host sends only ids from its own `menu_bar::WINDOW_ACTIONS`, and the window runs them
+ * through `runAction`, so this reaches nothing a keystroke cannot.
+ */
+export const MENU_ACTION_EVENT = "menu://action";
+
+/** Spec 050: the menu bar extra marked the program notifications read. No payload. */
+export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
+
+/** A Stop pressed in the menu bar extra has settled, `{ threadId }`, success or failure. */
+export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
+
+/**
+ * The approved `decided` row's detail when a fingerprint confirmed it: the host's
+ * `commands::TOUCH_ID_CONFIRMED`, word for word. Read only on an approved row Tervin decided.
+ */
+export const TOUCH_ID_CONFIRMED = "Confirmed with Touch ID before it was put through.";
+
+/** Whether a fingerprint confirmed this decision, as its row records it. */
+export function touchIdConfirmed(row: AuditRecord): boolean {
+  return row.phase === "decided" && row.decision === "approved" && row.authority === "tervin"
+    && row.detail === TOUCH_ID_CONFIRMED;
+}
+
+/**
+ * How long a person took to answer: an approved or denied `decided` row's time minus its
+ * request's (spec 016 T025). The host pairs them by Thread and call id, and only where one
+ * request has that call; otherwise `null`.
+ */
+export function answeredInMs(row: AuditRecord): number | null {
+  if (row.phase !== "decided" || (row.decision !== "approved" && row.decision !== "denied")) return null;
+  if (!row.asked_at) return null;
+  const ms = Date.parse(row.ts) - Date.parse(row.asked_at);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
+
+/** The decisions the host could not save, since it started (#441). */
+export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 
 // ----------------------------------------------------------------- agents
 
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
+
+/** An agent host whose plugin list Tervin reads (spec 004). Muse waits until it is installed. */
+export type PluginHost = "claude" | "codex";
+
+/** What one host answered as a whole, from `host_plugins::HostAnswer`. */
+export type HostAnswer =
+  | { kind: "listed" }
+  | { kind: "no_plugins" }
+  | { kind: "not_installed" }
+  | { kind: "unproven"; reason: string }
+  | { kind: "failed"; reason: string }
+  | { kind: "timed_out" };
+
+export interface HostReport {
+  host: PluginHost;
+  answer: HostAnswer;
+}
+
+/** One plugin as one host listed it. */
+export interface PluginCell {
+  host: PluginHost;
+  version: string;
+  enabled: boolean;
+  marketplace: string | null;
+  /** The git URL the marketplace came from, when the host names one. */
+  source_url: string | null;
+  /** Directory names under the install path's `skills/`. */
+  skills: string[];
+}
+
+export interface HostPluginRow {
+  name: string;
+  cells: PluginCell[];
+}
+
+export interface HostPlugins {
+  hosts: HostReport[];
+  rows: HostPluginRow[];
+  /** RFC 3339. */
+  read_at: string;
+}
+
+export const hostPlugins = () => invoke<HostPlugins>("host_plugins");
+
+// ------------------------------------------------- the stack and its partners (spec 026)
+
+export type PartnerMode = "review" | "implement";
+export type PartnerAgent = "codex" | "muse";
+
+export interface PartnerDraft {
+  mode: PartnerMode;
+  agent: PartnerAgent;
+  spec: string | null;
+  scopes: string[];
+  base: string | null;
+  model: string | null;
+  effort: string | null;
+  timeout: number | null;
+}
+
+/** One line `stack-partner check` printed, verbatim, and its own prefix. */
+export interface PartnerCheckLine {
+  prefix: string;
+  line: string;
+}
+
+export interface PartnerSheet {
+  slug: string;
+  argv: string[];
+  line: string;
+  branch: string | null;
+  sends_to: string;
+  sends: string[];
+  allowed_by: PartnerCheckLine;
+  /** Where the `STACK_PARTNERS` that line was printed under came from, in a sentence. */
+  partners_from: string;
+  confirm: boolean;
+  refusal: string | null;
+  ledger: string;
+  requested: string[];
+}
+
+export interface PartnerFinding {
+  severity: "critical" | "high" | "medium" | "low";
+  file: string;
+  line: number;
+  failing_case: string;
+  evidence: string;
+}
+
+export interface PartnerResult {
+  status: "done" | "partial" | "blocked";
+  summary: string;
+  files_changed: string[];
+  checks_run: { command: string; passed: boolean }[];
+  open_questions: string[];
+}
+
+export type PartnerAnswer =
+  | { kind: "findings"; findings: PartnerFinding[] }
+  | ({ kind: "result" } & PartnerResult)
+  | { kind: "invalid"; schema: string; violation: string }
+  | { kind: "missing"; last_error_line: string | null };
+
+export interface PartnerObserved {
+  branch: string;
+  worktree: string;
+  cut_by: string;
+  sentence: string;
+  paths: string[];
+  differ: string | null;
+}
+
+export interface PartnerRun {
+  task_id: string;
+  mode: PartnerMode;
+  agent: PartnerAgent;
+  slug: string;
+  line: string;
+  started_at: string;
+  running: boolean;
+  stopped: boolean;
+  exit: number | null;
+  sentence: string | null;
+  printed: string[];
+  state_dir: string | null;
+  looked: string | null;
+  answer: PartnerAnswer | null;
+  observed: PartnerObserved | null;
+  sends_to: string;
+}
+
+export const partnerCheck = (taskId: string, draft: PartnerDraft) =>
+  invoke<PartnerSheet>("partner_check", { taskId, draft });
+export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string }) =>
+  invoke<void>("partner_launch", { taskId, shown });
+/** Stops the run `slug` names, and no newer run a stale window has not seen. */
+export const partnerStop = (taskId: string, slug: string) => invoke<void>("partner_stop", { taskId, slug });
+export const partnerAnswer = (taskId: string) => invoke<PartnerRun | null>("partner_answer", { taskId });
+export const onPartnerChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("partner://changed", () => handler());
+
+export type DoctorPrefix = "ok" | "warn" | "missing" | "info" | "over_budget" | "heading" | "other";
+
+export interface StackDoctorView {
+  version: string | null;
+  lines: { prefix: DoctorPrefix; text: string }[];
+  exit: number | null;
+  /** Which bound stopped it, when one did. */
+  note: string | null;
+  config: string;
+}
+
+export interface StackToolRow {
+  name: string;
+  state: "installed" | "not_installed" | "unproven";
+  path: string | null;
+  version: string | null;
+  note: string | null;
+}
+
+export interface StackStatus {
+  install: string | null;
+  version: string | null;
+  note: string | null;
+  graph: { lines: string[]; note: string | null };
+  tools: StackToolRow[];
+  partners: PartnerCheckLine[];
+  /** Where the `STACK_PARTNERS` those lines were printed under came from, in a sentence. */
+  partners_from: string;
+  /** `[partner, day]` for each partner a run Tervin started was observed to work for. */
+  observed: [string, string][];
+}
+
+export const stackStatus = () => invoke<StackStatus>("stack_status");
+/** Starts a login shell: only on the person's press. */
+export const stackDoctor = () => invoke<StackDoctorView>("stack_doctor");
+
+/** Settings, Model providers. Sends nothing and starts no process on the host (spec 009). */
+export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
+
+/**
+ * One press of a provider row's Test button. The host sends one request to the host the
+ * button named, or runs one CLI status verb, and returns what it established and when.
+ */
+export const providerTest = (providerId: ProviderId, action: TestAction) =>
+  invoke<TestResult>("provider_test", { providerId, action });
+
+/**
+ * Read one runtime's model catalogue now, on a person's press (spec 003 FR-005).
+ *
+ * For Muse this starts `muse serve --provider echo` with its update check off, asks it for its
+ * model list and closes it; every other runtime refuses, because discovery reads its models. The
+ * catalogue arrives through `agentsOverview`, which the caller reads again.
+ */
+export const runtimeReadModels = (runtimeId: string) =>
+  invoke<void>("runtime_read_models", { runtimeId });
 
 /**
  * How much each runtime has sent that Tervin could not classify.
@@ -2265,6 +3830,12 @@ export const agentsUnclassified = () =>
 export const eventRawPayload = (pointer: string) =>
   invoke<string | null>("event_raw_payload", { pointer });
 
+/**
+ * Every skill folder in the directories the host table names (spec 038). Read-only: the host
+ * writes, runs and sends nothing, and no file's contents past the frontmatter cross.
+ */
+export const skillsList = () => invoke<SkillsView>("skills_list");
+
 /** Instruction files and MCP config other tools already wrote into this project. */
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
@@ -2282,15 +3853,16 @@ export const agentsSaveProfiles = (
  * real permission gate — without Tervin knowing anything about it in advance.
  */
 /**
- * Who stopped an action, in the only three forms a bundle can honestly report.
+ * Who stopped an action, in the only four forms a bundle can honestly report.
  *
  * `tervin_rules` is Tervin's own gate, which is in front of whoever picks the work up
- * as well — one arbiter serves every adapter. `runtime` is the agent's own permission
+ * as well — one arbiter serves every adapter. `role` is the tool set of the Role the
+ * agent was working under, which can change on handoff. `runtime` is the agent's own permission
  * system, which says nothing at all about the next agent's. `unattributed` is a refusal
  * read back out of a briefing somebody edited: still a refusal, with no gate named, and
  * kept rather than guessed at.
  */
-export type RefusedBy = "tervin_rules" | "runtime" | "unattributed";
+export type RefusedBy = "tervin_rules" | "role" | "runtime" | "unattributed";
 
 /** One action that did not run, and what the next agent needs to know about why. */
 export interface Refusal {
@@ -2305,6 +3877,27 @@ export interface Refusal {
   carried_from: string | null;
 }
 
+/**
+ * Who a packet's test line rests on: Tervin, which waited on the process and read its status
+ * and whole output, the agent's own account, or another tool's record carried in that tool's
+ * packet (Stint's daemon). Mirrors `handoff::Observer`.
+ */
+export type Observer =
+  | { kind: "tervin"; block_id: string }
+  | { kind: "runtime"; name: string }
+  | { kind: "foreign"; tool: string };
+
+/** One test run in a packet. Mirrors `handoff::TestLine`. */
+export interface TestLine {
+  suite: string;
+  passed: number;
+  failed: number;
+  skipped: number;
+  /** `null` when nobody gave an exit status, which is Claude Code's case. */
+  exit_code: number | null;
+  by: Observer;
+}
+
 /** A portable handoff built from a Thread's recorded work. */
 export interface ContextBundle {
   task: string | null;
@@ -2313,7 +3906,7 @@ export interface ContextBundle {
   plan: string[];
   files_touched: string[];
   commands: { command: string; exit_code: number | null; excerpt: string | null }[];
-  tests: string[];
+  tests: TestLine[];
   problems: string[];
   /**
    * The whole chain's refusals, not this Thread's share of them.
@@ -2334,6 +3927,27 @@ export interface ContextBundle {
    */
   carried_briefing: string | null;
   omissions: string[];
+  /**
+   * What the leaving agent did not finish or did not do: each step its stream began and never
+   * ended, then the lines the person typed. Not `omissions`, which is what Tervin did not carry.
+   */
+  left_out: string[];
+  /** The one instruction for the next agent: proposed by the host, the person's to rewrite. */
+  ask_of_next: string;
+  /**
+   * What of this Thread's recorded events was left out, in order, in the words of `## Not
+   * included`; that section also says what no packet ever holds, which is not listed here.
+   */
+  cut: string[];
+  /** `ceil(characters / 4)` of the prompt the host rendered; always shown with "about". */
+  tokens_estimate: number;
+  /** Set when the parts that are never cut are over the 2,000-token ceiling on their own. */
+  over_ceiling_by: number | null;
+  /**
+   * Set only when this Thread began from a packet Tervin built and handed over: the prompt it
+   * absorbed is the one a `handoff.received` names. Never inferred from the text.
+   */
+  received_from_tervin: { edited: boolean } | null;
 }
 
 export interface HandoffResponse {
@@ -2341,6 +3955,15 @@ export interface HandoffResponse {
   prompt: string;
   summary: string;
   bundle: ContextBundle;
+  /**
+   * The host's name for this exact packet. Single use, gone when its Thread is forgotten,
+   * and the only thing a send may name the packet by: the webview never states a source
+   * Thread, a hash or whether the text was edited.
+   */
+  snapshot_id: string;
+  cut: string[];
+  tokens_estimate: number;
+  over_ceiling_by: number | null;
 }
 
 /**
@@ -2349,11 +3972,106 @@ export interface HandoffResponse {
  * The point of a provider-neutral event stream: what Claude Code did can be handed to
  * an ACP agent or a local model without either knowing the other exists.
  */
-export const threadHandoff = (threadId: string) =>
-  invoke<HandoffResponse>("thread_handoff", { threadId });
+export const threadHandoff = (threadId: string, askOfNext?: string, leftOut?: string[]) =>
+  invoke<HandoffResponse>("thread_handoff", {
+    threadId,
+    askOfNext: askOfNext ?? null,
+    leftOut: leftOut ?? null,
+  });
+
+/** Who receives a handoff: a Thread started for it, or one already running. */
+export type HandoffTarget =
+  | {
+      kind: "launch";
+      profile_id: string | null;
+      cwd: string | null;
+      model: string | null;
+      effort: string | null;
+      permission_mode: string | null;
+      share_worktree: boolean;
+    }
+  | { kind: "thread"; thread_id: string };
+
+/** A handoff that left. `handed_over` false means queued: Tervin cannot confirm it arrived. */
+export interface HandoffSent {
+  thread_id: string;
+  prompt_event_id: string;
+  handed_over: boolean;
+  edited: boolean;
+  tokens_estimate: number;
+  /** Set when the bytes went but the receipt could not be saved. */
+  receipt_problem: string | null;
+}
+
+/**
+ * Send a prepared packet as the receiving agent's prompt, byte for byte.
+ *
+ * The packet is named only by the id `threadHandoff` returned: the host measures whether
+ * `text` was edited and writes the receipt itself. No attachments, no `@path` expansion. A
+ * refusal's `code` says what happened to the packet: `handoff_not_sent` (nothing went, and the
+ * packet is still prepared), `handoff_forgotten` (nothing went, and the packet went with its
+ * Thread, forgotten meanwhile), `handoff_possibly_sent` (spent; whether the agent received it is
+ * unknown), `handoff_expired`, `handoff_busy`.
+ */
+export const threadHandoffSend = (snapshotId: string, text: string, target: HandoffTarget) =>
+  invoke<HandoffSent>("thread_handoff_send", { snapshotId, text, target });
 
 export const agentsAddAcp = (displayName: string, binary: string, args: string[]) =>
   invoke<Discovery>("agents_add_acp", { displayName, binary, args });
+
+/** A package an entry has `npx` or `uvx` fetch when it is launched. */
+export interface RegistryPackage {
+  package: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+/** One platform's archive. Tervin downloads none of them. */
+export interface RegistryBinary {
+  archive: string;
+  cmd: string;
+  args: string[];
+  env: Record<string, string>;
+  sha256: string | null;
+}
+
+export type RegistryDistribution =
+  | { kind: "npx" | "uvx"; value: RegistryPackage }
+  | { kind: "binary"; value: Record<string, RegistryBinary> }
+  | { kind: "other"; value: { kind: string; raw: unknown } };
+
+/** One agent as the ACP registry publishes it. Nothing about it was observed by Tervin. */
+export interface RegistryEntry {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  repository: string;
+  license: string;
+  license_url: string;
+  icon: string;
+  website: string | null;
+  authors: string[];
+  distributions: RegistryDistribution[];
+}
+
+export interface RegistryRead {
+  url: string;
+  /** RFC 3339 UTC, to the second, when the reply had arrived. */
+  read_at: string;
+  /** This machine, in the registry's own spelling (`darwin-aarch64`). Never sent. */
+  platform: string;
+  version: string;
+  entries: RegistryEntry[];
+  /** How many members of the index were not agents and are not in `entries`. */
+  unreadable: number;
+}
+
+/**
+ * One `GET` of the ACP registry's index, from the host. The host cannot tell a press from any
+ * other call, so the Settings button that names the address is the only caller there may be.
+ */
+export const acpRegistryRead = () => invoke<RegistryRead>("acp_registry_read");
 
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
@@ -2398,6 +4116,8 @@ export interface ThreadStartRequest {
    * for per Thread because it costs that guarantee.
    */
   share_worktree?: boolean;
+  /** {@link TriggerFired.match}, for a Thread a trigger's match asked for. */
+  trigger_match?: number | null;
 }
 
 /** The git worktree Tervin cut for one Thread. */
@@ -2422,7 +4142,9 @@ export interface ThreadWorktree {
  * has to be able to say which one is happening.
  */
 export type ThreadPlacement =
-  | { kind: "isolated"; worktree: ThreadWorktree }
+  /** `tier` is what the Thread was launched in: Worktree from the composer, and the
+   *  retained Plan's tier for a Board launch. Never a claim that a gate holds. */
+  | { kind: "isolated"; worktree: ThreadWorktree; tier: Isolation }
   | { kind: "shared"; path: string; reason: string };
 
 export interface ThreadStartResponse {
@@ -2441,8 +4163,25 @@ export interface ThreadStartResponse {
   attachment_notices: string[];
 }
 
-export const threadStart = (request: ThreadStartRequest) =>
-  invoke<ThreadStartResponse>("thread_start", { request });
+/** A managed runtime the host started, including launches whose IPC returns a Task. */
+export interface ThreadLaunched extends ThreadStartResponse {
+  task_title: string;
+  cwd: string;
+  /** The Role a board launch started it under, as it was then; null from the composer. */
+  role?: ThreadRole | null;
+}
+
+let threadStarts = 0;
+
+/** Starts this window has asked for and not been answered: their Threads are heard from first. */
+export const threadStartsUnanswered = () => threadStarts;
+
+export const threadStart = (request: ThreadStartRequest) => {
+  threadStarts += 1;
+  return invoke<ThreadStartResponse>("thread_start", { request }).finally(() => {
+    threadStarts -= 1;
+  });
+};
 
 /**
  * Continue a Thread. Returns a notice per attachment that could not be rebased.
@@ -2493,6 +4232,14 @@ export type WorktreeOutcome =
 export const threadStop = (threadId: string) =>
   invoke<WorktreeOutcome>("thread_stop", { threadId });
 
+/**
+ * Start again, with its runtime's own resume, a Thread Tervin launched before it restarted:
+ * the same Thread, in its own worktree, under the profile, mode, Role and token limit it ran
+ * with. Only a press calls this, and nothing is sent to the agent. A refusal says why.
+ */
+export const threadResume = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_resume", { threadId });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -2537,6 +4284,13 @@ export interface StoredThread {
   resume_id?: string | null;
   created_at: string;
   updated_at: string;
+  /** The Role it was launched under, as it was then; absent or null where none was. */
+  role?: ThreadRole | null;
+  /**
+   * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
+   * Tervin did not launch, one run in a container, one stopped since, or one from before.
+   */
+  launch?: { profile_id: string } | null;
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -2566,10 +4320,11 @@ export interface StoredThread {
  *
  * A Thread is named, never a path: the host takes the path from that Thread's own
  * `plan.proposed` link, so this cannot be pointed anywhere. Answers with the path it
- * wrote, which is what the surface says back.
+ * wrote, which is what the surface says back. `expected` is the text the revision was made
+ * from, and a file holding anything else now is refused as `changed_on_disk` (#246).
  */
-export const planSave = (threadId: string, text: string) =>
-  invoke<string>("plan_save", { threadId, text });
+export const planSave = (threadId: string, text: string, expected: string) =>
+  invoke<string>("plan_save", { threadId, text, expected });
 
 /**
  * The plan file this Thread wrote, read back from disk.
@@ -2609,111 +4364,90 @@ export const threadsRecent = (limit?: number) =>
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 
+/**
+ * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
+ * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ */
+export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
+  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+
+/**
+ * The person started interacting with a question's card: focus moved into it, or a key or a
+ * pointer was pressed in it. Never called on display (review round 2's correction to spec 003).
+ */
+export const threadQuestionEngaged = (threadId: string, questionId: string) =>
+  invoke<void>("thread_question_engaged", { threadId, questionId });
+
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });
 
-export const threadEvents = (threadId: string, limit: number) =>
-  invoke<TervinEvent[]>("thread_events", { threadId, limit });
+/** Part of a stored Thread, oldest first, with what was left out of it (spec 037 US9). */
+export interface ThreadPage {
+  events: TervinEvent[];
+  /** Older stored events that are not here, heartbeats aside. */
+  omitted: number;
+  /** Whether some of those are tool calls or file reads, because there were too many. */
+  cut: boolean;
+  /** Stored rows this build could not decode. */
+  unreadable: number;
+  /** The event to ask `before` for what is older, or null where nothing older is left out. */
+  before: string | null;
+}
+
+/**
+ * A Thread's newest `limit` stored events, and of the older ones every kind not in `mayOmit`.
+ * With `before`, the `limit` events just older than that one and nothing left out between them.
+ */
+export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
+  invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
+
+export interface PreviewRow {
+  id: number;
+  /** Scheme, host and port: what the grant may reach. */
+  address: string;
+  /** The page as first opened; a grant opens its new window here. */
+  opened: string;
+  driving: { thread_id: string; name: string; session: number } | null;
+  /** How the driving session's last action ended, in Tervin's words; null before the first. */
+  last?: string | null;
+}
+
+export const previewOpen = (address: string) =>
+  invoke<PreviewRow>("preview_open", { address });
+
+export const driveList = () => invoke<PreviewRow[]>("drive_list");
+
+export const driveGrant = (previewId: number, threadId: string) =>
+  invoke<PreviewRow>("drive_grant", { previewId, threadId });
+
+export const driveStop = (previewId: number) =>
+  invoke<void>("drive_stop", { previewId });
 
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");
 
-/**
- * What Tervin can see of this machine, read once by the screen that shows it.
- *
- * Expensive on the host side — it probes every agent, asks the login shell for its
- * aliases, and asks tmux and zellij what they are holding — so this is asked for on
- * open and not polled. It changes nothing: the survey reads, and slice 19.4 is where
- * anything gets applied.
- *
- * Nothing it returns has left the machine. The SSH hosts in particular are read from
- * `~/.ssh/config` and not contacted; probing a hundred of them because a screen opened
- * would be a port scan of the user's own infrastructure.
- */
-export const onboardingSurvey = () => invoke<OnboardingSurvey>("onboarding_survey");
+/** One pane the daemon owns, from `daemon_status`. */
+export interface DaemonPane {
+  pane_id: string;
+  alive: boolean;
+}
 
 /**
- * Apply exactly what was left ticked, and say where every write landed.
- *
- * The only call in the whole flow that changes this machine. It takes the accepted
- * items themselves rather than a token meaning "what you found", so nothing the user
- * was not shown can be applied, and nothing that was not accepted is opened at all.
+ * Whether the daemon answers now: `reachable` only after a pane list came back, on a
+ * connection of the probe's own. `no_daemon` is a window that owns its own PTYs.
  */
-export const onboardingApply = (choices: OnboardingChoices) =>
-  invoke<ApplyReport>("onboarding_apply", { choices });
+export type DaemonStatus =
+  | { kind: "no_daemon"; reason: string }
+  | { kind: "daemon"; socket: string; reachable: boolean; panes: DaemonPane[]; error: string | null };
+
+export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
 
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });
 
 export const shellIntegrationUninstall = (shell: string) =>
   invoke<boolean>("shell_integration_uninstall", { shell });
-
-/**
- * What installing the hook on the far side of a pane would do, before any of it is done.
- *
- * Two kinds of text, and the difference is the whole of the consent. `install_script` is
- * what runs, and it is what the sheet shows: the destinations, the fenced block, the hook,
- * and the sentence saying nothing else on that host is read or changed. `install_text` is
- * what Tervin types into the pane — the same script carried as one encoded line, because
- * the prompt it is handed to belongs to a shell nobody here has identified. Rust asserts
- * the second decodes to the first, so a sheet cannot describe one install and send another.
- */
-export interface RemoteIntegrationPlan {
-  shell: string;
-  /** Where the hook lands, with `$HOME` left for the far side to expand. */
-  script_path: string;
-  /** The startup file the loader goes into. For bash this names a choice, not a path. */
-  rc_path: string;
-  /** The install, as `sh` — the text shown before anything is sent. */
-  install_script: string;
-  uninstall_script: string;
-  /** The exact bytes typed into the pane, newline included. Nothing here adds to them. */
-  install_text: string;
-  uninstall_text: string;
-  /**
-   * Where this shell's hook already is, on **this** machine.
-   *
-   * Nothing to do with the remote and never sent to one. A second shell started at a
-   * pane's own prompt is running on this disk, so there is nothing to install — the
-   * repair is to read the file the pane's first shell already read.
-   */
-  local_script_path: string;
-  /**
-   * The line that reads it, or null for a shell that takes no line.
-   *
-   * Null is nushell alone: `source` resolves while nushell parses, so a line naming a
-   * file is a startup error rather than a no-op if it ever moves. A nested nushell is
-   * also the one that keeps forming Blocks without the hook, so nothing is withheld.
-   */
-  local_loader: string | null;
-  /**
-   * What still has to be true before the hook this install writes will load.
-   *
-   * The other half of the install, and the half the sheet used to leave out. Writing
-   * the file is not the capability: the loader stays inert until the connection
-   * carries `LC_TERVIN`, and the shell already at the prompt read its startup files
-   * before any of this ran. Generated in Rust beside the loader it describes, so the
-   * sentence cannot drift from the mechanism.
-   */
-  marker_requirement: string;
-}
-
-/**
- * Where an install is being offered, in the words `pane://integration` used.
- *
- * Not cosmetic: it picks the startup file. `docker exec -it api bash` starts an
- * interactive non-login bash, which reads `$HOME/.bashrc` and none of the login
- * files an `ssh` bash reads — so an install rendered for the wrong one writes real
- * files that nothing on the far side will ever open. Omitted by the Settings row,
- * which is showing an uninstall for a host and has no pane to ask.
- */
-export type RemoteDestination = "ssh" | "container";
-
-export const remoteIntegrationPlan = (
-  shell: string,
-  destination: RemoteDestination | null = null,
-) => invoke<RemoteIntegrationPlan>("remote_integration_plan", { shell, destination });
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
 
@@ -2795,45 +4529,6 @@ export const settingsGet = (key: string) =>
 
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
-
-/**
- * Where the user's answer about update checks is kept.
- *
- * Spelled the same way as `update::CONSENT_KEY` in `crates/tervin-app/src/update.rs`,
- * the only other place that uses it — the same cross-language arrangement as
- * `HELP_PARSING_KEY` above, held together by a test on each side. Absent means off,
- * and nothing writes a default row, so "off" and "never asked" stay distinguishable
- * in the database while behaving identically: no request.
- */
-export const UPDATE_CHECK_KEY = "updates.check";
-
-/**
- * What a completed update check says. Every sentence here was composed in Rust —
- * `update::report` — so the Rust tests hold the wording and this side only prints it.
- */
-export interface UpdateReport {
-  /** The version this build was compiled as. */
-  current: string;
-  /** The release GitHub named. */
-  latest: string;
-  /** Whether `latest` is numerically ahead of `current`. */
-  newer: boolean;
-  /** Both versions, and the install route — or the admission it cannot be told. */
-  sentence: string;
-  /**
-   * The upgrade command for the detected route, or every route when it is unknown.
-   * Empty when there is nothing to upgrade to.
-   */
-  upgrade_commands: string[];
-}
-
-/**
- * Ask GitHub for the latest release. The consent gate is on the Rust side — the
- * command reads the stored answer before any socket opens and refuses without it —
- * so calling this with the switch off is safe and comes back as that refusal, not
- * as a request.
- */
-export const updateCheck = () => invoke<UpdateReport>("update_check");
 
 /** One hole in a saved command. */
 export interface SavedParameter {
@@ -2990,8 +4685,8 @@ export const macosStatus = () => invoke<MacosStatus>("macos_status");
 /**
  * Put the number of agents waiting on you on the Dock icon.
  *
- * The count is sent rather than asked for, and that is what makes the badge and the
- * waiting chip one number instead of two that agree: `threadsNeedingUser` is the single
+ * The count is sent rather than asked for, and that is what makes the Dock's badge and
+ * the bar's one number instead of two that agree: `threadsNeedingUser` is the single
  * derivation, and the host decides only what the platform is handed — zero clears the
  * badge rather than drawing a zero on the icon.
  */
@@ -3027,6 +4722,16 @@ export const hotkeyStatus = () => invoke<HotkeyStatus>("hotkey_status");
 export const hotkeySet = (accelerator: string | null) =>
   invoke<HotkeyStatus>("hotkey_set", { accelerator });
 
+/** The quick terminal's chord, which is a second slot with its own status. */
+export const quickTerminalStatus = () => invoke<HotkeyStatus>("quick_terminal_status");
+
+/**
+ * {@link hotkeySet} for the quick terminal. Also rejects the summon chord's own chord,
+ * since one chord cannot do two things. No window exists until the chord is first pressed.
+ */
+export const quickTerminalSetChord = (accelerator: string | null) =>
+  invoke<HotkeyStatus>("quick_terminal_set_chord", { accelerator });
+
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {
   command: string;
@@ -3045,6 +4750,16 @@ export interface CommandSuggestion {
  */
 export const commandHistory = (query: string, project: string | null, limit = 40) =>
   invoke<CommandSuggestion[]>("command_history", { query, project, limit });
+
+/**
+ * One command line for what the person described, from a model endpoint (#566).
+ *
+ * Sends the description and a fixed instruction to the endpoint named, and nothing else.
+ * The host refuses any runtime that is not a model endpoint, because an agent could act on
+ * the words. The line comes back to be read and filled at the prompt; it is never run.
+ */
+export const proposeCommandLine = (runtimeId: string, description: string) =>
+  invoke<string>("propose_command_line", { runtimeId, description });
 
 /** A directory offered for `cd`, ranked by match and frecency. */
 export interface DirSuggestion {
@@ -3117,7 +4832,19 @@ export type WorkspaceMember =
   | "notebook"
   | "saved_commands"
   | "layout"
-  | "triggers";
+  | "triggers"
+  | "sidecars"
+  | "routing";
+
+/** Mirrors `block_engine::routing_file::Rule`: one rule a `.tervin/routing.toml` proposes. */
+export interface RepositoryRoutingRule {
+  id: string;
+  categories: string[];
+  keywords: string[];
+  /** A runtime id. */
+  agent: string;
+  enabled: boolean;
+}
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {
@@ -3142,6 +4869,8 @@ export interface WorkspaceEntry {
   commands: WorkspaceCommand[];
   /** What a `triggers.toml` holds. Empty for every other member. */
   triggers: WorkspaceTrigger[];
+  /** What a `routing.toml` holds (spec 002). Empty for every other member. */
+  routing: RepositoryRoutingRule[];
   /** How many panes a launch configuration would open; null for everything else. */
   panes: number | null;
   bytes: number;
@@ -3173,6 +4902,13 @@ export interface WorkspaceProblem {
   sentence: string;
 }
 
+/** Mirrors `commands::WorkspacePolicy`: a file with a `problem` counts no rules. */
+export interface WorkspacePolicy {
+  rules: number;
+  allows: number;
+  problem: string | null;
+}
+
 /**
  * What the user has said about this project's `.tervin/`.
  *
@@ -3191,6 +4927,8 @@ export interface WorkspaceDirectory {
   present: boolean;
   entries: WorkspaceEntry[];
   problems: WorkspaceProblem[];
+  /** `policy.yaml`, which {@link consent} does not cover, or null when there is none. */
+  policy: WorkspacePolicy | null;
   /** True when discovery stopped at one of its caps, so the lists are partial. */
   truncated: boolean;
   command_count: number;
@@ -3206,6 +4944,13 @@ export interface WorkspaceDirectory {
   trigger_problems: TriggerProblem[];
   /** The fingerprint this listing was read at, handed back with an answer. */
   digest: string;
+  /** Where the answer about this project is stored, handed back with an answer (#492). */
+  consent_key: string;
+  /**
+   * The revision of the answer stored there as this listing read it, handed back with a
+   * grant: one given or taken back since is the later answer, and the grant is refused (#493).
+   */
+  revision: number;
 }
 
 /**
@@ -3223,10 +4968,62 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  *
  * `digest` is the fingerprint of the listing the user was looking at. Granting is
  * refused with code `workspace_changed` if the directory has changed since it was read,
- * so an answer cannot land on files that arrived after it was given.
+ * so an answer cannot land on files that arrived after it was given. `project` is the
+ * listing's `consent_key`: a withdrawal goes there, and a grant is refused with code
+ * `project_changed` if another project is open by then. `revision` is the
+ * listing's, and a grant is refused with code `consent_withdrawn` where the answer has been
+ * given or taken back since. A withdrawal is never refused for its revision.
  */
-export const workspaceDirConsent = (granted: boolean, digest: string) =>
-  invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
+export const workspaceDirConsent = (
+  granted: boolean,
+  digest: string,
+  project: string,
+  revision: number,
+) => invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest, project, revision });
+
+/** A committed layout's text, the root it was read under and the digest consent covered. */
+export interface CommittedLayout {
+  text: string;
+  root: string;
+  digest: string;
+}
+
+/**
+ * The text of a layout in `.tervin/layouts/`, exactly as discovery read and hashed it
+ * (spec 051, T039).
+ *
+ * Refused with `workspace_not_enabled` unless the directory's consent covers it as it is
+ * now; `path` is matched against the listing (`layouts/api.json`), never joined, and a path
+ * not listed answers `no_such_layout`. Opens nothing: the window reviews the text first.
+ */
+export const workspaceLayoutRead = (path: string) =>
+  invoke<CommittedLayout>("workspace_layout_read", { path });
+
+/** Where one directory a committed layout names leads, as the host found it on disk. */
+export type DirectoryAnswer =
+  | { written: string; resolved: string }
+  | {
+      written: string;
+      refused: "not_relative" | "too_long" | "missing" | "not_a_directory" | "outside";
+      sentence: string;
+    };
+
+/** The answers to one directory question, and the canonical root they were made against. */
+export interface DirectoryAnswers {
+  root: string;
+  answers: DirectoryAnswer[];
+}
+
+/**
+ * Where each relative directory a committed layout names leads in the open project.
+ *
+ * Resolved only for a directory inside the repository; anything else is refused with a
+ * sentence naming why, and where a link led. A preflight answer: the shell is started later,
+ * by path, so the promise is "resolved and contained at the last check before the shell
+ * starts". At most 32 directories, one per pane.
+ */
+export const workspaceLayoutDirs = (dirs: string[]) =>
+  invoke<DirectoryAnswers>("workspace_layout_dirs", { dirs });
 
 // ---------------------------------------------------------------- triggers
 
@@ -3267,6 +5064,8 @@ export interface Trigger {
   enabled: boolean;
   actions: TriggerAction[];
   source: TriggerSourceKind;
+  /** When the loop guard turned it off; read only while it is off. */
+  tripped?: string | null;
 }
 
 /** A trigger that is stored and not running, with the host's sentence saying why. */
@@ -3275,6 +5074,13 @@ export interface TriggerProblem {
   name: string;
   sentence: string;
 }
+
+/**
+ * What stands for the project's triggers in force: the answer about the directory, and
+ * whether it covers the files these were read from. `other_files` means the files there now
+ * are approved and these came from others; Tervin loads the approved ones by itself (#444).
+ */
+export type TriggerConsent = WorkspaceConsent | { state: "other_files"; at: string };
 
 export interface TriggerSet {
   /** Every trigger as stored, in the user's order, including any that did not compile. */
@@ -3287,11 +5093,11 @@ export interface TriggerSet {
    */
   project: Trigger[];
   /**
-   * What stands for the open project's `.tervin/`, which is what decides whether the
-   * `run` and `start_thread` actions of the triggers above are dispatched. Read fresh
-   * when one of them fires, so this is what stood a moment ago rather than a promise.
+   * What stands for the triggers above, which is what decides whether their `run` and
+   * `start_thread` actions are dispatched. Read fresh when one of them fires, so this is
+   * what stood a moment ago rather than a promise.
    */
-  project_consent: WorkspaceConsent;
+  project_consent: TriggerConsent;
   problems: TriggerProblem[];
   /** How many are compiled and would be matched against output — both sets, and not the
    * same number as `triggers.length`, which is what `problems` explains. */
@@ -3301,6 +5107,9 @@ export interface TriggerSet {
   /** Set when the stored set could not be read at all. An empty `triggers` means "none
    * written"; this is what keeps it from also meaning "none readable". */
   unreadable: string | null;
+  /** Which stored value `triggers` was read from; a save hands it back, and is refused with
+   * `triggers_changed` when another window has saved since (#494). */
+  revision: string;
 }
 
 /** One match: which trigger, which line of the stripped output, and the span on it. */
@@ -3394,6 +5203,18 @@ export interface TriggerFired {
    * themselves are in the `.tervin/` panel, beside the pattern that fires them.
    */
   withheld: TriggerWithheld | null;
+  /**
+   * The number the host kept this match under, handed back with the write or the launch
+   * that carries it out so the host can refuse one that may not run any more (#470).
+   * Null when there is nothing to run.
+   */
+  match: number | null;
+  /**
+   * Where the answer about the project this trigger came from is stored, for a trigger
+   * out of a `.tervin/`; null for one from Settings. Beside `triggerId` because a project
+   * trigger's id is its place in a file, which every project's first trigger shares.
+   */
+  project: string | null;
 }
 
 /** Why a committed trigger's `run` and `start_thread` did not travel with a match. */
@@ -3401,13 +5222,17 @@ export interface TriggerWithheld {
   /**
    * `stale` means the directory was enabled and the files have changed since — a `git
    * pull`. Told apart from never having answered, because it reads differently to
-   * somebody watching a trigger they enabled stop working.
+   * somebody watching a trigger they enabled stop working. `other_files` means the files
+   * there now are approved and this trigger was read from others (#444).
    */
-  reason: "unasked" | "stale";
+  reason: "unasked" | "stale" | "other_files";
   /** How many `run` actions were held back. */
   run: number;
   /** How many `start_thread` actions were held back. */
   startThread: number;
+  /** Whether the pane is kept for this match until its Block finishes. False for a file nobody
+   * ever approved, which must not stop the user's own triggers. */
+  keepsPane: boolean;
 }
 
 /** One `start_thread` action, as `trigger://fired` carries it. */
@@ -3480,12 +5305,13 @@ export const triggersList = () => invoke<TriggerSet>("triggers_list");
  * A pattern that does not compile does not refuse the save — it comes back in
  * `problems`, named, and matches nothing. What is refused whole, with a sentence and a
  * code, is a set that cannot be reported per trigger at all: `duplicate_trigger`,
- * `unnamed_trigger`, `too_many_triggers`, and `not_a_global_trigger` for one marked as
- * having come from the project's `.tervin/`, which is a set read from the project and
- * not stored here.
+ * `unnamed_trigger`, `too_many_triggers`, and `not_a_global_trigger` or
+ * `project_trigger_id` for one marked as having come from the project's `.tervin/`, or
+ * wearing the id of one that did, which is a set read from the project and not stored here.
+ * And `triggers_changed`, when `revision` is no longer the stored set's: another window saved.
  */
-export const triggersSave = (triggers: Trigger[]) =>
-  invoke<TriggerSet>("triggers_save", { triggers });
+export const triggersSave = (triggers: Trigger[], revision: string) =>
+  invoke<TriggerSet>("triggers_save", { triggers, revision });
 
 /**
  * Try a pattern against pasted output, with nothing behind it.
@@ -3654,9 +5480,10 @@ export interface NotebookRunRef {
  * What a run reference resolves to now.
  *
  * `block` is the Block speaking: every field on it came out of this machine's history.
- * `unresolved` is the *file* speaking, and it is deliberately not called "aged out" —
- * retention is one reason an id resolves to nothing and a reference that arrived with a
- * pull from another machine is another, and Tervin cannot tell them apart.
+ * `unresolved` is the *file* speaking, and it is deliberately not called "aged out":
+ * retention never prunes a Block, and an id resolves to nothing when the reference arrived
+ * with a pull from another machine, when this database was replaced or when the Block's
+ * write failed, which Tervin cannot tell apart.
  */
 export type NotebookRunEvidence =
   | {
@@ -3710,6 +5537,11 @@ export interface NotebookView {
    *  each starts on. Someone hand-edited that line and is the reader of this. */
   problems: { line: number; detail: string }[];
   bytes: number;
+  /**
+   * The file exactly as it was read, which a save names so a later edit is not lost. Null
+   * for a notebook that is a link, whose save compares nothing.
+   */
+  text: string | null;
   consent: WorkspaceConsent;
   digest: string;
   /** References the per-cell cap dropped on the write that produced this view. */
@@ -3746,8 +5578,11 @@ export const notebookOpen = (path: string) =>
  *
  * `document` is `{segments}`; the display-only fields on a cell are ignored.
  */
-export const notebookSave = (path: string, document: { segments: NotebookSegment[] }) =>
-  invoke<NotebookView>("notebook_save", { path, document });
+export const notebookSave = (
+  path: string,
+  document: { segments: NotebookSegment[] },
+  expected: string | null,
+) => invoke<NotebookView>("notebook_save", { path, document, expected });
 
 /**
  * The line running one cell would submit, read from the file as it is now.
@@ -3859,33 +5694,6 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
 
-/**
- * Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
- *
- * The same reader the onboarding palette survey uses, so the two cannot come to read
- * the same file differently. A refusal — a colour in Generic RGB, a profile that sets
- * no ANSI colours — arrives as data in `outcome`, because it is an answer the editor
- * shows and the user acts on, not a failure of the call. No byte of the file itself
- * ever comes back: sixteen `#rrggbb` strings or a sentence.
- */
-export const themeImportTerminal = (path: string) =>
-  invoke<PaletteImport>("theme_import_terminal", { path });
-
-/** An image the user chose, ready to become a `data:` URL for a canvas to decode. */
-export interface ThemeImage {
-  mime: string;
-  base64: string;
-}
-
-/**
- * Read an image the user chose, for palette generation.
- *
- * The webview cannot read a path itself, so the bytes cross the boundary once, whole,
- * bounded by an extension table and a size cap on the host side. Decoding happens here
- * on a canvas — the host has no image decoder and does not pretend to.
- */
-export const themeImage = (path: string) => invoke<ThemeImage>("theme_image", { path });
-
 // ------------------------------------------------------------ connections
 
 export interface ShellProfile {
@@ -3973,15 +5781,10 @@ export const sshForwardsStatus = () => invoke<ForwardRun[]>("ssh_forwards_status
 export const sftpCapability = () => invoke<CapabilityLevel>("sftp_capability");
 
 export interface MultiplexerSession {
-  program: "tmux" | "zellij";
+  program: "tmux";
   name: string;
   detail: string | null;
   attached: boolean;
-}
-
-export interface SerialDevice {
-  path: string;
-  label: string;
 }
 
 export interface WslDistribution {
@@ -4029,7 +5832,6 @@ export interface Connections {
   ssh_hosts: SshHostInfo[];
   ssh_warnings: string[];
   multiplexers: MultiplexerSession[];
-  serial: SerialDevice[];
   wsl: WslDistribution[];
   /**
    * What attaching a tmux session as native tabs can and cannot do, stated by the
@@ -4037,20 +5839,13 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
-  /**
-   * The same claim for zellij. The bound in its note is upstream's, not a stage:
-   * zellij has no control-mode equivalent for an attach-as-tabs to speak, so the
-   * note names what listing and attach are and why the mapping stops there.
-   */
-  zellij: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
 export type SessionKind =
   | { kind: "shell"; profile_id: string }
   | { kind: "ssh"; alias: string }
-  | { kind: "multiplexer"; program: "tmux" | "zellij"; session: string }
-  | { kind: "serial"; device: string; baud: number }
+  | { kind: "multiplexer"; program: "tmux"; session: string }
   | { kind: "wsl"; distribution: string }
   | { kind: "command"; program: string; args: string[] };
 
@@ -4148,146 +5943,6 @@ export async function tmuxCcOpenPane(
  */
 export const tmuxCcDetach = (connectionId: string) =>
   invoke<void>("tmux_cc_detach", { connectionId });
-
-/**
- * One thing zellij's CLI can carry to a running session from outside it.
- *
- * Mirrors `session_manager::zellij::Verb`, whose serde tag and casing this shape is:
- * `the_json_the_window_sends_is_the_verb_the_host_runs` decodes exactly these objects on
- * the Rust side, and `palette.zellij.dom.test.tsx` asserts the palette sends them. The
- * two halves of one wire format, each held where it lives — nothing in the tree crosses
- * this boundary, which is the arrangement `ipc.registered.test.ts` describes for command
- * names and the reason a mismatch would otherwise be found by a user pressing a row.
- *
- * A verb rather than a command line, deliberately. What the host runs is the argv it
- * builds from this value; a line sent from here would have to be parsed back apart, and
- * whatever came out the other side would be *a* command rather than the one that was
- * gated.
- *
- * The read verbs `query-tab-names` and `dump-layout` are not here: reads have their own
- * command, {@link zellijQueryTabs}, and a verb that could be either would make this
- * union a way to ask the actuator for a read.
- */
-export type ZellijVerb =
-  | { kind: "new_tab"; name: string | null }
-  | { kind: "new_pane" }
-  | { kind: "rename_tab"; name: string }
-  | { kind: "go_to_tab_name"; name: string };
-
-/**
- * The exact command line a verb becomes: what Tervin Rules is asked about, and what the
- * approval sheet shows when it is asked.
- *
- * Asked of the host rather than rendered here, because the host is where the argv is
- * built. A second rendering in TypeScript would be a second answer to "what is about to
- * run", and the one a person approves has to be the same one.
- *
- * Not "what the audit records", which this said and which was not true of these lines:
- * `evaluate_action` writes rows for a command Tervin will submit into a pane, and this is
- * an argv on a zellij socket — so a row the rules allow leaves no record. See
- * `runZellijVerb` in `store.ts`, which is the only caller and carries the whole of that
- * argument.
- */
-export const zellijActionLine = (session: string, verb: ZellijVerb) =>
-  invoke<string>("zellij_action_line", { session, verb });
-
-/**
- * Run one verb against one zellij session, returning whatever zellij printed.
- *
- * The actuator, and it is ungated on the host side exactly as `pty_write` is — the
- * decision is made before the call, by {@link rulesEvaluate} over
- * {@link zellijActionLine}'s line. Nothing else in `ui/src` may call this: a caller that
- * reached it without the gate would be an action taken on somebody's session with nobody
- * asked, and — since an allowed line leaves no audit row — with nothing anywhere to say
- * it happened.
- */
-export const zellijAction = (session: string, verb: ZellijVerb) =>
-  invoke<string>("zellij_action", { session, verb });
-
-/**
- * The names of a session's tabs, in tab order.
- *
- * A read, and ungated for the reason `list-sessions` is: it starts nothing and changes
- * nothing. What is gated is going to one of them.
- */
-export const zellijQueryTabs = (session: string) =>
-  invoke<string[]>("zellij_query_tabs", { session });
-
-/** One pane of an imported zellij layout. Mirrors `zellij_layout::ImportedPane`. */
-export interface ImportedPane {
-  /** The title the layout gave it, or null where it gave none. */
-  name: string | null;
-  /** Where it opens, with the layout's and the tab's `cwd` already inherited into it. */
-  cwd: string | null;
-  /**
-   * The command line the layout would have run, as one shell-quoted string.
-   *
-   * Typed at the pane's prompt and left there — the same rule a launch configuration's
-   * command follows, and for the stronger version of the same reason: a layout arrives
-   * with a `git clone`, so reading its command out is not consent to run it.
-   */
-  command: string | null;
-}
-
-/**
- * A pane, or a split of panes, as the host read it out of a layout file.
- *
- * Mirrors `zellij_layout::ImportedNode`, whose serde tag and casing this shape is —
- * `the_json_that_crosses_ipc_is_the_tree_ui_src_lib_panes_draws` pins it on the Rust
- * side. `direction` and the tree's own two words are `./panes.ts`'s spelling on purpose,
- * so the value becomes a `PaneNode` without a translation step in between: a translation
- * step is where a pair like row/column gets one arm swapped, and a swapped arm draws a
- * plausible layout that is not the file's.
- */
-export type ImportedNode =
-  | ({ type: "leaf" } & ImportedPane)
-  | {
-      type: "split";
-      direction: "row" | "column";
-      /** One fraction per child, summing to 1. */
-      fractions: number[];
-      children: ImportedNode[];
-    };
-
-/** One tab of an imported layout. Mirrors `zellij_layout::ImportedTab`. */
-export interface ImportedTab {
-  /**
-   * The tab's name in the layout, or null where it named none. Null rather than
-   * zellij's own "Tab #1": that numbering is not in the file, and inventing it here
-   * would put a name on screen the layout never gave.
-   */
-  name: string | null;
-  /** The tab's `cwd`, already inherited into every pane below it. */
-  cwd: string | null;
-  root: ImportedNode;
-}
-
-/** A zellij layout, read as geometry. Mirrors `zellij_layout::LayoutImport`. */
-export interface ZellijLayoutImport {
-  /** What the notes call this layout: the path, abbreviated. */
-  source: string;
-  tabs: ImportedTab[];
-  /**
-   * One sentence per thing the file asked for that the import does not carry — a plugin
-   * pane, a floating pane, a swap layout. Empty when the tree is the whole of the file.
-   * Shown as written: they are the difference between an import a user can trust and
-   * one they have to diff by eye.
-   */
-  notes: string[];
-}
-
-/**
- * Read a zellij layout file into a pane tree, or throw the sentence saying why not.
- *
- * The one zellij route that never touches zellij: a layout is a KDL file, and importing
- * one is reading geometry rather than emulating anything. So it works on a machine with
- * no zellij installed, and nothing here is conditioned on the zellij capability.
- *
- * The refusal is the host's own sentence — it names the file and ends "Nothing was
- * imported." — and it is shown as written rather than summarised.
- */
-export const zellijLayoutImport = (path: string) =>
-  invoke<ZellijLayoutImport>("zellij_layout_import", { path });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
@@ -4427,6 +6082,22 @@ export interface IndexStatus {
  * Explicit rather than watched, per the command's own note: a filesystem watcher on a
  * large tree costs more than it saves.
  */
+/**
+ * What the file index currently holds, without rebuilding it.
+ *
+ * Read by the explorer's search so a result list can say what it searched. "No matches"
+ * and "no matches in the 24,318 files this walk reached" are different claims, and only
+ * the second is one the index can support: the walk caps entries, depth and wall-clock
+ * time, so a file the search never saw is a routine outcome rather than an error. The
+ * caller shows `truncated` whenever it is set, match or no match, because a list drawn
+ * from a partial index may not present itself as a whole answer.
+ *
+ * Cheap: it reads the immutable snapshot completion already reads and touches no
+ * filesystem, which is why the explorer can ask on every query rather than caching a
+ * number that goes stale the moment a rebuild lands.
+ */
+export const pathIndexStatus = () => invoke<IndexStatus>("path_index_status");
+
 export const pathIndexRebuild = () => invoke<IndexStatus>("path_index_rebuild");
 
 export const pathComplete = (
@@ -4572,7 +6243,7 @@ export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}
  * name means the host is newer than the interface rather than that a task was
  * mis-typed.
  */
-export type TaskKind = "project_index" | "history_retention";
+export type TaskKind = "project_index" | "history_retention" | "knowledge_index";
 
 export type TaskState = "running" | "succeeded" | "failed" | "cancelled";
 
@@ -4591,8 +6262,16 @@ export interface TaskProgress {
   unit: string;
 }
 
-/** One unit of background work. `tervin_core::task::Task`. */
-export interface Task {
+/**
+ * One unit of background work. `tervin_core::task::Task`.
+ *
+ * **Named `BackgroundTask` and not `Task`**, for the reason `tervin-core`'s
+ * `BackgroundTaskId` carries the same prefix: phase 3 gives the board's own Task the plain
+ * name, and Rust can hold two structs called `Task` in two crates where this module cannot
+ * hold two interfaces. The two are unrelated: this one is an index walk or a retention
+ * prune, and the board's is a card somebody filed.
+ */
+export interface BackgroundTask {
   id: string;
   kind: TaskKind;
   /** One line naming this work: which project was indexed, not "Indexing". */
@@ -4620,7 +6299,7 @@ export interface Task {
  * before there is a window to announce to: the startup index walk and the retention
  * prune are finished and in this list before `task://changed` can carry anything.
  */
-export const tasksList = () => invoke<Task[]>("tasks_list");
+export const tasksList = () => invoke<BackgroundTask[]>("tasks_list");
 
 /**
  * Where a task change arrives, carrying the whole task each time.
@@ -4630,6 +6309,2049 @@ export const tasksList = () => invoke<Task[]>("tasks_list");
  * payload cannot end up showing half an update.
  */
 export const TASK_EVENT = "task://changed";
+
+// ----------------------------------------------------- the machine's own load
+
+/**
+ * The part of one figure that belongs to processes Tervin started.
+ * `system_load::Share`.
+ *
+ * `percent` is on the same denominator as the figure it is a share of, so the two are
+ * read against each other: 8 out of a machine's 34 rather than 8% of the 34.
+ */
+export interface LoadShare {
+  percent: number;
+  /** How many processes it was summed from. Never zero — a share of nothing is absent. */
+  processes: number;
+  /**
+   * Why the figure is a lower bound rather than a total, when it is one.
+   *
+   * `null` is the claim that every process Tervin started was found and counted.
+   * Anything else and the interface says "at least", because a walk that missed a
+   * descendant and one that did not are different claims.
+   */
+  floor: string | null;
+}
+
+/**
+ * One figure, or the reason there is not one. `system_load::Reading`.
+ *
+ * Two arms rather than a number beside a note, for the reason `CapabilityLevel` has
+ * four: a shape that can carry a figure and a failure at once is a shape in which a
+ * surface draws the figure and drops the failure.
+ *
+ * `share` is `null` when nothing Tervin started is running, which is an absence and not
+ * a zero. The host refuses *both* figures rather than reporting one with no share, so a
+ * `null` share here always means "looked, and there is nothing" and never "could not
+ * look".
+ */
+export type LoadReading =
+  | { state: "observed"; percent: number; share: LoadShare | null }
+  | { state: "refused"; reason: string };
+
+/** What the machine is doing, and how much of it Tervin started. `system_load::SystemLoad`. */
+export interface SystemLoad {
+  cpu: LoadReading;
+  memory: LoadReading;
+}
+
+/**
+ * Read the machine now.
+ *
+ * Two subprocesses on the host, so it is polled rather than subscribed to, and the
+ * status bar owns the interval and the reason for it.
+ */
+export const systemLoad = () => invoke<SystemLoad>("system_load");
+
+// ----------------------------------------------------- node and pnpm
+
+/**
+ * What Tervin can say about one program on this machine. `toolchain::Tool`.
+ *
+ * Three arms because there are three sentences, and the two that are not a version are
+ * the ones worth keeping apart. `not_installed` is an *observation*: the login shell
+ * answered and neither PATH has it. `unknown` is "Tervin could not check", which a shell
+ * that would not answer produces, and which is never evidence of an absence. Collapsing
+ * the second into the first is the bug `tervin_core::binaries` exists to prevent, and a
+ * status bar is exactly where it would come back.
+ *
+ * Every arm carries a sentence, so the field that draws it always has a whole value to
+ * put in its tooltip.
+ */
+export type ToolVersion =
+  | { state: "version"; text: string; note: string }
+  | { state: "not_installed"; reason: string }
+  | { state: "unknown"; reason: string };
+
+/** The two versions the strip under the terminal well draws. `toolchain::Toolchain`. */
+export interface Toolchain {
+  node: ToolVersion;
+  pnpm: ToolVersion;
+}
+
+/**
+ * Read both versions.
+ *
+ * Asked once, not polled. A version changes when somebody installs a different one, which
+ * they do from a shell this process is not watching, so the host keeps the answer for the
+ * life of the process — every answer that will not change, and none that might.
+ */
+export const toolchain = () => invoke<Toolchain>("toolchain");
+
+// ----------------------------------------------------- the work model: Specs
+
+/**
+ * Where a Spec is in its own lifecycle. `tervin_core::work::SpecStatus`, five arms.
+ *
+ * Five and not SCF's eight, and the reason is that crate's: SCF's three extra arms
+ * are review decisions a Tervin Spec does not route through. A word arriving here that
+ * this union does not name means the host is newer than the interface.
+ */
+export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "done";
+
+/** How many agents a Task launched under a Spec runs with. */
+export type ExecutionMode = "single_agent" | "supervised_multi_agent";
+
+/** What a spec-kit feature's directory holds (spec 001). */
+export interface SpeckitFacts {
+  /** The `Status` in the file's own header, as written. Not a `SpecStatus`. */
+  status: string | null;
+  plan: boolean;
+  tasks: boolean;
+  checklists: boolean;
+}
+
+/**
+ * One Spec, as a row in the list.
+ *
+ * Every count is of something read from the file rather than of something the board
+ * decided. `criteria_met` over `criteria_total` is the only fraction in this group and
+ * it is a real one: the criteria somebody wrote are the denominator, which is the rule
+ * `docs/INDICATION.md` states and the reason no other count here has a total.
+ */
+export interface SpecSummary {
+  /**
+   * The board's own id, minted when the row was filed.
+   *
+   * Not the id in the file's frontmatter, which is `declared_id`. Ruling R16: the board
+   * is one database for the whole machine and a Spec is identified by its project and
+   * its file name, so a file a stranger wrote cannot name a row in it.
+   */
+  id: string;
+  /** The project this Spec belongs to, as the key the board is scoped by. */
+  project_root: string;
+  /** The `<slug>` of `.tervin/specs/<slug>.md`, which is how the Spec is found. */
+  slug: string;
+  /** The id the file's frontmatter claims, where it claims one. Reported, never a key. */
+  declared_id: string | null;
+  title: string;
+  status: SpecStatus;
+  /** The file's absolute path, which is what a reader copies into an editor. */
+  path: string;
+  repos: string[];
+  execution_mode: ExecutionMode;
+  skill_profile: string | null;
+  open_questions: number;
+  criteria_total: number;
+  criteria_met: number;
+  /** How many lines of the file the host could not place in a section. */
+  unparsed_lines: number;
+  /**
+   * Why the file could not be read, or its header could not be parsed.
+   *
+   * `null` is "nothing went wrong" and never "nothing was checked". A Spec too large to
+   * read is still in the list, with this saying so, because a file left out of a list
+   * looks exactly like a file that is not there.
+   */
+  problem: string | null;
+  /** Whether the directory held more spec files than the host lists. */
+  listing_truncated: boolean;
+  /**
+   * The digest of the text this summary was built from, or `null` where there was none.
+   *
+   * What `specApprove` is given back. An approval names the text that was shown, so the
+   * surface has to be able to say which text that was.
+   */
+  hash: string | null;
+  /**
+   * The digest that was approved, where an approval is current.
+   *
+   * Beside `hash` rather than instead of it, because the interesting case is the two
+   * differing: a Spec approved and then edited on disk is still `approved` and is no
+   * longer the document anybody approved.
+   */
+  approved_hash: string | null;
+  updated_at: string;
+  approved_at: string | null;
+  /**
+   * What spec-kit's directory holds, for a row that is one of its features under `specs/`
+   * rather than a file under `.tervin/specs/`. Absent or null is Tervin's own Spec. A
+   * feature is read and never written: every command that writes a Spec refuses its id.
+   */
+  speckit?: SpeckitFacts | null;
+}
+
+/** One acceptance criterion, as the checklist item the file holds. */
+export interface SpecCriterion {
+  text: string;
+  met: boolean;
+  /** The test the item named, where it named one. */
+  test_name: string | null;
+  /** The `C1:` the line opens with, where it carries one (spec 023). */
+  id?: string | null;
+  /** The requirement ids its `(for: ...)` names (spec 023). */
+  req_refs?: string[];
+}
+
+/**
+ * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
+ * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
+ */
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify"] as const;
+export type DecisionSource = (typeof DECISION_SOURCES)[number];
+
+/** A recorded answer, as a row draws it. */
+export interface DecisionView {
+  answer: string;
+  chosen_option: string | null;
+  decided_at: string;
+  /** The producer's own id for it, as Orbit's `dec-answer-<q>`. */
+  foreign_id: string | null;
+  unblocks: string[];
+  /** Whether Save has written it into the file (a spec-kit answer). */
+  written_to_file: boolean;
+}
+
+/** One open question, joined to the resolution the board holds for it. */
+export interface SpecQuestion {
+  /** The question's key within its source. {@link questionResolve} names one question by this. */
+  id: string;
+  text: string;
+  /** What settles it, or null while it is open. A spec-kit question's is its file's alone. */
+  resolution: string | null;
+  resolved_at: string | null;
+  source: DecisionSource;
+  /** The answer a person gave here, where one was. A spec-kit one is open until Save writes it. */
+  decision: DecisionView | null;
+  /** What the agent wrote beside the question, on a row a Grill (spec 018) or a Clarify raised. */
+  asked?: GrillAsk | null;
+}
+
+/** A Grill's or a Clarify's question as its agent asked it. An agent's words: drawn as text, never acted on. */
+export interface GrillAsk {
+  /** Null where the Task was deleted since, and on a Clarify's, which has none. */
+  task_key: string | null;
+  question: {
+    changes: string[];
+    evidence: string[];
+    options: { label: string; description: string; consequences: string }[];
+    recommendation: string;
+    recommendation_reason: string;
+  } | null;
+}
+
+/** What a Task's newest Grill, or a feature's newest Clarify, left beside the questions it raised, read again from its Thread. */
+export interface GrillView {
+  /** Null on a Clarify's, which claims no Task and assumes nothing. */
+  task_id: string | null;
+  task_key: string;
+  /** What it answered for itself, each with its reason. */
+  assumed: { id: string; question: string; option: string; reason: string }[];
+  /** What of its answer is not a question, as written. `key` is empty for the whole message. */
+  raw: { key: string; text: string; note: string | null }[];
+  /** Why there is neither, where nothing could be read. */
+  problem: string | null;
+  /** How many open questions this read filed that an earlier one had not. */
+  filed: number;
+}
+
+/** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
+export interface QuestionResolved {
+  decision: DecisionView;
+  spec: SpecDetail | null;
+  reread_problem: string | null;
+}
+
+/**
+ * Something validation found, and whether it stands between this Spec and approval.
+ *
+ * `blocks_approval` is a field rather than a severity word with a rule attached, because
+ * the two questions have different answers: no acceptance criteria is worth saying and
+ * stops nobody, and an unresolved question stops everybody.
+ */
+export interface SpecFinding {
+  /** `frontmatter`, `section`, `question`, `file`, `identity`, `template`, `traceability`. */
+  kind: string;
+  message: string;
+  blocks_approval: boolean;
+}
+
+/** A Spec in full: the row, the file, and what the two say together. */
+export interface SpecDetail {
+  summary: SpecSummary;
+  /** The file exactly as it is on disk. Empty where it could not be read. */
+  text: string;
+  requirements: string;
+  criteria: SpecCriterion[];
+  questions: SpecQuestion[];
+  constraints: string;
+  decisions: string;
+  /**
+   * Every line the host could not classify, verbatim and in the file's order.
+   *
+   * Section 6's clause for this surface: unparsed lines are shown raw. A surface that
+   * dropped them would be quietly incomplete about somebody's own document.
+   */
+  raw: string[];
+  read_problem: string | null;
+  frontmatter_problem: string | null;
+  findings: SpecFinding[];
+  /** How many Tasks the board holds under this Spec. The rows are the Board's. */
+  task_count: number;
+  /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
+  tasks_md?: TasksMd | null;
+  /** The Requirements section a line at a time, with the ids `R1:` gives (spec 023). */
+  requirement_rows: Requirement[];
+  /** One row per requirement with an id, each hop drawn only where a link exists. */
+  trace: TraceRow[];
+  /** Every answer on record that this Spec's questions and its Tasks' runs were given, oldest first. */
+  decided: DecidedRow[];
+}
+
+/** One answer on record, by the question as it was asked (spec 032). */
+export interface DecidedRow {
+  question: string;
+  source: DecisionSource;
+  decision: DecisionView;
+  /** The Task whose run asked it. */
+  task_key: string | null;
+  /** Whether the file still asks it, or null for one never in a file, or where the file could not be read. */
+  asked: boolean | null;
+}
+
+/** One requirement line, with the id an `R1:` prefix gave it. */
+export interface Requirement {
+  id: string | null;
+  text: string;
+}
+
+/**
+ * A requirement and the hops a link exists for (spec 023 US1). An empty list is a hop with no
+ * link. `tag` is `Open`, `Met`, or Warden's word for the test's latest execution, which the
+ * host gives only with the execution named in `sub`.
+ */
+export interface TraceRow {
+  requirement_id: string;
+  text: string;
+  criterion_ids: string[];
+  task_keys: string[];
+  test_keys: string[];
+  tag: string;
+  sub: string;
+}
+
+/** What `specApprove` did, or why it did nothing. */
+export interface SpecApproval {
+  approved: boolean;
+  /** Why not, in the words the surface shows. `null` when it was approved. */
+  refused_because: string | null;
+  /** How many Tasks moved out of `backlog` into `ready_for_agent`. */
+  promoted: number;
+  spec: SpecDetail;
+}
+
+/**
+ * Every Spec in the open project.
+ *
+ * A Spec is two halves and this reads both: the file under `.tervin/specs/`, which is
+ * committed and arrives with `git clone`, and the review state the board holds for it.
+ * A file the board has never seen is adopted as a draft, so the list is the files and
+ * the database follows them rather than the other way round.
+ */
+export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** One check of a Task's last run. */
+export interface TaskGate {
+  position: number;
+  name: string;
+  command: string;
+  /** `unverified` is every ending that is not an exit code: refused, stopped, not started. */
+  result: "pass" | "fail" | "unverified";
+  /** What Tervin observed, in words: "exit 1". */
+  said: string;
+  /** The end of what it printed. */
+  output: string;
+  at: string;
+}
+
+/** One of a project's checks, run on a Task's branch when its Thread finishes. */
+export interface ProjectGate {
+  name: string;
+  command: string;
+}
+
+export interface ProjectGateRow extends ProjectGate {
+  /** Why the program it starts with was not found, or null. */
+  note: string | null;
+}
+
+/** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
+export interface TasksMd {
+  lines: number;
+  /** Lines that look like a Task's and could not be read. */
+  unreadable: number;
+  /** How many of its lines the board holds a Task for. */
+  imported: number;
+  /** Where the file and the board say different things, a sentence each. */
+  differences: string[];
+  /** How many of its lines `speckitSaveTicks` would tick. */
+  to_tick: number;
+}
+
+/** What importing a `tasks.md` did. */
+export interface SpeckitImported {
+  created: number;
+  already: number;
+  /** How many of those are no longer the line that was imported. */
+  changed: number;
+  done_in_file: number;
+  not_imported: number;
+  /** Whether the board already held everything, so nothing was filed. */
+  replayed: boolean;
+}
+
+/** One Spec in full, including everything validation has to say about it. */
+export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
+
+/**
+ * Write a Spec's file back, and send it for review again.
+ *
+ * The only route in the product that writes `.tervin/specs/<slug>.md`, which is spec
+ * section 8.2's rule: the file is written on an explicit Save and at no other moment.
+ * The write is atomic, so a half-written Spec never replaces a whole one. `expected` is the
+ * file as it was read, and a file holding anything else now is refused as `changed_on_disk`
+ * (#246); null where it could not be read.
+ */
+export const specSave = (specId: string, text: string, expected: string | null) =>
+  invoke<SpecDetail>("spec_save", { specId, text, expected });
+
+/**
+ * Approve a Spec, naming the text that was reviewed.
+ *
+ * **`reviewed` is the digest the surface was given with the Spec**, and the host refuses
+ * a mismatch: ruling R17. Without it an edit landing between the surface drawing the
+ * Spec and the reader pressing Approve is approved unseen, and every Task under the Spec
+ * is promoted on it. Approving a document you were not shown is the interface claiming a
+ * certainty the user never gave it.
+ *
+ * Refused rather than failed when something is open: the answer carries
+ * `refused_because` and the Spec as it stands, because the reader is looking at the
+ * open question and can resolve it without leaving the screen.
+ */
+export const specApprove = (specId: string, reviewed: string) =>
+  invoke<SpecApproval>("spec_approve", { specId, reviewed });
+
+/**
+ * Answer one question as a person's decision (spec 032).
+ *
+ * The answer is the board's and the file is not touched. A resolution written into
+ * somebody's committed markdown would be an edit nobody asked for, and Save is the
+ * control that edits the file. `shownSha256` is the digest of what was shown, the Spec
+ * file's as {@link specApprove}'s is, so an answer cannot land on a bullet edited since.
+ */
+export const questionResolve = (answer: {
+  source: DecisionSource;
+  questionRef: string;
+  /** The project the row was drawn for, which a spec-kit question is refused without. */
+  expectedProject?: string;
+  shownSha256: string;
+  chosenOption?: string | null;
+  answer: string;
+}) => invoke<QuestionResolved>("question_resolve", { answer });
+
+/**
+ * What the Grills of a Spec's Tasks assumed, and what of their answers is not a question. A
+ * spec-kit feature's is its newest Clarify's.
+ */
+export const specGrills = (specId: string) => invoke<GrillView[]>("spec_grills", { specId });
+
+/** File one assumed item as an open question. The host reads it from the Grill's own message. */
+export const grillOverturn = (taskId: string, questionId: string) =>
+  invoke<void>("grill_overturn", { taskId, questionId });
+
+/** Mirrors `ClarifySheet` in `crates/tervin-app/src/clarify.rs`: `prompt` is every byte Tervin sends. */
+export interface ClarifySheet {
+  id: string;
+  feature: string;
+  profile_id: string;
+  profile: string;
+  model: string | null;
+  profiles: { id: string; name: string; unmet: string | null }[];
+  /** What the agent is held by, reads and leaves behind, a sentence each. */
+  lines: string[];
+  prompt: string;
+}
+
+/** What a Clarify of a spec-kit feature would be sent, and by which profile. Starts nothing. */
+export const clarifySheet = (specId: string, profileId?: string) =>
+  invoke<ClarifySheet>("clarify_sheet", { specId, profileId });
+/** Start the Clarify a sheet showed: a paid agent run. */
+export const clarifyRun = (id: string) => invoke<string>("clarify_run", { id });
+
+/** What is missing from a Spec, and which of it stops an approval. */
+export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
+
+// ------------------------------------------------------------- the board
+
+/**
+ * How a Task is isolated when it is launched.
+ *
+ * `container` and `gvisor` are stored and are refused at the launch until phase 4, which
+ * is ruling R10: a tier that cannot run yet is drawn as an absence naming the phase that
+ * fills it, never as a control that appears to work.
+ */
+export type Isolation = "worktree" | "container" | "gvisor";
+
+/**
+ * A card on one project's board.
+ *
+ * `project_root` is what scopes it, and it is a column rather than something read off the
+ * Spec: ruling R16 reaching the Task. The board's database is one file for the whole
+ * machine, and the two kinds of Task that have no Spec are the one somebody filed directly
+ * and the one a deleted Spec left behind.
+ */
+export interface Task {
+  id: string;
+  project_root: string;
+  /** The Spec this Task was filed under, or `null` for one somebody filed directly. */
+  spec_id: string | null;
+  /** The short human key on the card, such as `TERV-14`. Not the id. */
+  key: string;
+  title: string;
+  /** What the Task asks for, in full. The launch prompt is composed from it. */
+  body: string;
+  status: TaskStatus;
+  role_id: string | null;
+  execution_mode: ExecutionMode;
+  isolation: Isolation;
+  /** The branch a launch cut, or `null` before one has. */
+  branch: string | null;
+  worktree: string | null;
+  /** The loopback port allocated to this Task's launch, where one has been. */
+  port: number | null;
+  thread_id: string | null;
+  created_at: string;
+  updated_at: string;
+  /** When the Task was archived. An archived Task keeps its rows and leaves the board. */
+  archived_at: string | null;
+}
+
+/** A Pr gate uses approve; approved belongs to Spec and Plan gates. */
+export type Verdict = "approve" | "send_back" | "reject";
+
+/** Identity comes from the host's Task relation, never from a worktree branch name. */
+export interface GateReview {
+  gate: {
+    id: string;
+    kind: "spec" | "plan" | "pr";
+    task_id: string | null;
+    spec_id: string | null;
+    thread_id: string | null;
+    summary: string;
+    deadline_kind: "nothing_waiting" | "agent_waits" | "fails_open";
+    requested_at: string;
+    answered_at: string | null;
+    answer: "approved" | "declined" | Verdict | null;
+  } | null;
+  task: Task;
+  /** Only sessions running in this window are observed here. */
+  thread_live: boolean;
+  merge_target: string | null;
+  /** The Role the Task holds now, resolved host-side; never guessed here. */
+  role_name: string | null;
+  role_colour: string | null;
+  /** A Thread this window holds, or the runtime the ledger last recorded for the Task. */
+  runtime_name: string | null;
+  runtime_source: "thread" | "run" | null;
+  /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
+  tests: TestSummary | null;
+  tests_command: string | null;
+  /** The Ledger holds an action of this Task or its Thread that Tervin saw and could not stop. */
+  gate_observed?: boolean;
+  /** Where its approval is in the merge queue, once it has one. */
+  queued?: MergeState | null;
+  /** The host the work is still on, until its branch is fetched. */
+  on_host?: string | null;
+  /** The Task's open arena as git and each lane's Blocks report it now (spec 031). */
+  arena?: ArenaReview | null;
+}
+
+export interface ArenaReview {
+  arena: Arena;
+  /** Null is "could not be read", never zero. */
+  lanes: {
+    letter: string;
+    /** The commit its branch is at. */
+    tip: string | null;
+    files: number | null;
+    /** Of those, files outside the open project's directory, which no diff here draws. */
+    outside: number | null;
+    uncommitted: number | null;
+    tests: TestSummary | null;
+    tests_command: string | null;
+    /** What was seen of the test each criterion names. Never whether the criterion is met. */
+    criteria: CriterionSeen[];
+  }[];
+  /** Every lane that ran committed the same content, and it is not the base's. */
+  converged: boolean;
+  /** What judges answered, newest first. No pick and no verdict reads one. */
+  opinions: ArenaOpinion[];
+  /** Whether a judge of this Task is running. */
+  judging: boolean;
+}
+
+/** Mirrors `CriterionSeen` in `crates/tervin-app/src/work/evidence.rs`. */
+export interface CriterionSeen {
+  text: string;
+  test_name: string | null;
+  seen: { kind: "passed" | "failed"; command: string; at: string } | { kind: "not_seen" } | { kind: "no_test" };
+}
+
+/** Mirrors `ArenaOpinion` in `crates/tervin-work/src/model.rs`: one judge's own words. */
+export interface ArenaOpinion {
+  thread_id: string;
+  profile_name: string;
+  runtime_id: string;
+  model: string | null;
+  /** The lanes it was sent, each at the commit it was sent. */
+  shown: { letter: string; tip: string }[];
+  prompt_sha256: string;
+  answer: string | null;
+  /** Why there is no answer. */
+  problem: string | null;
+  at: string;
+}
+
+/** Mirrors `JudgeSheet` in `crates/tervin-app/src/work/judge.rs`: `prompt` is every byte Tervin sends. */
+export interface JudgeSheet {
+  id: string;
+  task_id: string;
+  profile_id: string;
+  profile: string;
+  model: string | null;
+  profiles: { id: string; name: string; unmet: string | null }[];
+  lanes: { letter: string; tip: string | null; files: string[]; left_out: string | null; uncommitted: number | null }[];
+  prompt: string;
+}
+
+export const gateList = () => invoke<GateReview[]>("gate_list");
+
+/** Make one lane of an open arena the Task's own work, for the verdict to be about. */
+export const arenaPick = (taskId: string, lane: string) => invoke<Task>("arena_pick", { taskId, lane });
+
+/** What a judge would be sent, and the profile it would run under. Starts nothing. */
+export const arenaJudgeSheet = (taskId: string, profileId?: string) =>
+  invoke<JudgeSheet>("arena_judge_sheet", { taskId, profileId });
+/** Start the judge a sheet showed: a paid agent run. */
+export const arenaJudgeRun = (id: string) => invoke<string>("arena_judge_run", { id });
+/** `problem` is why its answer could not be kept. */
+export const onArenaJudged = (handler: (ended: { task_id: string; problem: string | null }) => void): Promise<UnlistenFn> =>
+  listen<{ task_id: string; problem: string | null }>("arena://judged", (event) => handler(event.payload));
+
+/** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
+export type PrDestination =
+  | { kind: "github"; repo: string }
+  | { kind: "local"; path: string }
+  | { kind: "other"; url: string }
+  | { kind: "none" };
+
+export interface PrDraft {
+  title: string;
+  body: string;
+  destination: PrDestination;
+}
+
+/** A pull-request draft for a Task, composed on this machine and sent nowhere. */
+export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
+
+export type PullRequestState = "open" | "closed" | "merged";
+
+/** Mirrors `Check` in `crates/tervin-app/src/pull_request.rs`, in GitHub's words. */
+export interface PullRequestCheck {
+  name: string;
+  workflow: string;
+  state: string;
+  bucket: string;
+  link: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  hunk: string;
+  comments: { author: string | null; body: string; url: string }[];
+  comments_unread: number;
+}
+
+/** Mirrors `PullRequestView`: a Task's pull request as `gh` reported it at `read_at`. */
+export interface PullRequestView {
+  read_at: string;
+  repo: string | null;
+  branch: string | null;
+  local_head: string | null;
+  pushed_head: string | null;
+  /** What the board holds, which decides which Approve this is. */
+  recorded: { number: number; url: string; state: PullRequestState } | null;
+  absent: string | null;
+  problem: string | null;
+  create: { base: string; command: string } | null;
+  pull_request: {
+    number: number;
+    url: string;
+    title: string;
+    state: PullRequestState;
+    draft: boolean;
+    head: string;
+    base: string;
+    checks: PullRequestCheck[];
+    checks_problem: string | null;
+    threads: PullRequestThread[];
+    threads_unread: number;
+    threads_problem: string | null;
+    merge: { kind: "offered"; command: string } | { kind: "absent"; reason: string };
+  } | null;
+  /** Whether this read found it merged at the approved commit and finished the Task. */
+  finished: boolean;
+}
+
+/** Read a Task's pull request through `gh`. */
+export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
+/** Open the pull request the person read. One press, one `gh pr create`. */
+export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; branch: string; base: string }) =>
+  invoke<{ url: string; problem: string | null }>("pr_create", { taskId, draft });
+/** The end of a failed check's log. */
+export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
+/** Merge the pull request shown, at the commit shown, and finish the Task. */
+export const prMerge = (
+  taskId: string,
+  shown: { repo: string; number: number; head: string; base: string; orbit_override?: OrbitOverride },
+) =>
+  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
+
+export type OrbitMode = "supervised" | "autonomous";
+
+export interface OrbitDoctorCheck {
+  id: string;
+  area: string;
+  status: string;
+  summary: string;
+  missing: string | null;
+  fix: string | null;
+}
+
+export interface OrbitDoctorView {
+  version: string | null;
+  ok: boolean | null;
+  checks: OrbitDoctorCheck[];
+  failing: OrbitDoctorCheck[];
+  problem: string | null;
+}
+
+export interface OrbitInitView {
+  config: string;
+  exclude: string;
+  added: string[];
+  warnings: string[];
+}
+
+export interface OrbitSheet {
+  goal: string;
+  /** The whole `.orbit/config.yaml` the digest is of. */
+  config: string;
+  spec_path: string | null;
+  argv: string[];
+  line: string;
+  checks: { name: string; command: string; tests_command: string | null }[];
+  install_command: string | null;
+  codex_eligible: boolean | null;
+  codex: string;
+  digest: string;
+  detach_offered: boolean;
+  leaves: string[];
+  mode: OrbitMode;
+}
+
+export interface OrbitShown {
+  mode: OrbitMode;
+  digest: string;
+  detach: boolean;
+  line: string;
+  /** The goal the sheet showed; a Task edited since is refused. */
+  goal: string;
+}
+
+export type OrbitTimelineLine =
+  | { kind: "raw"; value: string }
+  | {
+      kind: "entry";
+      value: {
+        key: string;
+        at: number;
+        time: string;
+        event: string;
+        category: string;
+        kind: string;
+        text: string;
+        event_id: number | null;
+        data: unknown;
+      };
+    };
+
+export interface OrbitVerifyView {
+  verdict: "pass" | "fail" | "incomplete" | "no_verdict";
+  sentence: string;
+  tree_hash: string | null;
+  reasons: string[];
+}
+
+export interface OrbitRunView {
+  task_id: string;
+  run_id: string;
+  mode: OrbitMode;
+  state: string | null;
+  pill: "running" | "waiting_on_you" | "paused" | "failed";
+  /** `text_sha256` is what a Resolve sends back, so Orbit is answered only about the words read (spec 032). */
+  open_questions: { id: string; question: string; asked_at: string | null; text_sha256?: string }[];
+  cost_usd: number | null;
+  problem: string | null;
+  live: boolean;
+  resume_offered: boolean;
+  verify: OrbitVerifyView | null;
+  /** The tree a reason was already given for at the Task's last Approve: a merge does not ask again. */
+  overridden_tree: string | null;
+}
+
+/** A reason to go on over a failing verify, and the tree of the verify the person was shown. */
+export interface OrbitOverride {
+  reason: string;
+  tree_hash: string | null;
+}
+
+/** Orbit's candidate, the branch cut at it and the branch it is merged into. */
+export interface OrbitCut {
+  candidate: string;
+  base: string;
+  branch: string;
+  into: string;
+  /** The branch Orbit left the same files on. It is Orbit's and is kept. */
+  delivered: string | null;
+}
+
+export interface OrbitReportView {
+  run_id: string;
+  sub: string;
+  note: string;
+  matched: { criterion_id: string; text: string; status: string; artifacts: number }[];
+  own: number;
+  range: string | null;
+  /** What Approve and merge does with a candidate Orbit gave no branch, or why it cannot. Both null
+   * where the work under review is not this run's. */
+  cut: OrbitCut | null;
+  cut_problem: string | null;
+  problem: string | null;
+}
+
+/** With `.orbit/config.yaml` present, doctor runs only with the digest of the file shown. */
+export const orbitDoctor = (digest?: string) => invoke<OrbitDoctorView>("orbit_doctor", { digest });
+export const orbitInit = () => invoke<OrbitInitView>("orbit_init");
+export const orbitPreview = (taskId: string, mode: OrbitMode, detach: boolean) =>
+  invoke<OrbitSheet>("orbit_preview", { taskId, mode, detach });
+export const orbitLaunch = (taskId: string, shown: OrbitShown) =>
+  invoke<{ run_id: string }>("orbit_launch", { taskId, shown });
+export const orbitResume = (taskId: string) => invoke<void>("orbit_resume", { taskId });
+export const orbitRefresh = (taskId: string) => invoke<OrbitRunView>("orbit_refresh", { taskId });
+export const orbitRuns = () => invoke<OrbitRunView[]>("orbit_runs");
+export const orbitReport = (taskId: string) => invoke<OrbitReportView>("orbit_report", { taskId });
+export const orbitVerify = (taskId: string) => invoke<OrbitVerifyView>("orbit_verify", { taskId });
+
+/** A Task a verdict was given on. `host_run` says its run on a host was not stopped, and how to. */
+export type VerdictAnswer = Task & { host_run?: string | null };
+
+/** What Review showed of a Task's own work. The host refuses an Approve without it, and one that
+ * no longer matches (#853). Orbit's candidate is named by its cut instead. */
+export type Shown =
+  | { kind: "nothing" }
+  | {
+      kind: "checkout"; path: string; branch: string; base: string; head: string;
+      /** The project's branch a squash lands on, or the one on origin an open pull request merges into. */
+      into: string | null; pull_request: string | null; work: string;
+    }
+  | { kind: "merged"; number: number };
+
+/** `files` is what the Task's branch committed since `shown.base`, which is what a merge takes. */
+export interface TaskChange {
+  shown: Shown;
+  files: FileDiff[];
+  /** Tervin did not cut the checkout: Review reads it, and the host refuses to accept or reject in it. */
+  outside: boolean;
+}
+/** `pullRequest` is the branch an open pull request of the Task merges into. */
+export const taskChange = (taskId: string, pullRequest?: string) =>
+  invoke<TaskChange>("task_change", { taskId, pullRequest });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request or an arena. */
+/** `orbitOverride` and `unknotOverride` are the person's reasons for approving over Orbit's last
+ * verify and over a slice Unknot has not accepted. `orbitCut` is the merge of Orbit's candidate the
+ * person was shown; the host merges that and nothing else. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<VerdictAnswer>("gate_answer", { id, outcome, note, head, orbitOverride, unknotOverride, orbitCut, shown });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string, orbitOverride?: OrbitOverride,
+  unknotOverride?: string, orbitCut?: OrbitCut, shown?: Shown) =>
+  invoke<VerdictAnswer>("task_verdict", { taskId, verdict, note, head, orbitOverride, unknotOverride, orbitCut, shown });
+
+export type MergeState = "queued" | "merging" | "stopped";
+
+/** An approved Task that waits for its merge (spec 013 US2). */
+export interface MergeQueueRow {
+  task_id: string;
+  key: string;
+  title: string;
+  state: MergeState;
+  /** Why it stopped. */
+  reason: string | null;
+  /** The branch it was approved into. */
+  target: string;
+  /** The project's checks this step ran, up to the first that did not pass. */
+  checks: TaskGate[];
+  /** What circuit-breaker's session said of the branch in this step, where it did not stop it. */
+  breaker: string | null;
+  /** What is on record of a review-voice review of the approved commit, where it did not stop this step. */
+  voice: string | null;
+  /** The letter of the arena lane the person picked. */
+  lane: string | null;
+  /** Orbit's candidate, which an approval given again checks again. */
+  candidate: boolean;
+}
+
+export interface MergeQueue {
+  rows: MergeQueueRow[];
+  /** How many checks this project has. */
+  checks: number;
+}
+
+export const mergeQueueList = () => invoke<MergeQueue>("merge_queue_list");
+
+/** Merge the first of the queue. `board://merge` says how it goes. */
+export const mergeQueueNext = () => invoke<void>("merge_queue_next");
+
+/** A merge queue step began, moved on, or ended with `said`. */
+export const MERGE_EVENT = "board://merge";
+
+/** A comment kept on the Task holding a checkout, until it is sent (spec 043 US1). */
+export interface LineComment {
+  id: string;
+  task_id: string;
+  path: string;
+  side: "new" | "old";
+  line: number;
+  /** The hunk it was written on, as unified diff text from its `@@` header. */
+  patch: string;
+  text: string;
+  created_at: string;
+}
+export interface CommentDraft { path: string; side: "new" | "old"; line: number; patch: string; text: string }
+
+/** `null` where no one unfinished Task of this project holds the checkout: nothing keeps its comments. */
+export const commentList = (worktree: string) =>
+  invoke<{ task_id: string; comments: LineComment[] } | null>("comment_list", { worktree });
+export const commentSave = (worktree: string, draft: CommentDraft) =>
+  invoke<LineComment>("comment_save", { worktree, draft });
+export const commentDelete = (worktree: string, id: string) => invoke<boolean>("comment_delete", { worktree, id });
+
+/** A reviewer `reviewers.toml` names (spec 043 US2): a name and an argv, never a shell line. */
+export interface Reviewer { name: string; command: string[] }
+/** A reviewer that is an MCP tool, `mcp__<server>__<tool>`: an agent calls it, and Tervin never does. */
+export interface ToolReviewer { name: string; tool: string }
+export interface ReviewerList { file: string; reviewers: Reviewer[]; tools: ToolReviewer[]; problem: string | null }
+/** One finding in `tervin.findings/v1`, as the reviewer stated it; `cut` names the fields Tervin shortened. */
+export interface ReviewFinding {
+  id: string | null; path: string; line: number; end_line: number | null; side: "new" | "old";
+  severity: string | null; text: string; failing_case: string | null; evidence: string | null; cut: string[];
+}
+export type FindingsRead =
+  | { kind: "findings"; reviewer: { name: string | null; version: string | null; run_id: string | null };
+      head: string | null; findings: ReviewFinding[]; not_drawn: number }
+  | { kind: "raw"; reason: string; text: string };
+export interface ReviewerRun {
+  run_id: string; reviewer: string; command: string[];
+  /** What reached the pipe, never a claim that the reviewer read it. */
+  input_written: { complete: boolean; bytes: number };
+  exit: { code: number | null; signal: number | null };
+  outcome: "completed" | "overflow" | "failed" | "stopped";
+  stderr_tail: string;
+  /** Present only for a run that completed with exit 0 and was handed the whole input. */
+  read: FindingsRead | null;
+  /** Its findings as the Task holding the change set keeps them, or why findings it read were not kept. */
+  kept: KeptFinding[];
+  not_kept: string | null;
+}
+/** A reviewer's finding kept on a Task, a candidate until the person judges it. */
+export interface KeptFinding {
+  id: string; task_id: string; run_id: string; reviewer: string; head: string | null; finding: ReviewFinding;
+  /** The hunk it is on in the diff that was sent; null where its line was in none, or the hunk was over 64 KiB. */
+  patch: string | null;
+  /** `markOf` the whole diff that was sent. */
+  diff_mark: string;
+  not_drawn: number;
+  state: "candidate" | "verified" | "dropped";
+  judged_by: string | null; judged_at: string | null; created_at: string;
+}
+export const reviewerList = () => invoke<ReviewerList>("reviewer_list");
+export const reviewerRun = (runId: string, name: string, command: string[], root: string | undefined, input: string,
+  /** The Task the change set was drawn under, which keeps the findings if it still holds it; null keeps none. */
+  keepOn: { task_id: string; diff_mark: string } | null) =>
+  invoke<ReviewerRun>("reviewer_run", { runId, name, command, root, input, keepOn });
+export const reviewerStop = (runId: string) => invoke<boolean>("reviewer_stop", { runId });
+/** The findings kept on the Task holding a checkout, less the dropped ones; null where no one Task holds it. */
+export const findingList = (worktree: string) =>
+  invoke<{ task_id: string; findings: KeptFinding[] } | null>("finding_list", { worktree });
+export const findingJudge = (worktree: string, id: string, judgement: "verified" | "dropped") =>
+  invoke<KeptFinding>("finding_judge", { worktree, id, judgement });
+
+/** What Run Ponytail sends before the change set, and the profile it runs under (spec 026 US3). */
+export interface CheckSheet { profile_id: string; profile: string; identity: string; lead: string }
+/** `text` is its last message, where that was not the findings shape. */
+export interface CheckEnded { task_id: string; said: string; text: string | null }
+/** `reviewer` is the MCP tool that does the check; `null` is Ponytail. */
+export const checkSheet = (reviewer: ToolReviewer | null) => invoke<CheckSheet>("check_sheet", { reviewer });
+export const checkRun = (host: CheckSheet, worktree: string, input: string, keepOn: { task_id: string; diff_mark: string }, reviewer: ToolReviewer | null) =>
+  invoke<string>("check_run", { profileId: host.profile_id, identity: host.identity, worktree, input, keepOn, reviewer });
+export const onCheckEnded = (handler: (ended: CheckEnded) => void): Promise<UnlistenFn> =>
+  listen<CheckEnded>("check://ended", (event) => handler(event.payload));
+
+// ---------------------------------------------------------- review-voice (spec 020)
+
+/** One review-voice process: what it printed, and what was observed of its ending. */
+export interface VoiceOutput {
+  exit: number | null; stdout: string; stderr: string;
+  stoppedAfterSecs: number | null;
+  /** Set when stdout is not to be read as an answer. */
+  problem: string | null;
+}
+export interface VoiceBundle { node: string; path: string; version: string; nodeNote: string | null }
+export interface VoiceStatus {
+  bundle: VoiceBundle | null; absent: string | null;
+  store: string | null; noStore: string | null;
+  status: VoiceOutput | null; policies: VoiceOutput | null;
+}
+export type VoicePolicyRequest = { kind: "calibrate" } | { kind: "approve"; policyId: string };
+/** `review_voice::BUNDLE_KEY`, written through `settingsSet`. */
+export const REVIEW_VOICE_BUNDLE_KEY = "review_voice.bundle";
+/** What one review sends, built by review-voice from local commits with nothing sent. */
+export interface VoiceSheet {
+  id: string; command: string; version: string;
+  claude: string; claudeConfigDir: string | null;
+  repository: string; base: string; mergeBase: string; head: string;
+  diff: string; reviewed: string[]; leftOut: string[];
+  conventions: { path: string; content: string; truncated: boolean }[];
+  /** Convention documents review-voice found and left out, each with its reason. */
+  unread: string[];
+  store: string;
+}
+export interface VoiceReviewed {
+  output: VoiceOutput;
+  /** Whether the diff the run took is the sheet's; null when it left none to compare. */
+  asShown: boolean | null;
+  /** Set when the Ledger has no row for it. */
+  ledger: string | null;
+  /** What was kept of it on the Task that held the commits, or why nothing could be. */
+  kept: string | null;
+}
+export const reviewVoicePrepare = (root: string | null, base: string) =>
+  invoke<VoiceSheet>("review_voice_prepare", { root, base });
+/** Run the sheet `id` names, once. Answers when the review ends, which is minutes. */
+export const reviewVoiceRun = (id: string) => invoke<VoiceReviewed>("review_voice_run", { id });
+/** False when the review `id` started had already ended. */
+export const reviewVoiceStop = (id: string) => invoke<boolean>("review_voice_stop", { id });
+export const reviewVoiceDiscard = (id: string) => invoke<void>("review_voice_discard", { id });
+export type VoiceAction = "keep" | "dismiss" | "rewrite" | "raise_severity" | "lower_severity" | "repo_specific" | "never_flag";
+export interface VoiceFeedback {
+  runId: string; findingId: string; action: VoiceAction;
+  reason: string | null; replacement: string | null;
+}
+export const reviewVoiceFeedback = (feedback: VoiceFeedback) =>
+  invoke<VoiceOutput>("review_voice_feedback", { feedback });
+/** review-voice's printed account of a run, for a person to read. */
+export const reviewVoiceExplain = (runId: string) => invoke<VoiceOutput>("review_voice_explain", { runId });
+/** One pull request review-voice lists, under its own word for what it needs. */
+export interface VoiceQueueEntry { repository: string; pull: number; author: string; word: string; rule: string | null }
+export interface VoiceQueue { entries: VoiceQueueEntry[]; not_reached: number; outside_allowlist: number; truncated: boolean }
+/** Reads GitHub through review-voice, on a press. Starts no review. */
+export const reviewVoiceQueue = (expected: string) => invoke<VoiceQueue>("review_voice_queue", { expected });
+export const reviewVoiceStatus = () => invoke<VoiceStatus>("review_voice_status");
+export const reviewVoicePolicy = (request: VoicePolicyRequest) =>
+  invoke<VoiceOutput>("review_voice_policy", { request });
+
+// -------------------------------------------------------------- insights (spec 011)
+
+/** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
+export interface VerdictCounts {
+  approve: number;
+  send_back: number;
+  reject: number;
+  /** This project's rows whose time or verdict word could not be read. */
+  unreadable: number;
+  /** Rows on a Task recording no project, at any time. */
+  unscoped: number;
+}
+
+/** `tervin-work`'s `GateWaits`: gates requested in the window. `requests` is answered + open + negative. */
+export interface GateWaits {
+  requests: number;
+  answered: number;
+  open: number;
+  negative: number;
+  /** Over `answered` only; null with none answered. */
+  median_ms: number | null;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** One figure, or the host's fixed sentence for why it is missing. */
+export type InsightsMember<T> = { ok: T } | { failed: string };
+
+/** `tervin-work`'s `CycleTimes`: first start to first finish of the Tasks first done in the window. */
+export interface CycleTimes {
+  done: number;
+  /** Over `done` only; null with none done. */
+  median_ms: number | null;
+  /** First done in the window with no start before it. */
+  unstarted: number;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** What one routine came to in the window. `held`, `failed` and `unread` are some of `launched`, read now. */
+export interface RoutineOutcomes {
+  routine_id: string;
+  name: string;
+  fired: number;
+  missed: number;
+  /** Fires with no recorded end. */
+  unfinished: number;
+  launched: number;
+  held: number;
+  failed: number;
+  /** Launches whose Thread could not be read, so neither held nor failed is known of them. */
+  unread: number;
+  refused: number;
+  /** Launches that failed at the agent's start, which are not among `launched`. */
+  not_started: number;
+}
+
+export interface InsightsSeries {
+  verdicts: InsightsMember<VerdictCounts>;
+  gate_waits: InsightsMember<GateWaits>;
+  cycle_times: InsightsMember<CycleTimes>;
+  routine_outcomes: InsightsMember<RoutineOutcomes[]>;
+}
+
+/**
+ * Verdict outcomes and board gate waits for the open project, from `since` (an RFC 3339
+ * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
+ */
+export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
+/** One verdict as History lists it: the decision and the Task it was on (spec 011 T005). */
+export interface VerdictEntry {
+  id: string;
+  task_id: string;
+  task_key: string;
+  task_title: string;
+  verdict: Verdict;
+  note: string | null;
+  /** `MoveActor`, tagged on `kind`: `person` is somebody at this machine. */
+  actor: { kind: string; [field: string]: unknown };
+  created_at: string;
+}
+
+/** The open project's verdicts, newest first, at most the host's cap; `total` counts them all. */
+export interface VerdictList {
+  verdicts: VerdictEntry[];
+  total: number;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** The open project's verdicts for History's Decisions view, newest first. */
+export const verdictRecent = () => invoke<VerdictList>("verdict_recent");
+
+// -------------------------------------------------------------- roles
+
+/**
+ * Which of the design's five tiles a Role is drawn with.
+ *
+ * The same five `design/tervin/roles.tsx` draws and the same five the host stores, and it is
+ * a *separate fact from the colour*: the tile's shape is the design's vocabulary and the
+ * colour is the user's, which is why one is a closed union and the other a free string.
+ *
+ * `null` on a stored Role means it was written before Tervin recorded a shape, which is a
+ * fact about this database's history rather than a role. It is never `custom` for that —
+ * `custom` is the shape somebody picked when none of the other four fitted — and the host
+ * refuses to write `null` onto a new Role for the same reason.
+ */
+export type RoleGlyph = "planner" | "coder" | "tester" | "reviewer" | "custom";
+
+/**
+ * The Role a Thread was launched under, as the launch saw it (`tervin_core::ThreadRole`).
+ *
+ * A record and not a link: written once by `task_launch` and never updated, so a Role renamed
+ * or deleted afterwards leaves the Thread saying what it ran as. Every window reads it off the
+ * Thread, which is what lets a window that did not launch it draw it.
+ */
+export interface ThreadRole {
+  id: string;
+  name: string;
+  glyph: RoleGlyph | null;
+  colour: string;
+  /** Absent on a Thread stored before levels, which ran as the rules say. */
+  permission?: PermissionLevel;
+  /** The tools it was launched with, which a resume holds again; absent before spec 012 T019. */
+  tools?: ToolKind[];
+}
+
+/**
+ * What a Thread launched under a Role may do beyond what the rules decide, and only ever
+ * stricter: `ask` puts everything that is not a read to a person, `plan` denies every change.
+ */
+export type PermissionLevel = "as_rules" | "ask" | "plan";
+
+/** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
+export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
+
+/**
+ * A Role: what a Task is launched as.
+ *
+ * `project_root` scopes it, which is ruling R16 reaching the third board noun: the board's
+ * database is one file for the whole machine, so without it a `TESTER` defined for one
+ * repository is offered at every launch in every other.
+ *
+ * **An empty `project_root` means "written before Roles were per project"** and is a
+ * record rather than a guess. Such a Role is listed in *every* project, because that is
+ * exactly the reach it had; saving it from one binds it to that one.
+ */
+export interface Role {
+  id: string;
+  project_root: string;
+  name: string;
+  /** The accent, as a hex colour. The host refuses anything the swatch cannot draw. */
+  colour: string;
+  glyph: RoleGlyph | null;
+  default_mode: ExecutionMode;
+  /**
+   * What the Role is told at launch: the launch prompt ends with it verbatim, so the
+   * preview the person consents to shows it and the Ledger seals it.
+   */
+  instructions: string;
+  /** Read by the launch preview's pattern sentence; nothing proposes or launches a handoff from them. */
+  handoff_rules: string[];
+  /** What this Role's Thread may spawn beneath it. Text, and read by nobody: `tools` decides. */
+  subagent_policy: string;
+  /**
+   * The kinds of action this Role's Thread may take, `read` always among them; all six for a
+   * Role written before Tervin kept them.
+   *
+   * **Held where the agent asks Tervin** (spec 012 T019): a call outside the set is refused
+   * before Tervin Rules; what an agent does without asking is not checked, and the launch
+   * preview's tool line says how each agent holds them.
+   */
+  tools: ToolKind[];
+  /** Enforced by the host: a launch fixes it on the Thread. */
+  permission: PermissionLevel;
+  /** Skill names in the order chosen, even if a folder has since moved. */
+  skills: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * How many Tasks hold one Role, split by whether they are still on the board.
+ *
+ * **Two numbers and never one total.** Archiving a Task leaves its `role_id` intact and
+ * the board's listing hides archived cards, so a single total would let this interface say
+ * "this unassigns 51 Tasks" about a board showing one, and send somebody looking for fifty
+ * cards that are not there.
+ */
+export interface RoleUsage {
+  live: number;
+  archived: number;
+}
+
+/**
+ * One Role, with what deleting it would cost.
+ *
+ * **The count is a prediction and must be drawn as one.** It was read when the list was
+ * read, and it is what a confirmation states *before* anything happens; what a delete
+ * actually unassigned is what `roleDelete` answers with, counted inside the transaction
+ * that did it. The host keeps those two apart deliberately, and reporting the first as the
+ * second is a prediction dressed as an observation.
+ */
+export interface RoleView {
+  role: Role;
+  usage: RoleUsage;
+  /** Each handoff rule line the coordinator cannot read, in the words it quotes back. */
+  unreadable_rules: string[];
+}
+
+/** What the editor sends. The host owns the project, the creation time and the id. */
+export interface RoleDraft {
+  /** The Role being edited, or absent for one that does not exist yet. */
+  id?: string;
+  /**
+   * That Role as it was when the form opened. The host compares it and writes none of it: a
+   * field left as it was keeps another window's later save of it, and a field both changed
+   * refuses the save as `role_changed` (#292).
+   */
+  opened?: Role;
+  name: string;
+  colour: string;
+  /**
+   * Which tile. Required on a new Role, and a Role that has one may not lose it.
+   *
+   * `null` is accepted on exactly one save: a Role that already has none, so that a row
+   * written before the column can be renamed or bound without a shape being invented for
+   * it. Anything else is refused with `glyph_required`.
+   */
+  glyph: RoleGlyph | null;
+  defaultMode: ExecutionMode;
+  instructions: string;
+  handoffRules: string[];
+  subagentPolicy: string;
+  /** The Role's tool kinds, `read` among them, held as `Role.tools` says. */
+  tools: ToolKind[];
+  permission: PermissionLevel;
+  /** Required because an empty list clears the Role's skill names. */
+  skills: string[];
+}
+
+/**
+ * Every Role in the open project, by name, each with what deleting it would cost.
+ *
+ * Scoped by the project in the host, never here, for `taskList`'s reason and one more: a
+ * picker filled with another project's Roles is a launch consented to against a row the
+ * reader misread.
+ */
+export const roleList = () => invoke<RoleView[]>("role_list");
+
+/**
+ * Create or edit a Role.
+ *
+ * One command rather than a create and an update, which is `specSave`'s precedent: the
+ * host's write is a single upsert over every column, and a second command would be free to
+ * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
+ * `empty_role_name`, `role_name_too_long`, `role_name_unrecordable` (a NUL, which the Ledger
+ * cannot seal), `unknown_tool_kind`, `read_required`, and
+ * `no_such_role` for an id this project's board does not hold, and `role_changed` where another
+ * save changed a field this edit changes too.
+ */
+export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
+
+/** Mirrors `tervin_work::NoteState`. Only an approved note is ever rendered for an agent. */
+export type NoteState = "proposed" | "approved" | "refused";
+
+/** Mirrors `tervin_work::MemoryNote` (spec 014): a note about a project, for its agents. */
+export interface MemoryNote {
+  id: string;
+  project_root: string;
+  state: NoteState;
+  author_kind: "human" | "external";
+  /** What an external author called itself. A claim, never an identity. */
+  author_name: string;
+  text: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  reason: string | null;
+}
+
+/** Mirrors `tervin_app::knowledge::Notes`, newest first. */
+export interface ProjectNotes {
+  project: string;
+  path: string;
+  notes: MemoryNote[];
+  /** Folders under `.tervin/skills/` holding a `SKILL.md`, by name. */
+  skills: string[];
+}
+
+/** Mirrors `tervin_app::knowledge::NoteChange`: the row is kept when the file is not written. */
+export interface NoteChange {
+  note: MemoryNote;
+  written: string | null;
+  problem: string | null;
+}
+
+export const memoryList = () => invoke<ProjectNotes>("memory_list");
+
+/**
+ * The Warden row in Settings (spec 019): where the CLI and the pipeline's store are. `shown`,
+ * the CLI path the row showed, is sent by its press: the host then runs `node <cli> --version`
+ * and nothing else, if that is still the path it resolves. With `null`, no process.
+ */
+export interface WardenProbe {
+  cli: string;
+  found: boolean;
+  store: string;
+  version: string | null;
+  note: string | null;
+}
+export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
+/** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
+export const memoryAppend = (project: string, text: string) =>
+  invoke<NoteChange>("memory_append", { project, text });
+/** `reason` is read only when the note is refused. */
+export const memoryDecide = (id: string, approve: boolean, reason: string) =>
+  invoke<NoteChange>("memory_decide", { id, approve, reason });
+/** An approved note as `.tervin/skills/<name>/SKILL.md`; answers the path written. */
+export const memoryPromote = (id: string, name: string) => invoke<string>("memory_promote", { id, name });
+
+/** Mirrors `file_index::store::Indexed`: what one project's last run read. */
+export interface KnowledgeIndexed {
+  files: number;
+  chunks: number;
+  /** Files found and not read: binary, or too large. */
+  skipped: number;
+  /** The walk stopped at a limit, so part of the project is not in the index. */
+  truncated: boolean;
+  at: string;
+}
+
+/** Mirrors `tervin_app::knowledge::Embedder`: the embedder a person chose for one project. */
+export interface KnowledgeEmbedder {
+  /** OpenAI-compatible, with `/v1`. */
+  url: string;
+  model: string;
+  /** The variable its key is read from. */
+  key_var: string | null;
+  /** Chosen as one off this machine, which is asked consent whatever its address. */
+  remote: boolean;
+  /** For a remote one, the folders the person said yes to sending; `.` is the root's files. */
+  folders: string[];
+}
+
+/** Mirrors `tervin_app::knowledge::Answered`: what the embedder last said. */
+export interface KnowledgeAnswered {
+  model: string;
+  /** Scheme, host and port. */
+  host: string;
+  at: string;
+  error: string | null;
+}
+
+/** Mirrors `tervin_app::knowledge::KnowledgeStatus` (spec 014): the open project's text search. */
+export interface KnowledgeStatus {
+  project: string;
+  on: boolean;
+  indexed: KnowledgeIndexed | null;
+  problem: string | null;
+  /** Whether the project's agent Threads are read into its search. */
+  transcripts: boolean;
+  embedder: KnowledgeEmbedder | null;
+  embedder_origin: string | null;
+  /** The folders an embedder would be sent now: what a consent lists. */
+  folders: string[];
+  embeddings: CapabilityLevel;
+  vectors: CapabilityLevel;
+  answered: KnowledgeAnswered | null;
+}
+
+/** Mirrors `file_index::store::Passage`: whole lines of one file, or of a Thread's transcript, as last read. */
+export interface KnowledgePassage {
+  path: string;
+  start_line: number;
+  end_line: number;
+  text: string;
+  /** Set for a Thread's transcript, which is no file to open. */
+  thread_id?: string | null;
+  fts_rank?: number | null;
+  vec_rank?: number | null;
+  score?: number | null;
+}
+
+/** Mirrors `tervin_app::knowledge::Found`: a search, and how it was ranked. */
+export interface KnowledgeFound {
+  mode: "fts" | "fused";
+  /** Why by words alone, where it was. */
+  reason: string | null;
+  passages: KnowledgePassage[];
+}
+
+/**
+ * Mirrors `tervin_app::knowledge::KnowledgeSettings`: one change to a project's search. A field
+ * left out is left as it is, so a press made on a stale form changes only what it pressed;
+ * `embedder: null` stops using one.
+ */
+export interface KnowledgeSettings {
+  on?: boolean;
+  transcripts?: boolean;
+  embedder?: KnowledgeEmbedder | null;
+}
+
+export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
+/** Starts a run as a `knowledge_index` task; refused for a project not switched on. */
+export const knowledgeReindex = () => invoke<void>("knowledge_reindex");
+/** Reads the index, and asks the chosen embedder about the query; refused for a project not switched on. */
+export const knowledgeSearch = (query: string) => invoke<KnowledgeFound>("knowledge_search", { query });
+/** Off forgets what was read. Refused if `project` is no longer the open one. */
+export const knowledgeSettingsSave = (project: string, settings: KnowledgeSettings) =>
+  invoke<void>("knowledge_settings_save", { project, settings });
+
+/** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
+export interface BoardRule {
+  id: string;
+  project_root: string;
+  when_status: TaskStatus;
+  move_to: TaskStatus;
+  enabled: boolean;
+  /** When the rule turned itself off, until a person turns it on from a row that showed this. */
+  tripped_at: string | null;
+  /** What the rule's row says about it: the host's, and empty until a trip. */
+  sub: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What a person may say about a rule. The host owns the rest and refuses any other field. */
+export interface BoardRuleDraft {
+  id?: string;
+  whenStatus: TaskStatus;
+  moveTo: TaskStatus;
+  enabled: boolean;
+  /** The trip the row showed, which is what turning a tripped rule on again needs. */
+  seenTrippedAt?: string;
+}
+
+/** This project's board rules, in the order they act. */
+export const boardRuleList = () => invoke<BoardRule[]>("board_rule_list");
+
+/**
+ * Create a board rule, or change or turn one on or off. Refusals worth drawing:
+ * `board_rule_refused` (a pair no rule may hold, a stale editor turning a tripped rule on)
+ * and `no_such_rule`.
+ */
+export const boardRuleSave = (draft: BoardRuleDraft) =>
+  invoke<BoardRule>("board_rule_save", { draft });
+
+export type RoutineDay = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** One routine as the host lists it (spec 030): Tasks that are ready, launched at a time on some days. */
+export interface RoutineRow {
+  id: string;
+  name: string;
+  /** Null where the stored one does not read, which `unreadable` says; such a routine never fires. */
+  schedule: { at: string; days: RoutineDay[]; profile_id: string } | null;
+  unreadable: string | null;
+  enabled: boolean;
+  /** Whose it is and what its newest date came to: the host's sentence. */
+  sub: string;
+}
+
+export interface RoutineList {
+  /** The project these are of, which a save sends back. */
+  project: string;
+  routines: RoutineRow[];
+  /** Every agent profile, with the sentence for why a routine may not launch it, or null. */
+  agents: { id: string; name: string; unmet: string | null }[];
+}
+
+/** What a person may say about a routine. The host owns the rest and refuses any other field. */
+export interface RoutineDraft {
+  id?: string;
+  name: string;
+  at: string;
+  days: RoutineDay[];
+  profileId: string;
+  enabled: boolean;
+}
+
+export const routineList = () => invoke<RoutineList>("routine_list");
+
+/** Create, change or turn a routine on or off. `routine_refused` carries the sentence to draw. */
+export const routineSave = (project: string, draft: RoutineDraft) =>
+  invoke<void>("routine_save", { project, draft });
+
+/**
+ * Delete a Role, and be told what that actually cost.
+ *
+ * It does not refuse while Tasks hold the Role: `tasks.role_id` is `ON DELETE SET NULL`,
+ * so they keep everything except the Role, and a refusal would often name archived cards
+ * nobody can open to change. Consent moves in front of it instead — state the prediction
+ * from `roleList`, then report *this* answer afterwards.
+ */
+export const roleDelete = (roleId: string) => invoke<RoleUsage>("role_delete", { roleId });
+
+/**
+ * One acceptance criterion of a Task, and when it was met.
+ *
+ * `met_at` is a moment rather than a flag, so "when was this met" is answerable. The
+ * criteria somebody wrote are the only denominator this product accepts, which is why a
+ * card with none of them draws no bar at all.
+ */
+export interface Criterion {
+  id: string;
+  task_id: string;
+  text: string;
+  /** The test that proves it, where the checklist item named one. */
+  test_name: string | null;
+  met_at: string | null;
+  /** The Spec criterion's id it proves, where somebody linked it (spec 023). */
+  spec_criterion?: string | null;
+}
+
+/**
+ * A card: the Task and what it is judged by.
+ *
+ * The criteria come with the card rather than being fetched per card, because decision 8
+ * draws the bar as criteria met over criteria written and a board of a hundred cards would
+ * otherwise make a hundred calls on every open.
+ *
+ * Nothing here says which moves are legal. That is `lib/board.ts`, which mirrors the
+ * transition table so a drag can decide without a round trip.
+ */
+export interface TaskCard {
+  task: Task;
+  criteria: Criterion[];
+  /** Its token limit and what its agents have reported using; null where off, or unreported. */
+  tokens?: { limit: number | null; used: number | null };
+  /**
+   * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
+   * Tasks are not done. A launch of it is refused with the same words.
+   */
+  waits_on?: string | null;
+  /** What its last run of the project's checks said, to the first that did not pass. */
+  gates?: TaskGate[];
+  /** Whether Tervin is running them now. */
+  gates_running?: boolean;
+  /** The GitHub issue it was filed as, as GitHub was last read. */
+  issue?: TaskIssue | null;
+  /** Where it runs when that is a host from the person's ssh config (spec 045). */
+  remote?: RemoteCard | null;
+  /** How many of its Spec's questions are open (spec 032); 0 with no Spec. */
+  open_questions?: number;
+  /** Whether an open one was raised by this Task's own Grill (spec 018). */
+  grill_open?: boolean;
+  /** Its Spec's file name, for "N open questions on <slug>". */
+  spec_slug?: string | null;
+  /** Its arena, open or closed (spec 031). A row says what the host did, not what runs now. */
+  arena?: Arena | null;
+  /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
+  handoff?: HandoffReady | null;
+}
+
+/** A handoff a person may launch, and what was recorded that makes it due. */
+export interface HandoffReady {
+  to_role: string;
+  because:
+    | { kind: "tests_passed"; block_id: string; passed: number; at: string }
+    | { kind: "thread_completed"; at: string };
+}
+
+/** Mirrors `tervin_work::Arena`: the agents one Task was given to at once, and the one pick. */
+export interface Arena {
+  id: string;
+  task_id: string;
+  base_sha: string;
+  reserved_at: string;
+  /** A lane's letter, once a person picked it. */
+  picked: string | null;
+  picked_at: string | null;
+  /** Null while no verdict has ended it. */
+  closed_at: string | null;
+  verdict: Verdict | null;
+  lanes: ArenaLane[];
+}
+
+export interface ArenaLane {
+  letter: string;
+  thread_id: string;
+  profile_id: string;
+  profile_name: string;
+  runtime_id: string;
+  model: string | null;
+  effort: string | null;
+  branch: string;
+  worktree: string;
+  port: number | null;
+  prompt_sha256: string;
+  outcome: "claimed" | "running" | "failed" | "stopped";
+  claimed_at: string;
+  ended_at: string | null;
+  /** Why it did not start, or what became of its worktree, in the host's words. */
+  note: string | null;
+}
+
+/** Mirrors `remote::RemoteCard`: a Task on a host, in the host's words. */
+export interface RemoteCard {
+  alias: string;
+  worktree: string;
+  session: string;
+  /** "not gated by Tervin", for as long as that is true. */
+  gate: string;
+  /** Reach or the supervisor's report from this connection; never a process state otherwise. */
+  reach: string;
+  /** What the host's tmux said on this window's last connection, or null where it said nothing. */
+  heard?: RemoteHeard | null;
+  /** "Resume on <alias>", once tmux listed the run as ended or gone; working only where the CLI can. */
+  resume?: ResumeOffer | null;
+}
+
+/** Mirrors `remote::ResumeOffer`: `note` says why it is not offered as working. */
+export interface ResumeOffer {
+  label: string;
+  cli: string;
+  available: boolean;
+  note: string | null;
+}
+
+/**
+ * What the host's tmux reported: a live process, a dead one with its status, or no session;
+ * or that a resume was started there and nothing has been heard since.
+ */
+export type RemoteHeard = "live" | "ended" | "missing" | "resumed";
+
+/** Mirrors `remote::Reconnected`. */
+export interface RemoteReconnected {
+  heard: RemoteHeard;
+  /** The card's sentence, in tmux's terms. */
+  report: string;
+  /** The session to draw as tabs, where tmux listed one. */
+  attached: TmuxCcAttached | null;
+}
+
+/**
+ * Fetch a run's branch from its host into a worktree here, once tmux listed it as ended or
+ * its session as gone: review, diff and verdict then read it as a local launch's (spec 045).
+ */
+export const remoteFetch = (taskId: string) => invoke<RemoteFetched>("remote_fetch", { taskId });
+
+/** Mirrors `remote::Fetched`: the Task, and the files left on the host that no commit holds. */
+export type RemoteFetched = Task & { left: string | null };
+
+/** What a host's run does while no one is attached (spec 045). Deny-only is never saved. */
+export type RemoteDisconnect = "wait" | "pause" | "deny_only";
+
+/** The hosts with a saved disconnect choice; every other host waits. */
+export const remoteDisconnectSettings = () =>
+  invoke<Record<string, RemoteDisconnect>>("remote_disconnect_settings");
+
+/** Save one host's choice. The host refuses deny-only with its reason. */
+export const remoteDisconnectSettingSave = (alias: string, setting: RemoteDisconnect) =>
+  invoke<void>("remote_disconnect_setting_save", { alias, setting });
+
+/** Start the host CLI's own resume in the run's worktree (spec 045 US5). */
+export const remoteResume = (taskId: string) => invoke<Task>("remote_resume", { taskId });
+
+/** Reconnect one card's run on its host: one press, one host (spec 045). */
+export const remoteReconnect = (taskId: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_reconnect", { taskId, cols, rows });
+
+/** A Task's GitHub issue (spec 001 US3). `closed` is GitHub's word when it was last read. */
+export interface TaskIssue {
+  number: number;
+  url: string;
+  closed: boolean;
+}
+
+/**
+ * Which cards a listing is asking for.
+ *
+ * There is no project field. The board is the open project's, and a caller that could name
+ * another one could read another project's cards.
+ */
+export interface TaskQuery {
+  specId?: string;
+  statuses?: TaskStatus[];
+  includeArchived?: boolean;
+}
+
+/**
+ * What a new card is filed with.
+ *
+ * **No status and no key.** The status is decided by the host from the Spec, which is
+ * ruling R5 with decision 25, and the key is minted per project. A caller that could choose
+ * either could file a card into `in_progress` under a Spec nobody approved.
+ */
+export interface TaskDraft {
+  specId?: string;
+  title: string;
+  body?: string;
+  roleId?: string;
+  executionMode?: ExecutionMode;
+  isolation?: Isolation;
+}
+
+/**
+ * What an edit may change about a card.
+ *
+ * An absent field is left alone. `status` is absent because `taskMove` is what writes a
+ * transition row, and the launch's own fields are absent because they are a record of what
+ * happened rather than a setting.
+ */
+export interface TaskPatch {
+  title?: string;
+  body?: string;
+  roleId?: string;
+  executionMode?: ExecutionMode;
+  isolation?: Isolation;
+}
+
+/**
+ * One acceptance criterion as the caller states it.
+ *
+ * `id` is carried so a re-parse of the Spec's checklist keeps what has already been met:
+ * the list is replaced wholesale, and a criterion whose id comes back keeps the moment it
+ * was met rather than being met again now. `met` is a boolean because the moment is the
+ * host's.
+ */
+export interface CriterionDraft {
+  id?: string;
+  text: string;
+  testName?: string;
+  met?: boolean;
+  /** The Spec criterion it proves (spec 023); refused unless the Task's Spec writes it. */
+  specCriterion?: string;
+}
+
+/** One Task a plan proposed, with the Role chosen on its row and the criteria filed with it. */
+export interface ProposedTask {
+  title: string;
+  body?: string;
+  /**
+   * The Role chosen on this row, filed on the card (spec 012, IPC B1). The host refuses a
+   * Role this project cannot see, naming the row, and files nothing; a replay (`replayed`)
+   * applies no Role, so the Specs view says the Roles chosen were not applied.
+   */
+  roleId?: string;
+  /** Filed unmet with the card; a `specCriterion` the Spec does not write refuses the filing. */
+  criteria?: CriterionDraft[];
+}
+
+/** What approving a plan filed. */
+export interface PlanGateResult {
+  created: TaskCard[];
+  /**
+   * Whether this plan had already been approved and these are the cards it filed.
+   *
+   * An answer rather than an error, which is the honest reading of a double click: the
+   * plan is filed, these are its cards, and nothing was filed twice.
+   */
+  replayed: boolean;
+  /**
+   * The status every card was created in.
+   *
+   * An answer about the Spec rather than something read off the first card:
+   * `ready_for_agent` under one somebody approved, `backlog` under one nobody has.
+   */
+  status: TaskStatus;
+}
+
+/**
+ * Every card on the open project's board, oldest first.
+ *
+ * Scoped by the project in the host, never here. The board's database is one file for the
+ * whole machine, so a listing that was not scoped would draw every project's cards.
+ */
+export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
+
+/** The open project's checks, in the order they run. */
+export const projectGatesList = (expectedProject: string) =>
+  invoke<ProjectGateRow[]>("project_gates_list", { expectedProject });
+
+/**
+ * Replace them, where they are still `was`. `expectedProject` is checked as `taskCreate`
+ * checks it.
+ */
+export const projectGatesSave = (
+  expectedProject: string,
+  was: ProjectGate[],
+  gates: ProjectGate[],
+) => invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, was, gates });
+
+/** Run a Task's checks now. `board://checks` says when the card has something new. */
+export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });
+
+/**
+ * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
+ *
+ * Nothing is started. `expectedProject` is checked as `taskCreate` checks it.
+ */
+export const speckitImport = (expectedProject: string, specId: string) =>
+  invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** One issue the sheet shows and Create issues sends, exactly as shown. */
+export interface IssueDraft {
+  task_id: string;
+  t_id: string;
+  title: string;
+  body: string;
+  labels: string[];
+}
+
+/** What GitHub holds of a feature's Tasks, and the issues the rest would be filed as. */
+export interface IssuesView {
+  /** `owner/name` on github.com; null with `absent` saying why. */
+  repo: string | null;
+  absent: string | null;
+  /** Why `gh` could not read GitHub. Nothing is offered to send. */
+  problem: string | null;
+  drafts: IssueDraft[];
+  linked: { task_id: string; t_id: string; issue: TaskIssue }[];
+  /** Tasks whose line changed since the import, a sentence each. They are not filed. */
+  held_back: string[];
+  /** Labels the repository does not have, which are left off. */
+  labels_left_off: string[];
+  issues_read: number;
+}
+
+export interface IssuesCreated {
+  created: { task_id: string; t_id: string; issue: TaskIssue }[];
+  /** What stopped it, after the issues in `created`. */
+  problem: string | null;
+}
+
+/**
+ * Read, through the person's `gh`, which of a feature's Tasks are GitHub issues and in what
+ * state, and compose an issue for each of the rest. Sends nothing. `expectedProject` is
+ * checked as `taskCreate` checks it, before GitHub is asked.
+ */
+export const speckitIssues = (expectedProject: string, specId: string) =>
+  invoke<IssuesView>("speckit_issues", { expectedProject, specId });
+
+/** An open issue or pull request on the project's own GitHub repository. */
+export interface LaunchpadItem {
+  number: number;
+  title: string;
+  url: string;
+  /** The Task it is recorded on. */
+  task_key: string | null;
+}
+
+export interface Launchpad {
+  repo: string | null;
+  absent: string | null;
+  /** Why `gh` could not read it. */
+  problem: string | null;
+  issues: LaunchpadItem[];
+  pull_requests: LaunchpadItem[];
+  /** GitHub may hold more than was read. */
+  more: boolean;
+}
+
+export const launchpadList = (expectedProject: string) => invoke<Launchpad>("launchpad_list", { expectedProject });
+
+/** File one open issue of `repo`, the repository that was listed, as a Task, answering with its key. */
+export const launchpadTake = (expectedProject: string, repo: string, number: number) =>
+  invoke<string>("launchpad_take", { expectedProject, repo, number });
+
+/**
+ * File the issues the sheet showed, through `gh`, each put to Tervin Rules as the person's own
+ * command. Refused, with nothing sent, where the host would now send anything else.
+ */
+export const speckitIssuesCreate = (
+  expectedProject: string,
+  specId: string,
+  shown: { repo: string; drafts: IssueDraft[] },
+) => invoke<IssuesCreated>("speckit_issues_create", { expectedProject, specId, shown });
+
+/** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
+export const speckitSaveTicks = (expectedProject: string, specId: string) =>
+  invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * Write the answers given here to a feature's questions into its `spec.md`, and say how many.
+ *
+ * Until this has written one, its question is open. `shownSha256` is the digest of the file on
+ * screen, and a file that has changed since is refused and left alone.
+ */
+export const clarificationsWrite = (expectedProject: string, specId: string, shownSha256: string) =>
+  invoke<number>("clarifications_write", { expectedProject, specId, shownSha256 });
+
+/**
+ * File a new card and its criteria, in one write: both, or neither.
+ *
+ * `expectedProject` is the `project_key` of the environment the form was drawn for. The
+ * host files nothing once another project is open. The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
+ */
+export const taskCreate = (
+  expectedProject: string,
+  draft: TaskDraft,
+  criteria: Pick<CriterionDraft, "text" | "testName" | "specCriterion">[] = [],
+) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
+
+/** Edit a card, without moving it. */
+export const taskUpdate = (taskId: string, patch: TaskPatch) =>
+  invoke<TaskCard>("task_update", { taskId, patch });
+
+/** Set a Task's token limit, or take it off with null. What the old one held is asked again. */
+export const taskTokenLimit = (taskId: string, limit: number | null) =>
+  invoke<TaskCard>("task_token_limit", { taskId, limit });
+
+/**
+ * Move a card, or be refused.
+ *
+ * **Ask `lib/board.ts` first.** The transition table is mirrored there so a drag knows
+ * which columns will take the card without a round trip; this is the host re-validating
+ * the write, and a move it refuses is one the interface should never have offered.
+ *
+ * No actor: every mover that reaches this is a person. The actors that are not, a Spec
+ * approval and a verdict, are written inside the host.
+ */
+export const taskMove = (taskId: string, status: TaskStatus, note?: string) =>
+  invoke<TaskCard>("task_move", { taskId, status, note });
+
+/** Take a card off the board, keeping everything it recorded. `host_run` as in {@link VerdictAnswer}. */
+export const taskArchive = (taskId: string) =>
+  invoke<TaskCard & { host_run?: string | null }>("task_archive", { taskId });
+
+/**
+ * Remove a card and everything that hangs off it.
+ *
+ * Refused while this window is running a Thread on it, with "Stop the agent first". The
+ * worktree a launch cut is on disk and is not removed here; the Ledger rows it caused are
+ * sealed and cannot be removed at all. Answers with a sentence where a run on a host was not
+ * stopped, and `null` where there is none to name.
+ */
+export const taskDelete = (taskId: string) => invoke<string | null>("task_delete", { taskId });
+
+/** Replace a card's acceptance criteria with the list given. */
+export const taskCriteriaSet = (taskId: string, criteria: CriterionDraft[]) =>
+  invoke<TaskCard>("task_criteria_set", { taskId, criteria });
+
+/**
+ * Approve a proposed plan, filing every Task in it.
+ *
+ * The gate decides that the cards exist and the Spec decides where they land, which is
+ * ruling R5 read with decision 25. A plan with nothing in it, or with a card nobody named,
+ * is refused whole rather than filing the ones above it, and every card commits together.
+ *
+ * **`planId` names the plan being approved, and it is what makes a second approval file
+ * nothing.** The host records it; approving the same plan again hands back the cards the
+ * first approval filed with `replayed` set. Without it a double click files the plan twice
+ * and a retry after a failure files whatever had already committed a second time. Two
+ * Threads proposing the same list are two plans, so the identity is the proposal and never
+ * a digest of its text.
+ */
+export const planGateApprove = (
+  planId: string,
+  specId: string | null,
+  tasks: ProposedTask[],
+) => invoke<PlanGateResult>("plan_gate_approve", { planId, specId, tasks });
 
 // ------------------------------------------------------- external control
 
@@ -4656,7 +8378,18 @@ export interface CtlStatus {
    */
   listening: boolean;
   socket: string | null;
+  /**
+   * Who the surface answers, read back from the stored `ctl.mode` row (spec 040 Part A):
+   * only programs started in a Tervin pane, or any program running as you.
+   */
+  mode: CtlMode;
 }
+
+/** The two access modes; anything the host cannot read is `spawned`, the narrow one. */
+export type CtlMode = "spawned" | "same-user";
+
+/** The settings row the access mode is written to, through `settingsSet`. */
+export const CTL_MODE_KEY = "ctl.mode";
 
 /** External control as the host knows it: the switch, and whether a socket is bound. */
 export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
@@ -4671,6 +8404,13 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
 
 /**
+ * The person's permission covers only the screen they attached, for one
+ * `tervin ctl read-screen` of this pane within five minutes.
+ */
+export const ctlAttachScreen = (paneId: string, screen: Screen) =>
+  invoke<void>("ctl_attach_screen", { paneId, screen });
+
+/**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.
  *
  * The host has already held the directory to the same containment rule a
@@ -4678,6 +8418,37 @@ export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabl
  * the path; null is "the window chooses".
  */
 export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
+
+/**
+ * Where `tervin ctl focus-pane`, `focus-tab`, `close-pane`, `close-tab`, `rename-pane` and
+ * `rename-tab` arrive (#557), and `group-tab`, `collapse-group` and `expand-group` (#572), once the host has put each to Tervin Rules, written its audit
+ * rows, and checked a close against what it saw running. `paneId` is the host's id; a tab
+ * verb acts on the tab holding that pane. `name` is set for a rename or a group, already cleaned.
+ */
+export const CTL_WINDOW_EVENT = "ctl://window";
+
+export interface CtlWindowAct {
+  verb:
+    | "focus-pane"
+    | "focus-tab"
+    | "close-pane"
+    | "close-tab"
+    | "rename-pane"
+    | "rename-tab"
+    | "group-tab"
+    | "collapse-group"
+    | "expand-group"
+    | "set-status";
+  paneId: string;
+  name: string | null;
+  /** Who asked, in the host's frame: `external tool “<name>”`. */
+  actor: string;
+  /** A close only: a rule the person wrote allowed ending what runs. Without one the window
+   * refuses a close that would end a command it sees running. */
+  ending?: boolean;
+  /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
+  panes?: string[] | null;
+}
 
 /**
  * Where AppleScript's `run workflow` arrives, carrying `{ name, path }`.
@@ -4711,6 +8482,12 @@ export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
  * receive the event.
  */
 export const WINDOW_HIDDEN_EVENT = "window://hidden";
+
+/** Sleepy Mode needs a native window and power assertion, but no new Tauri command. */
+export const startSleepyMode = () => emit("sleepy-mode://start");
+
+/** A refusal from the host, shown in the same rail as the other workspace notices. */
+export const SLEEPY_MODE_NOTICE_EVENT = "sleepy-mode://notice";
 
 // -------------------------------------------------------------- ui logging
 
@@ -4821,8 +8598,18 @@ export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<Unl
     );
 }
 
-export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
-  return listen<T>(event, (e) => handler(e.payload)).then(
+/** `onFailed` is how a caller whose window depends on the feed says so on screen (#396). */
+export function on<T>(
+  event: string,
+  handler: (payload: T) => void,
+  onFailed?: () => void,
+): Promise<UnlistenFn> {
+  // Targeted at this window, so an event the host sends to one window is not heard in
+  // another (#330); one sent to every window still arrives. `WebviewWindow` rather than a
+  // bare label, which Tauri's own per-window events (the theme) filter out.
+  return listen<T>(event, (e) => handler(e.payload), {
+    target: { kind: "WebviewWindow", label: windowLabel() },
+  }).then(
     (unlisten) => releasable(unlisten, event),
     (error: unknown) => {
       uiLog(
@@ -4830,8 +8617,339 @@ export function on<T>(event: string, handler: (payload: T) => void): Promise<Unl
         `Could not subscribe to "${event}"`,
         `${String(error)}\n\nIf this mentions an ACL, the window capability file is missing a permission.`,
       );
+      onFailed?.();
       // A no-op unsubscribe, so callers' cleanup paths stay uniform.
       return () => {};
     },
   );
 }
+
+/**
+ * This webview's window label: `main`, a later workspace window's `main-2`, or `quick`
+ * (#330). Read from what Tauri put in the page, which costs no call; `main` where there
+ * is none, as in a test.
+ */
+export function windowLabel(): string {
+  const internals = (window as unknown as {
+    __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } };
+  }).__TAURI_INTERNALS__;
+  return internals?.metadata?.currentWebview?.label ?? "main";
+}
+
+/** Open another workspace window, with its own tabs and panes (#330). */
+export const windowNew = () => invoke<void>("window_new");
+
+/** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
+export interface LaunchDraft {
+  taskId: string;
+  profileId?: string;
+  model?: string;
+  effort?: string;
+  roleId?: string;
+  isolation?: Isolation;
+  branch?: string;
+  baseBranch?: string;
+  previewId?: string;
+  /** The person turned on Proofmesh's row (#339). Off unless they did. */
+  proofmesh?: boolean;
+  /**
+   * What the launch is for (spec 018): absent is `"work"`; a Grill is a read-only Thread; a
+   * handoff moves the Task from the Thread that holds it to a new one (spec 012 US4).
+   */
+  purpose?: "work" | "grill" | "handoff";
+  /** A host from the person's ssh config to run on, and the repository's path there (spec 045). */
+  host?: { alias: string; repo: string };
+}
+
+/** Mirrors `remote::HostPreview`: every byte a launch on a host sends, before the press. */
+export interface HostPreview {
+  alias: string;
+  repo: string;
+  worktree: string;
+  /** The host's tmux session the agent runs in. */
+  session: string;
+  /** The line ssh hands the host's login shell. */
+  command_line: string;
+  /** The script the host's sh reads on standard input, the prompt inside it. */
+  stdin: string;
+  /** What crosses, a host-composed sentence each. */
+  crosses: string[];
+  /** How far a launch on a host has been seen to work: partial, with its note, until seen off loopback. */
+  capability: CapabilityLevel;
+}
+
+/** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
+export type Located =
+  | { kind: "on_path" | "on_login_path"; value: string }
+  | { kind: "not_installed" }
+  | { kind: "unproven"; value: { reason: string } };
+
+export interface LaunchProfile {
+  id: string;
+  name: string;
+  runtime_id: string;
+  models: LaunchChoice[];
+  /** The runtime-wide list, for a model row that carries none of its own. */
+  efforts: LaunchChoice[];
+  /** The adapter's own sentence for an empty `models`, drawn where the picker would be. */
+  models_absent: string | null;
+  default_model: string | null;
+  located: Located | null;
+  note: string | null;
+  conversational: boolean;
+  lifecycle_unmet: string | null;
+  /** The profile's configured permission mode, which sets the runtime's own sandbox. */
+  permission_mode: string | null;
+}
+
+export interface LaunchRole {
+  id: string;
+  name: string;
+  colour: string;
+  /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
+  glyph: RoleGlyph | null;
+  default_mode: ExecutionMode;
+  permission: PermissionLevel;
+}
+
+/** All observations and all unavailable-option wording come from the host. */
+/** Mirrors `IsolationDetail` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationDetail {
+  image: string;
+  digest: string;
+  /** The pinned socket and the daemon's ID; never a place. */
+  destination: string;
+  network: string;
+  agent: string;
+  agent_in_image: string | null;
+  git: string;
+  gate_note: string | null;
+  widened: string[];
+  /** Observed or configured, never "approved". */
+  level: CapabilityLevel;
+  evidence: { check: string; observed_at: string; destination: string } | null;
+}
+
+export interface LaunchPreview {
+  preview_id: string;
+  task_id: string;
+  task_title: string;
+  task_key: string;
+  profiles: LaunchProfile[];
+  roles: LaunchRole[];
+  profile_id: string | null;
+  model: string | null;
+  effort: string | null;
+  role_id: string | null;
+  isolation: Isolation;
+  branch: string;
+  base_branch: string;
+  base_sha: string;
+  base_choices: string[];
+  fetch_note: string;
+  worktree: string;
+  mounts: string[];
+  /** Files the launch writes into the worktree before the agent starts. */
+  writes: string[];
+  /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
+  isolation_detail: IsolationDetail | null;
+  /** What set the tier when anything but the Task did, said in the host's words. */
+  isolation_note: string | null;
+  cost_basis: string;
+  isolation_options: { value: Isolation; label: string; unmet: string | null }[];
+  prompt: string;
+  launch_unmet: string | null;
+  /** What a strict Role's level does not cover on this runtime, in the adapter's words. */
+  permission_note: string | null;
+  /** How far the Task's token limit holds this launch, where it has one and it is not all. */
+  limit_note: string | null;
+  approval_note: string;
+  /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
+  pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
+  /** The Role's tools and how this runtime holds them (spec 012 T021): one host-composed sentence. */
+  tools: { kinds: ToolKind[]; lacks: ToolKind[]; line: string };
+  /** Proofmesh offered to this launch (#339): `adds` is what it adds word for word, null while off. */
+  proofmesh: { available: boolean; note: string; adds: string | null };
+  /** Each skill the launched Role names (spec 038): resolved ones are named in the prompt. */
+  skills: { name: string; resolved: boolean; reason: string | null }[];
+  /** What a launch on a host sends, byte for byte; null for this machine (spec 045). */
+  host?: HostPreview | null;
+  /** Which agent and why (spec 002), in the host's words: drawn, never chosen from. */
+  route: RouteDecision | null;
+  /** A Grill's hold on this host, in the host's sentence; null for a work launch. */
+  purpose_note: string | null;
+}
+
+/** Mirrors `tervin_work::RouteRecord`: one launch a route decided, with no word of the Task. */
+export interface RouteRecord {
+  id: string;
+  project_root: string;
+  source: "window" | "shell";
+  thread_id: string | null;
+  task_id: string | null;
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  cwd: string;
+  dirty_at_start: number | null;
+  started_at: string;
+  /** Never set for a window launch: a Thread's ending is not a process exit. */
+  ended_at: string | null;
+  exit_code: number | null;
+  signal: number | null;
+  rating: RouteRating | null;
+  rated_at: string | null;
+}
+
+export type RouteRating = "good" | "wrong-agent" | "failed";
+
+/** The route a launched Thread was given, or null where none was recorded (spec 002). */
+export const routeShow = (threadId: string) => invoke<RouteRecord | null>("route_show", { threadId });
+/** Rate it. A rating changes its own row and no rule. */
+export const routeRate = (threadId: string, rating: RouteRating) =>
+  invoke<RouteRecord>("route_rate", { threadId, rating });
+
+/** Mirrors `agent_runtime::routing::RouteDecision`. */
+export interface RouteDecision {
+  runtime_id: string;
+  profile_id: string;
+  /** `default`, `explicit`, `rule:<id>` or `repository rule:<id>`. */
+  rule: string;
+  overridden_rule: string | null;
+  matched: string | null;
+  sentence: string;
+  warnings: string[];
+  unavailable: string | null;
+}
+
+/** Opening the modal fetches before resolving the commit; its trigger says so. */
+export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
+export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });
+
+/** Who runs one lane of an arena: the only thing its lanes differ in (spec 031). */
+export type LaneDraft = Pick<LaunchDraft, "profileId" | "model" | "effort">;
+
+export interface ArenaDraft {
+  taskId: string;
+  lanes: LaneDraft[];
+  roleId?: string;
+  baseBranch?: string;
+  previewId?: string;
+  /** One tier, for every lane. */
+  isolation?: Isolation;
+  /** Take the Task from the Thread that holds it, whose packet every lane is sent. */
+  handoff?: boolean;
+}
+
+/** Mirrors `ArenaPreview` in `crates/tervin-app/src/work/arena.rs`. */
+export interface ArenaPreview {
+  preview_id: string;
+  max_lanes: number;
+  lanes: { letter: string; preview: LaunchPreview }[];
+  /** The bytes every lane is sent. */
+  prompt: string;
+  launch_unmet: string | null;
+}
+
+/** One lane's answer: `said` is why it did not start, or what went wrong after it did. */
+export interface LaneLaunched {
+  letter: string;
+  started: boolean;
+  said: string | null;
+}
+
+export const arenaPreview = (draft: ArenaDraft) => invoke<ArenaPreview>("arena_preview", { draft });
+export const arenaLaunch = (draft: ArenaDraft) =>
+  invoke<{ task: Task; lanes: LaneLaunched[] }>("arena_launch", { draft });
+
+/** Mirrors `agent_runtime::isolation::Probe`: what docker answered, and when. */
+interface IsolationProbe {
+  docker: Located;
+  /** The socket every later call is pinned to; where its daemon runs is not checked. */
+  socket: string | null;
+  destination_unmet: string | null;
+  daemon: { server_version: string; id: string } | null;
+  runtimes: string[];
+  requested_image: string | null;
+  image: { tag: string; digest: string } | null;
+  /** What the image printed for the agent's version: the image's text, never a claim. */
+  agent_in_image: string | null;
+  agent: string | null;
+  /** The Dockerfile digest the image is labelled with: what its builder wrote, never proof. */
+  dockerfile_label: string | null;
+  /** Never `supported` from a probe alone: a probe reads configuration. */
+  container: CapabilityLevel;
+  gvisor: CapabilityLevel;
+  checked_at: string;
+}
+
+/** Mirrors `agent_runtime::isolation::Observation`: evidence about the moment it names. */
+interface IsolationObservation {
+  level: CapabilityLevel;
+  observed_at: string;
+  check: string;
+  tier: Isolation;
+  image_id: string;
+  agent: string;
+  destination: { socket: string; daemon_id: string };
+}
+
+interface IsolationMount {
+  host: string;
+  guest: string;
+  mode: "ro" | "rw";
+}
+
+/** Mirrors `ProjectIsolation` in `crates/tervin-app/src/isolation_defaults.rs`. */
+export interface ProjectIsolation {
+  default_tier: Isolation;
+  image: string | null;
+  /** The id docker printed when the image was chosen; a launch runs this id. */
+  image_id: string | null;
+  image_source: "settings" | "dockerfile" | null;
+  consented_digest: string | null;
+  extra_mounts: IsolationMount[];
+}
+
+/** Mirrors `Saved`: unusable is never read as no defaults. */
+type SavedIsolation =
+  | { state: "absent" }
+  | { state: "read"; defaults: ProjectIsolation }
+  | { state: "unusable"; path: string; reason: string };
+
+/** Mirrors `IsolationStatus` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationStatus {
+  probe: IsolationProbe;
+  observed: IsolationObservation[];
+  defaults: SavedIsolation;
+  /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
+  unconfirmed: { record: string; said: string }[];
+  /** `.tervin/Dockerfile` as read for this answer; null when there is none. */
+  dockerfile:
+    | { state: "read"; text: string; digest: string }
+    | { state: "unusable"; reason: string }
+    | null;
+}
+
+/** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */
+export const isolationProbe = (
+  action: { kind: "read" } | { kind: "check_image"; profile_id: string },
+) => invoke<IsolationStatus>("isolation_probe", { action });
+
+/**
+ * Mirrors `IsolationDefaultsDraft`. The image is pinned by the host, never by the window.
+ * `expectedProject` is the root the draft's fields were read for: the host saves only while
+ * it is still the open project, and always into its own root, never into this value.
+ */
+export const isolationDefaultsSave = (
+  expectedProject: string,
+  draft: {
+    defaultTier: Isolation;
+    image: string | null;
+    imageSource: ProjectIsolation["image_source"];
+    extraMounts: IsolationMount[];
+    consentedDigest: string | null;
+  },
+) => invoke<ProjectIsolation>("isolation_defaults_save", { expectedProject, draft });

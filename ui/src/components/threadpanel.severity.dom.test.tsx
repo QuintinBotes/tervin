@@ -117,9 +117,9 @@ describe("a refusal on the timeline", () => {
   });
 
   it("draws_the_refusal_in_the_tone_the_product_already_spends_on_a_blocked_action", () => {
-    // Not a new colour: `--tervin-red` is what the Interrupt and a failed Thread wear.
+    // Not a new colour: `--destructive` is what the Interrupt and a failed Thread wear.
     const { container } = render(<ThreadPanel />);
-    expect(row(container, "permission.denied").style.borderLeftColor).toBe("var(--tervin-red)");
+    expect(row(container, "permission.denied").style.borderLeftColor).toBe("var(--destructive)");
   });
 
   it("keeps_a_tools_advice_quiet_and_its_warning_loud", () => {
@@ -131,7 +131,8 @@ describe("a refusal on the timeline", () => {
     );
     expect(rows.length).toBe(2);
     expect(rows.map((r) => r.getAttribute("data-severity"))).toEqual(["warning", null]);
-    expect(rows[0]!.style.borderLeftColor).toBe("var(--tervin-amber)");
+    // A warning is the foreground ink: louder than the neutral line, and not a colour.
+    expect(rows[0]!.style.borderLeftColor).toBe("var(--foreground)");
   });
 
   it("leaves_a_refusal_written_as_a_sentence_alone", () => {

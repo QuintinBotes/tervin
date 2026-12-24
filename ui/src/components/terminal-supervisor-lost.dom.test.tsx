@@ -26,7 +26,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 import { TerminalPane, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_local";
@@ -116,6 +116,7 @@ function environment(): api.ShellEnvironment {
       enumerated: true,
     },
     project_root: "/fixture",
+    project_key: "/fixture",
     home: "/Users/dev",
     notices: [],
     completion: null,
@@ -317,6 +318,20 @@ describe("A pane whose supervisor went away", () => {
     expect(screen).not.toContain("the one above has ended");
   });
 
+  // Nothing listening is the common way to lose a daemon, and the row the refusal is written on
+  // is under the strip.
+  it("says_on_the_strip_why_a_new_session_could_not_start", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    vi.mocked(api.ptySpawn).mockRejectedValue({ code: "daemon", message: "no daemon is listening" });
+    fireEvent.click(document.querySelectorAll('[data-testid="supervisor-lost"] button')[1]!);
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="supervisor-lost"]')?.textContent).toContain(
+        "no daemon is listening.",
+      ),
+    );
+  });
+
   it("raises_one_notice_for_the_window_that_says_what_was_not_concluded", async () => {
     await aRunningPane();
     await theSupervisorGoes();
@@ -329,7 +344,7 @@ describe("A pane whose supervisor went away", () => {
       .getState()
       .notices.filter((notice) => notice.includes("pane supervisor"));
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain(REASON);
+    expect(notices[0]).toContain(`${REASON}. Each pane`);
     expect(notices[0]).toContain("nothing was observed exiting");
   });
 
@@ -342,20 +357,23 @@ describe("A pane whose supervisor went away", () => {
     render(
       <>
         <TerminalPane paneId={PANE} active onFocus={() => {}} />
-        <SettingsPanel />
+        <SettingsSurface />
       </>,
     );
     await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.backendId).toBe(BACKEND));
     await waitFor(() => expect(listeners.has("pane://supervisor-lost")).toBe(true));
     // Two presses: Shell integration is filed under Appearance since the settings rail
     // became five pages.
-    fireEvent.click(document.querySelector('[data-testid="settings-nav-appearance"]')!);
     fireEvent.click(document.querySelector('[data-testid="settings-nav-shell"]')!);
 
     const row = () => document.querySelector('[data-testid="pane-supervisor"]');
     await waitFor(() => expect(row()).not.toBeNull());
-    // Green and a bare socket, which is the true reading while the daemon is there.
-    expect(row()?.querySelector(".dot-green")).not.toBeNull();
+    // Green and a bare socket, which is the true reading while the daemon is there. The
+    // dot is the settings `Mark` since spec 048's phase 7: a glyph in the success ink
+    // whose accessible name is the sentence, so it is found by the sentence.
+    const held = () => row()?.querySelector('[role="img"][aria-label="a daemon holds these panes"]');
+    expect(held()).not.toBeNull();
+    expect(held()?.getAttribute("class")).toContain("text-success");
     expect(row()?.textContent).not.toContain("unreachable");
 
     await theSupervisorGoes();
@@ -367,7 +385,11 @@ describe("A pane whose supervisor went away", () => {
     expect(row()?.textContent).toContain(SOCKET);
     // The dot is the only part of the row read at a glance, and a green one over a
     // connection this window has already said it lost is the whole of the defect.
-    expect(row()?.querySelector(".dot-green")).toBeNull();
+    expect(held()).toBeNull();
+    expect(row()?.querySelector(".text-success")).toBeNull();
+    expect(row()?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+      "the daemon is unreachable",
+    );
   });
 
   it("asks_the_backend_who_owns_the_panes_rather_than_writing_the_answer_itself", async () => {
@@ -437,7 +459,9 @@ describe("Reattaching after a supervisor went away", () => {
     await theSupervisorGoes();
 
     onAttach = () => {
-      throw new Error("pane backend_1 is not open in this daemon");
+      // What a refused command rejects with over the bridge: an object, which `String` prints as
+      // "[object Object]".
+      throw { code: "pane_not_found", message: "pane backend_1 is not open in this daemon" };
     };
     fireEvent.click(document.querySelector('[data-testid="supervisor-lost"] button')!);
 

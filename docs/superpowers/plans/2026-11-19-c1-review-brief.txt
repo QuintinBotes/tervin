@@ -1,0 +1,36 @@
+You are reviewing, read-only, two fixes in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. When work moves from one coding
+agent to another, Tervin writes a briefing (crates/agent-runtime/src/handoff.rs) for the next agent.
+Text in that briefing that came from another tool (Stint, a handoff packet tool) or from an earlier
+agent is the sender's words, and the briefing must not let those words be read as Tervin's own
+observation, a heading, an origin line or a receipt. This is a correctness review of that
+safeguard, written by the project's owner. Read CLAUDE.md first.
+
+History: commit 56f9162 added Stint packets to the briefing. Its review found defects, and commit
+be48840 fixed them. An earlier Codex review of those fixes found one P1 and one P2 more, and the
+last two changes in be48840 answer them. Those two have not been confirmed. Read `git show be48840`
+for what changed then, and read handoff.rs as it is now, because later commits touched the file.
+
+The two fixes:
+
+1. `is_line_break` (around line 295). Every Stint string shown outside a refusal is put on one line
+   as it is read, so no string can begin a line of its own in the briefing. The fix counts every
+   line terminator a webview or a model breaks at, not only `\n`: `\r`, VT, FF, NEL, U+2028 and
+   U+2029. Question: is there any path by which text from a Stint packet, or from an earlier
+   briefing, reaches the briefing with a character that starts a new line for a reader (consider
+   `\r\n`, a lone `\r`, any other Unicode line or paragraph break, a string that is not passed
+   through the one-line function at all, and a field read through a different function)?
+
+2. `encoded` in `absorb_briefing` (around line 1040). A line break inside a refused command is
+   written as a visible U+23CE with a backslash parity scheme (`shift_marker_escapes`), and restored
+   on the next hop. It is decoded only when the earlier briefing names format `tervin.handoff/2`
+   (`named == Some(false)`), so an older briefing's text, where U+23CE is a character somebody typed,
+   reads as it did. Question: does a refused command's text round-trip exactly across one and
+   across two hops, including commands that contain backslashes before U+23CE, before a real line
+   break, and before a refusal marker? Can text inside an older (format-less) briefing, or text an
+   agent wrote, make the reader treat it as `tervin.handoff/2` and so decode marks it should keep?
+
+For each fix answer CONFIRMED or NOT CONFIRMED. A NOT CONFIRMED needs a concrete input (the exact
+string) and the briefing line it produces. Rate each finding P1 (a sender's words read as Tervin's,
+or a refused command changed), P2 (a wrong but visible result) or P3 (anything else, non-blocking).
+Then give one verdict, GO or NO-GO, where only a P1 or P2 blocks GO. Answer in plain text.

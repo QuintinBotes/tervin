@@ -1,0 +1,10 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--quiet --no-quiet
+## usage
+usage: git stash drop [-q | --quiet] [<stash>]
+
+    -q, --[no-]quiet      be quiet, only report errors
+
+## dry-run
+(none)

@@ -1,0 +1,128 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. It keeps two SQLite files: the
+workspace database (crates/block-engine/src/store.rs) and the board database
+(crates/tervin-work/src/store.rs, SCHEMA_VERSION 5 at :53). CLAUDE.md lists the block-engine
+schema as a surface that needs a plan and a review before code, and this plan treats the board's
+the same way, as spec 031's own task T002 does. Read CLAUDE.md first, then
+specs/031-arena/spec.md (User Stories 1 and 3, FR-002, FR-004, FR-008),
+specs/031-arena/data-model.md, specs/031-arena/research.md (R1, R4, R5, R6) and
+specs/031-arena/plan.md, section "Protected surfaces", part A. This is a design and correctness
+review before any code is written. Read the code at the head of branch wave-4-031-arena (cut from
+origin/v3-p4-models at 74c3a12a); every line cited here is its line.
+
+What an arena is. One Task launches 2 to 4 candidate lanes, each a full worktree launch of its
+own agent profile and model, from one base commit and one consented prompt. A person picks one
+lane; the pick copies that lane's thread_id, branch, worktree and port onto the Task, and the
+existing verdict path then runs on the winner as on any single launch. No arena code exists
+(grep -i arena over crates/ and ui/src finds nothing of it).
+
+THE DECISION UNDER REVIEW: the board schema step and the store methods that write it.
+
+Today, in crates/tervin-work/src/store.rs unless named:
+- The schema is one CREATE TABLE IF NOT EXISTS batch (:765-998) plus numbered steps in UPGRADES
+  (:126-) for changes the batch cannot express (:71-85). migrate (:689-1007) returns early on a
+  file already stamped SCHEMA_VERSION (:698-700); otherwise the steps, the batch and the stamp
+  run in one immediate transaction (:721-1005), steps before the batch, so "a step may not depend
+  on a table the batch creates in the same commit" (:759-762). A shipped step number is never
+  reused (:82-85, and SCHEMA_VERSION's own comment :41-52).
+- A Task holds one launch: tasks.thread_id, branch, worktree, port are single columns (:861-864).
+  claim_task_launch (:1741-1813) is the only guard against two agents on one card: in one
+  immediate transaction it refuses a pending verdict departure (:1759), refuses while
+  tasks.thread_id is set (:1760-1762), refuses a Task, criteria or Spec approval that changed
+  since the preview (:1763-1806), then writes tasks.thread_id (:1807-1810).
+  release_task_launch (:1818-1831) clears it for a refused attempt; finish_task_launch
+  (:1837-1888) writes branch, worktree, role, isolation and moves the Task to in_progress with one
+  transition row (:1872-1882).
+- Ports: allocate_task_port_for_claim (:1683-1736) returns the Task's existing number, else the
+  lowest number in the range not in `SELECT port FROM tasks WHERE port IS NOT NULL` (:1721-1729),
+  in one immediate transaction. crates/tervin-app/src/ports.rs:20 is the range 49152..=65535.
+  Only release_task_launch clears tasks.port (:1826); done and archive do not.
+- A Task reaches in_review only by move_task (a person's drag); entering it opens a Pr gate in
+  the same transaction, and while it is open moves, launch claims and launch completions cannot
+  take the card out (docs/ARCHITECTURE.md:284-289). decide_verdict (:2364-) rereads the Task
+  under an immediate transaction and writes the verdict (verdicts table :964-973, outside the
+  sealed ledger by ruling AF).
+- task_criteria (:900-909) has `id TEXT PRIMARY KEY`, `test_name` nullable, `met_at`.
+- No write in this crate uses INSERT OR REPLACE (docs/ARCHITECTURE.md:389-401).
+- Two sibling wave-4 worktrees, wave-4-012-coordinator and wave-4-030-steer, are also at
+  SCHEMA_VERSION 5 and each may claim a step.
+
+Proposed (data-model.md; plan.md part A; tasks T004 to T007):
+1. Three tables in the batch, beside verdicts, and no UPGRADES entry, because each is a new
+   CREATE TABLE IF NOT EXISTS; SCHEMA_VERSION rises to the next free number at landing (6 if
+   neither sibling lands first), because a file stamped 5 would otherwise return before the batch:
+   - arena_lanes(id PK, task_id REFERENCES tasks ON DELETE CASCADE, kind 'candidate'|'judge',
+     letter, thread_id, profile_id, runtime_id, model, branch, worktree, port, prompt_sha256,
+     launched_at, ended_at, outcome, note), UNIQUE(task_id, letter), INDEX(thread_id).
+     outcome is one of claimed, running, failed, picked, removed, kept, stopped, held.
+   - arena_picks(id PK, task_id CASCADE, lane_id REFERENCES arena_lanes ON DELETE CASCADE,
+     actor_kind, actor_name, judge_thread_id, picked_at); append-only; newest row is the pick.
+   - arena_lane_criteria(lane_id CASCADE, criterion_id REFERENCES task_criteria(id) ON DELETE
+     CASCADE, state 'observed_passing'|'reported', evidence, observer,
+     PRIMARY KEY(lane_id, criterion_id, state)).
+2. A lane row with ended_at IS NULL is a launch claim on its Task. One private helper holds the
+   snapshot checks claim_task_launch makes today (:1759, :1763-1806), called by claim_task_launch
+   and by a new claim_arena_lane. claim_task_launch additionally refuses while any lane of the
+   Task is open ("This Task has an arena running. Pick a lane or stop its lanes before launching
+   again."); claim_arena_lane refuses while tasks.thread_id is set or another arena of the Task
+   has an open lane. Lane letters continue from the highest the Task used.
+3. Ports: a new allocate_arena_lane_port and the existing allocate_task_port_for_claim both take
+   `taken` = tasks.port UNION arena_lanes.port, in the immediate transaction. tasks.port stays
+   NULL while lanes run.
+4. finish_arena_lane writes the lane's branch and worktree and moves the Task to in_progress
+   once (one transition row for the arena); release_arena_lane and fail_arena_lane end a lane
+   that did not start; end_arena_lanes ends the losers after a verdict with their outcome and
+   note; pick_arena_lane writes an arena_picks row with MoveActor::Person only and copies the
+   lane's four columns onto tasks in the same immediate transaction; record_lane_criterion
+   upserts one arena_lane_criteria row.
+5. Who writes arena_lane_criteria (research R6, plan Q9): the Thread event pump, after
+   agent_blocks::apply (crates/tervin-app/src/commands.rs:5340, inside register_launched_thread
+   :5229-). A finished Block of a candidate lane's Thread whose parsed TestSummary
+   (crates/block-engine/src/model.rs:152) has failed == 0 and passed > 0, and whose command
+   contains a criterion's test_name, writes observed_passing with the Block id as evidence. A
+   test.completed event (crates/tervin-core/src/events.rs:459; only the Claude adapter emits it,
+   crates/agent-runtime/src/claude/normalize.rs:1511, :2273) whose suite contains the test_name
+   writes the same. A judge lane's thread.completed result writes `reported` for each line of the
+   exact form `lane <letter>: <criterion id> met`. A criterion with no test_name is never
+   observed_passing.
+
+Questions:
+1. Does putting three new tables in the batch with no UPGRADES entry migrate every file that can
+   exist: a fresh file, one stamped 5, one stamped 1 to 4, one stamped by a sibling's step 6 that
+   this branch has not seen? What happens when wave-4-012 or wave-4-030 lands a step first and
+   this branch merges after it with the same SCHEMA_VERSION number?
+2. The picked lane's row after the pick. The pick copies its claim onto tasks.thread_id. If the
+   lane row stays open (ended_at NULL), claim_task_launch refuses every later launch even after
+   Send back's recovery (recover_ended_return, :2507) has released tasks.thread_id. If it is ended at
+   the pick, a second pick in the same arena (contracts/ipc.md "A later pick in the same arena
+   appends a row and copies again") must reopen one lane and end another. Which rule keeps
+   exactly one claim on the card at every moment, and which store method writes it?
+3. Two claims, two columns. Name every sequence of claim_task_launch, claim_arena_lane,
+   release_*, finish_*, pick_arena_lane and decide_verdict, each in its own immediate
+   transaction, that can leave a Task with tasks.thread_id set and an open lane at once, or with
+   neither while an agent is running.
+4. Ports. Should `taken` include the port of an ended lane (a loser kept after Reject until
+   archive, a failed lane), or only open lanes? tasks.port is never cleared today; with up to
+   four numbers per arena, is exhaustion of 16384 numbers reachable, and what does the person
+   then see?
+5. CASCADE. delete_task (:2108) removes a Task. With lanes ON DELETE CASCADE, a deleted Task
+   loses the only record naming its loser worktrees and branches, which are on disk. Is CASCADE
+   right, or should deletion refuse while a lane's worktree is recorded and not removed?
+6. arena_lane_criteria evidence. The Block's TestSummary is parsed from output the lane's agent
+   produced, and the match is a substring of the command (a criterion whose test_name is `parse`
+   matches `cargo test parse_header`). Is "observed passing" an honest name for that row, or
+   should the state or the observer sentence say what was observed (a command whose output parsed
+   as passing, naming the command)? Is a substring the right join, given that
+   `cargo test <name>` itself filters by substring?
+7. The judge's `reported` rows parse a fixed line format from the judge's final message. A judge
+   that names a lane or criterion that does not exist, or names one twice: what should the store
+   do, and is the verbatim message kept in arena_lanes.note enough evidence?
+8. Two columns beyond FR-002 (kind, note; plan Complexity Tracking). Is a judge as a `kind` of
+   lane right, given that a judge must never be pickable (contracts/ipc.md arena_lane_judge) and
+   holds a worktree, a port and a claim like a candidate?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a database
+state and a sequence of store calls, or a Task, its lanes and an agent's output, with what the
+code would then do. Anything without a concrete input is a P3. Give file:line for each. End with
+GO or NO-GO for starting code on tasks T004 to T007 and T028 (the evidence writer), and for a
+NO-GO say exactly what must change in the design.

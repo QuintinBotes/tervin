@@ -23,26 +23,80 @@
 )]
 
 pub mod agent_blocks;
+pub mod block_watch;
+pub mod checkpoints;
+pub mod circuit_breaker;
+pub mod clarify;
 pub mod cli;
+pub mod code_map;
 pub mod commands;
 pub mod config_watch;
+pub mod connect;
 pub mod connection_profiles;
+pub mod containers;
+pub mod crash;
 pub mod ctl;
+pub mod deletions;
 pub mod disclosure;
+pub mod drive;
+pub mod gates;
+pub mod grill;
+pub mod handoff_snapshots;
+pub mod host_plugins;
 pub mod hotkey;
+pub mod impact;
+pub mod isolation_defaults;
+pub mod issues;
+pub mod knowledge;
+pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
-pub mod onboarding;
 pub mod open_files;
+pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod partner;
+pub mod peer;
+pub mod ports;
+pub mod preview;
+pub mod preview_control;
+pub mod preview_guard;
+#[cfg(target_os = "macos")]
+mod preview_window;
+pub mod project_rules;
+pub mod proofmesh;
+pub mod proofmesh_watch;
+pub mod providers;
+pub mod publish_guard;
+pub mod pull_request;
+pub mod quick;
+pub mod recorder;
+pub mod remote;
+pub mod review_git;
+pub mod review_voice;
+pub mod review_voice_run;
+pub mod reviewers;
+pub mod route_cli;
+pub mod routines;
+pub mod scf;
+pub mod settings_file;
+pub mod sidecar;
+mod sleepy_mode;
+pub mod speckit;
+pub mod stack;
 pub mod state;
+pub mod system_load;
 pub mod tasks;
+pub mod terminfo;
 pub mod tmux_cc;
+pub mod toolchain;
 pub mod trigger_capture;
-pub mod update;
+pub mod unknot;
+pub mod verification;
+pub mod warden;
 pub mod window;
+pub mod work;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -94,6 +148,17 @@ pub fn reload_aliases() -> ShellAliases {
 /// of the prompt, and worse than that: LocalAuthentication needs the main run loop to
 /// present the prompt at all, so the wait would be for something that could never arrive.
 /// Same split, and the same reason, as [`refresh_menu_bar`] and [`open_link`].
+/// Bring forward the window that holds `pane_id` and put the keyboard in that pane (#330).
+fn focus_pane(app: &tauri::AppHandle, state: &state::AppState, pane_id: &str) {
+    let owner = window::owner_of(state, &tervin_core::PaneId::from_external(pane_id));
+    hotkey::summon_window(app, &owner);
+    let _ = app.emit_to(
+        owner,
+        commands::PANE_FOCUS_REQUEST_EVENT,
+        serde_json::json!({ "paneId": pane_id }),
+    );
+}
+
 fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     let state = Arc::clone(state);
     let app = app.clone();
@@ -118,7 +183,10 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // without the command would be told an action was approved
                                 // and not told which one.
                                 "command": answer["command"],
-                                "notice": serde_json::Value::Null,
+                                // The dispatch an approval allows, for the runner to write.
+                                "origin": answer["origin"],
+                                "notice": answer["notice"],
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -126,6 +194,9 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                     // user is about to be looking at, so there is nothing to tell the
                     // workspace that it does not already know.
                     commands::BannerAnswer::Foreground => hotkey::summon(&app),
+                    commands::BannerAnswer::FocusPane(pane_id) => {
+                        focus_pane(&app, &state, pane_id.as_str());
+                    }
                     commands::BannerAnswer::Ignored(why) => {
                         let _ = app.emit(
                             commands::APPROVAL_RESOLVED_EVENT,
@@ -134,6 +205,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 "result": serde_json::Value::Null,
                                 "command": serde_json::Value::Null,
                                 "notice": why,
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -144,7 +216,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 
     match installed {
         macos::notify::Installed::Ready => {
-            tracing::info!("approval banners carry Approve and Deny");
+            tracing::info!("approval banners carry Deny and Open thread");
         }
         macos::notify::Installed::NotAttempted(why) => {
             tracing::debug!("no approval banners: {why}")
@@ -159,6 +231,10 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 /// `tests/menu_bar_extra.rs` holds this against that file's own text, so a renamed event
 /// is a failing test rather than a menu bar extra that quietly stops keeping up.
 const THREAD_STATE_EVENT: &str = "thread://state";
+
+/// The event `commands` emits for a program's notification; the same arrangement, and
+/// the same test, as [`THREAD_STATE_EVENT`].
+const PANE_NOTIFICATION_EVENT: &str = "pane://notification";
 
 /// The status item's id. One per application, and this is Tervin's.
 const MENU_BAR_EXTRA: &str = "tervin.menu-bar-extra";
@@ -189,7 +265,7 @@ fn menu_bar_items(
     entries: &[macos::menu_bar::Entry],
 ) -> tauri::Result<Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>>> {
     use macos::menu_bar::Entry;
-    use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{CheckMenuItem, IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
 
     let mut built: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     for entry in entries {
@@ -217,6 +293,19 @@ fn menu_bar_items(
                     None::<&str>,
                 )?))
             }
+            Entry::Toggle { id, label, on } => built.push(Box::new(CheckMenuItem::with_id(
+                app,
+                id.clone(),
+                menu_label(label),
+                true,
+                *on,
+                None::<&str>,
+            )?)),
+            // AppKit's own Quit, which is the path ⌘Q takes.
+            Entry::Quit => built.push(Box::new(PredefinedMenuItem::quit(
+                app,
+                Some("Quit Tervin"),
+            )?)),
             Entry::Item(item) => {
                 let children = menu_bar_items(app, &item.children)?;
                 let refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
@@ -341,6 +430,29 @@ fn handle_menu_bar_item(
                 hotkey::summon(&app);
                 return;
             }
+            // Spec 050. Where the window has work to do, it is told through an event it
+            // already listens for, or one with a single listener in `App.tsx`.
+            MenuAnswer::FocusPane(pane_id) => focus_pane(&app, &state, pane_id.as_str()),
+            MenuAnswer::MarkedRead => {
+                let _ = app.emit(macos::menu_bar::ATTENTION_CLEARED_EVENT, ());
+            }
+            MenuAnswer::Window(action) => {
+                // One window acts, or a New Tab would open one in each (#330).
+                let front = window::front_workspace(&app);
+                hotkey::summon_window(&app, &front);
+                let _ = app.emit_to(
+                    front,
+                    macos::menu_bar::MENU_ACTION_EVENT,
+                    serde_json::json!({ "action": action }),
+                );
+                return;
+            }
+            MenuAnswer::SleepyMode => {
+                sleepy_mode::start(&app);
+                return;
+            }
+            MenuAnswer::KeepAwake(Ok(())) => {}
+            MenuAnswer::KeepAwake(Err(why)) => state.notice(why),
             MenuAnswer::Decided { request, answer } => {
                 let _ = app.emit(
                     commands::APPROVAL_RESOLVED_EVENT,
@@ -348,7 +460,9 @@ fn handle_menu_bar_item(
                         "requestId": request,
                         "result": answer["result"],
                         "command": answer["command"],
-                        "notice": serde_json::Value::Null,
+                        "origin": answer["origin"],
+                        "notice": answer["notice"],
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -364,6 +478,7 @@ fn handle_menu_bar_item(
                         "result": serde_json::Value::Null,
                         "command": serde_json::Value::Null,
                         "notice": why,
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -374,7 +489,13 @@ fn handle_menu_bar_item(
                     // The command the Deck's own Stop button calls, not a copy of it: it
                     // shuts the session down, drops the Thread's grants, and decides what
                     // happens to the worktree it was working in.
-                    match commands::thread_stop(app.state(), thread_id).await {
+                    let stopped = commands::thread_stop(app.state(), thread_id.clone()).await;
+                    // Settled either way, so the window asks again what is still held (#358).
+                    let _ = app.emit(
+                        macos::menu_bar::THREAD_STOPPED_EVENT,
+                        serde_json::json!({ "threadId": thread_id }),
+                    );
+                    match stopped {
                         Ok(commands::WorktreeOutcome::Kept { path, reason, .. }) => {
                             // The one outcome that leaves something on disk for the user
                             // to deal with. `state.notice` rather than a banner because
@@ -407,6 +528,7 @@ fn handle_menu_bar_item(
                             "result": serde_json::Value::Null,
                             "command": serde_json::Value::Null,
                             "notice": why,
+                            "via": serde_json::Value::Null,
                         }),
                     );
                 }
@@ -500,12 +622,20 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
         }
     });
 
-    for signal in [THREAD_STATE_EVENT, commands::APPROVAL_RESOLVED_EVENT] {
+    // `pane://notification` since spec 050: a program's notification is a row here now.
+    for signal in [
+        THREAD_STATE_EVENT,
+        commands::APPROVAL_RESOLVED_EVENT,
+        ctl::REQUESTS_EVENT,
+        PANE_NOTIFICATION_EVENT,
+    ] {
         let tray = tray.clone();
         let state = Arc::clone(state);
         let last = Arc::clone(&last);
         let listening = app.clone();
-        app.listen(signal, move |_| {
+        // `listen_any`: `pane://notification` is sent to one window since #330, and an
+        // app-target listener does not hear an event sent to a window.
+        app.listen_any(signal, move |_| {
             refresh_menu_bar(&listening, &tray, &state, &last);
         });
     }
@@ -634,9 +764,16 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        // A Thread opens in one window (#330), the one brought forward; a project is the
+        // process's root, so every window adopts it.
+        let front = window::front_workspace(&app);
+        if payload["kind"] == "project" {
+            let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        } else {
+            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+        }
         // Last, so the window comes forward to a workspace that has already been told.
-        hotkey::summon(&app);
+        hotkey::summon_window(&app, &front);
     });
 }
 
@@ -717,7 +854,11 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     // The same deps the socket serves with, built the same way. `open_tab_emitter`
     // rather than a scripting-specific path, so a tab asked for by AppleScript and a
     // tab asked for over the socket are indistinguishable past this point.
-    let deps = ctl::CtlDeps::for_state(state, ctl::open_tab_emitter(app.clone()));
+    let deps = ctl::CtlDeps::for_state(
+        state,
+        ctl::open_tab_emitter(app.clone()),
+        ctl::approval_resolved_emitter(app.clone()),
+    );
 
     let tab_deps = deps.clone();
     let workflow_deps = deps.clone();
@@ -726,12 +867,13 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     let root_state = Arc::clone(state);
 
     let installed = scripting::install(scripting::Deps {
-        new_tab: Arc::new(move |cwd| scripting_new_tab(&tab_deps, cwd)),
-        run_workflow: Arc::new(move |name| {
-            scripting_run_workflow(&workflow_deps, name, &|found| {
+        new_tab: Arc::new(move |cwd, sender| scripting_new_tab(&tab_deps, cwd, sender)),
+        run_workflow: Arc::new(move |name, sender| {
+            scripting_run_workflow(&workflow_deps, name, sender, &|found| {
                 // Dropped rather than logged when the window is gone: the only
                 // failure an emit has is that there is nothing left to tell.
-                let _ = workflow_app.emit(
+                let _ = workflow_app.emit_to(
+                    window::front_workspace(&workflow_app),
                     scripting::RUN_WORKFLOW_EVENT,
                     serde_json::json!({ "name": found.name, "path": found.path }),
                 );
@@ -765,7 +907,11 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
 /// make "external control is off" a claim with nothing behind it. Nothing is
 /// canonicalised first: the containment rule belongs to the verb, and a switched-off
 /// door should not be touching the disk to answer.
-pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), String> {
+pub fn scripting_new_tab(
+    deps: &ctl::CtlDeps,
+    cwd: Option<&str>,
+    sender: Option<&peer::AuditToken>,
+) -> Result<(), String> {
     use macos::scripting;
 
     if !ctl::is_enabled(&deps.store) {
@@ -780,6 +926,7 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
         ctl::audit(deps, &ctx.actor, &action, "denied", ctl::SWITCHED_OFF);
         return Err(ctl::SWITCHED_OFF.to_string());
     }
+    let deps = &apple_event_admitted(deps, sender)?;
 
     let reply = ctl::open_tab(deps, cwd, scripting::TOOL);
     if reply["ok"].as_bool() == Some(true) {
@@ -794,6 +941,42 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
     }
 }
 
+/// The access mode in front of the two Apple event verbs (spec 040 T031): the event's sender,
+/// walked as a socket caller is, through its audit token, so a sender that exited and whose id
+/// was given to a pane's program is not read as that program. A refusal writes no audit row,
+/// as the socket's does not. The deps returned carry the origin their audit rows record.
+fn apple_event_admitted(
+    deps: &ctl::CtlDeps,
+    sender: Option<&peer::AuditToken>,
+) -> Result<ctl::CtlDeps, String> {
+    // Judged on a thread of its own and waited for briefly: this runs on Cocoa's event
+    // handler, and a daemon that stopped answering would hold it for the list's whole patience.
+    // shortcut: a judgment past the wait is refused, not resumed; suspend the script command
+    // (NSScriptCommand suspendExecution) if a slow daemon is ever ordinary.
+    let (judging, token) = (deps.clone(), sender.copied());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(match token {
+            Some(token) => ctl::admit(&judging, &|| peer::token_pid(&token)),
+            None => ctl::admit(&judging, &|| {
+                Err("the Apple event named no sender".to_string())
+            }),
+        });
+    });
+    let origin = rx
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "Tervin could not establish in time whether this program was started in one \
+                 of its panes, so it answered nothing. {}",
+                ctl::WIDEN
+            ))
+        })?;
+    let mut admitted = deps.clone();
+    admitted.origin = Some(origin);
+    Ok(admitted)
+}
+
 /// `run workflow`, decided: the switch, then the name against the project's `.tervin/`.
 ///
 /// `ask_window` is the one thing only a window can do, taken as a closure for the reason
@@ -806,6 +989,7 @@ pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), S
 pub fn scripting_run_workflow(
     deps: &ctl::CtlDeps,
     name: &str,
+    sender: Option<&peer::AuditToken>,
     ask_window: &dyn Fn(&macos::scripting::FoundWorkflow),
 ) -> Result<String, String> {
     use macos::scripting;
@@ -823,6 +1007,7 @@ pub fn scripting_run_workflow(
         );
         return Err(ctl::SWITCHED_OFF.to_string());
     }
+    let deps = &apple_event_admitted(deps, sender)?;
 
     match scripting::workflow_named(&root, name) {
         Err(reason) => {
@@ -836,13 +1021,15 @@ pub fn scripting_run_workflow(
             Err(reason)
         }
         Ok(found) => {
-            ctl::audit(
+            if !ctl::audit(
                 deps,
                 &ctx.actor,
                 &format!("run-workflow {}", found.path),
                 "allowed",
                 "Asked the window to open the workflow's consent surface.",
-            );
+            ) {
+                return Err(recorder::NOT_RECORDED.to_string());
+            }
             ask_window(&found);
             Ok(format!(
                 "Asked the window to open the consent surface for “{}”. \
@@ -851,6 +1038,33 @@ pub fn scripting_run_workflow(
             ))
         }
     }
+}
+
+/// The sentence a store composed when it refused a database a newer Tervin wrote, if
+/// that is why startup failed (spec 046, US4).
+pub fn refused_database(err: &anyhow::Error) -> Option<&str> {
+    match (err.downcast_ref(), err.downcast_ref()) {
+        (Some(block_engine::StoreError::FutureSchema { message, .. }), _)
+        | (_, Some(tervin_work::WorkError::FutureSchema { message, .. })) => Some(message),
+        _ => None,
+    }
+}
+
+/// Say why Tervin is quitting where a person launching it from the Dock will see it: no
+/// window opens over a refused database, and stderr goes nowhere they can read (T013).
+fn alert_before_quitting(message: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&objc2_foundation::NSString::from_str(
+            "Tervin cannot open its data",
+        ));
+        alert.setInformativeText(&objc2_foundation::NSString::from_str(message));
+        alert.runModal();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = message;
 }
 
 /// Build and run the desktop application.
@@ -862,6 +1076,20 @@ pub fn run() -> anyhow::Result<()> {
         )
         .with_target(false)
         .init();
+
+    let refused = |err: anyhow::Error| {
+        if let Some(message) = refused_database(&err) {
+            alert_before_quitting(message);
+        }
+        err
+    };
+    // Before the crash notice is taken, so a launch that stops here leaves it for the next.
+    state::refuse_newer_databases().map_err(refused)?;
+
+    // Read before the hook goes in, so a panic in this launch is never taken for the last.
+    let crashes = crash::dir();
+    let crash_notice = crash::take_unread_notice(&crashes);
+    crash::install(crashes);
 
     // Who owns the panes, decided here and nowhere else.
     //
@@ -876,9 +1104,25 @@ pub fn run() -> anyhow::Result<()> {
     // could not be used, which is the case a person can act on — see
     // `Terminals::connect`.
     let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals)?;
+    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
     if let Some(notice) = supervisor_notice {
         state.notice(notice);
+    }
+    if let Some(notice) = crash_notice {
+        state.notice(notice);
+    }
+
+    // Before any launch can be asked for: a question filed late is one a launch did not see.
+    grill::recover(&state.work, &state.store);
+
+    // Spec 044 D9: a drive session ends when its Thread does or when it sits idle, whether
+    // or not the window is looking.
+    {
+        let state = Arc::clone(&state);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            commands::drive_sweep(&state);
+        });
     }
 
     // Warm the alias cache off the startup path so the first window paint is not
@@ -898,7 +1142,7 @@ pub fn run() -> anyhow::Result<()> {
     // that can click, type, and read the window, so it is gated on a feature that
     // is off by default rather than on `debug_assertions` — a developer running
     // `tauri dev` gets no automation socket either, only `pnpm e2e:build` does.
-    #[cfg(feature = "e2e")]
+    #[cfg(any(feature = "e2e", feature = "e2e-live"))]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     // Watch the three hand-edited config files. Started here rather than in
@@ -910,6 +1154,7 @@ pub fn run() -> anyhow::Result<()> {
     let banner_state = Arc::clone(&state);
     let menu_bar_state = Arc::clone(&state);
     let task_state = Arc::clone(&state);
+    let orbit_state = Arc::clone(&state);
     let supervisor_state = Arc::clone(&state);
     let link_state = Arc::clone(&state);
     let services_state = Arc::clone(&state);
@@ -929,32 +1174,40 @@ pub fn run() -> anyhow::Result<()> {
         // it. `window::close_intent` holds the whole of the decision; everything here is
         // the two lines that carry it out.
         .on_window_event(|window, event| {
+            sleepy_mode::window_event(window, event);
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
-            // Every window this process has, minus the one being closed. Counted rather
-            // than assumed, because "Tervin opens one window" is true today and is not
-            // something a close handler should be built on.
-            let others = window
-                .app_handle()
-                .webview_windows()
-                .keys()
-                .filter(|label| label.as_str() != window.label())
-                .count();
-            if window::close_intent(macos::host(), window.label(), others)
-                == window::CloseIntent::LetItClose
-            {
-                return;
+            // Order in both hiding arms: refuse the close first, then hide. The reverse
+            // leaves a window that is both hidden and on its way out, and whether it
+            // survives that is the runtime's business rather than something this can
+            // assert.
+            match window::close_intent(macos::host(), window.label()) {
+                window::CloseIntent::HideToBackground => {
+                    api.prevent_close();
+                    window::hide(window.app_handle());
+                }
+                window::CloseIntent::HideOnly => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                // `main` closing where that is the quit. The hidden quick window would
+                // otherwise keep the event loop, and the process, alive with nothing
+                // on screen.
+                window::CloseIntent::LetItClose if window.label() == window::MAIN_WINDOW => {
+                    window.app_handle().exit(0);
+                }
+                // A later workspace window the person closed: only its own panes end (#330).
+                window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    window::closed(window.app_handle(), window.label());
+                }
+                window::CloseIntent::LetItClose => {}
             }
-            // Order: refuse the close first, then hide. The reverse leaves a window that
-            // is both hidden and on its way out, and whether it survives that is the
-            // runtime's business rather than something this can assert.
-            api.prevent_close();
-            window::hide(window.app_handle());
         })
         .manage(Arc::clone(&state))
         .setup(move |app| {
             let handle = app.handle().clone();
+            connect::attach(handle.clone());
 
             // First, and the reason it is first is in `window::build_main`: the window is
             // built here rather than by Tauri's own startup so that a navigation handler
@@ -965,6 +1218,7 @@ pub fn run() -> anyhow::Result<()> {
                 tracing::error!("could not create the workspace window: {e}");
                 return Err(e.into());
             }
+            window::restore_others(app);
 
             // Then, and before the rest: a chord the user set is expected to work from
             // the moment Tervin is up rather than from the first paint of the webview.
@@ -976,10 +1230,15 @@ pub fn run() -> anyhow::Result<()> {
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
 
+            // Keep Mac Awake is taken again before the menu is built, so the menu's first
+            // checkmark is already the assertion actually held (spec 050).
+            macos::keep_awake::restore(&menu_bar_state);
+
             // And beside that: the menu bar extra is the surface that answers a
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
             // this process — somebody chose "Open in Tervin" with Tervin not running —
@@ -1018,13 +1277,68 @@ pub fn run() -> anyhow::Result<()> {
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
 
+            // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
+            scf::reconcile(&orbit_state.store);
+            // So does a review-voice review whose end was missed (spec 020).
+            review_voice_run::reconcile(&orbit_state.store);
+
+            // Every project opened from now on is reconciled too (`open_project`).
+            let _ = work::ORBIT_APP.set(handle.clone());
+            work::orbit_opened(&orbit_state);
+
+            // Ask in one workspace only. Stop or expiry withdraws the same sheet
+            // even if the person has since moved to another window.
+            let forms = handle.clone();
+            ctl_state.thread_forms.show_with(Box::new(move |request| {
+                let window = window::front_workspace(&forms);
+                forms.get_webview_window(&window)?;
+                forms.emit_to(&window, "thread://form", request).ok()?;
+                let id = request.form_id.clone();
+                let forms = forms.clone();
+                Some(Box::new(move || {
+                    let _ = forms.emit_to(window, "thread://form-closed", id);
+                }))
+            }));
+
             // The external control socket, exactly when the stored setting says on —
             // which a fresh profile never does. Started here rather than in
             // `AppState::with_terminals` because `open-tab` needs a window to hand
             // its event to, and because a constructor that bound a socket would open
             // one behind every test that builds state.
-            let ctl_deps =
-                ctl::CtlDeps::for_state(&ctl_state, ctl::open_tab_emitter(handle.clone()));
+            let ctl_deps = ctl::CtlDeps::for_state(
+                &ctl_state,
+                ctl::open_tab_emitter(handle.clone()),
+                ctl::approval_resolved_emitter(handle.clone()),
+            )
+            .windowed(ctl::window_emitter(handle.clone(), Arc::clone(&ctl_state)))
+            .launching(ctl::task_launcher(handle.clone(), Arc::clone(&ctl_state)))
+            .telling(ctl::requests_emitter(
+                handle.clone(),
+                ctl_state.store.clone(),
+            ));
+            // An agent's request, held whichever adapter it came through.
+            {
+                use tauri::Emitter;
+                let tell = handle.clone();
+                ctl_state.holds.set_tell(move || {
+                    let tell = tell.clone();
+                    // Off the decision: an emit takes the window's locks and runs its listeners,
+                    // and a hook's hold is counted in seconds.
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ =
+                            tell.emit(ctl::REQUESTS_EVENT, serde_json::json!({ "notice": null }));
+                    });
+                });
+            }
+            // A held sidecar launch goes on the approval sheet, and contributions to the
+            // window, through the same events the socket uses (spec 041).
+            {
+                use tauri::Emitter;
+                let tell = handle.clone();
+                ctl_state.sidecars.set_tell(Arc::new(move |event, payload| {
+                    let _ = tell.emit(event, payload);
+                }));
+            }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",
@@ -1038,7 +1352,8 @@ pub fn run() -> anyhow::Result<()> {
                 // leave the reader believing nothing outside can reach Tervin.
                 Err(e) => ctl_state.notice(format!(
                     "The external control socket could not be started: {e}. External \
-                     control is still on, so the two AppleScript verbs still answer and \
+                     control is still on, so the two AppleScript verbs still answer the programs \
+                     the access mode admits, and \
                      the tervin ctl command has nothing to connect to; switch it off in \
                      Settings, in Bridge, or toggle it there to try the socket again."
                 )),
@@ -1055,6 +1370,9 @@ pub fn run() -> anyhow::Result<()> {
                 // nothing left to tell.
                 let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
             });
+
+            // After the project is known and the window is there: a fire's Threads are drawn in it.
+            routines::watch(Arc::clone(&ctl_state), handle.clone());
 
             config_watch::spawn(
                 watch_state,
@@ -1077,21 +1395,20 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_spawn,
             commands::pty_attach,
             commands::pty_write,
+            commands::pty_write_not_run,
             commands::pty_resize,
             commands::pty_close,
+            commands::pane_places,
+            commands::window_new,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
-            // zellij
-            commands::zellij_action_line,
-            commands::zellij_action,
-            commands::zellij_query_tabs,
-            commands::zellij_layout_import,
             // blocks
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::block_output_page,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,
@@ -1104,6 +1421,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::annotation_remove,
             // git
             commands::git_status,
+            commands::git_identity,
             commands::git_diff,
             commands::git_branches,
             commands::git_log,
@@ -1111,44 +1429,134 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::overlap_report,
+            commands::proofmesh_reach,
+            commands::proofmesh_freshness,
+            commands::circuit_breaker_found,
+            commands::circuit_breaker_session,
+            commands::circuit_breaker_phases,
+            commands::circuit_breaker_verb,
+            commands::unknot_status,
+            commands::unknot_reach,
+            commands::unknot_architecture,
+            commands::unknot_explain,
+            commands::unknot_diagnose,
+            commands::unknot_campaign,
+            commands::unknot_campaign_spec,
+            commands::unknot_bundle,
+            commands::warden_probe,
+            commands::proofmesh_watch_start,
+            commands::sidecar_list,
+            commands::sidecar_start,
+            commands::sidecar_stop,
+            commands::sidecar_log,
+            commands::sidecar_contributions,
+            commands::form_answer,
+            commands::thread_form_answer,
+            commands::proofmesh_watch_stop,
+            commands::proofmesh_recipe,
+            commands::proofmesh_recipe_run,
+            commands::git_conflicts,
+            commands::git_resolve_conflict,
+            commands::git_operation_continue,
+            commands::git_operation_abort,
+            commands::git_checkouts,
+            commands::git_graph,
+            commands::git_blame_with_agent,
+            commands::git_stash_list,
+            commands::git_stash_show,
+            commands::git_stash_apply,
+            commands::git_stash_pop,
+            commands::git_stash_drop,
+            commands::checkpoint_list,
+            commands::checkpoint_restore,
+            commands::checkpoint_blocks,
+            commands::git_rebase_plan,
+            commands::git_rebase_run,
+            commands::code_map_read,
             // universal search
             commands::search_all,
             // rules
             commands::rules_list,
             commands::rules_pending,
+            commands::approval_impact,
+            commands::review_deletions,
             commands::rules_evaluate,
             commands::command_inspect,
             commands::rules_resolve,
             commands::rules_add,
             commands::rules_remove,
+            commands::rules_switch,
+            commands::rules_preview,
+            commands::rules_project,
+            commands::rules_project_answer,
             commands::audit_recent,
+            commands::audit_unrecorded,
             // agents
             commands::agents_overview,
+            commands::runtime_read_models,
             commands::agents_discovery,
+            commands::host_plugins,
+            commands::providers_status,
+            commands::provider_test,
             commands::agents_unclassified,
             commands::event_raw_payload,
             commands::project_instructions,
+            commands::skills_list,
+            commands::acp_registry_read,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
             commands::thread_start,
             commands::thread_send,
             commands::thread_interrupt,
+            commands::preview_open,
+            commands::drive_list,
+            commands::drive_grant,
+            commands::drive_stop,
             commands::thread_set_permission_mode,
+            commands::thread_answer_question,
+            commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
             commands::thread_handoff,
+            commands::thread_handoff_send,
             commands::prompts_search,
             commands::history_retention,
             commands::history_set_retention,
             // the ledger
             commands::ledger_recent,
             commands::ledger_verify,
+            work::run_list,
+            work::run_trace,
+            work::run_trace_markdown,
+            work::run_trace_statement,
+            work::orbit_doctor,
+            work::orbit_init,
+            work::orbit_preview,
+            work::orbit_launch,
+            work::orbit_resume,
+            work::orbit_refresh,
+            work::orbit_runs,
+            work::orbit_report,
+            work::orbit_verify,
+            work::partner_check,
+            work::partner_launch,
+            work::partner_stop,
+            work::partner_answer,
+            work::stack_status,
+            work::stack_doctor,
+            work::pr_compose,
+            work::pr_status,
+            work::pr_create,
+            work::pr_check_log,
+            work::pr_merge,
             // notifications
             commands::notification_settings,
             commands::notification_settings_save,
             commands::threads_list,
             commands::thread_stop,
+            commands::thread_resume,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,
@@ -1158,6 +1566,109 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_forget_all,
             // background work
             commands::tasks_list,
+            commands::system_load,
+            commands::toolchain,
+            // the work model: a Spec is its file and its review state
+            work::spec_list,
+            work::spec_read,
+            work::spec_save,
+            work::spec_approve,
+            work::question_resolve,
+            work::spec_validate,
+            grill::spec_grills,
+            grill::grill_overturn,
+            clarify::clarify_sheet,
+            clarify::clarify_run,
+            // the work model: a Task is a card on one project's board
+            work::task_list,
+            work::launch_preview,
+            work::task_launch,
+            work::remote_reconnect,
+            work::remote_fetch,
+            work::remote_resume,
+            work::remote_disconnect_settings,
+            work::remote_disconnect_setting_save,
+            work::arena::arena_preview,
+            work::arena::arena_launch,
+            work::arena::arena_pick,
+            work::judge::arena_judge_sheet,
+            work::judge::arena_judge_run,
+            work::route_rate,
+            work::route_show,
+            work::isolation_probe,
+            work::isolation_defaults_save,
+            work::project_gates_list,
+            work::project_gates_save,
+            work::task_gates_run,
+            work::speckit_import,
+            work::speckit_save_ticks,
+            work::clarifications_write,
+            work::speckit_issues,
+            work::speckit_issues_create,
+            work::launchpad_list,
+            work::launchpad_take,
+            work::task_create,
+            work::task_update,
+            work::task_token_limit,
+            work::task_move,
+            work::task_archive,
+            work::task_delete,
+            work::task_criteria_set,
+            work::plan_gate_approve,
+            work::task_change,
+            work::task_verdict,
+            work::gate_list,
+            work::gate_answer,
+            work::merge_queue::merge_queue_list,
+            work::merge_queue::merge_queue_next,
+            // the work model: a Role is what a Task is launched as, per project
+            work::role_list,
+            knowledge::memory_list,
+            connect::integration_list,
+            connect::integration_save,
+            connect::integration_test,
+            connect::notification_list,
+            scf::scf_settings_get,
+            scf::scf_settings_save,
+            scf::scf_read,
+            scf::scf_follow,
+            scf::scf_unfollow,
+            knowledge::memory_append,
+            knowledge::memory_decide,
+            knowledge::memory_promote,
+            knowledge::knowledge_status,
+            knowledge::knowledge_reindex,
+            knowledge::knowledge_search,
+            knowledge::knowledge_settings_save,
+            work::role_save,
+            work::board_rule_list,
+            work::board_rule_save,
+            routines::routine_list,
+            routines::routine_save,
+            work::role_delete,
+            work::comment_list,
+            work::comment_save,
+            work::comment_delete,
+            review_voice::review_voice_status,
+            review_voice::review_voice_policy,
+            review_voice::review_voice_feedback,
+            review_voice::review_voice_explain,
+            review_voice::review_voice_queue,
+            review_voice_run::review_voice_prepare,
+            review_voice_run::review_voice_run,
+            review_voice_run::review_voice_stop,
+            review_voice_run::review_voice_discard,
+            reviewers::reviewer_list,
+            reviewers::reviewer_run,
+            reviewers::reviewer_stop,
+            reviewers::finding_list,
+            lane_findings::check_sheet,
+            lane_findings::check_run,
+            reviewers::finding_judge,
+            // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
+            work::insights_series,
+            // History's Decisions view: the open project's verdicts (spec 011 T005)
+            work::verdict_recent,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,
@@ -1170,24 +1681,24 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
-            commands::onboarding_survey,
-            commands::onboarding_apply,
+            commands::daemon_status,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
-            commands::remote_integration_plan,
             commands::aliases_reload,
             commands::alias_expand,
             commands::settings_get,
             commands::settings_set,
             commands::ctl_status,
             commands::ctl_set,
-            commands::update_check,
+            commands::ctl_attach_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,
             commands::dock_badge_set,
             commands::hotkey_status,
             commands::hotkey_set,
+            commands::quick_terminal_status,
+            commands::quick_terminal_set_chord,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
@@ -1205,6 +1716,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
+            commands::workspace_layout_read,
+            commands::workspace_layout_dirs,
             commands::notebooks,
             commands::notebook_open,
             commands::notebook_save,
@@ -1215,14 +1728,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
-            commands::theme_import_terminal,
-            commands::theme_image,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,
             commands::saved_command_delete,
             commands::saved_command_render,
             commands::command_history,
+            commands::propose_command_line,
             commands::recent_directories,
             commands::forget_directory,
             // connections
@@ -1261,7 +1773,7 @@ pub fn run() -> anyhow::Result<()> {
             window::reopened(app, visible);
         }
         // The children this process started and nothing else will reap. `ssh -N` is
-        // the only one: PTYs die with their session, the daemon is deliberately
+        // the first: PTYs die with their session, the daemon is deliberately
         // outlived, and a forward is neither — it is a tunnel the user asked this
         // window for, and a window that is gone can no longer be asked to stop it.
         // Here rather than in a `Drop` because the registry is process-global and the
@@ -1270,6 +1782,28 @@ pub fn run() -> anyhow::Result<()> {
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
+            }
+            // The other: a `proofmesh mcp` ends at the end of its stdin, which this
+            // process dying is, unless it is too busy to read.
+            link_state.proofmesh.stop_all();
+            link_state.proofmesh_watch.stop_all();
+            link_state.sidecars.stop_all("Stopped because Tervin quit.");
+            gates::stop_all();
+            // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
+            review_voice_run::stop_all(std::time::Duration::from_secs(8));
+            // A partner run's Run is sealed when its process ends, so it is ended here.
+            partner::stop_all(std::time::Duration::from_secs(8));
+            // macOS drops a process's assertions when it exits; released here rather than
+            // left to that.
+            sleepy_mode::shutdown();
+            drop(link_state.keep_awake.lock().take());
+            // Withdraws the commands from outside still waiting on the person, while the
+            // recorder below can still take the rows that say so (#555).
+            drop(link_state.ctl.lock().take());
+            // A denial reaches its agent before it is recorded, so a quit can arrive in
+            // between; from here on one is recorded first (#523).
+            if !link_state.close_recorder(recorder::QUIT_WAIT) {
+                tracing::warn!("Tervin quit with permission decisions still unrecorded");
             }
         }
     });

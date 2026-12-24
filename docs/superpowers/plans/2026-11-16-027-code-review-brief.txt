@@ -1,0 +1,36 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+what it cannot enforce is drawn as observed, and a shape nobody has read is kept as
+`runtime.unclassified` with its body rather than guessed. Read CLAUDE.md first.
+
+This is a design and correctness review of the code that finishes specification 027, the Codex
+app-server adapter. The change is `git diff origin/v3-p4-models..HEAD` (seven commits). The schema it
+was built against was generated from codex-cli 0.169.0 with `codex app-server generate-json-schema`;
+research.md R12 records the run. Read specs/027-codex-app-server/tasks.md (T017, T024, T031, T033,
+T034), review-gate.md, contracts/capabilities-and-events.md and research.md R8, R10 and R12.
+
+The code under review:
+  crates/agent-runtime/src/codex/app_server.rs   thread/read before resume, resume vs fork, reroute
+  crates/agent-runtime/src/codex/normalize.rs    item/autoApprovalReview/completed, model/rerouted
+  crates/agent-runtime/src/codex/runtime.rs      resume path
+  crates/agent-runtime/tests/codex_app_server.rs the tests, against a scripted peer over a real pipe
+
+Questions:
+1. Does an auto-review notice ever reach Tervin's arbiter, or get credited to Tervin, or get dropped
+   rather than kept as runtime.unclassified when its status or action type is not one the code models?
+2. Can a resume fork when the thread's recorded cwd equals the launch cwd, or resume when it differs
+   (consider trailing slashes, symlinks such as /tmp against /private/tmp, and relative paths)? Can a
+   failed `thread/read` lead to either a resume or a fork rather than a failed launch?
+3. Does `model/rerouted` ever set the model from a field the schema does not name, or overwrite a
+   model with an empty value?
+4. Does the changed `drain_one_turn` in the live test end a turn early, or wait on an event that cannot
+   arrive?
+5. Is anything in docs/AGENTS.md, the contracts or tasks.md claimed as observed that the change only
+   configured or tested against the scripted peer?
+
+Severity: a P1 or P2 needs a concrete input (a JSON-RPC message sequence or a path pair) and what
+Tervin would then do or claim. Anything without one is P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.

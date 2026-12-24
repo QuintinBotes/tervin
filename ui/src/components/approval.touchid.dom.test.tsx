@@ -132,7 +132,7 @@ describe("an approval that was not confirmed on the sensor", () => {
     const box = view.getByTestId("approval-action") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "sudo launchctl unload /tmp/other.plist" } });
 
-    fireEvent.click(view.getByText("Run edited command"));
+    fireEvent.click(view.getByText("Run edited line if Tervin Rules allow it"));
 
     await view.findByTestId("approval-not-confirmed");
     // The edit is still the answer the person typed, and the request it belongs to is
@@ -158,6 +158,17 @@ describe("an approval that was not confirmed on the sensor", () => {
     // decision is how people stop reading them.
     await waitFor(() => expect(api.rulesResolve).toHaveBeenCalled());
     expect(view.queryByTestId("approval-not-confirmed")).toBeNull();
+  });
+
+  it("tells_the_person_when_their_approval_stood_but_was_not_recorded", async () => {
+    // #587: the host could not write the row, and a person's own approval stands.
+    const notice = "Your approval stood, but Tervin could not write it to the audit log: no room.";
+    vi.spyOn(api, "rulesResolve").mockResolvedValue({ result: "approved", command: null, notice });
+
+    const view = render(<ApprovalSheet />);
+    approveOnce(view.container);
+
+    await waitFor(() => expect(useWorkspace.getState().notices).toContainEqual(expect.stringContaining(notice)));
   });
 
   it("clears_the_sentence_when_a_different_request_comes_to_the_front", async () => {

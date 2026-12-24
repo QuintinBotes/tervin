@@ -10,7 +10,7 @@
  * excluded by the indexer: they are long, model-specific, and would bury the thing you
  * actually wrote under a model's thinking about it.
  *
- * ## Retention is visible, and asymmetric
+ * ## Retention can be seen, and is asymmetric
  *
  * Agent history is kept for a window — thirty days by default — and the control for it
  * lives next to the results rather than buried in Settings, because a search that
@@ -24,6 +24,10 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
+import { TriangleAlert } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { Shortcut } from "./Shortcut";
 
 /**
@@ -73,20 +77,26 @@ export function PromptHistory() {
     return () => clearTimeout(handle);
   }, [query, search]);
 
-  useEffect(() => {
-    void api
-      .historyRetention()
-      .then((info) => {
-        setRetention(info);
-        setRetentionUnread(null);
-      })
-      .catch((e) => setRetentionUnread(describeError(e)));
-  }, []);
+  const readRetention = useCallback(
+    () =>
+      api
+        .historyRetention()
+        .then((info) => {
+          setRetention(info);
+          setRetentionUnread(null);
+        })
+        .catch((e) => {
+          setRetention(null);
+          setRetentionUnread(describeError(e));
+        }),
+    [],
+  );
+  useEffect(() => void readRetention(), [readRetention]);
 
   async function changeRetention(days: number) {
     try {
       const removed = await api.historySetRetention(days);
-      setRetention(await api.historyRetention());
+      await readRetention();
       // Says what was deleted. Silently discarding history on a settings change is the
       // kind of thing people discover much later and cannot undo.
       s.pushNotice(
@@ -103,10 +113,10 @@ export function PromptHistory() {
   }
 
   return (
-    <div className="col" style={{ minHeight: 0, height: "100%", width: "100%" }}>
-      <div className="panel-header">
-        <span className="label">Prompts</span>
-        <span className="meta truncate grow">
+    <div className="tv flex h-full min-h-0 w-full flex-col">
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">Prompts</span>
+        <span className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
           {loading
             ? "Searching…"
             : hits.length === 0
@@ -117,20 +127,19 @@ export function PromptHistory() {
         </span>
       </div>
 
-      <div style={{ flex: "none", padding: "var(--sp-2) var(--sp-3)" }}>
-        <input
+      <div className="flex-none px-3 py-2">
+        <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search what you asked, and what agents answered"
           aria-label="Search prompts"
-          style={{ width: "100%" }}
           spellCheck={false}
         />
       </div>
 
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+      <div className="min-h-0 flex-1 overflow-auto">
         {hits.length === 0 && !loading ? (
-          <div className="empty">
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
             {query ? (
               <>Nothing matches “{query}”. Search covers your prompts and what agents replied.</>
             ) : (
@@ -148,7 +157,7 @@ export function PromptHistory() {
             return (
               <div
                 key={hit.event_id}
-                className="block-row"
+                className="cursor-pointer border-b px-3 py-1.5 hover:bg-accent"
                 onClick={() => setExpanded(open ? null : hit.event_id)}
                 role="button"
                 tabIndex={0}
@@ -158,66 +167,61 @@ export function PromptHistory() {
                     setExpanded(open ? null : hit.event_id);
                   }
                 }}
-                style={{ cursor: "pointer" }}
               >
-                <div className="row block-line">
-                  {/* Who said it, in one glance. Your own prompts are the ones people
-                      are usually looking for, so they get the accent. */}
+                <div className="flex min-w-0 items-baseline gap-2">
+                  {/* Who said it, in one glance, and in a word: your own prompts are the
+                      ones people are usually looking for, so they get the stronger ink. */}
                   <span
-                    className="meta tabular"
-                    style={{
-                      width: SPEAKER_COLUMN,
-                      flex: `0 0 ${SPEAKER_COLUMN}px`,
-                      color: mine ? "var(--tervin-accent)" : "var(--tervin-muted)",
-                    }}
+                    className={
+                      mine
+                        ? "flex-none text-xs font-medium text-foreground tabular-nums"
+                        : "flex-none text-xs text-muted-foreground tabular-nums"
+                    }
+                    style={{ width: SPEAKER_COLUMN, flexBasis: SPEAKER_COLUMN }}
                   >
                     {mine ? "you" : "agent"}
                   </span>
                   <span
-                    className="grow"
+                    className={
+                      mine
+                        ? "min-w-0 flex-1 text-xs break-words text-foreground"
+                        : "min-w-0 flex-1 text-xs break-words text-muted-foreground"
+                    }
                     style={{
-                      fontSize: "var(--text-meta)",
-                      color: mine ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
-                      // Collapsed rows stay one line so a list of forty is scannable;
+                      // Collapsed rows stay two lines so a list of forty is scannable;
                       // the whole text is one click away.
                       display: "-webkit-box",
                       WebkitLineClamp: open ? "unset" : 2,
                       WebkitBoxOrient: "vertical",
-                      overflow: open ? "visible" : "hidden",
+                      overflow: open ? undefined : "hidden",
                       whiteSpace: open ? "pre-wrap" : undefined,
-                      wordBreak: "break-word",
                     }}
                   >
                     {hit.text}
                   </span>
                   {hit.project && (
-                    <span className="chip" title="Project this was asked in">
+                    <Badge variant="outline" title="Project this was asked in">
                       {hit.project}
-                    </span>
+                    </Badge>
                   )}
-                  <span className="meta tabular" style={{ flex: "none", whiteSpace: "nowrap" }}>
+                  <span className="flex-none text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                     {formatWhen(hit.ts)}
                   </span>
                 </div>
 
                 {open && (
                   <div
-                    className="row"
-                    style={{
-                      // Under the prompt text, not under the speaker column: the actions
-                      // are about what was said. The indent is the row's own inset plus
-                      // the speaker column and the gap after it, written as that sum —
-                      // it was a hand-carried 66 against a real edge of 65, which is the
-                      // one pixel that says nobody could check it.
-                      padding: `0 var(--sp-6) var(--sp-4) calc(var(--sp-6) - 2px + ${SPEAKER_COLUMN}px + var(--sp-3))`,
-                      gap: "var(--sp-2)",
-                      flexWrap: "wrap",
-                    }}
+                    className="flex flex-wrap items-center gap-2 pt-2 pb-1"
+                    // Under the prompt text, not under the speaker column: the actions
+                    // are about what was said. The indent is the speaker column and the
+                    // gap after it, written as that sum.
+                    style={{ paddingLeft: SPEAKER_COLUMN + 8 }}
                   >
-                    <span className="meta">{hit.runtime_id}</span>
-                    <span className="meta">{new Date(hit.ts).toLocaleString()}</span>
-                    <button
-                      className="btn btn-xs"
+                    <span className="text-xs text-muted-foreground">{hit.runtime_id}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(hit.ts).toLocaleString()}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
                         // Recorded first, as every copy made inside Tervin is: the
@@ -228,9 +232,10 @@ export function PromptHistory() {
                       }}
                     >
                       Copy
-                    </button>
-                    <button
-                      className="btn btn-xs"
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       title="Load this prompt into the Agents composer. It is not sent."
                       onClick={(e) => {
                         e.stopPropagation();
@@ -241,10 +246,11 @@ export function PromptHistory() {
                       }}
                     >
                       Reuse
-                    </button>
+                    </Button>
                     {hit.thread_id && (
-                      <button
-                        className="btn btn-xs"
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           // Loaded from the event store: the Thread may have ended long
@@ -256,7 +262,7 @@ export function PromptHistory() {
                         }}
                       >
                         Open Thread
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
@@ -267,65 +273,43 @@ export function PromptHistory() {
       </div>
 
       {retentionUnread && (
-        <div
-          className="col"
-          data-testid="history-retention-unread"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-          }}
-        >
-          {/* The setting itself is unaffected: it lives in the database and the
-              retention sweep reads it there. What failed is this panel's reading of
-              it, and saying which of the two is the whole of the difference between a
-              worried user and an informed one. */}
-          <span className="meta tone-amber" style={{ textWrap: "pretty" }}>
-            Tervin could not read how long agent history is kept, so the setting is not
-            shown here. Whatever it is set to is still in force. {retentionUnread}
+        <div data-testid="history-retention-unread" className="flex flex-none flex-col border-t px-3 py-2">
+          {/* Nothing prunes by a setting it could not read (#482), and saying so is the
+              whole of the difference between a worried user and an informed one. */}
+          <span className="flex items-start gap-1.5 text-xs text-foreground text-pretty">
+            <TriangleAlert aria-hidden className="mt-0.5 size-3 flex-none" />
+            Tervin could not read how long agent history is kept, so no period is marked
+            below. Nothing is deleted by a setting it cannot read. {retentionUnread}
           </span>
         </div>
       )}
 
-      {retention && (
-        <div
-          className="col"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-1)",
-          }}
-        >
-          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <span className="meta" style={{ flex: "none" }}>
-              Keep agent history for
-            </span>
+      {(retention || retentionUnread) && (
+        <div className="flex flex-none flex-col gap-1 border-t px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-none text-xs text-muted-foreground">Keep agent history for</span>
             {[7, 30, 90, 365, 0].map((days) => (
-              <button
+              <Button
                 key={days}
-                className="btn btn-xs"
+                variant={retention?.days === days ? "secondary" : "outline"}
+                size="xs"
                 onClick={() => void changeRetention(days)}
-                aria-pressed={retention.days === days}
+                aria-pressed={retention?.days === days}
                 title={
                   days === 0
                     ? "Never delete agent history"
                     : `Delete agent events older than ${days} days`
                 }
-                style={{
-                  borderColor: retention.days === days ? "var(--tervin-accent)" : undefined,
-                  color: retention.days === days ? "var(--tervin-accent)" : undefined,
-                }}
               >
                 {days === 0 ? "forever" : `${days}d`}
-              </button>
+              </Button>
             ))}
           </div>
-          <span className="meta" style={{ textWrap: "pretty" }}>
+          <span className="text-xs text-muted-foreground text-pretty">
             {/* The asymmetry is deliberate and worth stating: people assume a retention
                 setting applies to everything. */}
-            This covers agent transcripts only. Commands and their output are never
-            deleted.
+            This covers agent history and saved pane output. Commands, and the output
+            recorded in their blocks, are kept.
           </span>
         </div>
       )}

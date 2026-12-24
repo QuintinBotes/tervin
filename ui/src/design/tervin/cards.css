@@ -1,0 +1,218 @@
+/*
+ * The command cards, drawn to the design (spec 048 phase 3, Option A).
+ *
+ * The cards are xterm decorations, so they are drawn by the class names
+ * `terminal/blockcards.ts` and `terminal/BlockHeader.tsx` write rather than by utilities. There
+ * is no accent bar or state pill: the state is a glyph and a word, and the border is neutral.
+ */
+@layer components {
+  /* `.xterm-screen` is the containing block, so this is the grid's own width. xterm writes a
+     width rounded to a whole pixel per registration: right for one cell, up to half a pixel
+     for each column out when a card is drawn from it, and stale after a resize. */
+  .block-card-header-slot,
+  .block-card-accent-slot {
+    pointer-events: none;
+    width: 100% !important;
+  }
+
+  /* Into the pane's own padding on both sides, as the box below it. */
+  .block-card-header {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 100%;
+    margin-left: -3px;
+    width: calc(100% + 3px + 16px);
+    padding: 0 12px;
+    overflow: hidden;
+    background: var(--terminal-card);
+    border: 1px solid var(--terminal-border);
+    border-radius: 8px 8px 0 0;
+    font-family: var(--pane-font, monospace);
+    font-size: 12px;
+    font-variant-ligatures: var(--mono-ligatures, none);
+    white-space: nowrap;
+    color: var(--terminal-foreground);
+  }
+
+  .block-card-header[data-closed] {
+    border-radius: 8px;
+  }
+
+  .block-card-header[data-live] {
+    border-color: var(--live-border);
+  }
+
+  .block-card-prompt {
+    flex: none;
+    color: var(--terminal-muted);
+  }
+
+  .block-card-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  .block-card-role {
+    flex: none;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .block-card-command {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .block-card-note,
+  .block-card-duration {
+    flex: none;
+    color: var(--terminal-muted);
+  }
+
+  .block-card-state {
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
+    flex: none;
+    gap: 5px;
+    line-height: 1;
+    color: var(--terminal-muted);
+  }
+
+  .block-card-box {
+    position: absolute;
+    top: 3px;
+    bottom: -2px;
+    left: -3px;
+    width: calc(100% + 3px + 16px);
+    border: 1px solid var(--terminal-border);
+    border-radius: 8px;
+  }
+
+  /* The card's ground past the grid's own cells: the row tints stop at the last column, and
+     the box ends 16px further, over the scrollbar's lane. */
+  .block-card-box::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: solid var(--terminal-card);
+    border-width: 0 15px 2px 2px;
+    border-radius: 7px;
+  }
+
+  .block-card-accent {
+    display: none;
+  }
+
+  .block-card-accent-slot[data-live] .block-card-box {
+    border-color: var(--live-border);
+    box-shadow: var(--live-glow);
+  }
+
+  .block-card-time {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: 1;
+    padding-left: 10px;
+    display: flex;
+    align-items: center;
+    font-family: var(--pane-font, monospace);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--terminal-muted);
+    opacity: 0;
+  }
+
+  .block-card-time:hover {
+    opacity: 1;
+  }
+
+  .block-card-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -3px;
+  }
+}
+
+/*
+ * The finished commands' column (spec 049, `terminal/HistoryColumn.tsx`): the rows above the
+ * prompt that the grid is not using. Positioned over the grid's own box, from the top of the
+ * well's padding, inset 12px each side as the design's well is (`Main.html`, `padding:12px`),
+ * which is a little wider than the grid's own text. Its height is written by `anchorToBottom`
+ * and starts at none, so a pane that has released nothing draws nothing here.
+ */
+@layer components {
+  .history-column {
+    position: absolute;
+    top: 14px;
+    left: 12px;
+    right: 12px;
+    height: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* A card moves the scroll itself when lines load above the reader (`CommandCard.tsx`). */
+    overflow-anchor: none;
+    scrollbar-width: none;
+    line-height: 1.55;
+    font-variant-ligatures: var(--mono-ligatures, none);
+    color: var(--terminal-foreground);
+  }
+
+  /* Bottom-aligned while the cards are fewer than the column is tall. */
+  /* `display: flex` above beats the attribute `anchorToBottom` writes, and the padding then
+     showed a 10px strip of the last card over the first row of a full-screen program. */
+  .history-column[hidden] {
+    display: none;
+  }
+
+  .history-column > :first-child {
+    margin-top: auto;
+  }
+
+  /* Hint mode's label on a link in a card, over its first letters as the grid's is. Drawn here
+     and not as an element, so React's text and a copied selection never hold it. */
+  .history-column [data-hint] {
+    position: relative;
+  }
+
+  .history-column [data-hint]::before {
+    content: attr(data-hint);
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 700;
+    pointer-events: none;
+  }
+
+  .history-cleared {
+    flex: none;
+    height: 100%;
+  }
+
+  .history-evicted {
+    flex: none;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--terminal-muted);
+    font: 12px var(--font-sans);
+    text-decoration: underline;
+  }
+}

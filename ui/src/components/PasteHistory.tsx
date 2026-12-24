@@ -9,12 +9,14 @@
  * `lib/pasteboard.ts` is the list and the argument; the footer here says the same thing
  * to the person reading the rows.
  *
- * ## It types rather than runs
+ * ## It pastes the entry with no Return
  *
  * The same rule as the directory, history and saved-command pickers, and the one this
  * list needs most: an entry is arbitrary text somebody copied, quite possibly a fragment
  * of a log or half a command, and the recall is exactly when you want to look at it
- * before pressing Return.
+ * before pressing Return. So an entry is held to `writeToPane`'s test of the text before
+ * it is pasted: one holding a line break or another control character is refused with
+ * the same sentence, and the picker stays open.
  *
  * ## It says when it is holding nothing, and why
  *
@@ -26,8 +28,11 @@
 import { useEffect, useRef, useState } from "react";
 import { PASTE_HISTORY_CAP, clear, entries, summarise } from "../lib/pasteboard";
 import { useWorkspace } from "../lib/store";
+import { Button } from "./ui/button";
+import { CommandDialog, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { pasteIntoPane } from "./TerminalPane";
+import { paneTextRefusal, paneWriteRefusal, pasteIntoPane } from "./TerminalPane";
 
 export function PasteHistory() {
   const s = useWorkspace();
@@ -70,175 +75,153 @@ export function PasteHistory() {
       s.pushNotice("There is no pane to paste into.");
       return;
     }
-    // Pasted, not written. Entries here are routinely several lines — `onPaste` records
-    // what was pasted before the gate runs, so the ones a user cancelled are exactly the
-    // ones they come back for — and bytes handed straight to the PTY arrive with no
-    // bracketed-paste framing at all. A shell runs each line of that as it lands, which
-    // is the opposite of the sentence in the footer below. `pasteIntoPane` frames it the
-    // way the pane's own program asked for and puts the same confirmation in front of it
-    // that ⌘V would.
-    //
-    // One trailing newline goes, and only that one. It is the other half of the footer:
-    // an entry recorded from a paste that was meant to run ends in one, and a shell with
-    // no bracketed paste would submit it the instant it arrived. `summarise` already
-    // counts it as no line at all, so the row and the recall agree about what the entry
-    // is. Nothing else is trimmed — the text is somebody's, whitespace included.
+    // One trailing newline goes, and only that one. An entry recorded from a paste that
+    // was meant to run ends in one, and `summarise` already counts it as no line at all,
+    // so the row and the recall agree about what the entry is. Nothing else is trimmed —
+    // the text is somebody's, whitespace included.
     const entry = text.endsWith("\n") ? text.slice(0, -1) : text;
-    if (pasteIntoPane(paneId, entry) === "no-pane") {
+    // Then the rule every picker is held to, before anything reaches the pane. A paste's
+    // own gate counts `\n` and nothing else, so `…\r` with bracketed paste off was one line
+    // to it and a Return to the shell (pane-writes review round 1, finding 1). An entry of
+    // several lines is refused here too, which is the footer's sentence kept: the
+    // confirmation ⌘V offers is for a paste somebody is making now, not for one recalled.
+    const refused = paneTextRefusal(entry);
+    if (refused !== null) {
+      s.pushNotice(paneWriteRefusal(refused, t("app.notice.noShellForText")));
+      return;
+    }
+    // Pasted rather than written, for what remains: `pasteIntoPane` frames the line the
+    // way the pane's own program asked for and puts the same length confirmation in front
+    // of it that ⌘V would, and reaches the panes a broadcast covers the way a paste does.
+    // A pane whose shell this window cannot reach, its supervisor lost, is a failed
+    // delivery and is said as one, with the picker and the surface left where they were.
+    const pasted = pasteIntoPane(paneId, entry);
+    if (pasted === "no-pane") {
       s.pushNotice("There is no pane to paste into.");
       return;
     }
+    if (pasted === "noShell") {
+      s.pushNotice(paneWriteRefusal(pasted, t("app.notice.noShellForText")));
+      return;
+    }
+    // This opens over any surface. Shown whether the text landed or the pane is asking
+    // about it, because the confirmation is drawn in the pane and the line is read there.
+    s.setSurface("terminal");
     close();
   }
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Paste history"
-      onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
-      >
-        <input
-          ref={inputRef}
-          data-testid="paste-history-input"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setSelected(0);
-          }}
-          onKeyDown={(e) => {
-            // Escape is deliberately absent: `overlay.close` answers it on `window` in
-            // capture and consumes it, so a branch here could never run.
-            if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
-              e.preventDefault();
-              setSelected((i) => Math.min(i + 1, Math.max(0, hits.length - 1)));
-            } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
-              e.preventDefault();
-              setSelected((i) => Math.max(0, i - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              const hit = hits[selected];
-              if (hit !== undefined) accept(hit);
-            }
-          }}
-          placeholder="Search what you copied or pasted here"
-          aria-label="Search paste history"
-          spellCheck={false}
-          style={{
-            border: "none",
-            borderBottom: "1px solid var(--tervin-line)",
-            borderRadius: 0,
-            padding: "var(--sp-3)",
-            fontSize: "var(--text-body)",
-            background: "transparent",
-          }}
-        />
+    <CommandDialog label="Paste history" onClose={close} className="w-[760px]">
+      <CommandInput
+        ref={inputRef}
+        data-testid="paste-history-input"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setSelected(0);
+        }}
+        onKeyDown={(e) => {
+          // Escape is deliberately absent: `overlay.close` answers it on `window` in
+          // capture and consumes it, so a branch here could never run.
+          if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
+            e.preventDefault();
+            setSelected((i) => Math.min(i + 1, Math.max(0, hits.length - 1)));
+          } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
+            e.preventDefault();
+            setSelected((i) => Math.max(0, i - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const hit = hits[selected];
+            if (hit !== undefined) accept(hit);
+          }
+        }}
+        placeholder="Search what you copied or pasted here"
+        aria-label="Search paste history"
+        spellCheck={false}
+      />
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
-          {hits.length === 0 ? (
-            <div className="empty" data-testid="paste-history-empty">
-              {!keeping ? (
-                <>
-                  Paste history is switched off in Settings, so nothing is being kept.{" "}
-                  <Shortcut action="settings.open" otherwise="Settings in the top bar" />{" "}
-                  opens the setting that switches it back on.
-                </>
-              ) : query ? (
-                `Nothing you copied or pasted here matches “${query}”.`
-              ) : (
-                <>
-                  What you copy or paste inside Tervin appears here. Anything copied in
-                  another application does not: Tervin cannot read the system clipboard,
-                  and does not watch it.{" "}
-                  <Shortcut action="overlay.close" otherwise="Close below" /> returns to
-                  the pane.
-                </>
-              )}
-            </div>
-          ) : (
-            hits.map((text, i) => {
+      <CommandList className="flex-1">
+        {hits.length === 0 ? (
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground" data-testid="paste-history-empty">
+            {!keeping ? (
+              <>
+                Paste history is switched off in Settings, so nothing is being kept.{" "}
+                <Shortcut action="settings.open" otherwise="Settings, under More in the sidebar," />{" "}
+                opens the setting that switches it back on.
+              </>
+            ) : query ? (
+              `Nothing you copied or pasted here matches “${query}”.`
+            ) : (
+              <>
+                What you copy or paste inside Tervin appears here. Anything copied in
+                another application does not: Tervin cannot read the system clipboard,
+                and does not watch it.{" "}
+                <Shortcut action="overlay.close" otherwise="Close below" /> returns to
+                the pane.
+              </>
+            )}
+          </div>
+        ) : (
+          <div role="listbox" aria-label="Paste history entries">
+            {hits.map((text, i) => {
               const { preview, detail } = summarise(text);
               return (
-                <div
+                <CommandItem
                   key={text}
                   data-testid="paste-history-result"
-                  className="block-row"
-                  role="button"
                   tabIndex={-1}
-                  aria-selected={i === selected}
+                  selected={i === selected}
                   onMouseEnter={() => setSelected(i)}
                   onClick={() => accept(text)}
-                  style={{
-                    cursor: "pointer",
-                    background: i === selected ? "var(--tervin-hover)" : undefined,
-                    borderLeft:
-                      i === selected ? "2px solid var(--tervin-accent)" : "2px solid transparent",
-                  }}
                 >
-                  <div
-                    className="row"
-                    style={{ padding: "6px 12px", gap: "var(--sp-2)", alignItems: "baseline" }}
+                  {/* One line, whatever was copied. A row that grew to the height of the
+                      entry would let one paste fill the picker, and the size beside it is
+                      what says there is more than this. */}
+                  <span
+                    className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap text-foreground"
+                    title={preview}
                   >
-                    {/* One line, whatever was copied. A row that grew to the height of the
-                        entry would let one paste fill the picker, and the size beside it is
-                        what says there is more than this. */}
-                    <span className="mono truncate grow" title={preview}>
-                      {preview}
-                    </span>
-                    <span className="meta tabular">{detail}</span>
-                  </div>
-                </div>
+                    {preview}
+                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>
+                </CommandItem>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )}
+      </CommandList>
 
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-2)",
-          }}
-        >
-          <span className="meta grow">
-            Enter types it at the pane&rsquo;s prompt; it does not run. Held in memory
-            only, at most{" "}
-            {PASTE_HISTORY_CAP} entries, and gone when Tervin quits.
-          </span>
-          {/* The control for the reason the cap is 25: you have just pasted a password
-              into `ssh` and would rather it were not sitting in a list. Quitting does
-              this too, and waiting for that is not an answer.
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          Enter pastes it at the pane&rsquo;s prompt as ⌘V would. No Return is sent
+          with it. Held in memory only, at most{" "}
+          {PASTE_HISTORY_CAP} entries, and gone when Tervin quits.
+        </span>
+        {/* The control for the reason the cap is 25: you have just pasted a password
+            into `ssh` and would rather it were not sitting in a list. Quitting does
+            this too, and waiting for that is not an answer.
 
-              Absent rather than disabled when there is nothing held. A greyed-out button
-              beside an empty list is the silent disabled control `docs/DESIGN.md` rejects,
-              and the empty state above has already said why the list is empty. */}
-          {rows.length > 0 && (
-            <button
-              className="btn btn-xs"
-              data-testid="paste-history-clear"
-              title="Forget every entry, now rather than at quit"
-              onClick={() => {
-                clear();
-                setRows([]);
-              }}
-            >
-              Clear
-            </button>
-          )}
-          <button className="btn btn-xs" data-testid="paste-history-close" onClick={close}>
-            Close
-          </button>
-        </div>
+            Absent rather than disabled when there is nothing held. A greyed-out button
+            beside an empty list is the silent disabled control `docs/DESIGN.md` rejects,
+            and the empty state above has already said why the list is empty. */}
+        {rows.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="paste-history-clear"
+            title="Forget every entry, now rather than at quit"
+            onClick={() => {
+              clear();
+              setRows([]);
+            }}
+          >
+            Clear
+          </Button>
+        )}
+        <Button variant="outline" size="sm" data-testid="paste-history-close" onClick={close}>
+          Close
+        </Button>
       </div>
-    </div>
+    </CommandDialog>
   );
 }

@@ -1,0 +1,71 @@
+You are reviewing, read-only, one amended change to one SQLite schema in the repository in the
+current directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Its
+board is a SQLite file of its own (crates/tervin-work/src/store.rs, `SCHEMA_VERSION` 5), one file
+for the whole machine, shared by every worktree and by every window. CLAUDE.md lists the SQLite
+schema as a surface that needs a written plan and a review before code. This is a design and
+correctness review, round 3 of 3. **It is the last round**: the owner and the coordinating session
+agreed at most three rounds per surface, so a part still NO-GO after it is deferred out of spec 012
+whole, and a P2 still open after it is deferred with its finding. Say plainly what, if anything,
+stands between part A and GO.
+
+Round 2 is on record in specs/012-coordinator/reviews/board-schema-review-round2.md: part B (board
+rules) was GO and is built, and is not under review here; part A (a Role's tool set) was NO-GO on
+one P2. Round 1's record is specs/012-coordinator/reviews/board-schema-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 2 record; specs/012-coordinator/plan.md, sections "Round 2 of
+the three reviews, and what round 3 asks" (decision 8 governs here) and "Round 1 of the three
+reviews" (rules 1, 2 and 7), then section "Protected changes, exactly", part A1, which is the
+amended design, with item 4 new in this round, and entries D5 and D6 under "Deferred"; spec.md
+FR-002; and tasks T015 and T016 in specs/012-coordinator/tasks.md. Read the code at the head of
+branch wave-4-012-coordinator. Since round 2 the branch merged origin/v3-p4-models (67a3e7d6), so
+some line numbers moved; the plan cites the current ones. The code that changed is part B, built in
+406345ef and d3bc8624 (crates/tervin-work/src/board_rules.rs, the cascade in store.rs, and
+crates/tervin-work/tests/board_rule_cascade.rs); none of part A is built.
+
+PART A. A Role's tool set (plan.md part A1; T015, T016).
+
+Kept from round 2, which closed A.1: `tools` is the one authority on subagents, `subagent_policy`
+is stored and read by nothing but the editor, a new tool word is a board schema step, every Role
+holds `read`. Amended for round 3:
+4. The stamp is read in the transaction of every Role read and write. Every statement on `roles`
+   (`save_role`, `role`, `roles`, `delete_role`, store.rs:2182-2330, and B1's Role check inside
+   `Store::file`) runs in a transaction whose first statement reads `PRAGMA user_version` and, above
+   this build's `SCHEMA_VERSION`, returns `WorkError::FutureSchema` with
+   `refuse_a_future_schema`'s sentence before any row is decoded or written. Reads take a deferred
+   transaction, so in WAL the stamp and the rows come from one snapshot; writes take an immediate
+   one, so the stamp is read under the write lock. `migrate` writes step and stamp in one
+   immediate transaction. A build shipped before the tools step cannot be given the check; the
+   plan says what such a build does to the column. The same check is now built into part B's
+   cascade, which reads `board_rules` rows by this build's meaning
+   (`an_open_handle_refuses_a_move_once_a_later_build_has_stamped_the_file`), and is described
+   there only so you can compare the two.
+The new tests are named under "Tests first (T015)" in part A1: two real connections to one real
+file, the second standing in for the later build.
+
+Round 2's findings for part A, as the record states them:
+- A.1 (P2 in round 1), competing subagent authorities: CLOSED in round 2.
+- A.2 (P2), future tool words: OPEN in round 2. Requiring a schema step protects newly opened
+  connections, not an older connection already open: W1 (a build at step N) opens the board, W2
+  (a later build) takes step K > N, migrates and saves a Role with `tools = ["read","browser"]`,
+  and W1 then lists that project's Roles through its existing connection, which does not repeat the
+  version check, and the listing fails on the unknown word.
+- A note, not a finding: the editor trims `subagent_policy` before sending
+  (ui/src/surfaces/settings/useSettings.ts:419). Part A1, item 1, now says what "verbatim" covers.
+
+Questions for part A:
+1. For A.1 and A.2: CLOSED or OPEN, and for OPEN exactly what is still missing.
+2. Replay round 2's sequence against item 4. Does W1 decode W2's row, write over it, or delete it
+   on any path? Name any statement on `roles` the item misses, in tervin-work or in tervin-app.
+3. Is one snapshot for the stamp and the rows actually what a deferred transaction gives under
+   this file's configuration (WAL, `synchronous = NORMAL`, store.rs `configure`), and is there an
+   interleaving of W2's migration with W1's immediate write in which W1 writes after W2's stamp?
+4. Does the check refuse anything it should not: a file at this build's own stamp, a fresh file,
+   an in-memory board, or a file a shipped schema-5 build is also writing to?
+5. Is the plan's account of a build shipped before the tools step (its upsert leaves `tools` as
+   it was, its insert takes the all-six default) correct against `save_role` as it stands?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a board
+file in a stated shape, a Role row, two windows and the order of their writes, with what the code
+under the amended design then does. Anything without a concrete input is a P3. Give file:line for
+each. Answer CLOSED or OPEN for every round 2 finding above. End with GO or NO-GO for starting code
+on part A and, for NO-GO, exactly what must still change in the design. This is the last round.

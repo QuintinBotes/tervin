@@ -1,0 +1,1731 @@
+//! The preview's window: what is put round a page before it loads anything.
+//!
+//! Spec 044, security design D1 and D2. The view is made empty. The guard, the rules and
+//! the delegate are put in and read back, and only then is an address given to it; if one
+//! cannot be, no window opens. Three walls stand between a page and the network, because
+//! each misses something another holds (`specs/044-agent-driven-browser/spikes.md`):
+//!
+//! - [`crate::preview_guard`], a proxy, holds every name and every address that is not
+//!   this Mac's. macOS sends this Mac's own addresses round it.
+//! - A content rule list holds those, by what the address says.
+//! - WebRTC, which asks neither, is turned off.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::ffi::{c_char, CStr, CString};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::ptr::null_mut;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use block2::{DynBlock, RcBlock};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::{
+    define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
+};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSImage, NSMenu, NSMenuItem};
+use objc2_foundation::{
+    ns_string, NSArray, NSData, NSDate, NSDictionary, NSError, NSNumber, NSPoint, NSProcessInfo,
+    NSRect, NSRunLoop, NSSize, NSString, NSURLAuthenticationChallenge,
+    NSURLAuthenticationMethodServerTrust, NSURLCredential, NSURLSessionAuthChallengeDisposition,
+    NSUTF8StringEncoding, NSURL,
+};
+use objc2_web_kit::{
+    WKContentRuleList, WKContentRuleListStore, WKFrameInfo, WKMediaCaptureType, WKNavigation,
+    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKPreferences,
+    WKSecurityOrigin, WKUIDelegate, WKUserScript, WKUserScriptInjectionTime, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore,
+};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
+use tauri::Url;
+use wry::{DragDropEvent, WebViewBuilderExtMacos, WebViewExtMacOS};
+
+use crate::preview::{bar, may_navigate, on_this_machine, refusal, title, Site};
+use crate::preview_control::{self as control, Message, Observer, Reply, Said};
+use crate::preview_guard::{self, Guard};
+
+/// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
+/// scrollbar, and short enough to sit on a 13-inch screen beside the Dock.
+const FIRST_SIZE: (f64, f64) = (1100.0, 760.0);
+
+/// The height of Tervin's own bar above the page, in points: one line of the system's text
+/// and a button, as a window's toolbar is.
+const BAR_HEIGHT: f64 = 32.0;
+
+/// How long WebKit may take to compile a handful of rules.
+const RULES_WAIT: Duration = Duration::from_secs(10);
+
+/// What in WebKit reaches something without asking the guard or the rules. The first is
+/// the one that was seen doing it, and a window does not open unless it is off; the rest
+/// are Apple's services, or a question put to the person, that a preview has no use for.
+const OFF: [&str; 5] = [
+    "PeerConnectionEnabled",
+    "WebTransportEnabled",
+    "ScreenCaptureEnabled",
+    "GeolocationAPIEnabled",
+    "SpeechRecognitionEnabled",
+];
+
+/// What the view tells the window, which owns the title.
+enum Told {
+    /// The top frame is now showing this address.
+    At(String),
+    /// Something the page asked for was refused.
+    Refused(String),
+    /// A line from the main app's channel, read.
+    Control(control::Told),
+    /// WebKit answered. The session, or the document under a press, may have changed.
+    Finished {
+        session: u64,
+        seq: u64,
+        document: Option<u64>,
+        /// Past this the app has stopped waiting, and a click or typing is not done.
+        deadline_ms: Option<u64>,
+        finish: Finish,
+    },
+    /// A line from the channel that is none of its kinds, and the refusal to send back.
+    Unreadable(Reply),
+    /// The main app's end of the channel closed: it has exited, or let the preview go.
+    ChannelEnded,
+    /// The person pressed Stop in the bar.
+    StopPressed,
+}
+
+/// The guard stopped. A local page's own loads do not pass through it, so nothing but this
+/// process ending stops them. Ended from the guard's own thread and not through the window's
+/// loop, which a slow start or a full stderr can hold up.
+fn close_for_good() {
+    let (said, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        eprintln!("tervin preview: the guard stopped, so the page was closed.");
+        let _ = said.send(());
+    });
+    let _ = heard.recv_timeout(Duration::from_millis(500));
+    unsafe { libc::_exit(crate::cli::EXIT_FAILED) }
+}
+
+struct Walls {
+    sites: Vec<Site>,
+    tell: EventLoopProxy<Told>,
+}
+
+define_class!(
+    /// Both of the view's delegates, in place of wry's: wry's says yes to every camera and
+    /// microphone and opens a file chooser for any page, and offers no way to change it.
+    ///
+    /// What is absent is a refusal too. With nothing here to make a window, `window.open`
+    /// gets none; with nothing to draw a dialog, `alert` and `confirm` return at once.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Walls]
+    struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl WKUIDelegate for Delegate {
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn camera_or_microphone(
+            &self,
+            _view: &WKWebView,
+            _origin: &WKSecurityOrigin,
+            _frame: &WKFrameInfo,
+            _kind: WKMediaCaptureType,
+            answer: &DynBlock<dyn Fn(WKPermissionDecision)>,
+        ) {
+            answer.call((WKPermissionDecision::Deny,));
+        }
+
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn upload(
+            &self,
+            _view: &WKWebView,
+            _wanted: &WKOpenPanelParameters,
+            _frame: &WKFrameInfo,
+            answer: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>,
+        ) {
+            answer.call((null_mut(),));
+        }
+    }
+
+    unsafe impl WKNavigationDelegate for Delegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn navigation(
+            &self,
+            _view: &WKWebView,
+            action: &WKNavigationAction,
+            answer: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let (to, download) = unsafe {
+                let url = action.request().URL().and_then(|url| url.absoluteString());
+                (
+                    url.map(|url| url.to_string()).unwrap_or_default(),
+                    // Absent before macOS 11.3, where a download is decided by the response.
+                    action.respondsToSelector(sel!(shouldPerformDownload))
+                        && action.shouldPerformDownload(),
+                )
+            };
+            let allowed = may_navigate(&to, &self.ivars().sites);
+            if !allowed {
+                self.tell(Told::Refused(to));
+            }
+            answer.call((if allowed && !download {
+                WKNavigationActionPolicy::Allow
+            } else {
+                WKNavigationActionPolicy::Cancel
+            },));
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn response(
+            &self,
+            _view: &WKWebView,
+            response: &WKNavigationResponse,
+            answer: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            // What cannot be shown could only be downloaded.
+            answer.call((if unsafe { response.canShowMIMEType() } {
+                WKNavigationResponsePolicy::Allow
+            } else {
+                WKNavigationResponsePolicy::Cancel
+            },));
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn arrived(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            if let Some(at) = unsafe { view.URL() }.and_then(|url| url.absoluteString()) {
+                self.tell(Told::At(at.to_string()));
+            }
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            #[cfg(debug_assertions)]
+            {
+                rehearsal::press(_view);
+                rehearsal::use_menu(_view);
+            }
+        }
+
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn sign_in(
+            &self,
+            _view: &WKWebView,
+            challenge: &NSURLAuthenticationChallenge,
+            answer: &DynBlock<
+                dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+            >,
+        ) {
+            // A server proving who it is is checked here, with nothing fetched. Anything that
+            // would prove who the person is, a password or a certificate, is cancelled.
+            let space = challenge.protectionSpace();
+            let trusted = (*space.authenticationMethod()
+                == *unsafe { NSURLAuthenticationMethodServerTrust })
+            .then(|| trusted_without_the_network(&space))
+            .flatten();
+            match trusted {
+                Some(credential) => answer.call((
+                    NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential).cast_mut(),
+                )),
+                None => answer.call((
+                    NSURLSessionAuthChallengeDisposition::CancelAuthenticationChallenge,
+                    null_mut(),
+                )),
+            }
+        }
+    }
+
+    impl Delegate {
+        /// The bar's Stop, pressed by the person. A view of the window's own and not the
+        /// page's, so no script can press it.
+        #[unsafe(method(stopDriving:))]
+        fn stop_pressed(&self, _sender: Option<&NSObject>) {
+            self.tell(Told::StopPressed);
+        }
+
+        /// What the rules refused, which the page sees only as a load that failed. WebKit's
+        /// own and private: where it is not called, the refusal stands and goes unsaid.
+        #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+        fn rules_refused(
+            &self,
+            _view: &WKWebView,
+            _list: &NSString,
+            _action: &NSObject,
+            url: &NSURL,
+        ) {
+            if let Some(url) = url.absoluteString() {
+                self.tell(Told::Refused(url.to_string()));
+            }
+        }
+    }
+);
+
+impl Delegate {
+    fn new(walls: Walls, mtm: MainThreadMarker) -> Retained<Self> {
+        let delegate = Self::alloc(mtm).set_ivars(walls);
+        unsafe { msg_send![super(delegate), init] }
+    }
+
+    fn tell(&self, what: Told) {
+        // The loop has gone only when the window has, and then nobody reads it.
+        let _ = self.ivars().tell.send_event(what);
+    }
+}
+
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    fn SecTrustSetNetworkFetchAllowed(trust: *mut libc::c_void, allowed: u8) -> i32;
+    fn SecTrustEvaluateWithError(trust: *mut libc::c_void, error: *mut *mut libc::c_void) -> bool;
+}
+
+/// macOS's verdict on a server's certificate with fetching turned off: left to itself it may
+/// fetch a missing issuer, or ask about revocation, at an address the certificate names, from
+/// a process the guard does not cover.
+fn trusted_without_the_network(
+    space: &objc2_foundation::NSURLProtectionSpace,
+) -> Option<Retained<NSURLCredential>> {
+    unsafe {
+        let trust: *mut libc::c_void = msg_send![space, serverTrust];
+        if trust.is_null()
+            || SecTrustSetNetworkFetchAllowed(trust, 0) != 0
+            || !SecTrustEvaluateWithError(trust, null_mut())
+        {
+            return None;
+        }
+        msg_send![NSURLCredential::class(), credentialForTrust: trust]
+    }
+}
+
+#[link(name = "Network", kind = "framework")]
+extern "C" {
+    fn nw_endpoint_create_host(host: *const c_char, port: *const c_char) -> *mut NSObject;
+}
+
+/// The three calls macOS 14 brought. Looked up and not linked: linked, they would stop the
+/// whole of Tervin starting on the macOS before it.
+fn network(name: &CStr) -> Option<*mut libc::c_void> {
+    let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+    (!found.is_null()).then_some(found)
+}
+
+type Connect = unsafe extern "C" fn(*mut NSObject, *mut NSObject) -> *mut NSObject;
+type SetPassword = unsafe extern "C" fn(*mut NSObject, *const c_char, *const c_char);
+
+fn connect_calls() -> Option<(Connect, SetPassword)> {
+    let connect = network(c"nw_proxy_config_create_http_connect")?;
+    let password = network(c"nw_proxy_config_set_username_and_password")?;
+    // The signatures are in `<Network/proxy_config.h>`, with ARC's objects as pointers.
+    Some(unsafe {
+        (
+            std::mem::transmute::<*mut libc::c_void, Connect>(connect),
+            std::mem::transmute::<*mut libc::c_void, SetPassword>(password),
+        )
+    })
+}
+
+/// Whether this macOS can put a proxy on a view.
+fn can_guard(store: &WKWebsiteDataStore) -> bool {
+    store.respondsToSelector(sel!(setProxyConfigurations:)) && connect_calls().is_some()
+}
+
+/// The first macOS that can give a view a proxy.
+const GUARDED_FROM: u32 = 14;
+
+/// Whether the window is guarded. Below 14 it cannot be, and a local window is the one it
+/// always was, whose title says the page may load from the internet. From 14 on a guard that
+/// cannot be put up is no window.
+fn guarded(macos: Option<u32>, can: bool) -> Result<bool, String> {
+    match macos {
+        _ if can => Ok(true),
+        Some(major) if major < GUARDED_FROM => Ok(false),
+        _ => Err("macOS would not give the page a proxy".to_string()),
+    }
+}
+
+/// Whether every preview this Mac opens has its guard: from macOS 14, one that cannot be given it
+/// does not open (`guarded`).
+pub(crate) fn every_preview_guarded() -> bool {
+    macos_major().is_some_and(|major| major >= GUARDED_FROM)
+}
+
+fn macos_major() -> Option<u32> {
+    let mut text = [0u8; 32];
+    let mut length = text.len();
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            text.as_mut_ptr().cast(),
+            &mut length,
+            null_mut(),
+            0,
+        )
+    };
+    let text = CStr::from_bytes_until_nul(&text).ok()?.to_str().ok()?;
+    (read == 0).then(|| text.split('.').next()?.parse().ok())?
+}
+
+/// Send what the view loads to the guard, and nothing anywhere else.
+fn use_guard(store: &WKWebsiteDataStore, guard: &Guard) -> Result<(), String> {
+    let no = || "macOS would not take the guard as a proxy".to_string();
+    let (connect, set_password) = connect_calls().ok_or_else(no)?;
+    let text = |s: &str| CString::new(s).map_err(|_| no());
+    let port = text(&guard.port.to_string())?;
+    let (user, password) = (text(preview_guard::USER)?, text(&guard.password)?);
+    unsafe {
+        let endpoint = Retained::from_raw(nw_endpoint_create_host(
+            c"127.0.0.1".as_ptr(),
+            port.as_ptr(),
+        ))
+        .ok_or_else(no)?;
+        let endpoint = Retained::as_ptr(&endpoint).cast_mut();
+        let proxy = Retained::from_raw(connect(endpoint, null_mut())).ok_or_else(no)?;
+        let proxy_ptr = Retained::as_ptr(&proxy).cast_mut();
+        set_password(proxy_ptr, user.as_ptr(), password.as_ptr());
+        let proxies = NSArray::from_retained_slice(&[proxy]);
+        let () = msg_send![store, setProxyConfigurations: &*proxies];
+        let held: Option<Retained<NSArray<NSObject>>> = msg_send![store, proxyConfigurations];
+        match held {
+            Some(held)
+                if held.len() == 1
+                    && std::ptr::eq(Retained::as_ptr(&held.objectAtIndex(0)), proxy_ptr) =>
+            {
+                Ok(())
+            }
+            _ => Err(no()),
+        }
+    }
+}
+
+/// Turn off what neither the guard nor the rules can see, and read it back.
+///
+/// `_features` is WebKit's own and private, and there is no public way to turn WebRTC off.
+fn turn_off(preferences: &WKPreferences) -> Result<(), String> {
+    let no = |what: &str| format!("this macOS will not turn {what} off");
+    let class: &AnyClass = WKPreferences::class();
+    if !class.metaclass().responds_to(sel!(_features))
+        || !class.responds_to(sel!(_setEnabled:forFeature:))
+        || !class.responds_to(sel!(_isEnabledForFeature:))
+    {
+        return Err(no(OFF[0]));
+    }
+    let mut found = HashSet::new();
+    unsafe {
+        let features: Retained<NSArray<NSObject>> = msg_send![class, _features];
+        for feature in features.iter() {
+            let key: Retained<NSString> = msg_send![&*feature, key];
+            let Some(name) = OFF.iter().find(|name| key.to_string() == **name) else {
+                continue;
+            };
+            let () = msg_send![preferences, _setEnabled: false, forFeature: &*feature];
+            let on: bool = msg_send![preferences, _isEnabledForFeature: &*feature];
+            if on {
+                return Err(no(name));
+            }
+            found.insert(*name);
+        }
+    }
+    if found.contains(OFF[0]) {
+        Ok(())
+    } else {
+        Err(no(OFF[0]))
+    }
+}
+
+/// The rules as WebKit reads them: nothing over http or a socket, but for these sites.
+///
+/// `data:`, `blob:` and `about:` are left alone, since nothing is sent to load them.
+fn rules(sites: &[Site]) -> String {
+    let block = ["^https?://", "^wss?://"]
+        .into_iter()
+        .map(|filter| (filter.to_string(), "block"));
+    let allow = sites
+        .iter()
+        .flat_map(Site::filters)
+        .map(|filter| (filter, "ignore-previous-rules"));
+    let list: Vec<_> = block
+        .chain(allow)
+        .map(|(filter, action)| {
+            serde_json::json!({"trigger": {"url-filter": filter}, "action": {"type": action}})
+        })
+        .collect();
+    serde_json::Value::from(list).to_string()
+}
+
+fn random_start() -> u32 {
+    let mut bytes = [0u8; 4];
+    let _ = getrandom::fill(&mut bytes);
+    u32::from_ne_bytes(bytes) | 1
+}
+
+fn random_name() -> Result<String, String> {
+    let mut name = [0u8; 16];
+    getrandom::fill(&mut name).map_err(|e| format!("could not choose a random name: {e}"))?;
+    Ok(name.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Compile the rules and hand them to the view's configuration.
+fn use_rules(
+    configuration: &WKWebViewConfiguration,
+    rules: &str,
+    mtm: MainThreadMarker,
+) -> Result<(), String> {
+    // WebKit keeps what it compiles in a file. A folder of this process's own, removed once
+    // the list is in, because a preview keeps nothing.
+    let name = random_name()?;
+    let folder: PathBuf = std::env::temp_dir().join(format!("tervin-preview-{name}"));
+    // Made here and not found: what is removed below is only ever this process's own.
+    std::fs::create_dir(&folder).map_err(|e| format!("nowhere to keep the rules: {e}"))?;
+    let outcome: Rc<Cell<Option<bool>>> = Rc::default();
+    unsafe {
+        let at = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+        let store = WKContentRuleListStore::storeWithURL(Some(&at), mtm)
+            .ok_or("macOS gave nowhere to keep the rules")?;
+        let (told, controller) = (outcome.clone(), configuration.userContentController());
+        let done = RcBlock::new(move |list: *mut WKContentRuleList, _: *mut NSError| {
+            if let Some(list) = list.as_ref() {
+                controller.addContentRuleList(list);
+            }
+            told.set(Some(!list.is_null()));
+        });
+        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+            Some(ns_string!("tervin-preview")),
+            Some(&NSString::from_str(rules)),
+            Some(&done),
+        );
+    }
+    let end = Instant::now() + RULES_WAIT;
+    while outcome.get().is_none() && Instant::now() < end {
+        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.02));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    match outcome.get() {
+        Some(true) => Ok(()),
+        _ => Err("WebKit would not take the rules that keep the page here".to_string()),
+    }
+}
+
+/// The window and the view, with every wall up and nothing loaded.
+struct Ready {
+    window: tao::window::Window,
+    view: wry::WebView,
+    /// The view holds both of its delegates weakly.
+    _delegate: Retained<Delegate>,
+    guarded: bool,
+    /// Only a preview the main app opened has one: there is nobody else to name.
+    bar: Option<Bar>,
+}
+
+/// Tervin's own bar above the page (spec 044 FR-011): who is driving it, and Stop. Views
+/// of the window's, outside the web view's frame, so the page can neither draw over them
+/// nor press them (`plan.md`, T003's fourth answer). The window holds both.
+struct Bar {
+    said: *mut AnyObject,
+    stop: *mut AnyObject,
+}
+
+impl Bar {
+    /// A label and a button along the top of the window's content view, kept there as it
+    /// is resized. The page's view was made below them.
+    fn put(window: &tao::window::Window, target: &Delegate) -> Result<Bar, String> {
+        use tao::platform::macos::WindowExtMacOS;
+        let class = |name: &CStr| AnyClass::get(name).ok_or("AppKit has no such view");
+        unsafe {
+            let content: *mut AnyObject =
+                msg_send![window.ns_window() as *mut AnyObject, contentView];
+            if content.is_null() {
+                return Err("the window has no content view".to_string());
+            }
+            let whole: NSRect = msg_send![content, bounds];
+            let top = whole.size.height - BAR_HEIGHT;
+            let said: *mut AnyObject = msg_send![class(c"NSTextField")?, labelWithString: &*NSString::from_str(&bar(None))];
+            let stop: *mut AnyObject = msg_send![
+                class(c"NSButton")?,
+                buttonWithTitle: ns_string!("Stop"),
+                target: target,
+                action: sel!(stopDriving:)
+            ];
+            if said.is_null() || stop.is_null() {
+                return Err("could not make the bar".to_string());
+            }
+            // Width-sizable and pinned to the top; the button also to the right edge.
+            const WIDE: usize = 2;
+            const FROM_RIGHT: usize = 1;
+            const FROM_TOP: usize = 8;
+            let () = msg_send![said, setFrame: NSRect::new(NSPoint::new(12.0, top + 7.0), NSSize::new(whole.size.width - 120.0, 18.0))];
+            let () = msg_send![said, setAutoresizingMask: WIDE | FROM_TOP];
+            let () = msg_send![stop, setFrame: NSRect::new(NSPoint::new(whole.size.width - 96.0, top + 3.0), NSSize::new(84.0, 26.0))];
+            let () = msg_send![stop, setAutoresizingMask: FROM_RIGHT | FROM_TOP];
+            let () = msg_send![stop, setHidden: true];
+            let () = msg_send![content, addSubview: said];
+            let () = msg_send![content, addSubview: stop];
+            Ok(Bar { said, stop })
+        }
+    }
+
+    fn say(&self, words: &str, stop: bool) {
+        unsafe {
+            let () = msg_send![self.said, setStringValue: &*NSString::from_str(words)];
+            let () = msg_send![self.stop, setHidden: !stop];
+        }
+    }
+}
+
+fn prepare(
+    event_loop: &EventLoop<Told>,
+    url: &Url,
+    sites: Vec<Site>,
+    tell: EventLoopProxy<Told>,
+    with_bar: bool,
+) -> Result<Ready, String> {
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
+    let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
+    let preferences = unsafe { configuration.preferences() };
+
+    let guarded = guarded(macos_major(), can_guard(&store))?;
+    if guarded {
+        let guard = preview_guard::start(sites.clone(), close_for_good)
+            .map_err(|e| format!("could not start the guard: {e}"))?;
+        use_guard(&store, &guard)?;
+        turn_off(&preferences)?;
+        let rules = rules(&sites);
+        #[cfg(debug_assertions)]
+        let rules = rehearsal::rules(rules);
+        use_rules(&configuration, &rules, mtm)?;
+    }
+    unsafe {
+        // Both ask Apple or the network about what is on the page, from outside the view.
+        preferences.setFraudulentWebsiteWarningEnabled(false);
+        configuration.setAllowsAirPlayForMediaPlayback(false);
+        configuration.setWebsiteDataStore(&store);
+    }
+    #[cfg(debug_assertions)]
+    rehearsal::pretend_camera(&preferences);
+
+    let window = tao::window::WindowBuilder::new()
+        .with_title(title(url, None, guarded))
+        .with_inner_size(tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1))
+        .with_visible(false)
+        .build(event_loop)
+        .map_err(|e| format!("could not open a window: {e}"))?;
+    // No `with_ipc_handler` and no custom protocol, on purpose: see `preview.rs`'s head.
+    // And no address: nothing loads before the delegates below are in.
+    let builder = wry::WebViewBuilder::new()
+        .with_webview_configuration(configuration)
+        // A file let go over the page is an upload with no chooser, and one promised by
+        // another app arrives with no path at all, so every drag is kept from WebKit.
+        .with_drag_drop_handler(|_: DragDropEvent| true);
+    let view = if with_bar {
+        // Below the bar, and resized with the window as a whole-window view is.
+        let below = builder
+            .with_bounds(wry::Rect {
+                position: tao::dpi::LogicalPosition::new(0.0, BAR_HEIGHT).into(),
+                size: tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1 - BAR_HEIGHT).into(),
+            })
+            .build_as_child(&window);
+        if let Ok(view) = &below {
+            const SIZABLE: usize = 2 | 16;
+            let () = unsafe { msg_send![&*view.webview(), setAutoresizingMask: SIZABLE] };
+        }
+        below
+    } else {
+        builder.build(&window)
+    }
+    .map_err(|e| format!("could not make the page's view: {e}"))?;
+
+    let delegate = Delegate::new(Walls { sites, tell }, mtm);
+    let (ui, navigation) = (
+        ProtocolObject::from_ref(&*delegate),
+        ProtocolObject::from_ref(&*delegate),
+    );
+    let web_view = view.webview();
+    unsafe {
+        // wry turns this on for every view it makes, and a page that fills the screen covers
+        // the title and the bar that say what it is. By the older name, which every macOS has.
+        let preferences = web_view.configuration().preferences();
+        let () = msg_send![&*preferences, _setFullScreenEnabled: false];
+        // wry adds no script to a view with no handler. Cleared all the same, so that a wry
+        // that starts to gives the page nothing. The content rules stay in place.
+        let controller = web_view.configuration().userContentController();
+        controller.removeAllUserScripts();
+        if with_bar {
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(KEEP_CONSOLE),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+            );
+            controller.addUserScript(&script);
+        }
+        // A firm click hands the link to Quick Look, which loads it outside this view.
+        web_view.setAllowsLinkPreview(false);
+        web_view.setUIDelegate(Some(ui));
+        web_view.setNavigationDelegate(Some(navigation));
+        let ours = |object: Option<Retained<NSObject>>| {
+            object.is_some_and(|object| std::ptr::eq(Retained::as_ptr(&object).cast(), &*delegate))
+        };
+        if !ours(msg_send![&*web_view, UIDelegate])
+            || !ours(msg_send![&*web_view, navigationDelegate])
+            || web_view.allowsLinkPreview()
+        {
+            return Err("the view would not take the preview's delegates".to_string());
+        }
+        let fills_the_screen: bool = msg_send![&*preferences, _fullScreenEnabled];
+        if fills_the_screen {
+            return Err("this macOS will not turn full screen off".to_string());
+        }
+    }
+    put_menu(mtm);
+    let bar = with_bar.then(|| Bar::put(&window, &delegate)).transpose()?;
+    Ok(Ready {
+        window,
+        view,
+        _delegate: delegate,
+        guarded,
+        bar,
+    })
+}
+
+/// Read the main app's channel on a thread of its own, and hand each line to the loop.
+fn listen(channel: &UnixStream, tell: EventLoopProxy<Told>) -> Result<(), String> {
+    let reading = channel
+        .try_clone()
+        .map_err(|e| format!("could not read the channel: {e}"))?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(reading).lines() {
+            let Ok(line) = line else { break };
+            let told = match control::read(&line) {
+                Ok(told) => Told::Control(told),
+                Err(refused) => Told::Unreadable(refused),
+            };
+            if tell.send_event(told).is_err() {
+                return;
+            }
+        }
+        let _ = tell.send_event(Told::ChannelEnded);
+    });
+    Ok(())
+}
+
+/// One line to the main app. A channel that will not take it has closed, which the reader
+/// hears too.
+fn say(channel: &mut Option<UnixStream>, said: &Said) {
+    if let (Some(channel), Ok(mut line)) = (channel.as_mut(), serde_json::to_vec(said)) {
+        line.push(b'\n');
+        let _ = channel.write_all(&line);
+    }
+}
+
+// The recorder has to share the page's console. The page can write or forge every
+// row, which is why the answer is labelled the page's.
+const KEEP_CONSOLE: &str = r#"
+(() => {
+    const rows = [];
+    Object.defineProperty(console, Symbol.for("tervin-preview"), { value: () => rows.slice() });
+    for (const level of ["log", "info", "warn", "error", "debug"]) {
+        const write = console[level].bind(console);
+        console[level] = (...args) => {
+            try {
+                const line = level + " " + args.map(String).join(" ");
+                // A character may take two UTF-16 units. Don't cut one in half.
+                rows.push(Array.from(line.slice(0, 1000)).slice(0, 500).join(""));
+                if (rows.length > 1000) rows.shift();
+            } catch {} // A value's toString can throw. The original call still goes through.
+            return write(...args);
+        };
+    }
+})();
+"#;
+
+const READ_CONSOLE: &str = r#"console[Symbol.for("tervin-preview")]?.() ?? []"#;
+
+// Read in Tervin's own script world, where the page cannot replace the getter.
+const READ_TEXT: &str = r#"return document.body ? document.body.innerText : "";"#;
+
+// The press lands on whatever is at the point, so the point must be the element's.
+const CENTRE: &str = r#"
+const e = document.querySelector(target);
+if (!e) return null;
+e.scrollIntoView({block: "center", inline: "center"});
+const box = e.getBoundingClientRect();
+if (!box.width || !box.height) return null;
+const x = box.left + box.width / 2, y = box.top + box.height / 2;
+const hit = document.elementFromPoint(x, y);
+if (!hit || !(hit === e || e.contains(hit))) return {covered: true};
+return {x, y};
+"#;
+
+// Focus first: a page can make the field a password field on focus. The keys go to the
+// innermost focused element, which a shadow root can hide behind the one named.
+const FOCUS: &str = r#"
+const e = document.querySelector(target);
+if (!e) return null;
+e.focus();
+let active = document.activeElement;
+while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement;
+}
+const editable = !!active && (active.matches("input, textarea") || active.isContentEditable);
+return {
+    type: active?.getAttribute("type") ?? "",
+    autocomplete: active?.getAttribute("autocomplete") ?? "",
+    focused: editable && (active === e || e.contains(active) || !!e.shadowRoot?.contains(active))
+};
+"#;
+
+const WAIT: &str = r#"
+const end = performance.now() + milliseconds;
+while (true) {
+    if (document.body && document.body.innerText.includes(text)) return true;
+    const left = end - performance.now();
+    if (left <= 0) return false;
+    await new Promise(resolve => setTimeout(resolve, Math.min(200, left)));
+}
+"#;
+
+const NETWORK: &str = r#"
+performance.getEntriesByType("navigation").concat(performance.getEntriesByType("resource"))
+    .map(entry => ({kind: entry.initiatorType, address: entry.name}))
+"#;
+
+struct Field {
+    declared_type: String,
+    autocomplete: String,
+    focused: bool,
+}
+
+enum Finish {
+    Click {
+        target: String,
+        at: Option<NSPoint>,
+    },
+    Type {
+        target: String,
+        text: String,
+        field: Option<Field>,
+    },
+    Save(Result<Vec<u8>, String>),
+    NetworkInPage,
+    Answer(Reply),
+}
+
+fn centre(value: &AnyObject) -> Option<NSPoint> {
+    let point = value.downcast_ref::<NSDictionary>()?;
+    let number = |key: &NSString| {
+        Some(
+            point
+                .objectForKey(key)?
+                .downcast_ref::<NSNumber>()?
+                .doubleValue(),
+        )
+    };
+    Some(NSPoint::new(
+        number(ns_string!("x"))?,
+        number(ns_string!("y"))?,
+    ))
+}
+
+/// JavaScript strings can contain unpaired surrogates. NSString's UTF8String can
+/// then be null, even for an otherwise ordinary console row.
+fn page_string(value: &AnyObject) -> Option<String> {
+    let string = value.downcast_ref::<NSString>()?;
+    string
+        .canBeConvertedToEncoding(NSUTF8StringEncoding)
+        .then(|| string.to_string())
+}
+
+fn word(object: &NSDictionary, key: &NSString) -> Option<String> {
+    page_string(&*object.objectForKey(key)?)
+}
+
+fn field(value: &AnyObject) -> Option<Field> {
+    let field = value.downcast_ref::<NSDictionary>()?;
+    Some(Field {
+        declared_type: word(field, ns_string!("type"))?,
+        autocomplete: word(field, ns_string!("autocomplete"))?,
+        focused: field
+            .objectForKey(ns_string!("focused"))?
+            .downcast_ref::<NSNumber>()?
+            .boolValue(),
+    })
+}
+
+/// Build from the parts we can hand on. Even a local URL can carry a password or a
+/// query, and a resource with no host can contain its whole body in its address.
+fn network_row(entry: &AnyObject) -> Option<String> {
+    let entry = entry.downcast_ref::<NSDictionary>()?;
+    let kind = word(entry, ns_string!("kind"))?;
+    // The fallback reads in the page's world. Don't take an address in place of a kind.
+    if kind.is_empty() || !kind.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return None;
+    }
+    let url = Url::parse(&word(entry, ns_string!("address"))?).ok()?;
+    let host = url.host_str()?;
+    if on_this_machine(&url) {
+        let port = url.port_or_known_default()?;
+        Some(format!(
+            "{kind} {}://{host}:{port}{}",
+            url.scheme(),
+            url.path()
+        ))
+    } else {
+        Some(format!("{kind} {host}"))
+    }
+}
+
+fn page_rows(value: Option<&AnyObject>, row: fn(&AnyObject) -> Option<String>) -> Finish {
+    let Some(entries) = value.and_then(AnyObject::downcast_ref::<NSArray>) else {
+        return Finish::Answer(refused("could not read the page's rows"));
+    };
+    Finish::Answer(control::rows(
+        entries.iter().filter_map(|entry| row(&entry)).collect(),
+    ))
+}
+
+fn refused(reason: impl Into<String>) -> Reply {
+    Reply::Refused {
+        reason: reason.into(),
+    }
+}
+
+/// WebKit takes a block it can copy. Only its first call owns the answer. In particular,
+/// a selector WebKit could not read is treated like one that found nothing.
+fn completion(
+    answer: impl FnOnce(Option<&AnyObject>) + 'static,
+) -> RcBlock<dyn Fn(*mut AnyObject, *mut NSError)> {
+    let pending = Cell::new(Some(answer));
+    RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+        if let Some(answer) = pending.take() {
+            answer(if error.is_null() {
+                unsafe { value.as_ref() }
+            } else {
+                None
+            });
+        }
+    })
+}
+
+/// The page cannot replace querySelector or the field's getters in this world. Only
+/// fixed source goes in the function body, even for an ill-formed selector.
+fn ask(
+    view: &WKWebView,
+    body: &str,
+    arguments: &NSDictionary<NSString, AnyObject>,
+    answer: impl FnOnce(Option<&AnyObject>) + 'static,
+) -> Result<(), String> {
+    let class = AnyClass::get(c"WKContentWorld").ok_or("WebKit has no separate script world")?;
+    let done = completion(answer);
+    unsafe {
+        let world: Retained<AnyObject> =
+            msg_send![class, worldWithName: ns_string!("tervin-preview")];
+        let () = msg_send![view,
+            callAsyncJavaScript: &*NSString::from_str(body),
+            arguments: arguments,
+            inFrame: None::<&WKFrameInfo>,
+            inContentWorld: &*world,
+            completionHandler: &*done
+        ];
+    }
+    Ok(())
+}
+
+/// WebKit draws just the page, including when another window covers it. Only the
+/// encoded bytes leave the completion block, so no AppKit object crosses threads.
+fn snapshot(view: &WKWebView, done: impl FnOnce(Finish) + 'static) {
+    let pending = Cell::new(Some(done));
+    let taken = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
+        if let Some(done) = pending.take() {
+            let bytes = match unsafe { image.as_ref() } {
+                Some(image) if error.is_null() => png(image),
+                _ => Err("WebKit could not take a picture of the page".into()),
+            };
+            done(Finish::Save(bytes));
+        }
+    });
+    unsafe {
+        let () = msg_send![view, takeSnapshotWithConfiguration: None::<&AnyObject>, completionHandler: &*taken];
+    }
+}
+
+fn png(image: &NSImage) -> Result<Vec<u8>, String> {
+    let tiff = image
+        .TIFFRepresentation()
+        .ok_or("could not get the picture as TIFF")?;
+    let class = AnyClass::get(c"NSBitmapImageRep").ok_or("AppKit has no bitmap reader")?;
+    const PNG: usize = 4;
+    unsafe {
+        let bitmap: Option<Retained<AnyObject>> = msg_send![class, imageRepWithData: &*tiff];
+        let bitmap = bitmap.ok_or("could not read the picture as a bitmap")?;
+        let properties = NSDictionary::<NSString, AnyObject>::new();
+        let data: Option<Retained<NSData>> =
+            msg_send![&*bitmap, representationUsingType: PNG, properties: &*properties];
+        Ok(data
+            .filter(|data| !data.is_empty())
+            .ok_or("could not encode the picture as PNG")?
+            .to_vec())
+    }
+}
+
+fn save(bytes: Vec<u8>) -> Result<Reply, String> {
+    let path = std::env::temp_dir().join(format!("tervin-capture-{}.png", random_name()?));
+    let path = path
+        .to_str()
+        .ok_or("could not read the temporary directory's name")?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("could not create the picture: {e}"))?;
+    if let Err(e) = file.write_all(&bytes) {
+        let _ = std::fs::remove_file(path);
+        return Err(format!("could not write the picture: {e}"));
+    }
+    Ok(Reply::Picture {
+        observer: Observer::Page,
+        path: path.into(),
+    })
+}
+
+fn selector(target: &str) -> Retained<NSDictionary<NSString, AnyObject>> {
+    NSDictionary::from_slices(&[ns_string!("target")], &[&*NSString::from_str(target)])
+}
+
+fn read_in_page(
+    view: &WKWebView,
+    source: &str,
+    row: fn(&AnyObject) -> Option<String>,
+    done: impl FnOnce(Finish) + 'static,
+) {
+    let read = completion(move |value| done(page_rows(value, row)));
+    unsafe {
+        view.evaluateJavaScript_completionHandler(&NSString::from_str(source), Some(&read));
+    }
+}
+
+fn start(
+    view: &WKWebView,
+    message: Message,
+    done: impl FnOnce(Finish) + 'static,
+) -> Result<(), String> {
+    match message {
+        Message::Click { target } => ask(view, CENTRE, &selector(&target), move |value| {
+            let covered = value
+                .and_then(AnyObject::downcast_ref::<NSDictionary>)
+                .is_some_and(|box_| box_.objectForKey(ns_string!("covered")).is_some());
+            done(if covered {
+                Finish::Answer(refused(format!(
+                    "{target} is covered by another element, so it was not pressed"
+                )))
+            } else {
+                Finish::Click {
+                    target,
+                    at: value.and_then(centre),
+                }
+            });
+        }),
+        Message::Type { target, text } => ask(view, FOCUS, &selector(&target), move |value| {
+            done(Finish::Type {
+                target,
+                text,
+                field: value.and_then(field),
+            });
+        }),
+        Message::WaitForText { text, seconds } => {
+            let limit = NSNumber::numberWithDouble(control::wait(seconds).as_secs_f64() * 1000.0);
+            let arguments = NSDictionary::<NSString, AnyObject>::from_slices(
+                &[ns_string!("text"), ns_string!("milliseconds")],
+                &[&*NSString::from_str(&text), &*limit],
+            );
+            ask(view, WAIT, &arguments, move |value| {
+                // The script always answers true or false; no answer means the document it ran
+                // in went away, often before the loop has heard of the next one.
+                let found = value.and_then(AnyObject::downcast_ref::<NSNumber>);
+                done(Finish::Answer(match found {
+                    Some(found) if found.boolValue() => Reply::Found,
+                    Some(_) => Reply::TimedOut,
+                    None => refused(
+                        "the page left the document before it answered, so the answer would be stale",
+                    ),
+                }));
+            })
+        }
+        Message::Console => {
+            read_in_page(view, READ_CONSOLE, page_string, done);
+            Ok(())
+        }
+        Message::Network => ask(
+            view,
+            &format!("return ({NETWORK})"),
+            &NSDictionary::new(),
+            move |value| {
+                // Even a page with no subresources has its navigation. If WebKit
+                // shows us neither here, try once in the page's world.
+                let entries = value.and_then(AnyObject::downcast_ref::<NSArray>);
+                done(if entries.is_none_or(|entries| entries.is_empty()) {
+                    Finish::NetworkInPage
+                } else {
+                    page_rows(value, network_row)
+                });
+            },
+        ),
+        Message::Capture => {
+            snapshot(view, done);
+            Ok(())
+        }
+        // In memory, never a file: the person attaches what is held (spec 034 US3).
+        Message::Screenshot => {
+            snapshot(view, move |finish| {
+                done(match finish {
+                    Finish::Save(Ok(bytes)) => Finish::Answer(Reply::Png {
+                        observer: Observer::Page,
+                        png_base64: base64::Engine::encode(
+                            &base64::engine::general_purpose::STANDARD,
+                            bytes,
+                        ),
+                    }),
+                    Finish::Save(Err(e)) => Finish::Answer(refused(e)),
+                    other => other,
+                })
+            });
+            Ok(())
+        }
+        Message::Snapshot => ask(view, READ_TEXT, &NSDictionary::new(), move |value| {
+            done(Finish::Answer(match value.and_then(page_string) {
+                Some(text) => control::page_text(text),
+                None => refused("could not read the page's text"),
+            }))
+        }),
+        Message::Navigate { .. } | Message::Driving { .. } | Message::Stop | Message::Document => {
+            Err("that message is not a page action".into())
+        }
+    }
+}
+
+fn window_number(view: &WKWebView) -> Result<isize, String> {
+    view.window()
+        .map(|window| window.windowNumber())
+        .ok_or_else(|| "the page has no window".into())
+}
+
+/// The web view is flipped. AppKit's conversion accounts for that and for the bar
+/// above it. The window itself would drop the press when it isn't key (T003).
+fn click(view: &WKWebView, at: NSPoint) -> Result<Reply, String> {
+    let number = window_number(view)?;
+    let zoom = unsafe { view.pageZoom() };
+    let location = view.convertPoint_toView(NSPoint::new(at.x * zoom, at.y * zoom), None);
+    let event = |kind: NSEventType, pressure: f32| -> Result<Retained<NSEvent>, String> {
+        let event: Option<Retained<NSEvent>> = unsafe {
+            msg_send![NSEvent::class(),
+                mouseEventWithType: kind,
+                location: location,
+                modifierFlags: 0usize,
+                timestamp: NSProcessInfo::processInfo().systemUptime(),
+                windowNumber: number,
+                context: None::<&AnyObject>,
+                eventNumber: 0isize,
+                clickCount: 1isize,
+                pressure: pressure
+            ]
+        };
+        event.ok_or_else(|| "could not make the mouse event".into())
+    };
+    let down = event(NSEventType::LeftMouseDown, 1.0)?;
+    let up = event(NSEventType::LeftMouseUp, 0.0)?;
+    view.mouseDown(&down);
+    view.mouseUp(&up);
+    Ok(Reply::Dispatched)
+}
+
+/// T003 saw keyDown: and keyUp: reach the page as trusted events even behind another
+/// window. Use that route alone so a key WebKit inserts is never inserted twice.
+/// Stops at `deadline_ms`: what was typed by then is said as done, so a late answer records it.
+fn type_text(view: &WKWebView, text: &str, deadline_ms: Option<u64>) -> Result<Reply, String> {
+    let number = window_number(view)?;
+    let event = |kind: NSEventType, key: &NSString| -> Result<Retained<NSEvent>, String> {
+        let event: Option<Retained<NSEvent>> = unsafe {
+            msg_send![NSEvent::class(),
+                keyEventWithType: kind,
+                location: NSPoint::new(0.0, 0.0),
+                modifierFlags: 0usize,
+                timestamp: NSProcessInfo::processInfo().systemUptime(),
+                windowNumber: number,
+                context: None::<&AnyObject>,
+                characters: key,
+                charactersIgnoringModifiers: key,
+                isARepeat: false,
+                keyCode: 0u16
+            ]
+        };
+        event.ok_or_else(|| "could not make the key event".into())
+    };
+    for (typed, character) in text.chars().enumerate() {
+        if control::past(deadline_ms) {
+            if typed == 0 {
+                return Err(control::TOO_LATE.into());
+            }
+            break;
+        }
+        let key = NSString::from_str(character.encode_utf8(&mut [0; 4]));
+        let down = event(NSEventType::KeyDown, &key)?;
+        let up = event(NSEventType::KeyUp, &key)?;
+        view.keyDown(&down);
+        view.keyUp(&up);
+    }
+    Ok(Reply::Dispatched)
+}
+
+impl Finish {
+    fn apply(
+        self,
+        view: &WKWebView,
+        deadline_ms: Option<u64>,
+        retry: impl FnOnce(Finish) + 'static,
+    ) -> Option<Reply> {
+        let result = match self {
+            Self::Click { at: Some(at), .. } => click(view, at),
+            Self::Type {
+                field: Some(field),
+                target,
+                text,
+            } => {
+                if control::is_secret_field(&field.declared_type, &field.autocomplete) {
+                    Err("that field is yours to type in".into())
+                } else if !field.focused {
+                    Err(format!("could not focus {target}"))
+                } else {
+                    type_text(view, &text, deadline_ms)
+                }
+            }
+            Self::Click { target, at: None }
+            | Self::Type {
+                target,
+                field: None,
+                ..
+            } => Err(format!("no element on the page matches {target}")),
+            Self::Save(bytes) => bytes.and_then(save),
+            Self::NetworkInPage => {
+                read_in_page(view, NETWORK, network_row, retry);
+                return None;
+            }
+            Self::Answer(reply) => Ok(reply),
+        };
+        Some(result.unwrap_or_else(refused))
+    }
+}
+
+fn report(
+    tell: &EventLoopProxy<Told>,
+    session: u64,
+    seq: u64,
+    document: Option<u64>,
+    deadline_ms: Option<u64>,
+) -> impl FnOnce(Finish) + 'static {
+    let tell = tell.clone();
+    move |finish| {
+        let _ = tell.send_event(Told::Finished {
+            session,
+            seq,
+            document,
+            deadline_ms,
+            finish,
+        });
+    }
+}
+
+/// An immediate reply belongs to the loop. Otherwise only WebKit's completion can
+/// give it one, after the loop has heard any intervening Stop or navigation.
+fn act(
+    view: &wry::WebView,
+    sites: &[Site],
+    told: control::Told,
+    generation: u64,
+    tell: &EventLoopProxy<Told>,
+) -> Option<Reply> {
+    if let Err(refused) = control::check(&told, generation) {
+        return Some(refused);
+    }
+    // The address the web view shows, pushed history included; the loop adds the document.
+    if told.message == Message::Document {
+        return Some(match view.url() {
+            Ok(address) => Reply::Shown { address },
+            Err(e) => refused(format!("could not read the address the page shows: {e}")),
+        });
+    }
+    if let Message::Navigate { to } = &told.message {
+        if control::past(told.deadline_ms) {
+            return Some(refused(control::TOO_LATE));
+        }
+        // The address as `check` read it, so what was checked is what is loaded.
+        return Some(match control::destination(to) {
+            Ok(to) if may_navigate(to.as_str(), sites) => match view.load_url(to.as_str()) {
+                Ok(()) => Reply::Dispatched,
+                Err(e) => refused(format!("the page could not be asked to go there: {e}")),
+            },
+            Ok(to) => refused(refusal(to.as_str())),
+            Err(refused) => refused,
+        });
+    }
+    // Every answer is about the document it began on: one that has since gone is stale.
+    let done = report(
+        tell,
+        told.session,
+        told.seq,
+        Some(generation),
+        told.deadline_ms,
+    );
+    start(&view.webview(), told.message, done)
+        .err()
+        .map(refused)
+}
+
+/// An item's words, the system's own action for it, and its key with ⌘.
+type Item = (&'static str, Sel, &'static str);
+
+/// The menu bar, and with it every ⌘ key: macOS reads the keys off its items (034 T032).
+/// Each action goes to this process or to what has the focus in it. None is Tervin's code,
+/// and none loads anything.
+fn menus() -> [(&'static str, Vec<Item>); 3] {
+    [
+        (
+            "Tervin Preview",
+            vec![
+                ("Hide Tervin Preview", sel!(hide:), "h"),
+                ("Quit Tervin Preview", sel!(terminate:), "q"),
+            ],
+        ),
+        (
+            "Edit",
+            vec![
+                ("Undo", sel!(undo:), "z"),
+                // A capital is the key with Shift.
+                ("Redo", sel!(redo:), "Z"),
+                ("Cut", sel!(cut:), "x"),
+                ("Copy", sel!(copy:), "c"),
+                ("Paste", sel!(paste:), "v"),
+                ("Select All", sel!(selectAll:), "a"),
+            ],
+        ),
+        (
+            "Window",
+            vec![
+                ("Minimise", sel!(performMiniaturize:), "m"),
+                ("Close", sel!(performClose:), "w"),
+            ],
+        ),
+    ]
+}
+
+/// The tag on every item of Tervin's. What macOS adds has none, which is 0.
+const OURS: isize = 1;
+
+define_class!(
+    /// A menu that takes Tervin's items and no other. macOS adds its own to any Edit and
+    /// Window menu and documents no way to refuse them all; one, AutoFill, offers the page the
+    /// person's passwords, contacts and cards.
+    #[unsafe(super(NSMenu))]
+    #[thread_kind = MainThreadOnly]
+    struct OursOnly;
+
+    impl OursOnly {
+        #[unsafe(method(insertItem:atIndex:))]
+        fn insert(&self, item: &NSMenuItem, at: isize) {
+            if item.tag() == OURS {
+                let () = unsafe { msg_send![super(self), insertItem: item, atIndex: at] };
+            }
+        }
+    }
+);
+
+impl OursOnly {
+    fn titled(title: &str, mtm: MainThreadMarker) -> Retained<Self> {
+        let menu = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(menu), initWithTitle: &*NSString::from_str(title)] }
+    }
+
+    fn take(&self, title: &str, action: Option<Sel>, key: &str) -> Retained<NSMenuItem> {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(self.mtm()),
+                &NSString::from_str(title),
+                action,
+                &NSString::from_str(key),
+            )
+        };
+        item.setTag(OURS);
+        self.addItem(&item);
+        item
+    }
+}
+
+fn put_menu(mtm: MainThreadMarker) {
+    let whole = OursOnly::titled("", mtm);
+    for (title, items) in menus() {
+        let menu = OursOnly::titled(title, mtm);
+        for (title, action, key) in items {
+            menu.take(title, Some(action), key);
+        }
+        whole.take(title, None, "").setSubmenu(Some(&menu));
+    }
+    NSApplication::sharedApplication(mtm).setMainMenu(Some(&whole));
+}
+
+/// Open the page and stay until its window closes. `control` is the main app's channel,
+/// when the app opened it.
+pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
+    #[cfg_attr(
+        not(debug_assertions),
+        allow(unused_mut, reason = "only a rehearsal changes it")
+    )]
+    let mut event_loop = EventLoopBuilder::<Told>::with_user_event().build();
+    #[cfg(debug_assertions)]
+    rehearsal::stay_behind(&mut event_loop);
+    let tell = event_loop.create_proxy();
+    let reach = sites.clone();
+    let opened =
+        prepare(&event_loop, &url, sites, tell.clone(), control.is_some()).and_then(|ready| {
+            if let Some(channel) = &control {
+                listen(channel, tell.clone())?;
+            }
+            ready
+                .view
+                .load_url(url.as_str())
+                .map_err(|e| format!("could not open the page: {e}"))?;
+            Ok(ready)
+        });
+    let mut channel = control;
+    let ready = match opened {
+        Ok(ready) => ready,
+        Err(problem) => {
+            eprintln!("tervin preview: {problem}");
+            // The app that opened it is waiting to hear, and tells the person why.
+            say(&mut channel, &Said::Failed { reason: problem });
+            return crate::cli::EXIT_FAILED;
+        }
+    };
+    ready.window.set_visible(true);
+    say(&mut channel, &Said::Ready);
+
+    let mut shown = url;
+    let mut said = HashSet::new();
+    // The session driving this window, and the document now shown: a navigation counts one.
+    let mut driving: Option<u64> = None;
+    // Not from zero, so two windows' document numbers do not coincide.
+    let mut generation = u64::from(random_start());
+    // Actions handed to WebKit and not yet answered. WebKit drops a script's answer when its
+    // document goes, so a new document answers them, and each is answered once.
+    let mut pending: Vec<(u64, u64)> = Vec::new();
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        let mut answer = |session, seq, reply| {
+            say(
+                &mut channel,
+                &Said::Reply {
+                    session,
+                    seq,
+                    reply,
+                    document: Some(generation),
+                },
+            );
+        };
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(Told::At(at)) => {
+                generation += 1;
+                for (session, seq) in pending.drain(..) {
+                    say(
+                        &mut channel,
+                        &Said::Reply {
+                            session,
+                            seq,
+                            reply: refused("the action names a stale document"),
+                            document: Some(generation),
+                        },
+                    );
+                }
+                if let Ok(at) = Url::parse(&at) {
+                    if on_this_machine(&at) {
+                        shown = at;
+                        ready.window.set_title(&title(&shown, None, ready.guarded));
+                    }
+                }
+            }
+            Event::UserEvent(Told::Refused(to)) => {
+                let refused = refusal(&to);
+                ready
+                    .window
+                    .set_title(&title(&shown, Some(&refused), ready.guarded));
+                // Once each: a page asks for what it is refused again and again.
+                if !said.contains(&refused) {
+                    eprintln!("tervin preview: refused: {refused}");
+                    said.insert(refused);
+                }
+            }
+            // A read the person is about to be asked to attach, whoever is driving (034 US3).
+            Event::UserEvent(Told::Control(told)) if told.session == control::ATTACHED => {
+                let (session, seq) = (told.session, told.seq);
+                if !control::attachable(&told.message) {
+                    answer(
+                        session,
+                        seq,
+                        refused("only a read is answered outside a session"),
+                    );
+                } else {
+                    match act(&ready.view, &reach, told, generation, &tell) {
+                        Some(reply) => answer(session, seq, reply),
+                        None => pending.push((session, seq)),
+                    }
+                }
+            }
+            Event::UserEvent(Told::Control(told)) => match (&told.message, driving) {
+                (Message::Driving { by: Some(by) }, None) => {
+                    driving = Some(told.session);
+                    if let Some(shown) = &ready.bar {
+                        shown.say(&bar(Some(by)), true);
+                    }
+                }
+                // What is not from the session driving it is from one that has ended.
+                (_, now) if now != Some(told.session) => {}
+                (Message::Driving { by: None }, _) => {
+                    driving = None;
+                    if let Some(shown) = &ready.bar {
+                        shown.say(&bar(None), false);
+                    }
+                }
+                // The window closes, and with it whatever the agent set going in the page.
+                (Message::Stop, _) => *control_flow = ControlFlow::Exit,
+                _ => {
+                    let (session, seq) = (told.session, told.seq);
+                    match act(&ready.view, &reach, told, generation, &tell) {
+                        Some(reply) => answer(session, seq, reply),
+                        None => pending.push((session, seq)),
+                    }
+                }
+            },
+            Event::UserEvent(Told::Finished {
+                session,
+                seq,
+                document,
+                deadline_ms,
+                finish,
+            }) => {
+                let Some(at) = pending.iter().position(|p| *p == (session, seq)) else {
+                    // Answered already, when its document went.
+                    return;
+                };
+                let ended = session != control::ATTACHED && driving != Some(session);
+                if ended || document.is_some_and(|d| d != generation) {
+                    pending.remove(at);
+                    answer(session, seq, refused("the action names a stale document"));
+                } else if control::past(deadline_ms) {
+                    // Nobody waits for it: not done, nor a picture written (044 D9).
+                    pending.remove(at);
+                    answer(session, seq, refused(control::TOO_LATE));
+                } else {
+                    let retry = report(&tell, session, seq, document, deadline_ms);
+                    if let Some(reply) = finish.apply(&ready.view.webview(), deadline_ms, retry) {
+                        pending.remove(at);
+                        answer(session, seq, reply);
+                    }
+                }
+            }
+            Event::UserEvent(Told::Unreadable(reply)) => answer(0, 0, reply),
+            Event::UserEvent(Told::StopPressed) => {
+                if let Some(session) = driving {
+                    say(&mut channel, &Said::StoppedHere { session });
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Told::ChannelEnded) => {
+                channel = None;
+                driving = None;
+                let gone = "Tervin has closed, so no agent can drive this page";
+                if let Some(shown) = &ready.bar {
+                    shown.say(gone, false);
+                }
+                eprintln!("tervin preview: {gone}.");
+            }
+            _ => {}
+        }
+    })
+}
+
+/// What `tests/preview_guard.rs` needs of the real process and a person never does. Read in
+/// a debug build only, and none of it takes a wall down.
+#[cfg(debug_assertions)]
+mod rehearsal {
+    use super::*;
+
+    fn named() -> Option<String> {
+        std::env::var("TERVIN_PREVIEW_REHEARSAL").ok()
+    }
+
+    /// Not in front of whatever the person at this Mac is typing in.
+    pub fn stay_behind(event_loop: &mut EventLoop<Told>) {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        if named().is_some() {
+            event_loop.set_activation_policy(ActivationPolicy::Accessory);
+            event_loop.set_activate_ignoring_other_apps(false);
+        }
+    }
+
+    /// Rules WebKit will not take.
+    pub fn rules(real: String) -> String {
+        match named().as_deref() {
+            Some("unguarded") => "not rules".to_string(),
+            _ => real,
+        }
+    }
+
+    /// WebKit's own pretend camera, so that asking for one is never asking for a real one.
+    /// `MediaDevicesEnabled` is what an `Info.plist` with a camera sentence would turn on.
+    pub fn pretend_camera(preferences: &WKPreferences) {
+        if named().is_none() {
+            return;
+        }
+        unsafe {
+            let features: Retained<NSArray<NSObject>> =
+                msg_send![WKPreferences::class(), _features];
+            for feature in features.iter() {
+                let key: Retained<NSString> = msg_send![&*feature, key];
+                let on = match key.to_string().as_str() {
+                    "MediaDevicesEnabled" | "MockCaptureDevicesEnabled" => true,
+                    "GetUserMediaRequiresFocus" => false,
+                    _ => continue,
+                };
+                let () = msg_send![preferences, _setEnabled: on, forFeature: &*feature];
+            }
+        }
+    }
+
+    /// For `menu`, say what the menu bar holds once macOS has had its turn at it. For `⌘q`,
+    /// press that through the application, as a key from the keyboard goes.
+    pub fn use_menu(view: &WKWebView) {
+        let app = NSApplication::sharedApplication(view.mtm());
+        match named().as_deref() {
+            Some("menu") => {
+                for menu in app.mainMenu().iter().flat_map(|bar| bar.itemArray()) {
+                    for item in menu.submenu().iter().flat_map(|menu| menu.itemArray()) {
+                        let (within, title, key) =
+                            (menu.title(), item.title(), item.keyEquivalent());
+                        let action = item.action().map(|action| action.name().to_string_lossy());
+                        let action = action.unwrap_or_default();
+                        eprintln!("menu: {within} > {title} | {key} | {action}");
+                    }
+                }
+            }
+            Some("⌘q") => {
+                const COMMAND: usize = 1 << 20;
+                let key = ns_string!("q");
+                let event: Option<Retained<NSEvent>> = unsafe {
+                    msg_send![NSEvent::class(),
+                        keyEventWithType: NSEventType::KeyDown,
+                        location: NSPoint::new(0.0, 0.0),
+                        modifierFlags: COMMAND,
+                        timestamp: NSProcessInfo::processInfo().systemUptime(),
+                        windowNumber: window_number(view).unwrap_or_default(),
+                        context: None::<&AnyObject>,
+                        characters: key,
+                        charactersIgnoringModifiers: key,
+                        isARepeat: false,
+                        keyCode: 0u16
+                    ]
+                };
+                if let Some(event) = event {
+                    app.sendEvent(&event);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Press the page's `#rehearsal` button, if it has one. WebKit takes a script from the
+    /// host for a press by the person, which a file chooser insists on.
+    pub fn press(view: &WKWebView) {
+        if named().is_some() {
+            unsafe {
+                view.evaluateJavaScript_completionHandler(
+                    ns_string!("document.getElementById('rehearsal')?.click()"),
+                    None,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_local_network_row_has_a_path_and_none_has_a_query_or_fragment() {
+        let row = |address: &str| {
+            let entry = NSDictionary::<NSString, NSString>::from_slices(
+                &[ns_string!("kind"), ns_string!("address")],
+                &[ns_string!("fetch"), &NSString::from_str(address)],
+            );
+            network_row(&entry)
+        };
+        assert_eq!(
+            row("http://user:pass@[::1]:8080/x?token=abc#here").as_deref(),
+            Some("fetch http://[::1]:8080/x")
+        );
+        assert_eq!(
+            row("https://localhost/a").as_deref(),
+            Some("fetch https://localhost:443/a")
+        );
+        assert_eq!(
+            row("https://example.com:8443/path?q=1#here").as_deref(),
+            Some("fetch example.com")
+        );
+        assert_eq!(row("data:text/plain,body"), None);
+    }
+
+    #[test]
+    fn a_mac_that_should_take_a_guard_and_will_not_opens_no_window() {
+        assert_eq!(guarded(Some(15), true), Ok(true));
+        assert_eq!(guarded(Some(13), false), Ok(false));
+        assert!(guarded(Some(14), false).is_err());
+        assert!(guarded(None, false).is_err());
+    }
+
+    #[test]
+    fn the_rules_let_a_page_reach_its_sites_and_nothing_else_over_the_network() {
+        let site = |typed: &str| Site::of(&crate::preview::address(typed).unwrap()).unwrap();
+        let list: serde_json::Value =
+            serde_json::from_str(&rules(&[site("3000"), site("[::1]:80")])).unwrap();
+        let allowed: Vec<&str> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|rule| rule["action"]["type"] == "ignore-previous-rules")
+            .map(|rule| rule["trigger"]["url-filter"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            allowed,
+            [
+                "^http://localhost:3000/",
+                "^https://localhost:3000/",
+                "^ws://localhost:3000/",
+                "^wss://localhost:3000/",
+                // An address leaves out the port its scheme implies.
+                "^http://\\[::1\\]/",
+                "^https://\\[::1\\]:80/",
+                "^ws://\\[::1\\]/",
+                "^wss://\\[::1\\]:80/",
+            ]
+        );
+        // The blocks come first: a rule can only undo one before it.
+        assert_eq!(list[0]["action"]["type"], "block");
+        assert_eq!(list[1]["action"]["type"], "block");
+    }
+}

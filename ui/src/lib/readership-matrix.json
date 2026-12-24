@@ -53,15 +53,15 @@
   },
   "claude-code": {
     "agents": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "claude_local": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "claude_md": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "cline_rules": {
@@ -82,15 +82,15 @@
   },
   "claude-code-acp": {
     "agents": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "claude_local": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "claude_md": {
-      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.220)",
+      "evidence": "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
       "readership": "native"
     },
     "cline_rules": {

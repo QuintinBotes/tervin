@@ -32,6 +32,8 @@
 //! and nobody has pressed one by hand. What is asserted is everything from the
 //! action identifier inwards, which is where a decision is made.
 
+mod throwaway_home;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -44,6 +46,7 @@ use tervin_app::commands::{answer_from_banner, pending_request, resolve_request,
 use tervin_app::macos::notify::approval;
 use tervin_app::macos::touch_id::{self, Verdict};
 use tervin_app::state::AppState;
+use tervin_app::work;
 use tervin_core::RiskLevel;
 
 /// One test at a time.
@@ -64,7 +67,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 struct Workspace {
     /// Held for the test's lifetime: dropping it removes the temporary data directory,
     /// and `HOME` still names it until then.
-    _home: tempfile::TempDir,
+    _home: crate::throwaway_home::ThrowawayHome,
     state: Arc<AppState>,
     /// The directory commands are classified as running in.
     ///
@@ -77,7 +80,7 @@ struct Workspace {
 
 impl Workspace {
     fn open() -> Self {
-        let home = tempfile::tempdir().expect("could not make a temporary home");
+        let home = crate::throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
         let cwd = home.path().display().to_string();
@@ -92,9 +95,12 @@ impl Workspace {
     /// Put a command to the real rules engine and return the request it held.
     ///
     /// `ActionContext::user` is what the renderer's own route builds, so `interceptable`
-    /// here is the value the sheet would draw rather than one written by the test.
+    /// here is the value the sheet would draw rather than one written by the test. Stood
+    /// in the cwd as the window's project, as `evaluate_action` stands it in the window's
+    /// ground, because "this workspace" is offered only for a request placed in one.
     fn hold(&self, command: &str) -> ApprovalRequest {
-        let ctx = ActionContext::user(self.cwd.clone());
+        let ctx =
+            ActionContext::user(self.cwd.clone()).standing_in(None, Some(self.cwd.clone()), None);
         match self
             .state
             .rules
@@ -117,6 +123,7 @@ impl Workspace {
             self.cwd.clone(),
             tervin_core::ThreadId::from_external("thr_observed"),
             false,
+            rules_engine::Terms::default(),
         );
         match self
             .state
@@ -189,6 +196,53 @@ mod approval_decision_path {
     use super::*;
 
     #[test]
+    fn a_once_only_request_refuses_a_wider_answer_and_stays_waiting() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let ctx = ActionContext::user(ws.cwd.clone());
+        let request = match ws.state.rules.evaluate_with(
+            ORDINARY,
+            ActionKind::Command,
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+        ) {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("a person was demanded and not asked: {other:?}"),
+        };
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+            "user",
+        );
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert!(answer["command"].is_null(), "nothing may run: {answer}");
+        assert!(ws.decisions(ORDINARY).is_empty(), "no decision was taken");
+        assert!(
+            pending_request(&ws.state, &request.id).is_some(),
+            "the request must still be waiting"
+        );
+        assert_eq!(
+            tervin_app::commands::not_decided(&answer),
+            Some(tervin_app::commands::ONCE_ONLY_NOTICE)
+        );
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+            "user",
+        );
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert_eq!(ws.decisions(ORDINARY).len(), 1);
+    }
+
+    #[test]
     fn an_approval_answered_without_a_webview_writes_the_row_the_sheet_writes() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
@@ -202,6 +256,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "approved", "{answer}");
@@ -279,6 +334,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "denied", "{answer}");
@@ -315,6 +371,44 @@ mod approval_decision_path {
     }
 
     #[test]
+    fn a_decision_records_the_actor_that_took_it_in_both_audit_rows() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        // The actor a socket answer is filed under, built by the frame the socket uses, so
+        // the typographic quotes are the ones `ActionContext::external` writes.
+        let actor = ActionContext::external("telegram-bridge", ws.cwd.clone()).actor;
+        assert_eq!(actor, "external tool \u{201c}telegram-bridge\u{201d}");
+
+        let approved = ws.hold(DESTRUCTIVE);
+        let answer = resolve_request(
+            &ws.state,
+            approved.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+            &actor,
+        );
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let row = ws.newest_decision(DESTRUCTIVE);
+        assert_eq!(row.decision.as_deref(), Some("approved"), "{row:?}");
+        assert_eq!(row.actor, actor, "{row:?}");
+
+        let denied = ws.hold(ELEVATED);
+        let answer = resolve_request(
+            &ws.state,
+            denied.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some("Refused from outside.".to_string()),
+            },
+            &actor,
+        );
+        assert_eq!(answer["result"], "denied", "{answer}");
+        let row = ws.newest_decision(ELEVATED);
+        assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
+        assert_eq!(row.actor, actor, "{row:?}");
+    }
+
+    #[test]
     fn a_request_can_be_read_before_it_is_answered_and_is_gone_once_it_has_been() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
@@ -339,6 +433,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
 
         // The case a banner sitting on a lock screen actually hits: the decision was taken
@@ -365,6 +460,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
         let second = resolve_request(
             &ws.state,
@@ -372,6 +468,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         // `unknown`, which is the engine saying it has no such request rather than an error:
@@ -395,41 +492,139 @@ mod approval_decision_path {
     }
 
     #[test]
-    fn an_edited_command_is_answered_by_going_back_through_the_gate() {
+    fn an_edit_denies_the_original_on_record_and_lends_the_edited_text_nothing() {
+        // Spec 037 US4.2. The original leaves the pending set, so what became of it is written
+        // down before anyone is handed the edited text to put to Tervin Rules.
         let _guard = one_at_a_time();
         let ws = Workspace::open();
         let request = ws.hold(DESTRUCTIVE);
 
-        // Approving `rm -rf build/` and then editing it to something else must not carry the
-        // approval with it. The path says so by writing no decision row at all: the answer is
-        // "evaluate this", and the row is written when the *edited* text is decided on.
         let answer = resolve_request(
             &ws.state,
             request.id.as_str(),
             ApprovalOutcome::EditAndRun {
                 command: ELEVATED.to_string(),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "re_evaluate", "{answer}");
         assert_eq!(answer["command"], ELEVATED, "{answer}");
-        assert!(
-            ws.decisions(DESTRUCTIVE).is_empty(),
-            "an edit recorded a decision on the text that was replaced"
+        // Read straight after the answer: the row is there by then, not on its way.
+        let rows = ws.decisions(DESTRUCTIVE);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].decision.as_deref(), Some("denied"), "{rows:?}");
+        assert_eq!(rows[0].actor, "user");
+        assert_eq!(
+            rows[0].detail.as_deref(),
+            Some("Original request denied because the user edited the command.")
         );
         assert!(
             ws.decisions(ELEVATED).is_empty(),
             "an edit recorded a decision on text nobody has been asked about yet"
         );
+        assert!(ws.state.rules.pending_requests().is_empty());
 
-        // And the edited text really does go back through the real engine rather than
-        // inheriting anything: `sudo` is held, exactly as it would be if it had been typed.
+        // And the edited text goes through the real engine on its own rather than inheriting
+        // anything: `sudo` is held, exactly as it would be if it had been typed.
         let ctx = ActionContext::user(ws.cwd.clone());
         let again = ws.state.rules.evaluate(ELEVATED, ActionKind::Command, &ctx);
         assert!(
             matches!(again, Decision::RequireApproval { .. }),
             "edited text inherited the original approval: {again:?}"
         );
+    }
+
+    #[test]
+    fn an_edit_whose_denial_cannot_be_recorded_hands_back_nothing_to_judge() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(DESTRUCTIVE);
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER refuse_audit BEFORE INSERT ON audit
+                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+            )
+            .unwrap();
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::EditAndRun {
+                command: ELEVATED.to_string(),
+            },
+            "user",
+        );
+
+        // The original is denied all the same, and the person is told why the edit went nowhere.
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], false, "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert!(
+            answer["notice"]
+                .as_str()
+                .is_some_and(|said| said.contains("the disk is full")),
+            "{answer}"
+        );
+        assert!(ws.state.rules.pending_requests().is_empty());
+    }
+
+    #[test]
+    fn an_edit_to_an_agents_request_is_refused_and_leaves_it_answerable() {
+        // #153. An agent runs its own command; an edit to its request used to take the
+        // request out of the pending set and release nothing, so the agent stayed held on a
+        // question nobody could see any more. Now the edit decides nothing and the request
+        // is still there to allow or deny.
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let ctx = ActionContext::agent(
+            "gemini-acp",
+            ws.cwd.clone(),
+            tervin_core::ThreadId::from_external("thr_edit"),
+            true,
+            rules_engine::Terms::default(),
+        );
+        let request = match ws
+            .state
+            .rules
+            .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx)
+        {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("`{DESTRUCTIVE}` was not held for approval: {other:?}"),
+        };
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::EditAndRun {
+                command: ELEVATED.to_string(),
+            },
+            "user",
+        );
+
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert!(
+            ws.decisions(DESTRUCTIVE).is_empty(),
+            "an edit that was refused recorded a decision"
+        );
+        assert!(
+            ws.state
+                .rules
+                .pending_requests()
+                .iter()
+                .any(|r| r.id == request.id),
+            "the agent's request left the pending set, so nobody can answer it"
+        );
+
+        let denied = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Deny { reason: None },
+            "user",
+        );
+        assert_eq!(denied["result"], "denied", "{denied}");
     }
 
     /// The seam itself, asserted rather than assumed.
@@ -473,6 +668,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
         assert_eq!(answer["result"], "unknown", "{answer}");
         assert!(
@@ -571,16 +767,12 @@ mod approval_decision_path {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
 
-        for (button, sheet_payload) in [
-            (
-                approval::APPROVE,
-                r#"{"outcome":"approve","scope":{"scope":"once"}}"#,
-            ),
-            (
-                approval::DENY,
-                r#"{"outcome":"deny","reason":"Denied by the user."}"#,
-            ),
-        ] {
+        // Deny is the one decision a banner takes since #260; Approve is given in the window.
+        let (button, sheet_payload) = (
+            approval::DENY,
+            r#"{"outcome":"deny","reason":"Denied by the user."}"#,
+        );
+        {
             // Both held before either is answered. A grant left behind by the first
             // decision cannot reach the second this way, which is what makes the two
             // rows comparable rather than merely similar.
@@ -589,7 +781,7 @@ mod approval_decision_path {
 
             let outcome: ApprovalOutcome = serde_json::from_str(sheet_payload)
                 .expect("the sheet's own payload no longer parses as an outcome");
-            resolve_request(&ws.state, for_sheet.id.as_str(), outcome);
+            resolve_request(&ws.state, for_sheet.id.as_str(), outcome, "user");
             let sheet_row = ws.newest_decision(DESTRUCTIVE);
 
             let answered = answer_from_banner(&ws.state, &press(&for_banner, button));
@@ -602,15 +794,7 @@ mod approval_decision_path {
 
             // And the answer handed back is the sheet's too, which is what a caller runs
             // the approved command from — or, for a refusal, does not.
-            assert_eq!(
-                answer["result"],
-                if button == approval::APPROVE {
-                    "approved"
-                } else {
-                    "denied"
-                },
-                "{answer}"
-            );
+            assert_eq!(answer["result"], "denied", "{answer}");
 
             // The request is gone from the pending set either way. A banner that
             // answered without clearing the question would leave the sheet asking it
@@ -759,9 +943,7 @@ mod approval_decision_path {
     /// The sheet has a paragraph for this — the disclosure block that says Tervin
     /// classified and recorded the action but did not gate it — and a banner has three
     /// lines. So the heading is the sheet's "Action observed" rather than "Approval
-    /// required", the category is the one whose first button reads "Acknowledge", and
-    /// the body carries the sentence outright. A banner offering to approve something
-    /// Tervin could only watch is the exact failure spec 18 names.
+    /// required", and the body carries the sentence outright.
     #[test]
     fn a_banner_for_an_action_tervin_could_not_stop_never_offers_to_approve_it() {
         let _guard = one_at_a_time();
@@ -786,8 +968,7 @@ mod approval_decision_path {
         assert_eq!(
             observed_banner.category,
             Some(approval::CATEGORY_OBSERVED),
-            "an unenforceable request was posted under the category whose first button \
-             reads Approve"
+            "an unenforceable request was posted under the gate's category"
         );
         assert!(
             observed_banner.body.contains("does not undo it"),
@@ -801,66 +982,40 @@ mod approval_decision_path {
             "a request Tervin genuinely gates was disclosed as one it does not: {}",
             gate_banner.body
         );
-
-        // Both still answerable, and both through the one path. "Acknowledge" is the
-        // sheet's word for the same button and sends the same outcome.
-        let answered = answer_from_banner(&ws.state, &press(&observed, approval::APPROVE));
-        let BannerAnswer::Decided(answer) = answered else {
-            panic!("an observed action could not be acknowledged: {answered:?}");
-        };
-        assert_eq!(answer["result"], "approved", "{answer}");
-        let row = ws.newest_decision(ELEVATED);
-        let recorded: tervin_core::RiskAssessment = row
-            .risk
-            .as_deref()
-            .and_then(|r| serde_json::from_str(r).ok())
-            .expect("the assessment was not recorded");
-        assert!(
-            !recorded.enforceable,
-            "the row says Tervin stood between the user and an action it only watched: \
-             {recorded:?}"
-        );
     }
 
-    /// The banner approves once, and only once, whatever else the request offers.
+    /// #260: a banner showed one line of the action and its Approve released all of it.
     ///
-    /// "For this task" and "for this workspace" are decisions about how far an approval
-    /// reaches, and a banner has no room to say what a standing grant would cover — so
-    /// asking for one there would be asking for consent to something it had not
-    /// described. The request in this test offers a wider scope and the banner does not
-    /// take it.
+    /// No banner is posted with an affirmative any more, so the press this answers is one on
+    /// a banner an earlier build posted, still in Notification Center after an upgrade. It
+    /// approves nothing, under either category, and says so about the press rather than
+    /// about the request, which may be answered in the window while the sentence is shown.
     #[test]
-    fn the_banner_never_takes_a_scope_wider_than_this_one_execution() {
+    fn an_approve_pressed_on_a_banner_approves_nothing() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
-        let request = ws.hold(DESTRUCTIVE);
-        assert!(
-            request.available_scopes.contains(&ApprovalScope::Workspace),
-            "the fixture stopped offering a wider scope for the banner to decline: \
-             {request:?}"
-        );
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Confirmed);
 
-        answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let row = ws.newest_decision(DESTRUCTIVE);
-        assert_eq!(
-            row.scope.as_deref(),
-            Some(ApprovalScope::Once.label()),
-            "the banner recorded a reach wider than the one execution it asked about: \
-             {row:?}"
-        );
-        // And the reach is real rather than a label: the same command asked about again
-        // is held again.
-        let ctx = ActionContext::user(ws.cwd.clone());
-        assert!(
-            matches!(
-                ws.state
-                    .rules
-                    .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx),
-                Decision::RequireApproval { .. }
-            ),
-            "approving once from a banner left a standing grant behind"
-        );
+        for request in [
+            ws.hold("sudo -l\nprintf '%s\\n' second"),
+            ws.hold(DESTRUCTIVE),
+            ws.hold_observed(ELEVATED),
+        ] {
+            let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
+            let BannerAnswer::Ignored(why) = answered else {
+                panic!("a banner's Approve decided {request:?}: {answered:?}");
+            };
+            assert!(why.starts_with("Nothing was approved"), "{why}");
+            assert!(
+                pending_request(&ws.state, &request.id).is_some(),
+                "a banner's Approve took the request out of the pending set"
+            );
+        }
+        assert!(ws.decisions(DESTRUCTIVE).is_empty());
+        assert!(ws.decisions(ELEVATED).is_empty());
+        // Not even put to the sensor: the press never reaches `resolve_request`.
+        assert_eq!(sensor.asked(), 0);
     }
 
     // ------------------------------------------------- 18.4b: the Touch ID gate
@@ -947,6 +1102,33 @@ mod approval_decision_path {
         }
     }
 
+    /// Spec 043 US3: pressing Create or Merge is the answer to a rule that asks, and takes
+    /// the same route as the sheet's own answer, fingerprint included.
+    #[test]
+    fn a_press_that_rules_asks_about_is_recorded_and_one_it_stops_leaves_nothing_waiting() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        const MERGE: &str = "gh pr merge 7 --repo github.com/owner/repo --squash";
+
+        assert_eq!(
+            work::permit(&ws.state, MERGE).expect("the press approves it"),
+            block_engine::run::Gate::EnforcedAllow
+        );
+        assert_eq!(ws.newest_decision(MERGE).actor, "user");
+        assert_eq!(ws.state.rules.pending_count(), 0);
+
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.into()));
+        let why = work::permit(&ws.state, MERGE).expect_err("the fingerprint was refused");
+        assert_eq!(sensor.asked(), 1);
+        assert!(why.message.contains(SENSOR_SAID_NO), "{}", why.message);
+        assert_eq!(
+            ws.state.rules.pending_count(),
+            0,
+            "nobody is left to answer it"
+        );
+    }
+
     /// The key the panel writes and the key the host reads are one key.
     ///
     /// There is no shared source for a settings key across Rust and TypeScript, so the
@@ -954,6 +1136,43 @@ mod approval_decision_path {
     /// `settings.touchid.dom.test.tsx`'s assertion about what the switch saves. A rename
     /// on one side alone leaves a switch that writes a row nothing reads, which behaves
     /// exactly like a gate that was never turned on.
+    #[test]
+    fn a_once_only_answer_it_cannot_take_asks_for_no_fingerprint() {
+        // Confirming an answer that will be refused would ask for a touch and then say no.
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Confirmed);
+        let ctx = ActionContext::user(ws.cwd.clone());
+        let request = match ws.state.rules.evaluate_with(
+            ELEVATED,
+            ActionKind::Command,
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+        ) {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("a person was demanded and not asked: {other:?}"),
+        };
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+            "user",
+        );
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert_eq!(
+            sensor.asked(),
+            0,
+            "a fingerprint was asked for a refused answer"
+        );
+        // The answer it takes is still confirmed as any High approval is.
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert_eq!(sensor.asked(), 1);
+    }
+
     #[test]
     fn the_setting_the_panel_writes_is_the_setting_the_gate_reads() {
         assert_eq!(touch_id::SETTING_KEY, "security.touch_id_high_risk");
@@ -981,7 +1200,7 @@ mod approval_decision_path {
             request.risk
         );
 
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(answer["command"], ELEVATED, "{answer}");
@@ -1013,7 +1232,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
 
         let request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "unconfirmed", "{answer}");
         assert!(
@@ -1053,7 +1272,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Confirmed);
 
         let request = ws.hold(ELEVATED);
-        resolve_request(&ws.state, request.id.as_str(), approve_once());
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         let asked = sensor.reasons();
         assert_eq!(asked.len(), 1, "{asked:?}");
@@ -1068,7 +1287,7 @@ mod approval_decision_path {
         );
     }
 
-    /// A confirmed fingerprint changes nothing about the decision itself.
+    /// A confirmed fingerprint changes nothing about the decision itself, and its row says so.
     ///
     /// The gate is a check in front of the path, not a second path: once the sensor says
     /// yes, the row that lands in the audit table has to be the row the same decision
@@ -1083,16 +1302,26 @@ mod approval_decision_path {
         // Off: the ordinary path, and the row it leaves.
         let _sensor = scripted(Verdict::Confirmed);
         let plain = ws.hold(ELEVATED);
-        resolve_request(&ws.state, plain.id.as_str(), approve_once());
+        resolve_request(&ws.state, plain.id.as_str(), approve_once(), "user");
         let ungated = ws.newest_decision(ELEVATED);
 
         // On, and confirmed.
         ws.require_touch_id();
         let gated_request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, gated_request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, gated_request.id.as_str(), approve_once(), "user");
         assert_eq!(answer["result"], "approved", "{answer}");
         let gated = ws.newest_decision(ELEVATED);
 
+        // The one difference is the fact itself (spec 016 E9), in the detail an approval
+        // otherwise leaves empty.
+        assert_eq!(
+            gated.detail.as_deref(),
+            Some(tervin_app::commands::TOUCH_ID_CONFIRMED)
+        );
+        let gated = AuditRecord {
+            detail: None,
+            ..gated
+        };
         assert_same_row(&gated, &ungated, "a confirmed fingerprint");
         assert_eq!(
             ws.decisions(ELEVATED).len(),
@@ -1118,7 +1347,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Unavailable(NO_BIOMETRICS.to_string()));
 
         let request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "unavailable", "{answer}");
         assert_ne!(
@@ -1156,10 +1385,10 @@ mod approval_decision_path {
         scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
 
         let request = ws.hold(ELEVATED);
-        resolve_request(&ws.state, request.id.as_str(), approve_once());
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         let sensor = scripted(Verdict::Confirmed);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(sensor.asked(), 1);
@@ -1195,6 +1424,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "denied", "{answer}");
@@ -1205,45 +1435,6 @@ mod approval_decision_path {
         );
         let row = ws.newest_decision(ELEVATED);
         assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
-    }
-
-    /// A standing rule is gated too, and `run_now: false` does not exempt it.
-    ///
-    /// Adding a rule that decides this class of action from now on is a larger grant than
-    /// approving once, not a smaller one. A gate that read only "does something run right
-    /// now" would let the whole class through on the strength of the action not running
-    /// this time.
-    #[test]
-    fn writing_a_standing_rule_for_a_critical_action_needs_the_same_confirmation() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let before = ws.state.rules.rules().len();
-        let answer = resolve_request(
-            &ws.state,
-            request.id.as_str(),
-            ApprovalOutcome::AddRule {
-                rule: PolicyRule::new(
-                    "Always allow this unload",
-                    Pattern::Exact {
-                        command: ELEVATED.to_string(),
-                    },
-                    Effect::Allow,
-                ),
-                run_now: false,
-            },
-        );
-
-        assert_eq!(answer["result"], "unconfirmed", "{answer}");
-        assert_eq!(sensor.asked(), 1);
-        assert_eq!(
-            ws.state.rules.rules().len(),
-            before,
-            "an unconfirmed decision wrote a standing rule anyway"
-        );
     }
 
     /// The gate is about risk, not about the fact of being asked.
@@ -1276,7 +1467,7 @@ mod approval_decision_path {
             request.risk
         );
 
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(
@@ -1363,71 +1554,6 @@ mod approval_decision_path {
         );
     }
 
-    /// The banner is not a way around the gate, and a press that decided nothing says so.
-    ///
-    /// The gate lives in `resolve_request`, so the banner inherits it by construction —
-    /// that is the whole reason 18.4b put it there rather than in the sheet. What this
-    /// adds is the other half: the answer comes back as `Ignored` carrying a sentence,
-    /// not as a `Decided` carrying a word nobody reads. The window may not be on screen
-    /// when a banner is pressed, so a press that quietly did nothing is the worst
-    /// available outcome — it looks exactly like an approval that went through.
-    #[test]
-    fn a_banner_press_that_the_sensor_refused_decides_nothing_and_says_so() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let BannerAnswer::Ignored(why) = answered else {
-            panic!("a refused fingerprint was reported to the window as a decision: {answered:?}");
-        };
-        assert!(
-            why.contains("still waiting"),
-            "the banner's sentence did not say the request survives: {why}"
-        );
-        assert_eq!(sensor.asked(), 1);
-        assert!(
-            ws.decisions(ELEVATED).is_empty(),
-            "a banner press wrote an audit row for a decision the sensor refused"
-        );
-        assert!(
-            pending_request(&ws.state, &request.id).is_some(),
-            "a banner press dropped a request that was never decided"
-        );
-    }
-
-    /// A Mac that cannot ask gets a different sentence from the banner too.
-    ///
-    /// Same split as the sheet's, and for the same reason: pressing again is the right
-    /// advice for a cancelled prompt and useless advice for a machine with nothing
-    /// enrolled. The banner's version is shorter — a notice rail line has no room for the
-    /// remedy — and points at where the machine's own answer is written down.
-    #[test]
-    fn a_banner_press_on_a_mac_that_cannot_ask_points_at_the_setting() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        scripted(Verdict::Unavailable(NO_BIOMETRICS.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let BannerAnswer::Ignored(why) = answered else {
-            panic!("a Mac that could not ask reported a decision anyway: {answered:?}");
-        };
-        assert!(
-            why.contains("Settings"),
-            "the banner did not say where the machine's own answer is: {why}"
-        );
-        assert!(
-            ws.decisions(ELEVATED).is_empty(),
-            "a banner press recorded a decision nothing could confirm"
-        );
-    }
-
     /// The one part of the sensor a machine without a finger can drive: the framework
     /// itself.
     ///
@@ -1454,6 +1580,211 @@ mod approval_decision_path {
                 !why.trim().is_empty(),
                 "the framework said no and gave nothing to show for it"
             ),
+        }
+    }
+
+    // ------------------------------------------------- spec 016 E9: what the row says
+
+    #[test]
+    fn a_decision_confirmed_by_touch_id_records_it_on_the_decided_row() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        let _sensor = scripted(Verdict::Confirmed);
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let row = ws.newest_decision(ELEVATED);
+        assert_eq!(row.decision.as_deref(), Some("approved"), "{row:?}");
+        assert_eq!(
+            row.detail.as_deref(),
+            Some(tervin_app::commands::TOUCH_ID_CONFIRMED),
+            "{row:?}"
+        );
+    }
+
+    #[test]
+    fn a_decision_without_confirmation_records_no_such_fact() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        // Off: an approval nobody was asked to confirm.
+        let _sensor = scripted(Verdict::Confirmed);
+        let request = ws.hold(ELEVATED);
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(ws.newest_decision(ELEVATED).detail, None);
+        // On: a denial is never put to the sensor, so it never carries the fact.
+        ws.require_touch_id();
+        let request = ws.hold(ELEVATED);
+        resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some(SHEET_DENY_REASON.to_string()),
+            },
+            "user",
+        );
+        assert_eq!(
+            ws.newest_decision(ELEVATED).detail.as_deref(),
+            Some(SHEET_DENY_REASON)
+        );
+    }
+
+    #[test]
+    fn a_denial_says_whether_its_row_was_written() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let deny = || ApprovalOutcome::Deny {
+            reason: Some(SHEET_DENY_REASON.to_string()),
+        };
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], true, "{answer}");
+
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+            .unwrap();
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        // Still a denial: the refusal never waits on its row.
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["recorded"], false, "{answer}");
+
+        // A trigger that skips the row without an error has not recorded it either.
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER full;
+                 CREATE TRIGGER skip BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(IGNORE); END",
+            )
+            .unwrap();
+        let request = ws.hold(ELEVATED);
+        let answer = resolve_request(&ws.state, request.id.as_str(), deny(), "user");
+        assert_eq!(answer["recorded"], false, "{answer}");
+    }
+}
+
+/// A trigger's or step's command a person approved is the dispatch that follows (#306, item 3).
+mod an_approved_dispatch {
+    use super::*;
+    use block_engine::run::{Actor, Gate};
+    use tervin_app::commands::{evaluate_action, Asker};
+
+    fn ask(ws: &Workspace, asker: Asker<'_>) -> (ApprovalRequest, Option<u64>) {
+        let aliases = shell_integration::ShellAliases {
+            enumerated: true,
+            ..Default::default()
+        };
+        let result = evaluate_action(
+            &ws.state.rules,
+            &ws.state.store,
+            &ws.state.origins,
+            &aliases,
+            ELEVATED,
+            &ws.cwd,
+            asker,
+            rules_engine::Ground::default(),
+        );
+        match result.decision {
+            Decision::RequireApproval { request } => (*request, result.origin),
+            other => panic!("`{ELEVATED}` was not held for approval: {other:?}"),
+        }
+    }
+
+    fn finished(ws: &Workspace, pane: &tervin_core::PaneId) -> block_engine::Block {
+        let mut block = block_engine::Block::new(
+            pane.clone(),
+            tervin_core::SessionId::new(),
+            ELEVATED,
+            &ws.cwd,
+            "local",
+        );
+        block.ended_at = Some(block.started_at + jiff::SignedDuration::from_secs(1));
+        block
+    }
+
+    #[test]
+    fn an_approved_triggers_command_is_the_triggers_under_its_approval() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let (request, gated) = ask(&ws, Asker::Trigger("Rust error"));
+        assert_eq!(
+            gated, None,
+            "nothing is a dispatch before anyone has answered"
+        );
+
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let origin = answer["origin"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("the approval carried no dispatch: {answer}"));
+        // A second answer to the same request takes nothing, and leaves the first's dispatch.
+        let again = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+        assert_eq!(again["result"], "unknown", "{again}");
+        assert_eq!(again["origin"], serde_json::Value::Null, "{again}");
+
+        let pane = tervin_core::PaneId::new();
+        ws.state
+            .origins
+            .write_in_order(pane.as_str(), Some(origin), || Ok::<(), ()>(()))
+            .unwrap();
+        let claimed = ws
+            .state
+            .origins
+            .claim(&finished(&ws, &pane))
+            .expect("the approved command was not claimed");
+        assert_eq!(
+            claimed.actor,
+            Actor::Trigger {
+                name: "Rust error".to_string()
+            }
+        );
+        let decision = claimed.decision.expect("no decision carried");
+        assert_eq!(
+            ws.state.store.gate_of_decision(&decision).unwrap(),
+            Some(Gate::EnforcedAllow)
+        );
+        let approved = ws.decisions(ELEVATED);
+        assert!(
+            approved
+                .iter()
+                .any(|row| row.id == decision && row.decision.as_deref() == Some("approved")),
+            "the dispatch points at a row that is not this approval: {approved:?}"
+        );
+    }
+
+    #[test]
+    fn an_approval_nobody_submitted_and_a_denial_dispatch_nothing() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let (approved, _) = ask(&ws, Asker::Step);
+        let answer = resolve_request(&ws.state, approved.id.as_str(), approve_once(), "user");
+        assert!(answer["origin"].is_u64(), "{answer}");
+        // Never written: the approved step is not claimable by the person's identical line.
+        let pane = tervin_core::PaneId::new();
+        assert_eq!(ws.state.origins.claim(&finished(&ws, &pane)), None);
+
+        let (denied, _) = ask(&ws, Asker::Trigger("Rust error"));
+        let answer = resolve_request(
+            &ws.state,
+            denied.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some(SHEET_DENY_REASON.to_string()),
+            },
+            "user",
+        );
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert_eq!(answer["origin"], serde_json::Value::Null, "{answer}");
+    }
+
+    fn approve_once() -> ApprovalOutcome {
+        ApprovalOutcome::Approve {
+            scope: ApprovalScope::Once,
         }
     }
 }

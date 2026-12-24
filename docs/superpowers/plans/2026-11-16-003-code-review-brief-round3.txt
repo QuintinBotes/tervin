@@ -1,0 +1,68 @@
+You are reviewing, read-only, a change in the repository in the current directory. Change no file
+and do not run muse. Tervin is a terminal workspace for the owner's own machine; it launches coding
+agents and gates what they do with Tervin Rules. Read CLAUDE.md first: the honesty rule, "do not
+drop what you cannot classify", and the testing standard.
+
+This is round 3 of the design and correctness review of the code built for specification 003, the
+Muse Code adapter. Round 2 is recorded unedited in specs/003-muse-runtime/code-review-round2.md: the
+six round 1 findings CLOSED, and NO-GO on one new P2, "Changed unknown-item revisions are
+discarded" (normalize.rs:353), with its two JSONL lines. The change under review is
+`git diff 841f34a..HEAD`: one commit for that finding, 363b52f, with its tests, then this brief.
+Read its message (`git log 841f34a..HEAD`); it says how each test failed before the fix.
+
+The rule the coordinating session set for this round replaces its round 2 instruction that a later
+completion must not count twice. The first message for an item of a kind the normaliser cannot read
+is kept at once, as before. Every later message for that item that differs from the last one kept
+for it is a `runtime.unclassified` of its own, with the whole JSON-RPC message behind its pointer.
+An identical repeat adds nothing. So: one record per distinct unread body, and no body discarded.
+Whether the item's row in the interface stays single is a display concern and is not changed here.
+
+"Differs" is `serde_json::Value` equality on the whole message, the method and the envelope
+included. A completion whose `item` is unchanged from its start is therefore a record of its own,
+and so is a delivery that changes only `viewCursor` or `emittedAtMs`. That reading was chosen over
+comparing `params.item` alone because it cannot lose a byte. Its cost is more rows: the recorded
+echo turn's three `reminderChild` items are now six records, a start and a completion each. The
+normaliser keeps the last such message per unknown item for the life of the session.
+
+Muse is still built and not registered: `MuseRuntime::new()` refuses every launch until T002 names
+the gating profile. The rules engine, the SQLite schemas, the shell-integration hooks and the IPC
+surface are unchanged.
+
+Gates as run at 363b52f: `cargo test --workspace --no-fail-fast` 2,824 passed and 0 failed in 97
+test binaries; `pnpm exec vitest run --maxWorkers=4` 5,495 of 5,495 in 385 files, on Node 22;
+`pnpm lint` and `pnpm typecheck` exit 0. Nothing timed out.
+
+Files: crates/agent-runtime/src/muse/normalize.rs (`MuseNormalizer::unread` at :48, the last arm of
+`item` at :353, and the test at :601), and crates/agent-runtime/tests/muse_session.rs
+(`kept_unknown_items` at :1056 and the two tests after it).
+
+1. The round 2 P2: CLOSED or OPEN, citing file:line; for OPEN, the input that still reproduces it.
+   With the review's two lines, are both bodies retrievable through the pointers on Tervin's events?
+   Is there any message sequence for one item id in which a body Tervin received is neither on a
+   record nor identical to the last one already on a record for that item? Consider an
+   `item/updated` between start and completion, a kind that changes between messages for one id, a
+   body repeated after a different one, and a message with no `itemId` or no `kind`.
+   Tests: every_distinct_body_an_unknown_item_sends_is_kept_and_an_identical_repeat_adds_nothing
+   (the review's lines over the scripted peer and a real pipe, then the completion again, then an
+   unclassified `session/goalChanged` the one reader reads after it); and
+   an_unmapped_kind_method_or_notification_is_runtime_unclassified_with_raw, which now compares every
+   kept body with the recorded `reminderChild` messages, completions included, and each event's
+   pointer with its body's.
+
+2. Round 1's P2 5, an item started and the host gone before it completes, must stay closed. Its
+   test is narrowed to that claim and renamed
+   an_unknown_item_is_kept_when_it_starts_though_the_host_is_gone_before_it_completes; the part it
+   dropped asserted that a completion is not a second row, which is the instruction this round
+   replaces. Does the narrowed test still hold round 1's claim?
+
+3. Across the diff: does anything change behaviour outside the unknown-item arm, for known kinds,
+   the streamed agent message, a `userShell` completion without its counts, deltas, or approvals?
+   Does each test assert the claim its name makes, and would it fail with the fix taken out? Is the
+   comparison right as `Value` equality rather than as text? Does the per-item memory raise a
+   concern a concrete input shows?
+
+Severity: a P1 or P2 needs a concrete input (a JSON-RPC message sequence, an IPC call, or a launch
+configuration), what Tervin would then do or claim, and file:line. Anything without one is P3.
+
+Report: the round 2 P2, CLOSED or OPEN with its evidence; any new finding with its severity,
+file:line and input; then GO or NO-GO for merging, and for a NO-GO exactly what must change first.

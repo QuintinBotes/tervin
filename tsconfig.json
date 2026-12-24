@@ -16,7 +16,8 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node"],
+    "paths": { "@/*": ["./ui/src/*"] }
   },
   "include": ["ui/src", "ui/*.ts", "vite.config.ts"]
 }

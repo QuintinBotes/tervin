@@ -1,0 +1,115 @@
+You are reviewing, read-only, two changes to one SQLite schema in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Its board
+is a SQLite file of its own (crates/tervin-work/src/store.rs, `SCHEMA_VERSION` 5 at :53), one file
+for the whole machine, shared by every worktree and by every window. CLAUDE.md lists the SQLite
+schema as a surface that needs a written plan and a review before code. Read CLAUDE.md first,
+then specs/012-coordinator/spec.md (User Stories 3 and 6, FR-002, FR-009) and
+specs/012-coordinator/plan.md, section "Protected changes, exactly", part A. This is a design and
+correctness review before any code is written. Read the code at the head of branch
+wave-4-012-coordinator; every line cited here is its line. Give a verdict for each part
+separately.
+
+How the board migrates today (store.rs): `UPGRADES` (:126-237) are numbered steps, oldest first,
+run before the `CREATE TABLE IF NOT EXISTS` batch (:769-1000), and the steps, the batch and the
+stamp are one transaction (`migrate`, :689-). A file stamped current returns before the batch, so
+a new table in the batch needs `SCHEMA_VERSION` to rise or an existing file never gets it. A step
+that has shipped is never edited (:82-85). `add_column_if_missing` (:299-325) is the one way a
+step adds a column it cannot be sure is absent. Step 5 (:168-236) repeats the schema-4 `roles`
+table before altering it, because a step can meet a file that lacks the table. No write in this
+crate uses `INSERT OR REPLACE` (docs/ARCHITECTURE.md, "No write in this crate uses INSERT OR
+REPLACE"); `save_role` is `ON CONFLICT(id) DO UPDATE` (:2204-2247). Other specs plan board steps
+too (002 `routes`, 030 routine columns, 031 arena tables, 032 decisions); each takes the next free
+number when it lands, so the numbers below are written N and M.
+
+PART A. A Role's tool set (spec 012 US3, FR-002; tasks T015, T016).
+
+Today:
+- `roles` has `handoff_rules` (JSON array text) and `subagent_policy` (free text), both stored
+  and interpreted by nothing (model.rs:375-386; batch :930-960). The Roles editor's default
+  `subagent_policy` is the empty string (ui/src/surfaces/settings/useSettings.ts:445); "none"
+  appears only in fixtures (store.rs:3417).
+- `ToolKind { Read, Edit, Shell, Web, Mcp, Subagent }` exists in crates/tervin-core/src/work.rs
+  (:220-240), serialised snake_case, used so far only by the pure
+  crates/tervin-work/src/coordinator.rs (`thread_tools`, which only subtracts).
+
+Proposed:
+- Step N, `Upgrade::Shaped`: repeat `CREATE TABLE IF NOT EXISTS roles` at its schema-5 shape (as
+  step 5 repeats schema 4's), then `add_column_if_missing(conn, "roles", "tools", "TEXT NOT NULL
+  DEFAULT '[\"read\",\"edit\",\"shell\",\"web\",\"mcp\",\"subagent\"]'")`. The batch's `roles`
+  gains the same column and default. `SCHEMA_VERSION` becomes N with its reason in the comment.
+- Every Role written before step N therefore holds all six kinds, so no launch narrows on
+  upgrade: a narrower set is something a person chose, never something a migration did.
+- `Role.tools: BTreeSet<ToolKind>` read from the JSON array; `save_role` writes it in the same
+  `ON CONFLICT(id) DO UPDATE` (no `INSERT OR REPLACE`); `RoleDraft.tools` (the IPC half is part A
+  of the IPC brief) is checked against the six words in Rust, not by a CHECK, for the reason the
+  `glyph` comment at :938-944 gives.
+- `subagent_policy` keeps its column and its text. Spec 012 says the `subagent` kind is "drawn
+  by" the policy and that `none` and `allowed` are the two words Tervin enforces; any other text
+  is kept as it was and the launch preview says it enforces nothing about subagents.
+- In the same commit: CLAUDE.md's sentence "is at schema N" (held by
+  ui/src/design/docs-consistency.test.ts:1023) and ARCHITECTURE.md's board paragraph.
+- Tests first, against a real file stamped 5: a_board_file_before_the_tools_step_upgrades_and_
+  every_role_keeps_all_six_kinds, a_role_saved_with_three_kinds_reads_back_with_those_three,
+  subagent_policy_accepts_none_or_allowed_and_keeps_other_text_as_it_was.
+
+Questions for part A:
+1. Two stored facts now speak about subagents: the `subagent` member of `tools` and the
+   `subagent_policy` text. Give a concrete row where they disagree (for example `tools` without
+   `subagent` and policy "allowed") and say which one a launch must obey, or whether the design
+   should drop one of them. A design where two columns can contradict and the reader picks is
+   the defect this review exists to find.
+2. A file written by a newer build holds a word this build does not know in `tools` (say
+   "browser"). Should the read refuse the row, drop the word, or keep it opaque? Dropping it
+   narrows a set the person widened, and refusing it hides the Role. Say which, and what the
+   editor must then show.
+3. JSON array text, as `handoff_rules` uses, or six integer columns? Weigh a partial write, an
+   older build reading the row, and the `DEFAULT` on an existing file.
+4. Is all six the right default for existing Roles, given the spec's rule that a Thread never
+   gains a kind its Role lacks? A row with all six makes every existing Thread's set exactly
+   what it has today. Name any existing Role whose launches a narrower default would change.
+
+PART B. The `automations` table (spec 012 US6, FR-009; tasks T031, T032; shared with spec 030).
+
+Today: no table, no evaluator (grep `automation` over crates/tervin-work/src is empty).
+`task_transitions` already carries `actor_kind` and `actor_name` (ARCHITECTURE.md, "What is
+present beyond the eight columns"), and an actor kind this build cannot classify is read as
+`MoveActor::Unknown` with both columns kept (model.rs:210-230). Spec 030's plan
+(specs/030-steer-routines-remote/plan.md:155) adds routine columns to the same table and says it
+is blocked on 012.
+
+Proposed:
+- Batch: `CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, project_root TEXT NOT
+  NULL, kind TEXT NOT NULL, when_status TEXT NOT NULL, action TEXT NOT NULL, enabled INTEGER NOT
+  NULL, sub TEXT NOT NULL DEFAULT '', tripped_at TEXT, tripped_count INTEGER, created_at TEXT NOT
+  NULL, updated_at TEXT NOT NULL)` and an index on `project_root`. `kind` is `board` here;
+  030 adds its own kinds and columns in its own step. `action` is JSON: `{ "move": status }`,
+  `{ "set_role": role_id }`, `{ "notify": text }` or `{ "propose_handoff": role_id }`, and
+  nothing else. `SCHEMA_VERSION` becomes M (no `Upgrade` entry: the batch expresses it).
+- The loop guard, `LOOP_GUARD_PER_MINUTE = 10` (the design's own sentence, D:1449): the
+  eleventh action of one rule inside sixty seconds sets `enabled = 0`, `tripped_at`,
+  `tripped_count` and `sub` "Turned itself off at 10:42: 11 actions in one minute." in one
+  transaction.
+- A move a rule makes is a transition with `actor_kind` `automation` and `actor_name` the rule's
+  id (`MoveActor::Automation { rule_id }`), through the existing transition table and never as
+  `MoveActor::Person`. No column changes on `task_transitions`.
+
+Questions for part B:
+1. Where is the guard's count kept? Two windows are two processes on one file, so a count held
+   in memory lets one rule act ten times a minute in each. Give a concrete interleaving of two
+   windows and say whether the count must be rows (for example an `automation_fires` table read
+   and written inside the move's immediate transaction) or whether the window count is enough.
+2. Two rules moving one card back and forth trip the first rule at its eleventh action. Does
+   anything in this design stop the chain earlier, and must it? Does a move made by a rule fire
+   other rules at all, and if it does, inside which transaction?
+3. Is one table with a `kind` column, shared with 030's scheduled and event routines that DO
+   launch through `task_launch`, the right shape, given that a `board` rule must never launch?
+   Name the column or the query that keeps a `board` row from ever being read by 030's runner,
+   or argue for two tables.
+4. An older build reading `actor_kind = 'automation'` sees `MoveActor::Unknown`. Is there any
+   surface where that build would then draw the move as a person's?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a board file
+in a stated shape, a Role row, two windows and the order of their writes, with what the code
+then does. Anything without a concrete input is a P3. Give file:line for each. End with GO or
+NO-GO for starting code, separately for part A and part B, and for each NO-GO exactly what must
+change in the design.

@@ -1,0 +1,93 @@
+You are reviewing, read-only, a planned change to the IPC command surface of the repository in the
+current directory. Change no file and run nothing that writes. Tervin is a terminal workspace the
+owner builds from source for their own machine; its window is a React webview that reaches the Rust
+host only through the commands registered in crates/tervin-app/src/lib.rs (`generate_handler!`).
+CLAUDE.md lists that command surface, and the ledger's seal, as changes that need a written plan
+and a review before code. The owner wrote this feature (spec 005, Roles); this is round 1 of a
+design and correctness review before any code is written. The owner has agreed at most three rounds
+per surface, so say plainly what, if anything, stands between each part and GO.
+
+What the safeguards are for. A Role is a user-written row on the board (name, glyph, colour,
+default mode, instructions). The owner decided that a Role's instructions go into the prompt an
+agent is launched with, and that the launch preview shows the whole composed prompt before the
+person presses Launch. The consent rule this protects: the bytes a person read in the preview are
+the bytes sent to the agent and sealed in the ledger, and nothing is sent that the person did not
+see or attach. The honesty rule: Tervin never draws a Role it does not know (no stand-in glyph, no
+guessed name), and a record says what was true when it was written.
+
+Read, in order: CLAUDE.md (the honesty rule, the testing standard, "Load-bearing invariants");
+specs/005-roles/spec.md; specs/005-roles/plan.md, section "Protected changes, exactly
+(2026-11-19, against `42145c00`)", which is the design under review, parts A to D; and the code at
+HEAD (branch wave-4-005-roles): crates/tervin-app/src/work.rs (`LaunchDraft`, `LaunchRole`,
+`LaunchPreview`, `PreparedLaunch`, `Launches::take`, `preview_launch`, `launch_prompt`,
+`attempt_launch`, `task_launch`, `read_run_trace`, `render_run_trace_markdown`, `Trace`),
+crates/tervin-app/src/commands.rs (`register_launched_thread`, `thread_start`, `threads_recent`,
+`RecentThread`), crates/tervin-app/src/disclosure.rs (`thread_row`, `run_row`),
+crates/tervin-core/src/thread.rs (`Thread`), crates/tervin-core/src/work.rs (`RoleId`, `ToolKind`),
+crates/tervin-work/src/model.rs (`Role`, `RoleGlyph`), crates/tervin-work/src/store.rs (`role`,
+`roles`, `finish_task_launch`, `delete_role`), crates/block-engine/src/store.rs (`upsert_thread`,
+`set_thread_state`, `list_threads`, `SCHEMA_VERSION` and its comment), crates/block-engine/src/run.rs
+(`Run`, `canonical`, `field_carrying_the_separator`), ui/src/lib/api.ts (`StoredThread`,
+`ThreadLaunched`, `LaunchRole`, `Trace`), ui/src/lib/store.ts (`ThreadView.role`,
+`loadRecentThreads`), ui/src/App.tsx (the `thread://launched` handler), ui/src/components/LaunchModal.tsx,
+ui/src/surfaces/board/useBoard.ts (`roleNames` and the effect that links a Task's Role to its Thread).
+
+Two rules every part keeps. A reshaped command lands in the same commit as its `invoke()` caller in
+ui/src/lib/api.ts (ui/src/lib/ipc.registered.test.ts). The host decides; the webview never names a
+project or supplies the Role's text.
+
+PART A. `Thread.role` on `threads_recent` and `thread://launched` (plan.md part A).
+Questions:
+A1. Is `#[serde(default)] role: Option<ThreadRole>` on `Thread`, stored in the existing
+    `threads.json` column with no schema step, sound for rows written before it, for
+    `set_thread_state`'s `json_set` updates, and for every whole-row `upsert_thread` writer in this
+    build? Name any writer in this build that would drop or overwrite the key after launch.
+A2. Is the snapshot written once, from the Role the launch re-read (part B item 3), the right
+    record, so a later rename or delete leaves the Thread saying what it was launched under?
+A3. Does any path serve the new field to a reader outside the window (ctl, the menu bar, the URL
+    scheme, MCP)? `disclosure::thread_row` is field by field and is to gain nothing.
+A4. Is deleting the window-only link in `useBoard.ts` in the same commit safe: is there any reader
+    left that only that link fed?
+
+PART B. The Role in the composed prompt, bound to the preview (plan.md part B).
+Questions:
+B1. With the Role retained in `PreparedLaunch` and re-read in `attempt_launch` before the claim
+    and the Ledger row (gone: `launch_unmet`; changed in name, instructions, glyph or colour:
+    `stale_preview`), are the bytes sent and sealed always the bytes the preview showed for the
+    Role's part? Give a concrete sequence of `launch_preview`, `role_save`, `role_delete` and
+    `task_launch` calls, from one or two windows, under which an agent receives Role text the
+    person did not read, or starts under a Role that no longer exists, if one exists.
+B2. Between that re-read and `finish_task_launch` writing `tasks.role_id`, a delete can still land
+    (the foreign key is `ON DELETE SET NULL`). What does the current `finish_task_launch` do then,
+    and is the resulting state honest (the agent was started under text the person read; the Task
+    may end up with no Role)? Is that window acceptable as a P3, or does it need the re-read inside
+    the claim's transaction?
+B3. Is there any way Role text reaches an agent that the person did not launch, or reaches a pane?
+    Is the format (`Role: <name>`, then `Role instructions:` and the text verbatim, or
+    `Role: none`) unambiguous enough for the trace and the person reading the preview?
+B4. A NUL or a line break in a Role's name or instructions: does the sealed `intent` (JSON text)
+    stay free of the separator `field_carrying_the_separator` refuses?
+
+PART C. The Role on the Run inside the sealed `intent`, instead of two new sealed columns
+(plan.md part C).
+Questions:
+C1. The spec asked for `runs.role_id` and `runs.role_name` inside `Run::canonical` with
+    block-engine `SCHEMA_VERSION` 2 to 3. The plan records `"role": "<name>"` inside the task-launch
+    `intent` JSON instead, where present, and changes neither `canonical`, the columns nor the
+    version. Does that keep every existing seal, every older build's verification of a file this
+    build writes, and the tamper evidence for the Role (a later edit to the name in the file is
+    caught by `verify`)? HOLDS or DOES NOT HOLD, with a concrete row if it does not.
+C2. `disclosure::run_row` serves `intent` verbatim and withholds `task_id` as board bookkeeping.
+    Recording the name and not the id: does the key disclose anything the sealed prompt in the same
+    `intent` does not already hold?
+C3. `Trace.role: Option<String>`, parsed once from the intent by `read_run_trace`: is a row whose
+    intent is not JSON, is JSON of another kind, or holds a non-string `role` read as "no Role was
+    recorded" and never as an error or a guess?
+
+PART D. `LaunchRole.glyph: Option<RoleGlyph>` on `launch_preview` (plan.md part D). Additive; null
+for a Role written before the glyph column. Any concern?
+
+For each part answer HOLDS or DOES NOT HOLD for each question, with a concrete input (a call
+sequence, a row, a payload) for anything that does not hold, and a severity: P1 or P2 only where
+you can give that concrete input; anything else is a non-blocking P3. Then give GO or NO-GO for each
+of parts A, B, C and D separately. Keep the answer under 1,200 words.

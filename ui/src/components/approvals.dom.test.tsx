@@ -22,7 +22,6 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import * as api from "../lib/api";
 import { approvalSheetOpen, useWorkspace } from "../lib/store";
 import { ApprovalSheet } from "./ApprovalSheet";
-import { ApprovalInbox } from "./ApprovalInbox";
 
 /**
  * A permission request waiting on an answer, in the shape `rules_pending` returns.
@@ -66,6 +65,7 @@ beforeEach(() => {
   // What the host answers with once the request has been decided: the rules engine
   // removes it from its pending set, so the next read comes back empty.
   vi.spyOn(api, "rulesPending").mockResolvedValue([]);
+  vi.spyOn(api, "rulesList").mockResolvedValue([]);
   vi.spyOn(api, "rulesResolve").mockResolvedValue({
     result: "approved",
     command: "rm -rf build",
@@ -123,6 +123,22 @@ describe("Answering a permission request", () => {
     expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
   });
 
+  it("an_approval_the_agent_did_not_hear_is_said_once_the_sheet_has_gone", async () => {
+    // #500/#501: the request is no longer pending, so the sheet closes on the refresh and
+    // its own sentence goes with it; the notice rail keeps it.
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "undelivered", command: null });
+    const { container } = render(<ApprovalSheet />);
+
+    await act(async () => {
+      fireEvent.click(button(container, "Allow once"));
+    });
+
+    await waitFor(() => expect(useWorkspace.getState().pendingApprovals).toHaveLength(0));
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain(
+      "The agent had stopped waiting for this answer",
+    );
+  });
+
   it("denying_from_the_sheet_sends_a_deny_outcome_and_never_an_approval", async () => {
     // The button reads "Don't run it" and the outcome on the wire is still `deny`, which
     // is the split the redesign's copy rule asks for: a control is named for what the
@@ -140,6 +156,76 @@ describe("Answering a permission request", () => {
       reason: "Denied by the user.",
     });
     await waitFor(() => expect(useWorkspace.getState().pendingApprovals).toHaveLength(0));
+  });
+
+  it("always_deny_adds_a_rule_for_exactly_this_line_and_then_refuses_it", async () => {
+    const add = vi.spyOn(api, "rulesAdd").mockResolvedValue({} as api.PolicyRule);
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Always deny this"));
+    });
+
+    expect(add).toHaveBeenCalledWith({
+      name: "Always denied from an approval",
+      pattern: { match: "exact", command: pendingRequest().action },
+      effect: "deny",
+      reason: "The user always denies this.",
+    });
+    expect(api.rulesResolve).toHaveBeenCalledTimes(1);
+    expect(api.rulesResolve).toHaveBeenCalledWith("req-1", {
+      outcome: "deny",
+      reason: "The user always denies this.",
+    });
+    expect(add.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(api.rulesResolve).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("a_rule_that_could_not_be_added_leaves_the_request_waiting_and_says_why", async () => {
+    vi.spyOn(api, "rulesAdd").mockRejectedValue({ code: "store", message: "database is locked" });
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Always deny this"));
+    });
+    expect(api.rulesResolve).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("database is locked");
+  });
+
+  it("a_second_press_after_the_answer_failed_adds_no_second_rule", async () => {
+    const rule = {
+      source: "user",
+      effect: "deny",
+      pattern: { match: "exact", command: pendingRequest().action },
+    } as unknown as api.PolicyRule;
+    const add = vi.spyOn(api, "rulesAdd").mockImplementation(async () => {
+      vi.mocked(api.rulesList).mockResolvedValue([rule]);
+      return rule;
+    });
+    vi.mocked(api.rulesResolve).mockRejectedValueOnce({ code: "ipc", message: "lost" });
+    const { container } = render(<ApprovalSheet />);
+    for (let press = 0; press < 2; press++) {
+      await act(async () => {
+        fireEvent.click(button(container, "Always deny this"));
+      });
+    }
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(api.rulesResolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("always_deny_is_not_offered_over_an_edited_line", () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), thread_id: null }] });
+    const { container } = render(<ApprovalSheet />);
+    const offered = () => container.querySelector('[data-testid="approval-always-deny"]');
+    expect(offered()).not.toBeNull();
+    fireEvent.change(container.querySelector("#approval-action")!, { target: { value: "sudo whoami" } });
+    expect(offered()).toBeNull();
+  });
+
+  it("always_deny_is_not_offered_over_an_action_tervin_only_watched", () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), interceptable: false }] });
+    const { container } = render(<ApprovalSheet />);
+    expect(container.querySelector('[data-testid="approval-always-deny"]')).toBeNull();
   });
 
   it("a_decision_made_without_the_sheet_produces_the_identical_call", async () => {
@@ -196,7 +282,7 @@ describe("Answering a permission request", () => {
     fireEvent.change(box, { target: { value: "rm -rf build/artifacts" } });
 
     await act(async () => {
-      fireEvent.click(button(container, "Run edited command"));
+      fireEvent.click(button(container, "Run edited line if Tervin Rules allow it"));
     });
 
     expect(api.rulesResolve).toHaveBeenCalledWith("req-1", {
@@ -210,52 +296,166 @@ describe("Answering a permission request", () => {
     // disabled would be a gate nobody can pass.
     expect(button(container, "Don't run it").disabled).toBe(false);
   });
-});
 
-describe("Moving a request out of the sheet", () => {
-  it("hands_a_request_to_the_queue_on_agents_rather_than_to_an_inspector_that_is_not_drawn", async () => {
-    // The queue is mounted on one surface and the sheet covers that surface with a
-    // full-window scrim at z-index 100, so for as long as Agents was excluded from the
-    // hand-off the queue was a component nobody could reach: it draws nothing when it is
-    // empty, and it was underneath the scrim every time it was not.
-    //
-    // This request belongs to no Thread — a command a rule held — which is the second
-    // half of it: the inspector's card shows one Thread and can never take this one, so
-    // before the queue was a destination there was no hand-off for it anywhere.
-    useWorkspace.setState({ surface: "agents" });
-    const { container } = render(<ApprovalSheet />);
-
-    const move = container.querySelector<HTMLButtonElement>(
-      '[data-testid="approval-to-queue"]',
-    );
-    if (!move) throw new Error("the sheet offered no hand-off on the surface that has a queue");
-    // The label names the surface the press actually reaches. It read "Answer in the
-    // inspector" everywhere until the destination and the word came off one answer.
-    expect(move.textContent).toBe("Answer in the queue");
-
+  // Spec 037 US4.2. A step's request: the only kind an edit is taken for (#153).
+  const step = (id: string) => ({ ...pendingRequest(), id, thread_id: null });
+  const edit = async (container: HTMLElement) => {
+    fireEvent.change(container.querySelector("#approval-action")!, { target: { value: "ls build" } });
     await act(async () => {
-      fireEvent.click(move);
+      fireEvent.click(button(container, "Run edited line if Tervin Rules allow it"));
     });
+  };
 
-    // Moving is not deciding: nothing left the process, and the request is still pending
-    // with the action still blocked.
-    expect(api.rulesResolve).not.toHaveBeenCalled();
-    expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
-    // The scrim has to go, or the queue is exactly as unreachable as it was.
-    expect(approvalSheetOpen(useWorkspace.getState())).toBe(false);
-    // And no preference was recorded on the way. `setInspectorOpen` persists, so opening
-    // a column that this surface does not draw would arrive as a surprise on the next
-    // surface the user walked to.
-    expect(useWorkspace.getState().inspectorOpen).toBe(false);
+  it("an_edited_request_leaves_the_window_though_the_list_cannot_be_read_again", async () => {
+    // Round 2, finding 1: the answered request stayed drawn, with a live hold and controls.
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "re_evaluate", command: "ls build" });
+    vi.mocked(api.rulesPending).mockRejectedValue({ message: "database is locked" });
+    useWorkspace.setState({ pendingApprovals: [step("req-1")] });
+    const { container } = render(<ApprovalSheet />);
+    await edit(container);
 
-    // Where it went, which is the whole claim: the question is on screen, in a row with
-    // its own buttons, rather than merely no longer in a dialog.
-    const queue = render(<ApprovalInbox />).container;
-    const row = queue.querySelector('[data-testid="approval-inbox-row"]');
-    expect(row?.textContent ?? "").toContain("rm -rf build");
-    expect(queue.querySelector('[data-testid="approval-inbox-approve"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
+    const notices = JSON.stringify(useWorkspace.getState().notices);
+    expect(notices).toContain("The original request was denied.");
+    expect(notices).toContain("it must pass Tervin Rules first");
+    expect(notices).toContain("database is locked");
+    expect(notices).not.toContain("Nothing was decided");
+    expect(notices).not.toContain("no action was let through");
   });
 
+  it("a_request_answered_elsewhere_can_be_passed_while_the_list_cannot_be_read", async () => {
+    // Round 3, finding 2: B was answered in another window, so every press said `unknown`.
+    vi.mocked(api.rulesPending).mockRejectedValue({ message: "database is locked" });
+    vi.mocked(api.rulesResolve)
+      .mockResolvedValueOnce({ result: "re_evaluate", command: "ls build" })
+      .mockResolvedValueOnce({ result: "unknown", command: null });
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container } = render(<ApprovalSheet />);
+    await edit(container);
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-b"]);
+    await act(async () => {
+      fireEvent.click(button(container, "Don't run it"));
+    });
+    expect(container.querySelector('[data-testid="approval-sheet"]')).toBeNull();
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("something else answered it");
+  });
+
+  it("finishing_one_request_leaves_the_edit_typed_into_the_next_one", async () => {
+    let listed!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending).mockReturnValue(new Promise((done) => (listed = done)));
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "denied", command: null });
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container } = render(<ApprovalSheet />);
+    await act(async () => {
+      fireEvent.click(button(container, "Don't run it"));
+    });
+    // B is on screen while A's list read is still out, and nobody has answered B.
+    const box = container.querySelector<HTMLTextAreaElement>("#approval-action")!;
+    expect(button(container, "Don't run it").disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "ls b" } });
+    await act(async () => listed([step("req-b")]));
+    expect(box.value).toBe("ls b");
+  });
+
+  it("a_list_asked_for_before_an_answer_does_not_bring_the_answered_request_back", async () => {
+    let old!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending)
+      .mockReturnValueOnce(new Promise((done) => (old = done)))
+      .mockRejectedValueOnce({ message: "database is locked" });
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "re_evaluate", command: "ls build" });
+    useWorkspace.setState({ pendingApprovals: [step("req-1")] });
+    const { container } = render(<ApprovalSheet />);
+    const early = useWorkspace.getState().refreshApprovals();
+    await edit(container);
+    await act(async () => {
+      old([step("req-1"), step("req-2")]);
+      await early;
+    });
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-2"]);
+  });
+
+  it("an_older_list_does_not_replace_a_newer_one", async () => {
+    let old!: (list: api.ApprovalRequest[]) => void;
+    vi.mocked(api.rulesPending)
+      .mockReturnValueOnce(new Promise((done) => (old = done)))
+      .mockResolvedValueOnce([step("req-2")]);
+    const early = useWorkspace.getState().refreshApprovals();
+    await useWorkspace.getState().refreshApprovals();
+    old([]);
+    await early;
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req-2"]);
+  });
+
+  it("what_the_host_said_of_one_request_is_never_drawn_on_the_next", async () => {
+    // Round 2, finding 2: the sheet moved on to B while A's answer was still coming back.
+    let answer!: (said: Awaited<ReturnType<typeof api.rulesResolve>>) => void;
+    vi.mocked(api.rulesResolve).mockReturnValue(new Promise((done) => (answer = done)));
+    vi.mocked(api.rulesPending).mockResolvedValue([step("req-b")]);
+    useWorkspace.setState({ pendingApprovals: [step("req-a"), step("req-b")] });
+    const { container, queryByTestId } = render(<ApprovalSheet />);
+    fireEvent.click(button(container, "Allow once"));
+    await act(async () => useWorkspace.setState({ pendingApprovals: [step("req-b")] }));
+    await act(async () => answer({ result: "unconfirmed", command: null }));
+    expect(queryByTestId("approval-sheet")).not.toBeNull();
+    expect(queryByTestId("approval-not-confirmed")).toBeNull();
+  });
+
+  it("an_agents_request_shows_an_invisible_character_in_the_path_it_names", () => {
+    // #530: `/p/a<U+200B>b.txt` must not read as `/p/ab.txt`.
+    useWorkspace.setState({
+      pendingApprovals: [
+        {
+          ...pendingRequest(),
+          kind: "file_write",
+          action: 'Write {"file_path":"/p/a\u200bb.txt"}',
+          thread_id: "thr-agent",
+        },
+      ],
+    });
+    const { getByTestId } = render(<ApprovalSheet />);
+    expect(getByTestId("approval-unseen").textContent).toContain("U+200B");
+  });
+
+  it("says_nothing_of_the_kind_for_a_line_that_only_spells_an_escape", () => {
+    // Typed as six characters, it draws as itself and is what it looks like.
+    useWorkspace.setState({
+      pendingApprovals: [
+        { ...pendingRequest(), action: "cat 'a\\u200bb.txt'", thread_id: "thr-agent" },
+      ],
+    });
+    const { queryByTestId } = render(<ApprovalSheet />);
+    expect(queryByTestId("approval-unseen")).toBeNull();
+  });
+
+  it("an_agents_request_offers_no_edit_and_keeps_its_answers", () => {
+    // #153. An agent runs its own command, so an edit was never delivered to one: the
+    // host took the request out of the pending set and the agent waited on nothing. The
+    // host refuses that edit now, and the sheet does not offer it.
+    useWorkspace.setState({
+      pendingApprovals: [{ ...pendingRequest(), thread_id: "thr-agent" }],
+    });
+    const { container, queryByText } = render(<ApprovalSheet />);
+
+    const box = container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="approval-action"]',
+    )!;
+    expect(box.readOnly).toBe(true);
+    fireEvent.change(box, { target: { value: "ls build" } });
+    expect(queryByText("Run edited line if Tervin Rules allow it")).toBeNull();
+    expect(button(container, "Allow once").disabled).toBe(false);
+    expect(button(container, "Don't run it").disabled).toBe(false);
+  });
+});
+
+/**
+ * The half of this section that mounts the queue moved with the queue.
+ *
+ * `hands_a_request_to_the_queue_on_agents_rather_than_to_an_inspector_that_is_not_drawn`
+ * is `surfaces/agents/agents.approvals.dom.test.tsx`'s now, because it renders the surface
+ * the request is handed to and that surface is `AgentsSurface`. What stays here is the
+ * derivation, which is the sheet's own and mounts nothing.
+ */
+describe("Moving a request out of the sheet", () => {
   it("brings_the_sheet_back_when_the_surface_that_took_the_question_is_gone", async () => {
     // The derivation rather than a stored flag, and this is what it buys: leaving Agents
     // leaves the queue behind, so the request has nowhere to be answered again and the
@@ -338,19 +538,21 @@ describe("what the sheet says before a decision is taken", () => {
     // not by somebody hovering.
     const { container } = render(<ApprovalSheet />);
     expect(container.textContent).toContain(
-      "becomes one row in the Ledger with your name on it",
+      "goes to the audit log as your decision, and Settings lists any it could not write",
     );
+    // Not a Ledger row: a refusal of a held request writes none (037, review round 3 finding 3).
+    expect(container.textContent).not.toContain("Ledger");
     expect(container.textContent).toContain("the rule matched this path, not the program");
   });
 
   it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {
     // The command is terminal text quoted inside a card, so it is drawn on the material
-    // terminal text is drawn on — `.command-echo`, which `design/components.test.ts`
-    // holds to the well's fill under both chromes. The label above it is the claim:
+    // terminal text is drawn on: the terminal well's fill, `bg-terminal`, which the theme
+    // holds to the well's fill under every chrome. The label above it is the claim:
     // this is the line as it will run, which means a variable is shown as the variable.
     const { container } = render(<ApprovalSheet />);
     const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;
-    expect(box.className).toContain("command-echo");
+    expect(box.className).toContain("bg-terminal");
     expect(box.value).toBe("rm -rf build");
 
     const label = [...container.querySelectorAll("label")].find(
@@ -358,5 +560,38 @@ describe("what the sheet says before a decision is taken", () => {
     );
     expect(label?.textContent).toBe("the line that will run");
     expect(container.textContent).toContain("as it will run");
+  });
+
+  it("the_sheet_names_every_route_that_can_answer_it", async () => {
+    // Read from the switch and the bound socket, `CtlStatus`, and said only once read: a
+    // route claimed before the host answered would be a guess about who can refuse this.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: false, listening: false, socket: null, mode: "spawned" });
+    const off = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(off.container, "Answerable from")).toBe("this window");
+    cleanup();
+
+    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock", mode: "spawned" });
+    const on = render(<ApprovalSheet />);
+    await waitFor(() =>
+      expect(fact(on.container, "Answerable from")).toBe(
+        "this window, and tervin ctl answer, which can only refuse it (external control is on)",
+      ),
+    );
+  });
+
+  it("a_switch_that_is_on_with_no_socket_bound_names_only_this_window", async () => {
+    // A bind that failed at launch leaves the switch on and nothing listening: `tervin ctl
+    // answer` cannot connect, so naming it would claim a route that cannot reach this request.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: true, listening: false, socket: null, mode: "spawned" });
+    const { container } = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(container, "Answerable from")).toBe("this window");
   });
 });

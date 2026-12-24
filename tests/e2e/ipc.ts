@@ -76,4 +76,15 @@ export async function waitForWorkspace(): Promise<void> {
     async () => Number(await $("#root").getProperty("childElementCount")) > 0,
     { timeout: 60_000, timeoutMsg: "the workspace never rendered" },
   );
+  // A machine that has never closed the first-run page, which is every CI runner, opens on it,
+  // and it keeps the keyboard from every pane. Closed by its own button, as a person does.
+  await browser.waitUntil(
+    async () =>
+      await browser.execute(() => {
+        const close = document.querySelector<HTMLElement>('[data-testid="welcome-close"]');
+        close?.click();
+        return !close && localStorage.getItem("tervin.welcomed") !== null;
+      }),
+    { timeout: 20_000, timeoutMsg: "the first-run page would not close" },
+  );
 }

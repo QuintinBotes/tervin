@@ -1,0 +1,29 @@
+This is a design and correctness review of a plan for three changes to Tervin, a terminal workspace the owner builds and uses on their own machine. Tervin's CLAUDE.md asks for a written plan and a review before any change to the SQLite schema in block-engine, the rules engine's audit, or the IPC command surface in crates/tervin-app. No code has been written yet. The plan is specs/fix-storage-and-stop-issues/plan.md in this worktree (branch fix-storage-and-stop-issues, at the commit checked out); please read it in full first.
+
+The three issues, each readable with `gh issue view <n>` (if GitHub is unreachable, the plan quotes what each says):
+- #162: Blocks, spill files and `audit` are never pruned. Spec 037 (specs/037-boundary-hardening/plan.md, "### 5. stores" and the Deferred list, D3 and D4; the first review of that design is specs/037-boundary-hardening/reviews/stores-review-round1.md, findings A1 to A3) kept Blocks by policy and deferred aging `audit`. This plan ages `audit` on the existing retention window, only at launch and only when no other process has the workspace database open, and removes spill files no Block row names.
+- #163: two processes opening a database one version behind; one fails, and the annotation index can double. Fixed in commit f6e8b53 (spec 037 T082 to T085); this plan adds a test with two real processes and changes no migration code.
+- #300: a held Thread opened from a stored row after a webview reload cannot be stopped from the window. The reviews that found it are specs/fix-thread-issues/review-round1.md, review-round2.md, review-add-round1.md and review-add-round2.md. This plan changes ui/src/lib/store.ts only and calls the existing `thread_info` command.
+
+Code to read: crates/block-engine/src/store.rs (the batch in `migrate`, `append_audit`, `gate_for`, `gate_of_decision`, `prune_events_reporting`, `prune_scrollback`, `read_full_output`, `migration_tests`); crates/block-engine/src/builder.rs (`open_spill`); crates/tervin-app/src/state.rs (`with_terminals`, the retention block); crates/tervin-app/src/tasks.rs (`prune_history`); crates/tervin-app/src/commands.rs (`handle_block_events`, `history_set_retention`, `thread_info`); crates/tervin-app/src/ledger.rs (`gate_of`, `record_block`); crates/tervin-app/src/origin.rs; crates/tervin-app/src/mcp_server.rs (its `Store::open`); ui/src/surfaces/settings/rules.tsx and ui/src/lib/strings.ts (the audit list and the retention hint); ui/src/lib/store.ts (`loadRecentThreads`, `loadThreadEvents`, `openStoredThread`, `refreshThreadInfo`); ui/src/components/ThreadPanel.tsx (End Thread and the composer's poll); ui/src/surfaces/terminal/useThreads.ts (Kill); crates/tervin-app/src/macos.rs (`held_threads`). The bundled SQLite is in libsqlite3-sys 0.38.2 (`sqlite3/sqlite3.c`, `unixLockSharedMemory`), under ~/.cargo/registry if you want to check it.
+
+Please answer:
+
+#162
+1. Can aging `audit` rows under the plan's condition change the gate a later Run is sealed with, or any other recorded answer? Consider every reader of the audit table, every process that opens the workspace file (the app, `tervin mcp`, an older build, other programs), daemon-held panes that outlive a window, and the retention setting changed mid-session.
+2. Is the "no other process has the database open" probe correct as described: the DMS byte of the `-shm` file, `F_GETLK`, the descriptor kept open, the canonical path, a missing `-shm` file? Is the argument that a moment's answer suffices sound?
+3. Can removing a spill file whose `<id>.raw` names no `blocks` row ever remove output a person can reach, now or later?
+4. Is everything that states the audit is append-only, or that its list is complete, found and corrected by the plan? Does the plan say truly what a person loses and how they are told?
+5. Does pruning `audit` change anything `verify_ledger` or a Run's trace can show?
+
+#163
+6. Is the account of what each process sees during a migration correct for the code at f6e8b53 and after? Is there any remaining input under which two openers of a one-version-behind file see one fail other than by the documented five-second `StoreError::Busy`, or leave an annotation indexed twice?
+7. Does the planned two-process test show what it claims, and is its way of knowing both openers are waiting sound?
+
+#300
+8. Does the change make a held Thread opened from a stored row offer End Thread and Kill in every route the reviews describe (Graph preload first, and opened without it), and leave a stored row the registry does not hold exactly as it is today?
+9. Can dropping `storedOnly` and `interruptedByRestart` in `refreshThreadInfo` when `thread_info` answers a session put a wrong statement or a non-working control on screen anywhere else that reads them?
+
+Anything else in the plan that is incorrect.
+
+Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence that shows it; everything else is P3. Say which findings are pre-existing. End with GO or NO-GO for each of #162, #163 and #300 separately.

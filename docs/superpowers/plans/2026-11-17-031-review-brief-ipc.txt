@@ -1,0 +1,145 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine: a Tauri host
+(crates/tervin-app) and a React window (ui/src) that reaches the host only through registered
+commands. CLAUDE.md lists the IPC command surface in tervin-app as a surface that needs a plan
+and a review before code. Read CLAUDE.md first (the honesty rule, the consent rule for anything
+sent to a pane or an agent, "Never answer allow through a Claude Code hook"), then
+specs/031-arena/spec.md, specs/031-arena/contracts/ipc.md, specs/031-arena/research.md (R2, R3,
+R8, R10) and specs/031-arena/plan.md, sections "Design notes the tasks depend on" and "Protected
+surfaces", part B. This is a design and correctness review before any code is written. Read the
+code at the head of branch wave-4-031-arena (cut from origin/v3-p4-models at 74c3a12a); every
+line cited here is its line. A companion brief,
+docs/superpowers/plans/2026-11-17-031-review-brief-board-schema.txt, covers the board tables and
+store methods; take its proposal as given here.
+
+What an arena is. One Task launches 2 to 4 candidate lanes, each a full launch of its own agent
+profile and model in its own worktree, from one base commit and one consented prompt. A person
+picks one lane; the pick copies that lane's thread_id, branch, worktree and port onto the Task, so
+the existing verdict path runs on the winner unchanged (spec SC-004: give_verdict,
+squash_for_verdict and cleanup_approved are not edited). No arena code exists.
+
+THE DECISION UNDER REVIEW: three new commands, two changed ones, and what the host composes and
+seals for each lane.
+
+Today, in crates/tervin-app/src/work.rs unless named:
+- A launch is a preview and a submit. launch_preview (:4731-) calls preview_launch (:3945-4271),
+  which composes one LaunchPreview (:3837-3866) and keeps an opaque PreparedLaunch (:3871-3896)
+  in a bounded ticket store, Launches (:3898-3933, 32 tickets). The preview runs no fetch
+  (:4011, held by `a_launch_preview_runs_no_fetch`, crates/tervin-app/tests/task_launch.rs:145).
+  LaunchDraft (:3695-3705) carries task_id, profile_id, model, effort, role_id, isolation,
+  branch, base_branch, preview_id; effort arrived with spec 007 in wave 1.
+- task_launch (:5047-5121) takes the ticket and runs attempt_launch (:4346-4728) on a blocking
+  thread: lifecycle and model-list checks (:4358-4380), the retained container Plan (:4381-4389;
+  Container and gVisor tiers launch since spec 008 in wave 1), then `git.fetch_if_remote` and a
+  refusal if the base ref no longer resolves to the previewed base_sha (:4390-4403), then a
+  sealed Run's intent `{kind:"task_launch", prompt, base, base_sha, mounts, error}` (:4405-4413)
+  with Actor::Human and caused_by(task, approved_hash) (:4414-4445), claim_task_launch (:4446),
+  add_worktree_from at base_sha (:4463), confinement checks (:4474-4552), port allocation
+  (:4557-4559), and the prompt recomposed with the allocated port (:4565-4574;
+  launch_prompt :4273-4294 writes `Branch:` and `Port:` lines). On failure: the failed Run is
+  sealed, the worktree removed non-force, the claim and new port released (:4669-4726). The
+  started Thread is registered through crate::commands::register_launched_thread
+  (crates/tervin-app/src/commands.rs:5229-), which also runs the Thread event pump.
+- task_verdict (:1245-1260) and gate_answer -> answer_review_gate (:1262-1270, :1342-1361) call
+  give_verdict (:1368-1526). give_verdict takes the verdict mutex (:1375), stops only
+  task.thread_id on Approve and Reject (:1415-1444), then calls
+  crate::containers::quarantine(dir, task.id, ..) (:1447-1449), which refuses while ANY container
+  record naming that Task id is not confirmed removed (crates/tervin-app/src/containers.rs:53-109),
+  then decide_verdict with the squash inside (:1463-1478).
+- thread_stop (crates/tervin-app/src/commands.rs:6213-6239) calls stop_before_retirement
+  (:1546-1593) and then retire_unowned_worktree (:1727-1752). Both find the owning Task only by
+  `task.thread_id == thread` or `task.worktree == path` (:1563-1571, :1739-1744). An unowned
+  checkout is retired: removed non-force and its branch deleted with `git branch -d`
+  (crates/tervin-app/src/commands.rs:4281-4317). An owned one is stopped with stop_confirmed
+  (which waits for a container's removal) and kept.
+- archive_with_cleanup (:1754-) removes a cancelled Task's own worktree non-force.
+- task_list returns TaskCard { task, criteria } (:553-558, card() :2682, list_tasks :2764).
+- Nothing in crates/tervin-app/src/ctl.rs, mcp_server.rs or cli.rs calls task_launch,
+  task_verdict or give_verdict.
+
+Proposed (contracts/ipc.md; plan.md part B; tasks T009, T010, T014, T020, T026, T027, T029,
+T034):
+1. arena_preview(draft: ArenaDraft) -> ArenaPreview and arena_launch(draft) -> ArenaLaunched.
+   ArenaDraft { task_id, lanes: [{ profile_id, model, effort }] (2..=4, or 1 with judge),
+   role_id, isolation, base_branch, judge: bool, preview_id }. The preview calls preview_launch
+   once per lane (branch task/<key>-<letter>), requires one base_sha across lanes, refuses whole
+   naming the lane ("Lane B: <sentence>") when any lane is refused, and keeps the lanes'
+   PreparedLaunch values under one ticket in a second bounded store, Arenas, beside Launches.
+   MAX_ARENA_LANES = 4 is sent in the preview; the window has no second literal.
+2. arena_launch takes the ticket, fetches once, checks the one base_sha, then runs
+   attempt_launch per lane in letter order with a private LaunchSlot::Lane that selects the
+   lane's claim, port, finish and release store calls (task_launch passes LaunchSlot::Task and
+   is otherwise unchanged). A lane that fails to start leaves a failed lane row and its own sealed
+   failed Run, and the others continue; the command errs only when no lane started. Each lane's
+   sealed Run is an ordinary Run with one more key in intent, `"arena": {"lane": "b", "of": 3}`;
+   the seal itself and append_run are unchanged.
+3. One prompt, byte-identical across lanes (FR-003): an arena lane's launch_prompt writes the
+   Branch and Port lines lane-neutrally ("the branch checked out in your working directory",
+   "the number in the PORT environment variable"), which LaunchConfig::with_port makes true
+   (crates/agent-runtime/src/runtime.rs:439-449). Each lane's branch and port are recorded on its
+   lane row and its Run's branch column.
+4. arena_pick(task_id, lane: letter) -> Task, MoveActor::Person only; refused arena_not_open,
+   arena_lane_unknown, arena_lane_judge.
+5. task_verdict and answer_review_gate call give_arena_verdict, a pass-through for a Task with no
+   lanes, which refuses arena_unpicked ("Pick a lane first") before a pick, calls give_verdict
+   unchanged, and then: Approve stops each loser and removes its worktree with force: false,
+   storing git's refusal on the lane row, branches kept (owner decision Q1, default keep); Send
+   back stops the losers; Reject keeps every lane until archive. archive_with_cleanup removes a
+   cancelled Task's lane worktrees non-force.
+6. task_list's TaskCard gains lanes: LaneView[] (the lane row, its criteria rows, picked, and
+   tree_sha read per listing through a new GitService::resolve_tree for candidate lanes of an
+   open arena), empty for a Task that never ran an arena.
+7. A judge (blocked on spec 012's Role.tools): ArenaDraft.judge = true with one lane, refused
+   with "A judge reads and does not edit: give the Role the read tool only" unless the Role's
+   tools are exactly {read}; its prompt names the criteria and the candidate lanes' worktree paths
+   and nothing else.
+
+Questions:
+1. Verdict order against container lanes. With lanes launched in containers, losers are still
+   running when a person approves the winner. give_verdict calls quarantine(task.id) (:1447-1449)
+   before recording anything, and every lane's container record names the same Task id. Does
+   proposal 5's order (give_verdict first, losers after) refuse every Approve of a container
+   arena? What order is right, given that give_verdict holds the verdict mutex itself (:1375) and
+   the wrapper cannot hold it around the call?
+2. Stop Thread on a lane. Before a pick no Task row names a lane's Thread or worktree, so
+   thread_stop on a lane's Thread takes the unowned branch: a plain shutdown without the
+   container wait (:1578-1583), then retire_worktree, which removes a clean lane checkout and
+   tries to delete its branch, while the lane row still says it holds that checkout. Should
+   stop_before_retirement, retire_unowned_worktree and archive_with_cleanup read lane rows as
+   owners, and what does thread_stop then return for a lane?
+3. Fetch once. Today every attempt fetches (:4394). N lanes fetching N times can move the base
+   between lane A and lane B, refusing B after A started. Is "fetch once in arena_launch, then
+   attempt each lane without fetching" right, and does it change what SECURITY.md's
+   git-service row says ("when you launch a Task from the board")?
+4. Effort per lane. LaunchDraft gained effort in wave 1 and preview_launch refuses a choice the
+   runtime does not offer (:4156-4161); efforts differ per runtime. Is effort per lane right, and
+   is the "same model twice is allowed" rule (spec US1) still sound when two lanes of one profile
+   differ only in effort?
+5. One consent for N agents. The person reads one prompt and presses once; N agents start and
+   each spends the person's model quota. What must the preview say about N (the cost row is "No
+   cost basis in this build" until spec 009), and is a single press binding the whole ticket
+   enough, or should the press name N?
+6. Partial launch. arena_launch errs only when no lane started. A lane that fails after its
+   process started (the persistence-failure path, :4636-4668 and :5112-5118) leaves an agent
+   running whose lane row may not say so. What does ArenaLaunched report for it, and is the
+   board ever left with a running agent no lane row or Task row names?
+7. The pick as a person. arena_pick is reachable only from the window. Should it also refuse
+   while the Task is in a state where the pick changes what a pending Pr gate reviewed (the
+   Review listing holds the Task it showed), and should the window's verdict refuse a pick made
+   after the listing was read?
+8. TaskCard.lanes. task_list runs on every board refresh; resolve_tree is one git process per
+   candidate lane of each open arena. Is reading it per listing acceptable, or should the tree be
+   recorded once when a lane ends?
+9. Lane-neutral prompt lines (plan Q5). Is replacing two lines of the consented prompt for arena
+   lanes only the right way to make the bytes identical, or should every launch, single or
+   arena, use the neutral lines so there is one prompt shape?
+10. Nothing new may leave the machine. The judge's prompt names local worktree paths; lane
+    prompts are the consented bytes. Is there any path in proposals 1 to 7 that sends a lane's
+    output, diff or file contents to another lane's or the judge's agent, which would be a
+    disclosure nobody attached?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a Task with
+its lanes, profiles, isolation tier and a sequence of commands, with what the code would then
+do. Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO for
+starting code on tasks T009 to T011, T014, T020, T026, T027 and T029 (T034 waits on spec 012
+whatever this review says), and for a NO-GO say exactly what must change in the design.

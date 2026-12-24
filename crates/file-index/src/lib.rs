@@ -18,6 +18,10 @@
 //! **Refresh is explicit and off the hot path.** Completion reads an immutable
 //! snapshot; a rebuild replaces it atomically. Nothing that runs per keystroke
 //! ever touches the filesystem.
+//!
+//! **What the files say is another question, and somebody is asked it first.** The index
+//! above is of names. [`store`] holds a project's text, for searching it in words, and
+//! only for a project a person switched that on for.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -37,7 +41,11 @@
     )
 )]
 
+pub mod chunk;
+pub mod fusion;
 pub mod fuzzy;
+pub mod store;
+pub mod vectors;
 
 pub use fuzzy::{rank, score, Match};
 
@@ -70,6 +78,11 @@ pub struct Entry {
     /// Path relative to the index root, always with `/` separators.
     pub path: String,
     pub is_dir: bool,
+    /// Whether `path` names this file on disk. It does not where the name held a `\` or
+    /// was not UTF-8: the display form then names another file, or none, so nothing may
+    /// open the file by it. Not sent, since only this process opens files by it.
+    #[serde(skip)]
+    pub spelled_as_on_disk: bool,
 }
 
 /// An immutable snapshot of a project's files.
@@ -128,9 +141,18 @@ pub struct FileIndex {
     ///
     /// A ticket book rather than a statistic: nothing reads the number, and what it is
     /// for is that a walk can tell afterwards whether it is still the newest request.
-    /// See [`FileIndex::rebuild`], which is the only thing that touches it.
+    /// See [`FileIndex::ticket`], which is the only thing that moves it.
     requested: Arc<AtomicU64>,
 }
+
+/// A rebuild's place in the order of requests, taken when the walk is asked for.
+///
+/// Taken by the caller rather than by the walk, because a walk can start long after it
+/// was asked for: the startup walk is a thread of its own, and under load it began after
+/// a project change's walk had taken a newer ticket, so the newer walk was dropped and
+/// the index kept the project the window had left (`project_root_follows.rs`, 2026-11-19).
+#[derive(Debug)]
+pub struct Ticket(u64);
 
 impl FileIndex {
     pub fn new() -> Self {
@@ -158,7 +180,18 @@ impl FileIndex {
     /// holding the other's files, and `@path` completion then offers paths from a
     /// project nothing on screen names.
     pub fn rebuild(&self, root: &Path) -> Arc<Snapshot> {
-        let ticket = self.requested.fetch_add(1, Ordering::SeqCst) + 1;
+        self.rebuild_with(self.ticket(), root)
+    }
+
+    /// The next place in the order of rebuilds, for a walk that will start later.
+    pub fn ticket(&self) -> Ticket {
+        Ticket(self.requested.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    /// [`FileIndex::rebuild`] in the place `ticket` holds: a walk asked for later replaces
+    /// this one's result whichever of the two starts or finishes first.
+    pub fn rebuild_with(&self, ticket: Ticket, root: &Path) -> Arc<Snapshot> {
+        let ticket = ticket.0;
         let snapshot = Arc::new(walk(root));
 
         let mut current = self.snapshot.write();
@@ -415,8 +448,15 @@ fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
         // Lossy is acceptable: a path that is not valid UTF-8 cannot be typed into
         // a completion box anyway, and dropping it silently would be worse than
         // showing its lossy form.
-        let path = relative.to_string_lossy().replace('\\', "/");
-        entries.push(Entry { path, is_dir });
+        let lossy = relative.to_string_lossy();
+        let spelled_as_on_disk = relative.to_str().is_some()
+            && (std::path::MAIN_SEPARATOR == '\\' || !lossy.contains('\\'));
+        let path = lossy.replace('\\', "/");
+        entries.push(Entry {
+            path,
+            is_dir,
+            spelled_as_on_disk,
+        });
     }
 
     // Sorted so the snapshot is deterministic and directory listing scans
@@ -876,6 +916,32 @@ mod tests {
             // nothing.
             assert_eq!(walked.root, first.path());
         }
+    }
+
+    #[test]
+    fn a_walk_asked_for_first_and_started_last_does_not_replace_the_later_request() {
+        // The startup walk's shape: asked for when the state is built, started when its
+        // thread gets to run. A project change in between is asked for later and must
+        // win even though its walk starts, and finishes, first.
+        let index = FileIndex::new();
+        let startup = project();
+        let changed = tempfile::tempdir().unwrap();
+        std::fs::write(changed.path().join("only.txt"), b"x").unwrap();
+
+        let asked_first = index.ticket();
+        index.rebuild(changed.path());
+        let walked = index.rebuild_with(asked_first, startup.path());
+
+        assert_eq!(
+            index.snapshot().root,
+            changed.path(),
+            "a walk asked for before the project change replaced it by starting after it"
+        );
+        assert_eq!(
+            walked.root,
+            startup.path(),
+            "the late walk still reports what it found"
+        );
     }
 
     #[test]

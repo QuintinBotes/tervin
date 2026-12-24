@@ -1,0 +1,22 @@
+You are reviewing, read-only, one small amendment to a design in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Spec 051's
+T041 is the review screen shown before a pane layout committed to a repository's `.tervin/layouts/`
+is opened: it must show exactly what will be typed and where a shell will start. Read CLAUDE.md.
+
+Round 5 (specs/051-pane-layouts/review-round5.md) left two points: B, `pre-wrap` can hide spaces;
+and U+FFFC draws blank. The answer is in specs/051-pane-layouts/review-gate.md, section "Round 5
+findings and answers": `break-spaces`, U+FFFC in the escape set, and, closing the class, a code-point
+list for every command and every directory that holds anything outside U+0020 to U+007E.
+
+1. B: CLOSED or OPEN, with a concrete string, for `break-spaces` inside the isolate.
+2. U+FFFC: CLOSED or OPEN.
+3. Does the code-point list close the class of invisible or blank-drawing characters for commands
+   and directories, so that no character outside printable ASCII can reach either without being
+   named on the review? A blocking finding needs a concrete command or directory string whose
+   typed or used code points would not all be named.
+4. Is it acceptable that labels (names, titles, ids) keep only the escape set, given that a label
+   never decides where a shell starts or what it types and round 4 keeps an escaped label out of the
+   pane? Answer as P3 unless a label can change what is typed or where a shell starts.
+
+Report: items 1 to 4; any new finding, P1 or P2 only with a concrete input, everything else P3;
+then GO or NO-GO for T041.

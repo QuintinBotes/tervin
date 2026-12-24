@@ -1,0 +1,30 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: never answer `allow` through a Claude Code hook; what it
+cannot enforce is drawn as observed; nothing leaves the machine the person did not attach. Read
+CLAUDE.md and SECURITY.md first.
+
+This is a design and correctness review of the code that builds spec 030's part A: answering a held
+approval over the control socket, deny only (T033-T040). Its design reached GO in
+specs/030-steer-routines-remote/reviews/approvals-review-round2.md. The change is
+`git diff 4f4aca79..a4c0fd5f -- crates ui docs` (the merge at 4f4aca79 is not under review), plus
+28b1cb9d's discovery ordering fix.
+
+Read: crates/tervin-app/src/ctl.rs (list-approvals, answer, CtlDeps::deny), the `resolve_request`
+change and its callers, crates/tervin-app/tests/external_control.rs, the approval sheet's "Answerable
+from" row and the socket refusal toast in ui/src, and the claude adapter's discovery ordering.
+
+Questions:
+1. Can anything on the socket allow a request, or deny one with a reason that names a person, or
+   resolve a request that is not pending, or affect a request in another project or window?
+2. Does `list-approvals` serve anything beyond the fields the reviewed plan lists (no scrollback, file
+   contents or environment)? Does it serve a request to a caller when External control is off?
+3. Is every existing `resolve_request` caller's audit row unchanged except for the new actor field?
+4. Does the `resolved` event fire only for a socket denial, and every other producer send `via: null`?
+5. Do the sheet row and toast say only what is true (a socket can only refuse)?
+6. Can two overlapping discoveries still leave the runtime and the app cache disagreeing?
+
+Severity: a P1 or P2 needs a concrete input (a socket request, an event sequence) and what Tervin would
+then do or say. Anything without one is P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging.

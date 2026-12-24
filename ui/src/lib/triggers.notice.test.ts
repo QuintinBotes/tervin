@@ -32,9 +32,9 @@ let writes: number;
 
 /** `App.tsx`'s wiring, copied rather than reduced: the store call is the real one. */
 const ports = (): TriggerNoticePorts => ({
-  show: (previous, next) => {
+  show: (previous, next, blockId) => {
     writes += 1;
-    useWorkspace.getState().replaceNotice(previous, next);
+    useWorkspace.getState().replaceNotice(previous, next, blockId);
   },
   now: () => Date.now(),
 });
@@ -69,6 +69,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     run: [],
     startThread: [],
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }
@@ -93,6 +95,13 @@ describe("a trigger that asked to say so", () => {
       trigger: "Rust error",
       text: "error[E0308]: mismatched types",
     });
+  });
+
+  it("the_row_acts_on_the_block_its_drawn_line_was_printed_in", async () => {
+    reportTriggerMatch(fired(), ports());
+    reportTriggerMatch(fired({ blockId: "block_2", text: "error: another" }), ports());
+    await vi.advanceTimersByTimeAsync(TRIGGER_NOTICE_WINDOW_MS);
+    expect(useWorkspace.getState().noticeBlocks).toEqual({ [notices()[0]!]: "block_2" });
   });
 
   it("gathers_a_burst_onto_one_row_instead_of_one_row_per_matched_line", async () => {

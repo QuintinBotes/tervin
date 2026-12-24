@@ -1,0 +1,68 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the IPC command surface between the window and the host changes, because
+that surface is where the window's request meets the person's files and the board's record. The
+safeguards it is meant to keep: an answer binds to the text the person was shown; a refusal
+writes nothing; nothing is sent to an agent that the person did not see first; and Tervin never
+claims something it did not observe. Your job is to find a concrete input under which the planned
+commands or shapes break one of those, before any code exists.
+
+Read, in order: CLAUDE.md (the honesty rule, and "A picker fills the pane"); specs/032-decisions/
+spec.md (User Story 1, FR-002 to FR-005, Design authority); specs/032-decisions/contracts/ipc.md;
+specs/032-decisions/data-model.md ("View shapes"); specs/032-decisions/plan.md, section
+"Protected surfaces", Part I (the design under review) and Part S items 4 to 6 (the store methods
+it calls), and "Findings against the tree" items 2, 6 and 7. The code is the head of branch
+wave-4-032-decisions (9ca8a96a); line numbers in the plan are that commit's.
+
+Background, in crates/tervin-app/src/work.rs unless named:
+- spec_resolve_question (:1044) and resolve_spec_question (:2677): refuse a blank answer, refuse a
+  question not on the named Spec, invalidate the approval, write spec_questions.resolution, under
+  spec_operation (:333), a cross-process flock on the board file.
+- questions_for (:2203) joins the file's questions to board rows by text and mints a row for an
+  unseen question. read_spec_locked (:2347), approve_spec (:2572), summarise (:2252),
+  findings_for (:3455) count open questions as resolution.is_none().
+- row (:2314) scopes a Spec to the open project; open_spec (:2332) is the one door to a Spec file
+  (slug check, directory check, size bound, one read).
+- TaskCard (:564) is returned by list_tasks (:2858) and by every card-returning task command
+  through card (:2772); none holds spec_operation.
+- preview_launch (:4073) builds a PreparedLaunch (:3999) that is retained host-side and never
+  serialized; launch_prompt (:4409) is called at preview and again in attempt_launch (:4701) with
+  the real port. The window shows LaunchPreview.prompt in the consent modal before any send.
+- ui/src/lib/api.ts:4987 specResolveQuestion; ui/src/surfaces/specs/useSpecs.ts:474 its caller.
+
+THE DESIGN UNDER REVIEW is plan.md Part I, items 1 to 7: question_resolve replacing
+spec_resolve_question (accepting only source tervin-spec in this story; no chosenOption; the
+refusal order and codes), the SpecQuestionView, DecisionView and TaskCard fields, one count
+function with a non-minting, lock-free read for cards, and the launch prompt's Decisions: list
+read once at preview, filtered to questions still in the Spec file, and carried to the send.
+
+Questions. For each, answer CLOSED or OPEN, and for OPEN give a concrete input (files on disk,
+board rows, a sequence of calls, two windows) and what goes wrong:
+Q1. Binding to the shown text: can an answer be recorded against a question whose text on disk
+    differs from what the window drew, or can a current question be refused as changed?
+    Consider duplicate question text in one file, a question moved between two Specs, and an edit
+    between the window's read and the press.
+Q2. Scope: can question_resolve record a decision on, or take the approval off, another project's
+    Spec, or a Spec other than the one the question belongs to?
+Q3. Refusals write nothing: is there an order of the checks in Part I item 1 under which a refused
+    call has already written (a minted row, an approval taken off, a decision)?
+Q4. The count: do SpecSummary.open_questions, the blocking findings and TaskCard.open_questions
+    agree for every Spec, including one whose file is unreadable, one with a question the board
+    has never seen, and one with a question answered by its file line? Is the lock-free card read
+    safe against a concurrent mint or resolve?
+Q5. The launch prompt: can the prompt sent differ from the prompt shown? Does the Decisions: list
+    send anything the person did not see or did not write? Is filtering by "question still in the
+    file at preview" right, and is reading the Spec file at preview a problem for the launch's
+    other guarantees (the approval digest the Run records, plan.md and docs/ARCHITECTURE.md
+    360-410)?
+Q6. Removal: does anything still call spec_resolve_question or specResolveQuestion after the
+    plan's item 6, and do ui/src/lib/ipc.registered.test.ts and exports.reachable.test.ts stay
+    satisfiable in one commit?
+Q7. Honesty: does any planned sentence or field claim something not observed (for example the
+    toast "Nothing is open; Approve this Spec is available." when another finding still blocks
+    approval, or a card drawing nothing for an unreadable Spec)?
+
+Severity: P1 a wrong record or something sent without consent; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part I, and a list of the blocking findings if NO-GO.

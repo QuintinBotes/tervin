@@ -1,36 +1,21 @@
 /**
  * The typefaces the interface says it has.
  *
- * `--font-ui` named `"Geist", "Inter"` for the whole life of this repository and
- * neither font was ever in it. Nothing failed: an unavailable family is skipped
- * silently, the next entry in the chain renders, and the only symptom is that the
- * app does not look the way the design system says it looks. That is the same class
- * of silent failure `tokens.test.ts` covers for `var()`, one level up — there the
- * name did not resolve, here the name resolved to a face nobody shipped.
+ * `--font-ui` named `"Geist", "Inter"` for years and neither font was in the repository.
+ * Nothing failed: an unavailable family is skipped silently, the next entry in the chain
+ * renders, and the only symptom is that the app does not look the way the design says.
  *
- * So the claim under test is not "fonts work". It is: **every family the chrome
- * names is a family this repository actually bundles, and every file it bundles is
- * served from inside the application.** The first half is checked against source,
- * the second against a real production build driven through Vite's own API — the
- * emitted stylesheet is the artifact that ships, and it is the only place the
- * rewritten `url()`s can be read.
+ * So the claim under test is: **every family the interface names is a family this
+ * repository bundles, and every file it bundles is served from inside the application.**
+ * The first half is checked against source, the second against a real production build
+ * driven through Vite's own API, because the emitted stylesheet is the only place the
+ * rewritten `url()`s can be read. The bundled set is Inter (the interface), JetBrains Mono
+ * (the terminal's default) and Geist Mono (the tab strip's activity marker).
  *
- * The last describe extends that claim to `docs/DESIGN.md`, which carried the Geist
- * sentence for the whole time Geist was absent and pointed at a `fonts.css` that did
- * not exist. A design document naming a face nobody bundles fails in the same silent
- * way the stack did, and takes longer to notice, because a document has nothing to
- * render.
- *
- * What is *not* checked here, and must not be read out of a green run: whether the
- * first frame is drawn in Geist. jsdom has no font stack, no headless browser is
- * wired up in this project, and `document.fonts` in the test environment is not the
- * WebView's. That half is a screenshot with the network off, and nobody has taken it,
- * which is the honest status rather than an omission.
- *
- * Nor is coverage checked here. "Every family named is bundled" says nothing about
- * whether a bundled family has the characters a surface asks it to draw, and a
- * per-codepoint fallback is invisible to every assertion below. `glyphs.test.ts`
- * decodes the shipped `woff2` and makes that claim separately.
+ * What is *not* checked here: whether the first frame is drawn in these faces. jsdom has
+ * no font stack and `document.fonts` in the test environment is not the WebView's. Nor is
+ * coverage: "every family named is bundled" says nothing about whether a face has the
+ * characters a surface asks it to draw.
  */
 
 import { describe, expect, it } from "vitest";
@@ -50,8 +35,10 @@ const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const REPO = join(SRC, "..", "..");
 
+const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const FONTS_CSS = readFileSync(join(DESIGN, "fonts.css"), "utf8");
-const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const THEME_CSS = strip(readFileSync(join(DESIGN, "theme.css"), "utf8"));
+const APP_TSX = readFileSync(join(SRC, "App.tsx"), "utf8");
 
 const require_ = createRequire(join(DESIGN, "fonts.test.ts"));
 
@@ -65,9 +52,8 @@ interface Face {
 }
 
 function declaredFaces(): Face[] {
-  const css = FONTS_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
   const out: Face[] = [];
-  for (const [, body] of css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+  for (const [, body] of strip(FONTS_CSS).matchAll(/@font-face\s*\{([^}]*)\}/g)) {
     const field = (name: string): string => {
       const found = new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(body!);
       if (!found) throw new Error(`an @font-face in fonts.css declares no ${name}`);
@@ -87,84 +73,76 @@ function declaredFaces(): Face[] {
 
 const FACES = declaredFaces();
 
-/** The declared value of a `:root` custom property, without following its `var()`s. */
+/** The declared value of a custom property in `theme.css`, the first block that has it. */
 function declared(name: string): string {
-  const found = new RegExp(`^\\s*${name}\\s*:\\s*([^;]+);`, "m").exec(
-    BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""),
-  );
-  if (!found) throw new Error(`${name} is not declared in base.css`);
+  const found = new RegExp(`^\\s*${name}\\s*:\\s*([^;]+);`, "m").exec(THEME_CSS);
+  if (!found) throw new Error(`${name} is not declared in theme.css`);
   return found[1]!.replace(/\s+/g, " ").trim();
 }
 
 /**
  * The quoted entries of a font stack.
  *
- * Quoting is the distinction that matters. `system-ui`, `-apple-system` and
- * `sans-serif` are generic families the platform is required to provide, so naming
- * one claims nothing about this repository. A quoted family name is a specific
- * typeface, and the app either ships it or it does not.
+ * Quoting is the distinction that matters. `system-ui` and `sans-serif` are generic
+ * families the platform is required to provide, so naming one claims nothing about this
+ * repository. A quoted family name is a specific typeface, and the app ships it or not.
  */
 function namedFamilies(stack: string): string[] {
   return [...stack.matchAll(/"([^"]+)"/g)].map(([, name]) => name!);
 }
 
-/** Every source file that can carry a font weight. */
-function walk(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) walk(path, out);
-    else if (/\.(tsx?|css)$/.test(entry.name) && !entry.name.includes(".test.")) {
-      out.push(path);
-    }
-  }
-  return out;
+/** The stack the tab strip's activity marker is drawn in, read off `App.tsx`. */
+function markerStack(): string {
+  const found = /data-tab-activity[\s\S]*?fontFamily:\s*'([^']+)'/.exec(APP_TSX);
+  if (!found) throw new Error("App.tsx's tab activity marker no longer names a font stack");
+  return found[1]!;
 }
 
-describe("the typefaces the chrome names", () => {
-  it("names no typeface this repository does not bundle", () => {
-    // The Geist regression, stated as a rule rather than as a case. Both chrome
-    // stacks are checked; `--font-mono` deliberately is not, and that exclusion is
-    // written here rather than left implicit. It is the terminal's face, overwritten
-    // at runtime from the appearance setting, and its default chain names Nerd Fonts
-    // the user may have installed. Those are a preference resolved against the
-    // system, not a claim that Tervin ships JetBrains Mono — a different kind of
-    // sentence from the one that broke.
+describe("the typefaces the interface names", () => {
+  it("names_no_typeface_this_repository_does_not_bundle", () => {
+    // `--font-mono` is deliberately not checked: it is the terminal's face, rewritten at
+    // runtime from the appearance setting, and its default chain names fonts the user may
+    // have installed after the bundled JetBrains Mono. Its first entry is held below.
     const bundled = new Set(FACES.map((face) => face.family));
     const claimed = [
-      ...namedFamilies(declared("--font-ui")),
-      ...namedFamilies(declared("--font-meta")),
-      // `--font-keycap` names only generics today, on purpose — see base.css. It is
-      // checked anyway, because the tempting fix for a mixed-face key cap is to write
-      // a specific face into it, and any face specific enough to be worth naming is
+      ...namedFamilies(declared("--font-sans")),
+      // Generics only today, on purpose: any face specific enough to name in a key cap is
       // one this repository would then have to ship.
       ...namedFamilies(declared("--font-keycap")),
+      ...namedFamilies(markerStack()),
     ];
 
     expect(claimed.length).toBeGreaterThan(0);
     expect(
       claimed.filter((family) => !bundled.has(family)),
-      `A chrome font stack names a typeface with no @font-face in design/fonts.css. ` +
-        `An unavailable family is skipped without any error, so this renders as the ` +
-        `next entry in the chain and looks like nothing is wrong. Bundle the face, or ` +
-        `take its name out of the stack.`,
+      `A font stack names a typeface with no @font-face in design/fonts.css. An ` +
+        `unavailable family is skipped without any error, so this renders as the next ` +
+        `entry in the chain and looks like nothing is wrong.`,
     ).toEqual([]);
   });
 
-  it("puts each bundled face first, ahead of the fallbacks that stand in for it", () => {
-    // A bundled face listed second is a face that never renders while the entry above
-    // it resolves, which is indistinguishable from not bundling it at all.
-    expect(namedFamilies(declared("--font-ui"))[0]).toBe("Geist");
-    expect(namedFamilies(declared("--font-meta"))[0]).toBe("Geist Mono");
+  it("puts_each_bundled_face_first_in_the_stack_that_reads_it", () => {
+    // A bundled face listed second never renders while the entry above it resolves.
+    expect(namedFamilies(declared("--font-sans"))[0]).toBe("Inter");
+    expect(namedFamilies(declared("--font-mono"))[0]).toBe("JetBrains Mono");
+    expect(namedFamilies(markerStack())[0]).toBe("Geist Mono");
   });
 
-  it("keeps the terminal's face out of the chrome token", () => {
-    // `--font-meta` must not become an alias of `--font-mono`, in either direction.
-    // App.tsx rewrites `--font-mono` from the appearance setting on every change; if
-    // the two were one token, bundling Geist Mono would silently overwrite a face the
-    // user chose so that powerlevel10k and starship glyphs render.
-    expect(declared("--font-meta")).toContain("var(--font-mono)");
+  it("keeps_geist_mono_out_of_the_terminal_font", () => {
+    // `App.tsx` rewrites `--font-mono` from the appearance setting; the marker's own face
+    // sits in front of it rather than in it, so a face the user chose is never replaced.
     expect(declared("--font-mono")).not.toContain("Geist");
-    expect(declared("--tervin-font-mono")).toBe("var(--font-mono)");
+    expect(markerStack()).toContain("var(--font-mono)");
+  });
+
+  it("bundles_every_face_fonts_css_declares_with_a_reader", () => {
+    // A face nothing names is bytes shipped for a claim that is not true. Geist (sans)
+    // was removed in phase 8 of spec 048 for exactly this.
+    expect([...new Set(FACES.map((face) => face.family))].sort()).toEqual([
+      "Geist Mono",
+      "Inter",
+      "JetBrains Mono",
+    ]);
   });
 });
 
@@ -192,7 +170,7 @@ describe("the font files this repository bundles", () => {
       // woff2's magic number. A `.woff2` that is not one would be accepted by the
       // build, emitted, and then rejected by the WebView at paint time.
       //
-      // This says the file is a woff2 and not that it is Geist: the family name
+      // This says the file is a woff2 and not which face it is: the family name
       // lives in the sfnt name table behind woff2's brotli stream, and reading it
       // would mean a font toolchain this project does not have. The identity of the
       // bytes rests on the exact version pinned in package.json.
@@ -200,97 +178,34 @@ describe("the font files this repository bundles", () => {
     }
   });
 
-  it("bundles a face for each weight the interface renders, and for no other", () => {
-    // fonts.css is excluded from its own evidence. Its `@font-face` blocks write
-    // `font-weight: 700`, and counting that as a weight the interface renders would
-    // make the comparison below circular: every bundled weight would prove itself
-    // and a face nothing asks for could never be found. The scan is of what asks.
-    const files = walk(SRC).filter((file) => !file.endsWith("design/fonts.css"));
-    const rendered = new Set<number>();
-    const relative: string[] = [];
+  // Inter is the interface's face and JetBrains Mono the terminal's (spec 048). A Tailwind
+  // class (`font-medium`) is not a `font-weight` declaration a scan can read, so the
+  // authority is the design pack: the weights its screens load are the weights the
+  // screens were drawn with.
+  const PACK_SCREEN = join(REPO, "specs", "048-redesign-shadcn", "design", "screens", "Main.html");
+  function packWeights(family: string): number[] {
+    const query = family.replace(/ /g, "\\+");
+    const asked = new RegExp(`family=${query}:wght@([\\d;]+)`).exec(readFileSync(PACK_SCREEN, "utf8"));
+    if (!asked) throw new Error(`the design pack's Main.html no longer says which ${family} weights it loads`);
+    return asked[1]!.split(";").map(Number).sort();
+  }
+  const bundledWeights = (family: string) =>
+    FACES.filter((face) => face.family === family).map((face) => face.weight).sort();
 
-    for (const file of files) {
-      const text = readFileSync(file, "utf8");
-      const short = file.slice(SRC.length + 1);
-
-      // The expression is captured whole and every three-digit run taken out of it,
-      // so a conditional weight — `marks.has(index) ? 600 : 400` in PathComplete —
-      // contributes both of its branches instead of neither.
-      //
-      // The scan is deliberately over-inclusive: it counts a weight wherever it is
-      // written, including the two in main.tsx's fatal overlay, which pins its own
-      // `ui-monospace` stack and so never reaches this face at all. Over-inclusive
-      // is the safe side of the assertion that matters — a weight that renders
-      // without a face is silent, a face bundled for a weight that never lands on it
-      // is only bytes. Both are 600 today, so nothing turns on it; if a weight ever
-      // appears in that overlay and nowhere else, the exclusion goes here.
-      for (const [, expression] of text.matchAll(
-        /(?:font-weight|fontWeight)\s*:\s*([^;,}\n]+)/g,
-      )) {
-        for (const [digits] of expression!.matchAll(/\b[1-9]00\b/g)) {
-          rendered.add(Number(digits));
-        }
-        if (/\b(bold|bolder|lighter|normal)\b/.test(expression!)) relative.push(short);
-      }
-
-      // `<strong>` has no weight written anywhere in this repository. Its weight is
-      // the user agent's `bolder`, which against the body's 400 computes to 700. Miss
-      // this and the eleven of them render in the 600 file with nothing to show for
-      // it but slightly thinner text.
-      if (/<strong[\s>]/.test(text)) rendered.add(700);
-    }
-
-    expect(
-      relative.sort(),
-      `A font weight is written as a keyword. \`bolder\` and \`lighter\` are relative ` +
-        `to the inherited weight, which this scan cannot compute, so the face they ` +
-        `land on has to be worked out by a person and the result written down here.`,
-    ).toEqual([]);
-
-    const sans = FACES.filter((face) => face.family === "Geist")
-      .map((face) => face.weight)
-      .sort();
-
-    expect(
-      sans,
-      `The weights bundled for the interface face no longer match the weights the ` +
-        `interface renders. A weight that is rendered but not bundled is drawn in the ` +
-        `nearest face that is, silently. A weight that is bundled but not rendered is ` +
-        `bytes shipped for a face nothing asks for. Neither is visible without this.`,
-    ).toEqual([...rendered].sort());
+  it("bundles_the_inter_weights_the_design_pack_draws_with_and_no_other", () => {
+    expect(bundledWeights("Inter")).toEqual(packWeights("Inter"));
   });
 
-  it("bundles one weight of the meta face, because both its readers ask for one", () => {
-    const mono = FACES.filter((face) => face.family === "Geist Mono");
-    expect(mono.map((face) => face.weight)).toEqual([400]);
+  it("bundles_the_jetbrains_mono_weights_the_design_pack_draws_with_and_no_other", () => {
+    expect(bundledWeights("JetBrains Mono")).toEqual(packWeights("JetBrains Mono"));
+  });
 
-    // `.tag` and `.label` are the whole readership of `--font-meta` — the second
-    // arrived with spec 20.6, which put the section-label role on the chrome's mono
-    // face — and neither sets a weight, so both inherit the body's 400. Half of that
-    // claim is checked here; the other half, that no ancestor bolds them, was read at
-    // the call sites and cannot be checked statically. If a bold meta element ever
-    // appears it will render in the 400 file.
-    //
-    // `kbd` used to be the second reader and is not any more: no bundled face has a
-    // modifier symbol, so a key cap on this token rendered in two typefaces at once.
-    // It takes `--font-keycap` now, which names nothing this repository ships, and
-    // `glyphs.test.ts` is what measures that claim against the font file rather than
-    // against the family name.
-    const chrome = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const tag = /(^|\n)\.tag\s*\{([^}]*)\}/.exec(chrome);
-    expect(tag, ".tag has no rule in base.css").not.toBeNull();
-    expect(tag![2]).toContain("var(--font-meta)");
-    expect(tag![2]).not.toContain("font-weight");
-
-    const label = /(^|\n)\.label\s*\{([^}]*)\}/.exec(chrome);
-    expect(label, ".label has no rule in base.css").not.toBeNull();
-    expect(label![2]).toContain("var(--font-meta)");
-    expect(label![2]).not.toContain("font-weight");
-
-    const kbd = /(^|\n)kbd\s*\{([^}]*)\}/.exec(chrome);
-    expect(kbd, "kbd has no rule in base.css").not.toBeNull();
-    expect(kbd![2]).toContain("var(--font-keycap)");
-    expect(kbd![2]).not.toContain("font-weight");
+  it("bundles_one_weight_of_geist_mono_because_its_one_reader_sets_none", () => {
+    expect(bundledWeights("Geist Mono")).toEqual([400]);
+    // The marker inherits its tab's weight; a bold tab would draw it in the 400 file.
+    const marker = /data-tab-activity[\s\S]*?style=\{\{([\s\S]*?)\}\}/.exec(APP_TSX);
+    expect(marker, "App.tsx's tab activity marker has no inline style").not.toBeNull();
+    expect(marker![1]).not.toMatch(/fontWeight/);
   });
 
   it("declares no italic face, so the three italic call sites get a synthetic one", () => {
@@ -362,7 +277,10 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     // satisfy both sets above and make the count wrong. The sentence is read in the
     // shape it is written in; if it is reworded, this throws rather than passing
     // over a claim it can no longer find.
-    const spelled = ["no", "one", "two", "three", "four", "five", "six", "seven"];
+    const spelled = [
+      "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+      "eleven",
+    ];
     const counted = /\b(\w+) `@font-face` rules\b/.exec(FONTS);
     expect(counted, "the fonts section no longer states an @font-face rule count")
       .not.toBeNull();
@@ -385,31 +303,28 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     ).toEqual([...new Set(FACES.map((face) => face.weight))].sort());
   });
 
-  it("names Inter and JetBrains Mono nowhere at all", () => {
-    // Three families this document once claimed for the app while the app had none of
-    // them. **Geist has come off this list, which is what the rule was for.** It was
-    // forbidden here because it was named in a specification and shipped by nobody; it is
-    // bundled in `design/fonts.css` now, so the claim follows the thing working and the
-    // document is free to say it. The other two are still absent and still forbidden.
+  it("names_inter_and_jetbrains_mono_only_because_they_are_bundled", () => {
+    // This used to read "names Inter and JetBrains Mono nowhere at all", and the rule has
+    // not changed, only what it permits. The two were forbidden because the document once
+    // claimed them for the app while the app had neither; Geist came off the same list the
+    // day it was bundled. Spec 048 sets the redrawn interface in Inter and the terminal in
+    // JetBrains Mono, so each name is allowed from the commit that bundles its face and
+    // not one commit earlier.
     //
     // The rule this encodes is the one worth keeping either way: a face named in a
     // specification and shipped by nobody renders as the fallback and reads as correct
     // until somebody compares the two by eye.
-    //
-    // Paragraphs rather than lines, because a sentence wraps and a reflow is not a claim
-    // about the app.
-    const stray = DESIGN_MD.split(/\n\s*\n/).filter((paragraph) =>
-      /\bJetBrains Mono\b|\bInter\b/.test(paragraph),
+    const bundled = new Set(FACES.map((face) => face.family));
+    const unbacked = ["Inter", "JetBrains Mono"].filter(
+      (family) => new RegExp(`\\b${family}\\b`).test(DESIGN_MD) && !bundled.has(family),
     );
 
     expect(
-      stray,
-      `docs/DESIGN.md names Inter or JetBrains Mono. Neither is bundled. If one is being ` +
-        `adopted, bundle it in design/fonts.css first — the standard is that the claim ` +
-        `follows the thing working, not the other way round.`,
+      unbacked,
+      `docs/DESIGN.md names a typeface design/fonts.css does not bundle. Bundle it first: ` +
+        `the standard is that the claim follows the thing working, not the other way round.`,
     ).toEqual([]);
   });
-
 
   it("links only files that exist", () => {
     // The other half of the same defect: the fonts paragraph linked
@@ -435,7 +350,7 @@ describe("the production bundle", () => {
    * `url()` rewriting, the asset hashing and the emitted stylesheet are the real
    * ones, because the rewritten paths are the claim and they exist nowhere else.
    */
-  async function buildToTemp(): Promise<{ css: string; dir: string }> {
+  async function buildToTemp(): Promise<{ css: string; everyCss: string; dir: string }> {
     const { build } = await import("vite");
     const dir = mkdtempSync(join(tmpdir(), "tervin-fonts-"));
     await build({
@@ -445,15 +360,43 @@ describe("the production bundle", () => {
       build: { outDir: dir, emptyOutDir: true },
     });
     const assets = join(dir, "assets");
-    const sheet = readdirSync(assets).find((name) => name.endsWith(".css"));
-    if (!sheet) throw new Error("the build emitted no stylesheet");
-    return { css: readFileSync(join(assets, sheet), "utf8"), dir };
+    const sheets = readdirSync(assets).filter((name) => name.endsWith(".css"));
+    if (sheets.length === 0) throw new Error("the build emitted no stylesheet");
+    // Which sheet the first frame paints with, read from the manifest rather than
+    // guessed at by name. The build emits one stylesheet per chunk that carries CSS, so
+    // since the surfaces were split there are several of them; `readdirSync().find()`
+    // used to answer this and quietly started answering with a lazy surface's sheet,
+    // which fetches nothing and declares no face.
+    const manifest = JSON.parse(
+      readFileSync(join(dir, ".vite", "manifest.json"), "utf8"),
+    ) as Record<string, { isEntry?: boolean; css?: string[]; imports?: string[] }>;
+    // `index.html` by name, and every sheet its static imports carry as well. The quick
+    // terminal's page is a second entry, so the CSS both pages import (`fonts.css` and
+    // `tailwind.css`) is emitted once in a shared chunk that `index.html` links beside its own.
+    const entrySheets: string[] = [];
+    const visit = (key: string, seen: Set<string>) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      // Imports first, which is the order the built page links them in and so the
+      // cascade order the check below on `:root` is about.
+      for (const imported of manifest[key]?.imports ?? []) visit(imported, seen);
+      entrySheets.push(...(manifest[key]?.css ?? []));
+    };
+    visit("index.html", new Set());
+    if (entrySheets.length === 0) throw new Error("the manifest names no stylesheet for the entry");
+    return {
+      css: entrySheets.map((sheet) => readFileSync(join(dir, sheet), "utf8")).join("\n"),
+      // Every sheet the build wrote. A `url()` in a lazily loaded one is still a fetch
+      // from CSS, so the census below is over all of them and not only the entry's.
+      everyCss: sheets.map((name) => readFileSync(join(assets, name), "utf8")).join("\n"),
+      dir,
+    };
   }
 
   it("serves every font it ships from inside the application", async () => {
-    const { css, dir } = await buildToTemp();
+    const { css, everyCss, dir } = await buildToTemp();
     try {
-      const urls = [...css.matchAll(/url\(([^)]*)\)/g)].map(([, url]) =>
+      const urls = [...everyCss.matchAll(/url\(([^)]*)\)/g)].map(([, url]) =>
         url!.replace(/^["']|["']$/g, ""),
       );
 
@@ -491,7 +434,7 @@ describe("the production bundle", () => {
 
       // The faces have to be declared before the rules that name them, or the first
       // frame paints in the fallback and swaps afterwards. main.tsx imports
-      // design/fonts.css above design/base.css to get this, and nothing else in the
+      // design/fonts.css above design/tailwind.css to get this, and nothing else in the
       // build preserves that order.
       expect(
         css.indexOf("@font-face"),

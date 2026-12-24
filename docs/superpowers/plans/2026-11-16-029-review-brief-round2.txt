@@ -1,0 +1,65 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+a gate it cannot enforce is drawn as observed, never as a gate, and it never answers `allow` through
+a Claude Code hook. Read CLAUDE.md first, then docs/AGENTS.md "How long an agent waits for you" and
+"What the hook gate cannot do".
+
+This is round 2 of a design and correctness review of specification 029, host hooks, before any of
+the code it describes is written. Round 1 is recorded in specs/029-host-hooks/review-round1.md
+(against 2a9c474): D4, D6 and D8 NO-GO; D1, D2, D3, D5, D7 and D9 GO with changes.
+
+What was deferred, and is not under review in this round. On 2026-11-16 the coordinating session,
+which holds this repository's architecture decisions, took the alternative round 1's closing
+paragraph offered. Three items left 029 for a new follow-up specification:
+
+  1. D4's additional PermissionRequest failure veto (`onFailure: "block"` on that handler),
+     round 1 finding 3 and R4.
+  2. US3, deferring a tool call to the host: D6's eligibility and the parked-request replay,
+     findings 1 and 2 and R5.
+  3. D8, Codex hooks: routing, trust, arbitration, attribution, findings 9 and 10.
+
+As a consequence, US6 (Tervin's own Muse hook) went with D8, because it is the same fixed socket.
+Do not review the deferred items. Do say if any remaining decision still depends on one of them, or
+if anything in the specification still claims one.
+
+The amended plan is specs/029-host-hooks/review-gate.md: the decisions as amended (D1, D2, D3, D4
+narrowed, D5, D7, D9), "Deferred to a follow-up spec", "Round 1 findings and answers", and seven
+questions for this round. The one matrix of events, versions and replies is
+specs/029-host-hooks/contracts/hook-replies.md; the wire is contracts/hook-socket.md and
+contracts/claude-settings.md; the in-memory shapes are data-model.md (E2, E9, E10). The changes since
+round 1 are `git diff 50c616b -- specs/029-host-hooks`. The evidence is research.md section R13.
+
+Read the code the plan changes:
+  crates/agent-runtime/src/claude/hooks.rs        serve_one, ArbiterHandler, run_hook_client, settings
+  crates/agent-runtime/src/claude/mod.rs          permissions(), gate_events, handle_inbound_control
+  crates/agent-runtime/src/claude/normalize.rs    task_started, task_notification, ingest_hook_response,
+                                                  the tool_result arm, tervin_decision
+  crates/agent-runtime/src/runtime.rs             PermissionArbiter, ArbiterRequest, ArbiterDecision
+  crates/rules-engine/src/policy.rs               evaluate_with
+  crates/tervin-app/src/state.rs                  TervinArbiter::decide
+
+For each remaining decision, D1, D2, D3, D4 (narrowed), D5, D7 and D9, answer GO, GO with changes,
+or NO-GO, and say why in terms of the code and the matrix:
+
+1. Can any path in the plan make the hook client print `allow`, `ask` or `defer`, print anything
+   before its check, or give an exit code that keeps a Stop or a SubagentStop working?
+2. Can any path register a second pending approval for one tool call, write an audit or Ledger row
+   for a question nobody was asked, write two refusal records for one call, or let an event that is
+   not a tool call reach the arbiter as one?
+3. Is every capability, note or sentence the plan would change true below 2.1.295, between 2.1.295
+   and 2.1.325, and from 2.1.325, and on the three events where the runtime ignores `onFailure`?
+4. Does each refusal keep its author through arbitration, through the host's echo of it, and through
+   a result that shows it did not hold: Tervin's own, Tervin policy's, the host's, the user's hook?
+5. For each round 1 finding the amended plan answers (4, 5, 6, 7, 8, 11, 12): CLOSED or OPEN.
+6. Answer the seven questions at the end of review-gate.md, Q1 to Q7.
+
+Severity: a new P1 or P2 needs a concrete input, that is the payload, stream line or sequence of
+events, and what Tervin would then print, record or claim. Anything without one is P3, however it is
+worded. The owner's open decisions (Q1 and Q7 worktrees, Q2 the Ledger, Q5 built-in plugins) keep
+their stated boundaries and are not findings.
+
+Report: one line per decision with its verdict; each round 1 finding in scope CLOSED or OPEN; each
+new finding with its severity, file:line where it is in code or the decision and sentence where it
+is in the plan, and its input; then GO or NO-GO for starting the code of the remaining decisions,
+and for a NO-GO exactly what must change in the plan first.

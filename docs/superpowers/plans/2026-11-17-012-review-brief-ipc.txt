@@ -1,0 +1,126 @@
+You are reviewing, read-only, a set of changes to one IPC command surface in the repository in
+the current directory. Change no file. Tervin is a terminal workspace for the owner's own
+machine; its window is a React webview that reaches the Rust host only through the commands
+registered in crates/tervin-app/src/lib.rs (`generate_handler!`, :1140-). CLAUDE.md lists that
+command surface as one that needs a written plan and a review before code. Read CLAUDE.md first,
+then specs/012-coordinator/spec.md (User Stories 1, 2, 3, 4 and 6; FR-003, FR-004, FR-006,
+FR-009) and specs/012-coordinator/plan.md, section "Protected changes, exactly", part B. This is a
+design and correctness review before any code is written. Read the code at the head of branch
+wave-4-012-coordinator; every line cited here is its line. Give a verdict for each part
+separately. The schema behind parts B3 and B5 is a separate review
+(docs/superpowers/plans/2026-11-17-012-review-brief-board-schema.txt); take its proposal as given.
+
+Two rules every part keeps. A reshaped or new command lands in the same commit as its first
+`invoke()` caller in ui/src/lib/api.ts (ui/src/lib/ipc.registered.test.ts,
+exports.reachable.test.ts). And the host decides; the webview never names a project, an actor or
+a gate answer (the module header of crates/tervin-app/src/work.rs, and `task_move`'s comment at
+work.rs:1082-1089).
+
+Already built on this branch, not under review: `task_launch` refuses a Task under a
+`supervised_multi_agent` Spec while a Plan gate for that Spec is open, at the preview
+(`launch_unmet`) and again inside `Store::claim_task_launch`'s transaction. No command changed
+shape for it.
+
+PART B1. A proposed row carries its Role (US1; tasks T005, T006).
+
+Today: `ProposedTask { title, body }` (work.rs:743-756, "Two fields and no more"; api.ts:5178).
+`approve_plan_gate` (work.rs:3262-3320) builds each card with `role_id: None` and files them in
+one transaction (`Store::file`, crates/tervin-work/src/store.rs:1480-1590), which already writes
+`NewCard.role_id` (:1534). The plan's identity is `plan_id` plus a digest over titles and bodies
+only (`digest_of`, store.rs:2811-2818): the same identity with a different list is
+`plan_conflict`, the same list is `replayed`.
+
+Proposed: `ProposedTask.role_id: Option<String>` (`roleId?` in api.ts). `approve_plan_gate` reads
+`board.roles(project)` once and refuses the whole filing, filing nothing, when any row names a
+Role that is not this project's. The digest is unchanged, so approving again with different
+Roles is `replayed` and the first filing's Roles stand, which the surface says.
+
+Questions: 1. Is leaving the Role out of the digest right, given that a replay then silently
+keeps the first Roles? Give the sequence of presses where this misleads, if one exists. 2. A
+Role deleted between the proposal being drawn and the press: refuse, or file with no Role? 3. A
+Role at `project_root = ''` (written before Roles were per project, listed in every project,
+model.rs:352-356): may a proposed row name it?
+
+PART B2. The pattern on the launch preview (US2; tasks T011, T012).
+
+Today: `LaunchPreview` (work.rs:3837-3866; api.ts:5536) carries no pattern; `preview_launch`
+(work.rs:3945-4279) reads the Task, its Spec, its criteria and the project's Roles (:4097-4106),
+and is called on every change to the form. `tervin_work::coordinator::pattern` (pure, built in
+ad3326a4) takes the runtime's name, the launched Role's name and rule lines, whether the Spec is
+supervised, whether a plan is filed for it, the count of independent siblings from one plan, and
+the project's Roles with their tool sets.
+
+Proposed: `LaunchPreview.pattern: { kind, sentence, warnings }`, computed in `preview_launch`
+from rows it already reads plus one read of `plan_approvals` for the Spec and one count of Tasks
+sharing this Task's `plan_id`. Until spec 001 US2 records dependencies, every sibling counts as
+independent and the sentence says "independent" only in that sense; until the handoff proposal
+(B4) and launch (spec 028) exist, a maker-checker or handoff sentence ends "This build does not
+yet propose or launch a handoff." The modal draws the sentence and chooses nothing from it.
+
+Questions: 1. Is counting every sibling as independent a claim the sentence cannot support? Give
+a plan where it is false and say what the sentence must say instead. 2. A Role's tool set is an
+input (maker-checker is "the target cannot edit"); before the schema step lands every Role holds
+all six kinds, so no rule can produce maker-checker. Is it honest to ship B2 before B3, and what
+must the sentence say meanwhile? 3. The preview is called per keystroke: is one extra count per
+call acceptable, or must it be cached on the ticket?
+
+PART B3. The tool line on the launch preview (US3; task T021).
+
+Proposed: `LaunchPreview.tools: { kinds, removed: [{ kind, source }], enforcement }`. `kinds` and
+`removed` are `coordinator::thread_tools(role.tools, denials)`, where a denial is an enabled
+`PolicyRule` with `Effect::Deny` (crates/rules-engine/src/policy.rs:182-190) whose pattern this
+plan judges to cover a whole kind. `enforcement` is one sentence per runtime from its declared
+capabilities: "enforced through the hook" (Claude Code), "enforced through the app-server's
+approvals" (Codex app-server), "enforced at session/request_permission" (ACP), "observed" where
+none. A profile's own `args` asking for a tool the Role refuses is named
+(`a_profile_asking_for_a_tool_the_role_refuses_is_named`).
+
+Questions: 1. "A pattern covers a whole kind": policy patterns match an action string
+(`evaluate`, policy.rs:567). Name a rule that this would wrongly list as removing a kind, or
+wrongly not list, and propose the test that decides it. 2. Is `enforcement` a capability claim
+that must be upgraded only by observation (CLAUDE.md, "Do not upgrade a capability on the
+strength of configuration")? If so, which existing `Capabilities` field does each sentence read?
+
+PART B4. A handoff proposal on the Task listing (US4; tasks T025, T026).
+
+Today: `task_list` (work.rs:1049-1059) reads only the board and answers `TaskCard { task,
+criteria }` (:554-558; api.ts:5114). The facts a proposal needs live elsewhere: a Block of the
+maker's Thread with `TestSummary.failed == 0` (crates/block-engine/src/model.rs:152-157), a
+`test.completed` event (crates/tervin-core/src/events.rs:458), or `thread.completed` (:524), in
+the workspace database, not the board.
+
+Proposed: `TaskCard.handoff: { toRole, because, blockId } | null`, computed in `task_list` from
+the Task's `thread_id`, its Role's first readable rule (`coordinator::parse_rule`), and the
+newest qualifying Block or event of that Thread. Never from a count the agent printed. One
+proposal per Task, replaced in place by a newer qualifying Block; none after a handoff launched
+from that Thread (spec 028's `handoff.sent`, not built). Nothing starts without a press.
+
+Questions: 1. `task_list` then reads the workspace database for every live Task on every board
+refresh. Is that acceptable, or should the proposal be its own command over one Task? 2. A
+Block with `failed == 0` and `passed == 0` (a runner that ran nothing): is that "tests pass"?
+3. A Thread that ended long ago: is its old passing Block still a proposal today?
+
+PART B5. Role tools and board rules in Settings (US3, US6; tasks T016's IPC half, T032).
+
+Proposed: `RoleDraft.tools: string[]` and `RoleView.tools` on `role_save` and `role_list`
+(work.rs:709-741, :1287; api.ts:5039), each word checked against the six. Two new commands,
+`automation_save(draft)` and `automation_list()`, registered in lib.rs with callers in api.ts.
+`automation_save` refuses an action other than the four (move, set Role, notify, propose
+handoff) and refuses a move to `in_progress` with "a rule cannot launch; In progress is entered
+by a launch". The evaluator is a new module, crates/tervin-app/src/automation.rs, run after a
+status transition is written; a source scan in its test fails if that module names
+`task_launch`, `gate_answer`, `task_verdict` or `attempt_launch`.
+
+Questions: 1. Is a name scan over one module a real guarantee that a `board` rule cannot launch,
+or can the evaluator reach a launch through a function it calls? Name the call path if one
+exists. 2. Which transitions trigger the evaluator: a person's drag, a verdict's move, a launch's
+move into `in_progress`, a rule's own move? Give the case where including or excluding one is
+wrong. 3. Should `automation_save` take the project from `AppState` like every other board
+command, and is there any field of the draft the webview must not be able to set (an `enabled`
+that re-arms a tripped rule without saying so, a `tripped_at`)?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a command
+and its arguments, a board and workspace state, a sequence of presses, with what the code then
+does. Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO
+for starting code, separately for B1, B2, B3, B4 and B5, and for each NO-GO exactly what must
+change in the design.

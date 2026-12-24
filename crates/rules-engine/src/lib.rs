@@ -36,14 +36,25 @@
 pub mod blast;
 pub mod classify;
 pub mod explain;
+mod git;
 pub mod policy;
+mod reads;
+// Reads the disk, and only what spec 054's FR-030 lists.
+// Private: `classify_in` is its one caller.
+mod repository;
+// Reads the disk too, to follow a destination through links (#521), for an agent's action only.
+mod writes;
 
 pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};
 pub use classify::{
-    classify, inspect, split_segments, Argument, ArgumentRole, LineParse, ParsedCommand, Segment,
+    classify, classify_in, classify_subject, inspect, inspect_in, owes_a_command,
+    publishes_or_commits, split_segments, Argument, ArgumentRole, ControlEffect, Execution,
+    GitLocation, LineParse, ParsedCommand, Segment, Subject,
 };
 pub use explain::explain;
 pub use policy::{
-    default_rules, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope,
-    Decision, Effect, Pattern, PolicyRule, ResolveResult, RulesEngine,
+    default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
+    ApprovalScope, Decision, Effect, LimitReached, Pattern, PolicyRule, ResolveResult,
+    RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
 };
+pub use writes::file_leaves;

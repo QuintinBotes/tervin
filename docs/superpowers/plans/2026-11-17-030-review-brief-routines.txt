@@ -1,0 +1,55 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace with a board of Tasks that launches coding agents into their own
+worktrees, and a Rules engine that answers their permission requests). Change no file and run
+nothing that starts an agent. Read CLAUDE.md first, then SECURITY.md ("Triggers, which act with
+nobody at the keyboard"), then specs/030-steer-routines-remote/: spec.md (User Story 2, FR-004 to
+FR-007, decisions 1 and 2), plan.md (its sections "Spec claims checked against the tree" item 8,
+"Protected surfaces: exactly what changes" part B, "What crosses the machine's edge" items 5 to
+7, and Q2 and Q5), research.md (R5 to R7), data-model.md and contracts/routines-ipc.md. Then spec
+012's tasks.md T002 item (g) and T031 to T033, which create the `automations` table this builds
+on. The code the plan changes is in crates/tervin-work/src/store.rs (the board schema,
+SCHEMA_VERSION at :53), crates/tervin-app/src/work.rs (PreparedLaunch, preview_launch,
+attempt_launch, task_launch), crates/tervin-app/src/lib.rs (generate_handler, app setup) and
+ui/src/lib/api.ts. Nothing in part B is built, and spec 012's table is not built either.
+
+The subject is one decision surface: a launch nobody pressed. A routine fires on a local time
+while the window is open, composes the same LaunchDraft a press would, and calls the same launch
+path, filed as Actor::Trigger with the routine's name. It never answers a gate and never merges.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text.
+
+1. The schema step (plan B.1). On top of 012's `automations`: the `kind` CHECK widened (a table
+   rebuild in SQLite), five columns, and `routine_fires` with a `(routine_id, fire_key)` taken in
+   one transaction. Does a board written at the previous version keep every automation row and
+   every 012 `board` rule unchanged? Can two ticks, a clock change or two windows on one board
+   file fire one schedule twice for one local date?
+2. The launch path (plan B.3). An `actor` on PreparedLaunch set by `by_routine`, written by
+   attempt_launch, and task_launch's body moved into `launch_prepared`. Is there any route by
+   which a press could be filed as a routine, or a routine's launch as a person? Does the claim
+   that the Ledger seal is untouched hold, given Actor::Trigger is already sealed for a Run
+   trigger's command (crates/tervin-app/src/ledger.rs:627)?
+3. No gate answered (spec FR-005, SC-002). Trace a request raised by a routine's Thread on ACP
+   and on the Codex app-server. Can anything in the routine path, the tick or
+   automation_fire_now reach RulesEngine::resolve, resolve_request, gate_answer or task_verdict?
+4. Which hosts (plan B.5, research R6, Q2). R6 admits only an adapter declaring
+   native_permission_bridge: Supported, which is ACP alone today. The Codex app-server and Muse
+   park a request with nobody present but declare Partial until a session confirms one; Claude
+   Code from 2.1.295 denies an unanswered hook after 60 seconds
+   (crates/agent-runtime/src/claude/hooks.rs:90-124). Is the adapter-level rule the right test,
+   or should it be "the gate cannot let an unanswered request run", and what would each answer
+   admit?
+5. The two commands (plan B.2). `automation_delete` keeps the fire rows; `automation_fire_now` is
+   a press filed Actor::Human. Is either a second launch path, and does automation_save's refusal
+   happen at save and again at fire, as FR-006 requires?
+6. How the window learns a Thread was a routine's (plan B.4), for "waiting since 02:14, nobody
+   was present". Is a `launched_by` field on thread_info's reply enough, and is it ever set from
+   anything but the launch the routine made?
+7. The edge (plan "What crosses the machine's edge", items 5 to 7). A fire runs the launch's
+   `git fetch --all` and sends the Task's prompt to a provider with nobody pressing; an event
+   routine turns text read from GitHub into that prompt. Is any of that stated weaker than it is,
+   and is a `.tervin/` file in a clone ever able to create or change a routine?
+
+Rank findings P1 to P3. A P1 or P2 must give a concrete input: the rows, the clock, the sequence
+of calls, and what happens. Everything without one is P3. End with GO or NO-GO for starting code
+on part B (T017 to T024) once spec 012's table has landed behind its own review.

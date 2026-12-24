@@ -1,0 +1,74 @@
+import { useEffect, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { useHostRead } from "./useHostRead";
+
+/**
+ * The merge queue section (spec 013 US2): what waits, behind what, and why one stopped.
+ *
+ * `reviews` is what an Approve changes, so a new answer of it is when the queue is read again;
+ * `shared` names the files two Tasks both changed.
+ */
+export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) => string[]) {
+  const read = useHostRead(api.mergeQueueList);
+  const pushNotice = useWorkspace((state) => state.pushNotice);
+  const [starting, setStarting] = useState(false);
+  const { again } = read;
+  useEffect(() => { again(); }, [again, reviews]);
+  useEffect(() => {
+    const stop = api.on(api.MERGE_EVENT, again);
+    return () => { void stop.then((done) => done()); };
+  }, [again]);
+
+  const rows = read.value?.rows ?? [];
+  const checks = read.value?.checks ?? 0;
+  async function next() {
+    setStarting(true);
+    try {
+      await api.mergeQueueNext();
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
+    setStarting(false);
+    again();
+  }
+  const sub = (row: api.MergeQueueRow, at: number) => {
+    if (row.state === "merging") return t("mergeQueue.now", { target: row.target });
+    if (row.state === "stopped") return row.reason;
+    const ahead = rows[at - 1];
+    if (!ahead) return t("mergeQueue.first", { target: row.target });
+    const [path, ...more] = shared(ahead.key, row.key);
+    return !path ? t("mergeQueue.behind", { key: ahead.key })
+      : more.length === 0 ? t("mergeQueue.behind.paths", { key: ahead.key, path })
+      : t("mergeQueue.behind.more", { key: ahead.key, path, n: more.length });
+  };
+  return {
+    again,
+    problem: read.problem && t("mergeQueue.unread", { why: read.problem }),
+    sentence: read.problem ? null : !read.value ? t("mergeQueue.reading") : rows.length === 0 ? t("mergeQueue.empty")
+      : t("mergeQueue.how", { checks: checks === 0 ? t("mergeQueue.checks.none") : checks === 1
+        ? t("mergeQueue.checks.one") : t("mergeQueue.checks.many", { n: checks }) }),
+    rows: rows.map((row, at) => ({
+      id: row.task_id,
+      position: at + 1,
+      title: `${row.key}: ${row.title}`,
+      state: row.state,
+      sub: row.lane ? t("mergeQueue.lane", { lane: row.lane, then: sub(row, at) ?? "" }).trim() : sub(row, at),
+      voice: row.voice && t("mergeQueue.voice", { words: row.voice }),
+      breaker: row.breaker && t("mergeQueue.breaker", { words: row.breaker }),
+      checks: row.checks.map((check) => ({
+        key: check.position,
+        failed: check.result !== "pass",
+        text: t("mergeQueue.check", { name: check.name, said: check.said }),
+        output: check.result === "pass" ? "" : check.output,
+      })),
+      override: row.state === "stopped" && at === 0 && checks > 0
+        ? t(row.candidate ? "mergeQueue.stopped.candidate" : "mergeQueue.stopped.override") : null,
+    })),
+    next: rows.length > 0 ? {
+      disabled: starting || rows[0]!.state === "merging",
+      onPress: () => { void next(); },
+    } : null,
+  };
+}

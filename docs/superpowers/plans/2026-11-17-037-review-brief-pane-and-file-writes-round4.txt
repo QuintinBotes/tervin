@@ -1,0 +1,157 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is round 4 of a design and correctness review of two pieces of spec 037 (boundary hardening),
+reviewed together because their last round came back together. Tervin is a terminal workspace for
+the owner's own machine. Read CLAUDE.md first, in particular "A picker fills the pane; only a
+sequence consented to in full submits" and the honesty rule. Then read the record this round
+answers, in full:
+- specs/037-boundary-hardening/reviews/pane-and-file-writes-review-round3.md (pane writes D OPEN,
+  round 2 finding 2 CLOSED, file writes item 2 OPEN; pane-writes sign-off and T034 merge NO-GO).
+Then docs/ARCHITECTURE.md:2864-2903 (pickers and panes) and :1456-1476 (the Spec save), the round 3
+paragraphs of specs/037-boundary-hardening/plan.md (section 6, :409-420; section 7, :436-442), and
+the T034 and T110 lines of specs/037-boundary-hardening/tasks.md.
+
+Read the code at the head of branch wave-3-boundary-build. The change under review is
+`git diff 84cfff30..HEAD`. Every line cited here is the head's line. The four gates on this head are
+recorded in the message of the commit that adds this brief.
+
+The coordinating session decided how each item would be answered, and those decisions are recorded
+as its own in tasks.md (T034, T110) and plan.md (sections 6 and 7). Judge whether the code does what
+each decision says and whether the decision closes the item; say so if a decision is the wrong one.
+
+Pane writes, item D: an extending completion could erase preceding text or submit the line through
+   printable-key bindings (P2). Commit 4043f8e6.
+   Decision, at the shared picker boundary rather than in the completion menu: while the pane's
+   program has turned bracketed paste on, `writeToPane` frames every fill as a paste, and the line
+   editor inserts it without reading it through the person's key bindings. When the mode is off
+   there is no frame to offer, and the fill is typed as text, not refused.
+   - `writeToPane` (ui/src/components/TerminalPane.tsx:1539-1544) first asks `paneTextRefusal`
+     (:1556), unchanged: any U+000D or U+000A is `notOneLine`, and any other code point in
+     `CONTROL_CHARACTER` (:1503, U+0000 to U+001F, U+007F to U+009F) is `controlCharacter`. Only
+     then, at :1542, it wraps the text in U+001B U+005B U+0032 U+0030 U+0030 U+007E ... U+001B
+     U+005B U+0032 U+0030 U+0031 U+007E when `paneFramesPaste` (:1719) answers true. That is
+     `term.modes.bracketedPasteMode`, xterm's own reading of the last `CSI ? 2004 h` or `l` in the
+     pane's output, the value xterm's own `term.paste` frames by and `pasteIntoPane`'s gate reads.
+   - Because ESC and U+009B are refused before the wrap, no text a caller hands in can hold the
+     closing marker or end the frame early.
+   - `submitToPane` (:1596) is not framed: its two callers, `lib/steprunner.ts` and a
+     `terminal.sendText` binding, are the consented submits and are unchanged.
+   - Every caller of `writeToPane` now gets the frame, not only the completion menu: Saved
+     Commands, Command History, Directory Jump, the palette's three writes, the Blocks panel, the
+     Thread panel, the file explorer, Universal Search, a file drop and a stored command in
+     TerminalPane.tsx, the Ledger, and the composer. Paste History goes through `pasteIntoPane`
+     and xterm's `term.paste`, which already framed.
+   - With the mode off, as in bash 3.2 (the macOS default, which has no bracketed paste), the text
+     is typed as if the person typed it, with no Return and no control character, and the person's
+     own key bindings apply to it. The decision's reason, written in plan.md :409-420, in
+     ARCHITECTURE.md (the paragraph from :2883) and in `writeToPane`'s comment (:1524-1534): a
+     person's key bindings are their configuration, which Tervin neither reads nor overrides.
+     Refusing fills there would take every picker away from bash 3.2.
+   - The completion menu's footer (ui/src/components/CompletionMenu.tsx:420-422) now reads:
+     "Accepting one adds the missing characters with no Return. Where your shell takes a paste
+     they arrive as one; where it does not, they are typed, and your own key bindings apply to
+     them." The other pickers' footers keep their sentences ("it does not run it" and similar,
+     which ui/src/design/wording.test.ts requires) and were not changed.
+   Tests in ui/src/components/pane-oneline.dom.test.tsx, against a real `TerminalPane` whose xterm
+   is turned to bracketed paste by feeding `CSI ? 2004 h` through the PTY callback
+   (`mountPaneWithOutput`, :551):
+   - `a_completion_suffix_is_framed_as_a_paste_while_the_program_has_bracketed_paste_on` (:584),
+     round 3's two inputs through the completion menu: `echo abc` (U+0065 U+0063 U+0068 U+006F
+     U+0020 U+0061 U+0062 U+0063) completed to `abckkX` and to `abck`. It asserts the PTY receives
+     exactly the framed `kkX` and the framed `k`. Seen failing first: the old code wrote `kkX` and
+     `k` bare.
+   - `a_fill_is_framed_only_while_the_program_has_bracketed_paste_on` (:595): mode off, on, off
+     again; bare, framed, bare. Seen failing first at the framed write.
+   - `a_fill_holding_the_end_of_paste_marker_is_refused_before_it_is_framed` (:609), with the mode
+     on: `abc` U+001B `[201~k` and `abc` U+009B `201~k` both answer `controlCharacter` and nothing
+     reaches the PTY. It passed on the old code, because the guard was already there; it was seen
+     failing with U+001B and U+009B taken out of `CONTROL_CHARACTER` by hand, when the fill was
+     written with its ESC inside the frame.
+   Real zsh 5.9, crates/terminal-core/tests/pty_roundtrip.rs, `zsh -f -i` with `bindkey -e`, each
+   asserting that zsh turned bracketed paste on (its own default) before claiming anything:
+   - `a_framed_suffix_is_inserted_whole_under_a_printable_key_bound_to_backward_kill_word_in_a_real_zsh`
+     (:431): `bindkey k backward-kill-word`, then `print -r -- ER''ASED abc`, then the framed
+     `kkX`, then U+000D, runs `ERASED abckkX`.
+   - `a_framed_suffix_does_not_run_the_line_under_a_printable_key_bound_to_accept_line_in_a_real_zsh`
+     (:460): `bindkey k accept-line`, then `print -r -- RAN''-abc`, then the framed `k`, then
+     U+000D, runs `RAN-abck`, and no `RAN-abc` without the `k` is printed anywhere.
+   Both were seen failing with the fill written bare by hand, which reproduced round 3: the first
+   printed `ERX`, and the second printed `RAN-abc` before any U+000D was written.
+   Not observed, named so it is not taken for an omission: bash 5.1 and later and fish are not on
+   this machine, so what each does with the frame is their documentation's claim and no test
+   here drives either. zsh's vi command mode binds `^[[200~` to `bracketed-paste` as its emacs and
+   vi insert keymaps do (`bindkey -M vicmd` on zsh 5.9 here), and no test drives a framed fill in
+   it. The frame's own two markers are control characters Tervin sends; it sends them only while
+   xterm's reading says the program asked for them, which is the same reading ⌘V's paste relies on.
+
+File writes, T034 item 2: the second directory check took the held identity from a reusable path
+   (P2). Commit e493e2a9.
+   Decision: compare the identity of the actual held descriptor, `fstat` on the open directory,
+   with the anchored directory's descriptor, keeping the link refusals and the location samples.
+   - `replace_beside` (crates/tervin-app/src/commands.rs:7236) and `replace_beside_after` (:7253)
+     now hand `inside` two things: the kernel's name for the held directory, as before, and that
+     directory's `std::fs::Metadata`. The metadata is taken once, at :7293-7297, right after the
+     directory is opened, with `try_clone` and `File::metadata`, which is `fstat` on a duplicate of
+     the descriptor every later `openat`, `fstatat`, `renameat` and `unlinkat` goes through. A
+     failure there refuses with the "is no longer the directory Tervin checked" sentence before
+     anything is created.
+   - The first check (:7298) and the second (:7365) pass both. `held_directory_path` is still
+     asked at both points, and an error from it at either still refuses, so both location samples
+     remain.
+   - `is_directory_below` (:10343) now takes the held metadata in place of a path. It still opens
+     the canonical root, then `.tervin`, then `specs`, each with `open_directory` (`O_DIRECTORY |
+     O_NOFOLLOW`), and compares the last descriptor's device and inode with the held one's,
+     requiring a directory. It no longer calls `symlink_metadata` on any path. On a platform other
+     than macOS and Linux it answers false (:10363), and `replace_beside` refuses there anyway.
+   - The Spec save's predicate (crates/tervin-app/src/work.rs:2333) reads only the metadata. The
+     other three saves read only the name, as they did: the plan save (commands.rs:4488), the
+     project file (:7180) and the notebook (:9896). Their behaviour is unchanged.
+   Test, on real temporary directories on one volume:
+   - `a_specs_directory_substituted_after_the_second_location_sample_is_not_taken_for_the_held_one`
+     (commands.rs:15366), round 3's layout: H at `.tervin/specs` holding `demo.md` = `Original`, F
+     at `.tervin/spare` holding `demo.md` = `Decoy`, `x` empty outside, `y` absent. The predicate it
+     passes is the Spec save's, wrapped: after its first answer it renames H to `x/specs` and F to
+     `.tervin/specs`; at its second call, after the second location sample and before reading it,
+     it renames `x` to `y` and puts a link to `.tervin` at `x`. It asserts the second sample named
+     `x/specs`, so the schedule is round 3's; that the save is refused, saying the file it replaced
+     is gone; that H, now at `y/specs`, holds nothing; and that F's `Decoy` is untouched. Seen
+     failing first on the path-taking predicate: the save reported success. One difference from
+     round 3's schedule: H is moved out after the first check rather than after the rename. The
+     create, the write and the rename between are relative to the held descriptor, so where H is
+     meanwhile does not change what they do.
+   The mixed-case and link regressions in work.rs
+   (`a_spec_save_writes_into_a_committed_specs_directory_spelled_in_another_case`,
+   `a_spec_save_writes_through_a_case_only_rename_of_its_specs_directory`,
+   `a_spec_save_does_not_write_through_a_tervin_directory_swapped_for_a_link_after_the_walk`) pass
+   unchanged, the first two on this machine's case-insensitive volume.
+   What this does not claim: confinement against arbitrary renames by a process of the same user.
+   A directory moved out and back between the two samples is still not detected, as
+   `replace_beside`'s comment says.
+
+Not built here, by the coordinating session's decision: the read-back through an ancestor link
+after the write is GitHub issue #216. The inherited P3s are unchanged: the pane context-menu Paste
+discarding `pasteIntoPane`'s answer (TerminalPane.tsx, its menu's Paste), the unsupported-platform
+refusal code, and the Specs view keeping a former approval after a writer refusal.
+
+Questions:
+
+1. Pane writes item D, against `git diff 84cfff30..HEAD`: CLOSED or OPEN, with the line that shows
+   it. For OPEN, the picker, the text it is handed and the line at the prompt (as code points), the
+   state of the pane, its program and its editor, the bindings in force, and what reaches the PTY.
+2. File writes T034 item 2, against the same diff: CLOSED or OPEN, with the line that shows it.
+   For OPEN, the directory layout, each operation and the moment it happens, and what is written
+   where. Say also whether handing the predicate the metadata changes what any of the other three
+   saves accepts.
+3. The rule as decided: a fill is framed as a paste while xterm's reading says the program asked
+   for bracketed paste, and is otherwise typed as text, with the person's own key bindings named
+   as their configuration, which Tervin neither reads nor overrides. Does it leave a concrete
+   input where Tervin itself sends a Return or a control character, beyond the frame's two
+   markers sent while that reading is on? If that reading can disagree with the program in a way
+   a person can reach, that is such an input, and name it. And does any sentence about the rule
+   (the completion footer, `writeToPane`'s comment, ARCHITECTURE.md, plan.md, tasks.md, or the
+   other pickers' unchanged footers read beside it) claim more than the code does?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input, in the
+shapes question 1 and question 2 ask for; everything else is a P3. Give file:line for each. End
+with CLOSED or OPEN for pane writes D and for file writes T034 item 2; then GO or NO-GO for signing
+off the pane writes (baa2418, 359965c and the follow-up commits through 4043f8e6), and GO or NO-GO
+for merging T034. For a NO-GO, say exactly what must change.

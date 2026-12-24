@@ -1,0 +1,119 @@
+This review is a safeguard the owner of this repository wrote for their own project. The owner
+decided that each pane's saved terminal output is encrypted with a key held in the macOS Keychain,
+which reverses SECURITY.md's "there is no Keychain", and asked for this review so that how the
+key is made, read and kept, and what the seal does and does not protect, is checked before any
+code exists. The feature under review is the owner's own: spec 055, restore after a restart. You
+are reviewing, read-only, a design in the repository in the current directory. Change no file.
+This is a design and correctness review before code is written.
+
+This is round 3, the last under the owner's cap of three. Round 1's record is
+specs/055-restore-after-restart/reviews/keychain-round1.md. Round 2 ran on 2026-11-19 at 16ba679f
+with docs/superpowers/plans/2026-11-19-055-review-brief-keychain-round2.txt and said NO-GO; its
+record is specs/055-restore-after-restart/reviews/keychain-round2.md. It closed K2, K3, K5 and
+K6, left K1 (P1) and K4 (P2) open, and found four new P2s and one P3, which plan.md numbers K7 to
+K11. The owner's decision D1 and the default of Q1 ((a), the default access that trusts the build
+that made the item) are not under review. The owner's rule for converging is to take a feature out
+or narrow a promise rather than add mechanism; the few additions in this revision are marked
+"addition" in plan.md's round 2 table. A finding still open after this round is deferred out of
+spec 055 with its finding.
+
+Read the head of branch spec-055-restore-after-restart; every line cited here is its line. Read
+CLAUDE.md first (the honesty rule; "Never add a code path that sends anything the user did not
+attach"). Then:
+- specs/055-restore-after-restart/plan.md lines 91-103 (round 2's Keychain findings and their
+  answers), 105-120 (what 055 no longer does, and the mechanism that remains), 124-130 (the MSRV
+  note, the dependencies, testing), 170-230 (section 4, the seal: the login keychain by its path at
+  178 and 182, what "kept" covers at 189, deleting the item at 191, the wipe at 193, switching off
+  at 208-220, the documents at 228-230) and 263-271 (section 6, the output key and the fresh key
+  within one restore).
+- specs/055-restore-after-restart/spec.md lines 14 (D1), 81-92 (US3), 127-136 (Edge Cases), 147
+  (FR-006), 154 (FR-013), 171-192 (Not claimed, especially 176 and 179-186) and 198 (Q1).
+- specs/055-restore-after-restart/tasks.md lines 46 (T011), 48 (T013), 49 (T020), 50 (T021) and
+  88-91 (what is deferred).
+- SECURITY.md lines 745-790 ("Why unsigned was a decision", including "there is no Keychain" at
+  768).
+- crates/tervin-app/src/state.rs lines 1181-1206 (retention, and the startup prune);
+  crates/tervin-app/src/commands.rs lines 8082-8173 (scrollback_save, save_scrollback,
+  scrollback_load, scrollback_retain).
+- ui/src/lib/store.ts lines 5416-5496 (saveSession: the off branch at 5436-5443, the row saves at
+  5470-5479, the retain at 5482-5496) and 5656-5700 (restoreSession); ui/src/lib/session.ts lines
+  86-177 (SavedPane), 270-345 (buildSnapshot), 352- (parseSnapshot) and 487-510 (planRestore, the
+  duplicate check at 505 and restoreKey at 506); ui/src/lib/layouts.ts line 346
+  (COMMITTED_PANE_FIELDS); ui/src/App.tsx lines 944-961 (the two save timers) and 3246-3258
+  (makePane, whose id is crypto.randomUUID()); ui/src/surfaces/settings/appearance.tsx lines
+  536-549 (the restore switch and its notice).
+- Cargo.toml line 20 (rust-version 1.82), crates/tervin-app/Cargo.toml lines 62 (sha2 0.11.0) and
+  103 (libc), Cargo.lock line 2954 (objc2-security 0.3.2), deny.toml line 55,
+  crates/tervin-app/tauri.conf.json line 5, crates/tervin-app/src/macos.rs lines 448-456,
+  docs/AGENTS.md lines 267-268. The locked graph's need for Rust 1.85 through sha2 0.11.0 predates
+  055 and is filed as issue #242; it is not 055's to fix.
+
+THE REVISED DESIGN, IN SHORT (plan.md sections 4 and 6 are the authority):
+1. The login keychain is opened by its path: Library/Keychains/login.keychain-db under the home
+   directory getpwuid_r reports for getuid() (not $HOME, not SecKeychainCopyDomainDefault, not the
+   search list), checked to exist before SecKeychain::open. With no file there the run is
+   Unavailable with its own sentence: nothing minted, opened or saved, nothing in plaintext. The
+   add names that handle with kSecUseKeychain and the read names it alone with kSecMatchSearchList.
+2. Unchanged from round 2: one item, service dev.tervin.app.scrollback, account restore-key; one
+   Mutex<SealState> per run; a mint only when not found and no sealed row exists, by an add that
+   never replaces, with errSecDuplicateItem read once more; every other outcome Unavailable for the
+   run with macOS's message; AES-256-GCM through ring with the length-prefixed associated data.
+3. "Kept" covers rows inside the history retention only: the startup prune of sealed rows by age
+   runs before any key is read, whatever the key's state. Nothing resets Unavailable by itself and
+   no control is promised as a reset; a launch mints only when it finds no sealed row and no item.
+4. Switching off: each save while Restore stays off attempts a clear, and each clear that succeeds
+   deletes the sealed rows present at that moment. Settings reports the result it got, never
+   deletion before a result. Tervin never deletes the item; Settings and SECURITY.md say it
+   remains and can still open earlier copies of the database.
+5. Deleting the item is described, not offered as a step: a running Tervin keeps the key it read
+   until it quits and can go on sealing with it; at the next launch every sealed row is unreadable
+   and said to be once, kept until retention prunes it or a clear deletes it, and no key is minted
+   while one remains.
+6. Within one restore, a pane whose output key an earlier pane in the same plan already took gets
+   its new pane id (a fresh random UUID) as its key and restores no output. Two Tervin app
+   processes on one workspace database are declared unsupported for restore, and spec.md line 186
+   says what can happen; judge whether that sentence is true and complete, not the unsupported
+   case itself.
+7. No zeroize: the owned 32-byte array is overwritten with std::ptr::write_volatile followed by
+   compiler_fence(SeqCst) after LessSafeKey is built, and nothing more about memory is claimed.
+   055 adds no dependency whose rust-version is above 1.82 (objc2-security 0.3.2: 1.71; ring
+   0.17.14: 1.66.0).
+8. The security wording takes round 2's P3: what a database-only copy reveals, "can" prompt,
+   Always Allow, and "can still open earlier copies" in place of "opens nothing now".
+
+ROUND 2 FINDINGS. For each, answer CLOSED or OPEN against the revised documents. OPEN needs a
+concrete input: a key state, an OSStatus, a keychain or home-directory state, a sequence of saves,
+loads, launches and switches, a snapshot, and the sentence in spec.md, plan.md, the planned
+Settings copy or SECURITY.md's planned copy that it makes untrue, or the row it deletes, the key it
+replaces, or the plaintext it writes.
+- K1 (P1): a row older than retention pruned while the key is unreadable. Narrowed; plan.md 97.
+- K4 (P2): off and on within the debounce, a save in flight, an idle off window. Narrowed; 98.
+- K7 (P2): a custom default keychain. Changed: the login keychain by its path; 99.
+- K8 (P2): deleting the item while Tervin runs. Narrowed; 100.
+- K9 (P2): two panes sharing an output key; two processes. Changed within one restore, narrowed
+  for two processes; 101.
+- K10 (P2): zeroize 1.9.0 above the MSRV. Changed: no zeroize; 102.
+- K11 (P3): security wording. Taken; 103.
+K2, K3, K5 and K6 were CLOSED at round 2. Reopen one only with a concrete input against the
+documents as they now stand.
+
+QUESTIONS:
+1. Opening the login keychain by its path: is there a state (no file at the path, a login keychain
+   kept elsewhere, a home directory the user database reports differently from $HOME, a locked
+   keychain at the first launch after a login, a second process starting at the same moment) that
+   leads to a row being deleted, a key being replaced, two keys in use in one process, or plaintext
+   on disk?
+2. Is "kept" now promised only for rows inside the retention everywhere it is said (spec.md AS3,
+   FR-006, Edge Cases, Not claimed; plan.md's pane line at 187, Settings, section 4.6)?
+3. Is any sentence about switching off, Settings' reports, the key item, or deleting it stronger
+   than what the design does?
+4. Is there a path through buildSnapshot, parseSnapshot and planRestore, in one window, that still
+   gives two panes one output key?
+5. Does 055 add anything that needs more than Rust 1.82, and is the wipe sound for what plan.md
+   line 193 claims and no more?
+
+This is the last round. A P1 or a P2 must name a concrete input and what follows from it in the
+design as written. Only an OPEN round 2 finding, or a new P1 or P2, with a concrete input blocks
+GO. Anything without one is a P3, which is recorded and does not block. End with GO or NO-GO for
+starting code on this design and, for NO-GO, name each blocking finding and the smallest
+narrowing that would remove it.

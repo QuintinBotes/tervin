@@ -1,0 +1,30 @@
+You are reviewing, read-only, one design in the repository in the current directory, a second
+time. Change no file. Tervin is a terminal workspace the owner builds for their own machine, and
+the owner wrote this feature. This is a design and correctness review before any code is written.
+The code is the head of branch wave-4-002-routing; every line cited is its line.
+
+Read CLAUDE.md, then specs/002-agent-routing/reviews/board-schema-round1.md (your first verdict:
+NO-GO, with P1s on Q3, Q4, Q5 and P2s on Q7, Q8), then specs/002-agent-routing/plan.md, sections
+"Narrowed from the spec" (N1 to N5), "Protected surfaces" part A, and the table "Changed after
+round 1". The brief of round 1 is docs/superpowers/plans/2026-11-19-002-review-brief-board-schema.txt
+and still describes the purpose: a `routes` row per launch that routing explained, so a person can
+list and rate it; no row may hold task or prompt text; a rating changes nothing but its own row;
+and the schema must stay correct while other branches (specs 001, 032) also want board steps.
+
+What changed: the stamp is no longer raised. The `routes` DDL is one constant run by the batch and
+at the start of every route write's immediate transaction (spec 012's pattern for `board_rules`,
+crates/tervin-work/src/store.rs:1016-1038 and holds_board_rules :3377-3390), with reads answering
+empty when the table is absent; `matched` and `sentence` are dropped; writes that match no row
+commit nothing; the CLI records after a successful spawn and reports a failed record or finish
+separately from the child's exit status; `task_id` is written through a subselect so a deleted Task
+yields NULL; reads are deferred read transactions as Store::role (:2273) is.
+
+For each round-1 finding (schema Q3, Q4, Q5, Q7, Q8 with its three cases), answer CLOSED or OPEN,
+with a concrete input wherever it is OPEN. Then answer: does creating a table inside a write
+transaction, at any stamp, introduce a new problem with migrate (:702-1049), with
+refuse_a_later_stamp (:3368), with a file a newer build migrated, or with a later numbered step
+that adds the same table to its batch? Then list anything else in part A that is wrong.
+
+Severity: P1 (data loss, a schema that cannot be opened, or a broken safeguard above, with a
+concrete input), P2 (a wrong row or a wrong refusal, with a concrete input), P3 (anything else,
+non-blocking). Only a P1 or P2 with a concrete input blocks. End with one line: GO or NO-GO.

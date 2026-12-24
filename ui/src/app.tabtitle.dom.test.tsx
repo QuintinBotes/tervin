@@ -34,7 +34,7 @@ import {
 } from "./app.harness";
 import { tabDisplayTitle, useWorkspace, type Pane } from "./lib/store";
 import { leaf, serialise } from "./lib/panes";
-import { SESSION_VERSION } from "./lib/session";
+import { SESSION_VERSION, buildSnapshot } from "./lib/session";
 
 /** Every handler currently subscribed, by event name. */
 let listeners: Map<string, Set<(payload: unknown) => void>>;
@@ -106,14 +106,14 @@ async function panesReady(count: number): Promise<void> {
 
 /** What each tab in the strip reads, left to right. */
 function stripTitles(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('[role="tab"] .truncate')].map(
+  return [...container.querySelectorAll('[data-testid="surface-area"] [role="tab"] .truncate')].map(
     (el) => el.textContent ?? "",
   );
 }
 
 /** The nth tab's button. */
 function tabAt(container: HTMLElement, index: number): HTMLElement {
-  const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const tabs = [...container.querySelectorAll<HTMLElement>('[data-testid="surface-area"] [role="tab"]')];
   const tab = tabs[index];
   if (!tab) throw new Error(`no tab at index ${index}; the strip has ${tabs.length}`);
   return tab;
@@ -221,10 +221,11 @@ describe("a title the program in the pane sets", () => {
     expect(stripTitles(container)).toEqual(["Shell"]);
   });
 
-  it("follows_the_focused_pane_rather_than_whichever_shell_spoke_last", async () => {
+  it("names_every_pane_in_a_split_and_does_not_flicker_with_focus", async () => {
     // Two panes in one tab, retitling independently. A strip that showed the most
-    // recent title would flicker between them while both are at a prompt; showing the
-    // focused pane's is a question with one answer.
+    // recent title would flicker between them while both are at a prompt. The design names
+    // a split by both of its panes (`shop-api, shop-web`), in tree order, so moving focus
+    // changes nothing about the name either.
     backend();
     const { container } = await mountApp();
     await panesReady(1);
@@ -245,15 +246,14 @@ describe("a title the program in the pane sets", () => {
 
     await emit("pane://title", { paneId: FIRST_BACKEND, title: "first" });
     await emit("pane://title", { paneId: "backend-/second", title: "second" });
-    // `addPane` focuses the pane it added.
-    expect(stripTitles(container)).toEqual(["second"]);
+    expect(stripTitles(container)).toEqual(["first, second"]);
 
     const firstPaneId = Object.keys(useWorkspace.getState().panes).find((id) => id !== second.id);
     if (!firstPaneId) throw new Error("the workspace lost the pane it started with");
     await act(async () => {
       useWorkspace.getState().setActivePane(firstPaneId);
     });
-    expect(stripTitles(container)).toEqual(["first"]);
+    expect(stripTitles(container)).toEqual(["first, second"]);
   });
 });
 
@@ -396,6 +396,15 @@ describe("finding the rename at all", () => {
     });
     expect(document.querySelector('[data-testid="tab-menu"]')).not.toBeNull();
 
+    // Escape, pressed where focus is, which a menu opened by the pointer does not take.
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+
     // A click anywhere else, which is how every menu on this platform is dismissed.
     await act(async () => {
       window.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -450,5 +459,304 @@ describe("a pinned name after a restart", () => {
       useWorkspace.getState().setPaneTitle("fresh-saved-pane", "~/proj");
     });
     expect(shown()).toBe("deploy");
+  });
+});
+
+describe("a tab's colour (#572)", () => {
+  it("is_given_from_the_tab_menu_drawn_in_the_palette_and_named_in_words", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const blue = [...document.querySelectorAll('[data-testid="tab-menu"] button')].find(
+      (b) => b.textContent === "Colour: blue",
+    );
+    if (!blue) throw new Error("the tab menu offers no colour");
+    await act(async () => {
+      fireEvent.click(blue);
+    });
+
+    expect(useWorkspace.getState().tabs[0]!.colour).toBe("blue");
+    const mark = tabAt(container, 0).querySelector<HTMLElement>("[data-tab-colour]");
+    // A colour is never the only statement: the mark carries its name.
+    expect(mark?.getAttribute("aria-label")).toBe("Colour: blue");
+    expect(mark?.style.background).not.toBe("");
+    // The title is untouched by it.
+    expect(stripTitles(container)).toEqual(["Shell"]);
+
+    // And it can be taken away again from the same menu.
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const none = [...document.querySelectorAll('[data-testid="tab-menu"] button')].find(
+      (b) => b.textContent === "No colour",
+    );
+    await act(async () => {
+      fireEvent.click(none!);
+    });
+    expect(useWorkspace.getState().tabs[0]!.colour).toBeUndefined();
+    expect(tabAt(container, 0).querySelector("[data-tab-colour]")).toBeNull();
+  });
+
+  it("is_saved_with_the_session_and_comes_back_and_a_bad_value_is_dropped", async () => {
+    backend();
+    const tab = (id: string, colour: unknown) => ({
+      title: id,
+      tree: serialise(leaf(id)),
+      activePaneId: id,
+      colour,
+    });
+    const snapshot = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-12-13T00:00:00.000Z",
+      tabs: [tab("a", "green"), tab("b", "#ff00ff")],
+      panes: [
+        { id: "a", title: "Shell", cwd: "/a" },
+        { id: "b", title: "Shell", cwd: "/b" },
+      ],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(snapshot);
+
+    const restored = await useWorkspace.getState().restoreSession((saved) => ({
+      id: `fresh-${saved.id}`,
+      title: saved.title,
+      cwd: saved.cwd,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    }));
+    expect(restored).toBe(true);
+    const tabs = useWorkspace.getState().tabs;
+    expect(tabs.map((t) => t.colour)).toEqual(["green", undefined]);
+
+    const written = buildSnapshot(useWorkspace.getState(), "now");
+    expect(written.tabs.map((t) => t.colour)).toEqual(["green", undefined]);
+  });
+});
+
+describe("a tab group (#572)", () => {
+  function plain(cwd: string): Pane {
+    return {
+      id: `pane-${cwd}`,
+      title: "Shell",
+      cwd,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+  }
+
+  async function fromMenu(container: HTMLElement, index: number, label: string) {
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, index), { clientX: 40, clientY: 40 });
+    });
+    const row = [...document.querySelectorAll('[data-testid="tab-menu"] button')].find(
+      (b) => b.textContent === label,
+    );
+    if (!row) throw new Error(`the tab menu offers no "${label}"`);
+    await act(async () => {
+      fireEvent.click(row);
+    });
+  }
+
+  const groups = () => useWorkspace.getState().tabs.map((t) => t.group);
+  const chip = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>('[data-tab-group="api"]');
+
+  it("is_named_from_the_tab_menu_joined_collapsed_to_its_name_and_left", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    for (const cwd of ["/b", "/c"]) {
+      await act(async () => {
+        useWorkspace.getState().addTab();
+        useWorkspace.getState().addPane(plain(cwd));
+      });
+    }
+    await panesReady(3);
+
+    await fromMenu(container, 0, "Group…");
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="Group name"]');
+    if (!field) throw new Error("Group… opened no field");
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "api" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    // The last tab joins from the menu and is moved beside the group's other tab.
+    await fromMenu(container, 2, "Group: api");
+    expect(groups()).toEqual(["api", "api", undefined]);
+    expect(chip(container)?.getAttribute("aria-expanded")).toBe("true");
+
+    // Collapsed with the keyboard on the ungrouped tab, both members leave the strip.
+    const outside = useWorkspace.getState().tabs[2]!.id;
+    await act(async () => useWorkspace.getState().setActiveTab(outside));
+    await act(async () => {
+      fireEvent.click(chip(container)!);
+    });
+    expect(chip(container)?.getAttribute("aria-expanded")).toBe("false");
+    expect(chip(container)?.textContent).toContain("2 tabs");
+    expect(stripTitles(container)).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(chip(container)!);
+    });
+    expect(stripTitles(container)).toHaveLength(3);
+
+    // Leaving moves it past the group's last tab, so the group stays one run.
+    const leaving = useWorkspace.getState().tabs[0]!.id;
+    await fromMenu(container, 0, "Leave group");
+    expect(groups()).toEqual(["api", undefined, undefined]);
+    expect(useWorkspace.getState().tabs[1]!.id).toBe(leaving);
+  });
+
+  it("never_hides_the_selected_tab", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    const only = useWorkspace.getState().tabs[0]!.id;
+    await act(async () => {
+      useWorkspace.getState().setTabGroup(only, "api");
+      useWorkspace.getState().setGroupCollapsed("api", true);
+    });
+    expect(stripTitles(container)).toHaveLength(1);
+  });
+
+  it("joining_its_own_group_changes_nothing_and_moving_to_a_new_one_keeps_the_old_one_whole", async () => {
+    backend();
+    await mountApp();
+    await panesReady(1);
+    for (const cwd of ["/b", "/c"]) {
+      await act(async () => {
+        useWorkspace.getState().addTab();
+        useWorkspace.getState().addPane(plain(cwd));
+      });
+    }
+    const ids = useWorkspace.getState().tabs.map((t) => t.id);
+    const [a, b, c] = ids as [string, string, string];
+    await act(async () => {
+      for (const id of ids) useWorkspace.getState().setTabGroup(id, "api");
+    });
+    // Return on an unchanged name: no reorder, and a lone collapsed tab stays collapsed.
+    await act(async () => useWorkspace.getState().setTabGroup(a, "api"));
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([a, b, c]);
+    await act(async () => useWorkspace.getState().setTabGroup(b, "web"));
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([a, c, b]);
+    await act(async () => {
+      useWorkspace.getState().setGroupCollapsed("web", true);
+      useWorkspace.getState().setTabGroup(b, "web");
+    });
+    expect(useWorkspace.getState().tabs[2]!.groupCollapsed).toBe(true);
+  });
+
+  it("a_menu_with_many_groups_stays_inside_the_window_and_scrolls", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    const first = useWorkspace.getState().tabs[0]!.id;
+    await act(async () => {
+      for (let i = 0; i < 30; i++) {
+        useWorkspace.getState().addTab();
+        useWorkspace.getState().addPane(plain(`/g${i}`));
+        const s = useWorkspace.getState();
+        s.setTabGroup(s.activeTabId!, `g${i}`);
+      }
+      useWorkspace.getState().setActiveTab(first);
+    });
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 400 });
+    });
+    const menu = document.querySelector<HTMLElement>('[data-testid="tab-menu"]')!;
+    expect(parseFloat(menu.style.top)).toBeGreaterThanOrEqual(8);
+    expect(menu.style.overflowY).toBe("auto");
+  });
+
+  it("a_group_change_alone_is_saved", async () => {
+    backend();
+    const save = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    await mountApp();
+    await panesReady(1);
+    const debounce = () => act(() => new Promise((r) => setTimeout(r, 1400)));
+    await debounce();
+    save.mockClear();
+    await act(async () =>
+      useWorkspace.getState().setTabGroup(useWorkspace.getState().tabs[0]!.id, "api"),
+    );
+    await debounce();
+    expect(save.mock.calls.some(([, , json]) => json.includes('"group":"api"'))).toBe(true);
+  });
+
+  it("a_tab_hidden_by_joining_a_collapsed_group_gives_the_keyboard_to_the_group", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    for (const cwd of ["/b", "/c"]) {
+      await act(async () => {
+        useWorkspace.getState().addTab();
+        useWorkspace.getState().addPane(plain(cwd));
+      });
+    }
+    await act(async () => {
+      useWorkspace.getState().setTabGroup(useWorkspace.getState().tabs[1]!.id, "api");
+      useWorkspace.getState().setGroupCollapsed("api", true);
+    });
+    await fromMenu(container, 0, "Group…");
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="Group name"]')!;
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "api" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    await settle();
+    expect(document.activeElement).toBe(chip(container));
+  });
+
+  it("is_saved_with_the_session_collapsed_or_not_and_a_bad_value_is_dropped", async () => {
+    backend();
+    const tab = (id: string, extra: Record<string, unknown>) => ({
+      title: id,
+      tree: serialise(leaf(id)),
+      activePaneId: id,
+      ...extra,
+    });
+    const snapshot = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-12-16T00:00:00.000Z",
+      tabs: [
+        tab("a", { group: "api", groupCollapsed: true }),
+        tab("b", { group: 7, groupCollapsed: true }),
+        tab("c", { group: "  " }),
+      ],
+      panes: ["a", "b", "c"].map((id) => ({ id, title: "Shell", cwd: `/${id}` })),
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(snapshot);
+
+    const restored = await useWorkspace.getState().restoreSession((saved) => ({
+      id: `fresh-${saved.id}`,
+      title: saved.title,
+      cwd: saved.cwd,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    }));
+    expect(restored).toBe(true);
+    const tabs = useWorkspace.getState().tabs;
+    expect(tabs.map((t) => [t.group, t.groupCollapsed])).toEqual([
+      ["api", true],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+
+    const written = buildSnapshot(useWorkspace.getState(), "now");
+    expect(written.tabs.map((t) => [t.group, t.groupCollapsed])).toEqual([
+      ["api", true],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
   });
 });

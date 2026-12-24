@@ -25,7 +25,9 @@
  * evidence that says whether the bytes arrived whole. A screen scrape would only say
  * what was drawn, and xterm draws to a canvas here anyway.
  */
+import { spawnSync } from "node:child_process";
 import { Key } from "webdriverio";
+import { appPid } from "./app";
 import { ipc } from "./ipc";
 
 /** The fields of `BlockSummary` these scenarios read; see crates/block-engine. */
@@ -188,6 +190,14 @@ export async function openScratchPane(): Promise<string> {
   );
 
   const opened = after.find((id) => !before.includes(id))!;
+  // **This selector takes the first `.xterm-helper-textarea` under the pane, which is the
+  // shell's only while a pane holds one terminal.** It holds one today: a Block is drawn as
+  // decorations over the live terminal's own rows. The deleted second prototype put a
+  // read-only terminal per finished Block ahead of the shell in document order, each with a
+  // helper textarea of its own and each `disableStdin`, so this resolved a *card* and a
+  // command typed at one went nowhere with the shell simply never running it. Anything that
+  // puts a second terminal in a pane again has to resolve the live one through the pane's
+  // own handles rather than through this selector.
   const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
   await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
   await textarea.click();
@@ -198,7 +208,13 @@ export async function openScratchPane(): Promise<string> {
   return opened;
 }
 
-/** Type into a named pane, whether or not it is the one holding the keyboard. */
+/**
+ * Type into a named pane, whether or not it is the one holding the keyboard.
+ *
+ * The selector takes the first `.xterm-helper-textarea` under the pane, which is the shell's
+ * while a pane holds one terminal. See `openScratchPane` for what a pane with more than one
+ * costs this line, and for what has to replace it if that ever comes back.
+ */
 export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
   await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);
 }
@@ -213,8 +229,56 @@ export async function runInNamedPane(paneId: string, command: string): Promise<v
   await typeInNamedPane(paneId, `${command}\n`);
 }
 
+/**
+ * Make the app's window the one macOS sends the keyboard to, or say which app has it.
+ *
+ * A page in any other window is sent no `focus` event, so no pane can take the keyboard and
+ * every wait for one ends in a timeout that names a pane (#417). Asked of macOS rather than of
+ * the app, which grants its page no call that raises a window. macOS may decline, as while
+ * somebody is typing in another app, so what decides is what the page then says.
+ */
+export async function holdTheKeyboard(): Promise<void> {
+  const held = () => browser.execute(() => document.hasFocus());
+  if (await held()) return;
+  const pid = appPid();
+  if (pid === null) throw new Error("the application is not running, so no window has the keyboard");
+  const inFront = () =>
+    jxa("ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)");
+  const before = inFront();
+  try {
+    await browser.waitUntil(
+      async () => {
+        // 3: all of its windows, over whichever app is in front.
+        jxa(`$.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).activateWithOptions(3)`);
+        return await held();
+      },
+      // Ten seconds: activation takes a fraction of one, and a loaded machine several.
+      { timeout: 10_000, interval: 500 },
+    );
+  } catch (error) {
+    throw new Error(
+      `the test window does not have the keyboard and could not be brought to the front. ` +
+        `In front before: ${before}; now: ${inFront()}. Leave the machine alone while this runs, ` +
+        `and unlocked: "loginwindow" is a locked screen.`,
+      { cause: error },
+    );
+  }
+  console.log(`[e2e] brought the test window to the front; ${before} was there`);
+}
+
+/** One AppKit expression, or what `osascript` said when it could not be read. */
+function jxa(expression: string): string {
+  const asked = spawnSync(
+    "/usr/bin/osascript",
+    ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${expression}`],
+    { encoding: "utf8", timeout: 5_000 },
+  );
+  return (asked.status === 0 ? asked.stdout : `unknown (${asked.stderr || asked.error})`).trim();
+}
+
 /** Wait until a pane has the keyboard, and answer with its input target. */
 export async function focusedPane() {
+  await holdTheKeyboard();
   const textarea = $(FOCUSED_TEXTAREA);
   await textarea.waitForExist({
     timeout: 20_000,

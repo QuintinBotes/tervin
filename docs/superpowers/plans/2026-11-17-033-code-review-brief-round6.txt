@@ -1,0 +1,49 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Read CLAUDE.md first.
+
+This is round 6 of a design and correctness review of the code that finishes specification 033's ACP 1
+fixes (T066, T068, T069, T070). Round 5 (specs/033-protocol-currency/code-review-round5.md) closed
+round 4's P2 and found one P1: with `binary = " "` on the built-in `gemini-acp` profile and an
+executable named " " on Tervin's own PATH, the Task preview (`preview_launch` in
+crates/tervin-app/src/work.rs) located the raw " ", and the Task assembly (`attempt_launch`) started
+that file with `--acp`, while a Thread on the same profile started `gemini`.
+
+The coordinating session's decision after round 5: read a profile's binary once, at the boundary.
+`read_every_binary_once` in crates/agent-runtime/src/profile.rs, called by `ProfileConfig::read` and
+`ProfileConfig::replacing_profiles`, trims every profile's `binary`, and on a built-in ACP id
+(`known_acp_agents`) gives a blank one that built-in's own program. A blank binary on any other
+runtime stays blank, because an endpoint profile has none. `refuse_another_program_on_a_built_in` in
+crates/tervin-app/src/commands.rs compares the value as it is and has no blank branch left.
+
+The change under review is `git diff e0ca8777 19572264`: ef8ef5c9 (the code and its tests) and
+19572264 (tasks.md T070 and plan.md), and `git show 91f5c2e6`, one corrected entry in
+docs/superpowers/TODO.md. Between them is 6d6ec80a, a merge of origin/v3-p4-models, which is not
+under review; its only edits beyond the two sides are `resolve_launch`'s merged signature and the
+test file's calls to the merged `resolve_launch`, `preview_launch` and `attempt_launch`. Read the
+launch paths at HEAD all the same, because the merge brought a container plan that also reads
+`binary` (`container_plan` and `read_docker` in work.rs).
+
+The tests: `a_binary_is_read_trimmed_and_a_blank_one_on_a_built_in_acp_id_is_that_built_ins_program`
+in profile.rs; in crates/tervin-app/tests/added_acp_agents.rs,
+`a_binary_is_read_trimmed_once_so_the_thread_starts_the_program_the_check_compared` (it replaces
+round 3's trailing-space test) and
+`a_task_on_a_blank_binary_starts_the_built_ins_own_program_and_not_a_file_named_blank` (round 5's
+input, with the fixture directory first on Tervin's own PATH). What the Task test does not exercise is
+listed at the end of T070 in specs/033-protocol-currency/tasks.md.
+
+1. Round 5's P1: CLOSED or OPEN.
+2. Can any launch path now read a profile's binary differently from another? The readers: the
+   built-in check; the Thread assembly (`thread_launch_config`, reached from `thread_start` and a
+   handoff through `start_thread_agent`); ACP start's fallback (`start` in
+   crates/agent-runtime/src/acp/mod.rs); the Task preview's profile views and the Task assembly; the
+   container plan. The ways a profile reaches `AppState::profiles`: startup and the config watcher's
+   reload, both through `ProfileConfig::read`; Settings' save, through `replacing_profiles`; Add
+   (`add_acp_agent`); and an added endpoint (`adding_endpoint`). Is there a way in that skips the
+   reading, or a reader that reads the value another way?
+
+Severity: a new P1 or P2 needs a concrete input (a saved agents.toml or a Settings save, and a launch)
+and what Tervin would then start or say. Anything without one is P3.
+
+Report: round 5's P1 CLOSED or OPEN; the answer to question 2; each new finding with severity,
+file:line and input; then GO or NO-GO for merging.

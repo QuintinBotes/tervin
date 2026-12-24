@@ -296,10 +296,18 @@ describe("A pane in a daemon", () => {
     );
   });
 
-  after(() => {
+  after(async () => {
     // The daemon holds this run's panes and would otherwise sit through its idle
     // timeout with a `sleep` inside it.
     daemonCommand("stop");
+    // And the window is put back, because stopping the daemon leaves it attached to a
+    // supervisor that is gone: every pane says "Supervisor unreachable" and takes no
+    // keystroke, which is correct, and `well.e2e.ts` runs next and types into one. It
+    // waited sixty seconds for a Block from a pane like that on 2026-11-16. A window
+    // started with no daemon to find restores its panes as fresh shells, which is the
+    // window every other spec starts from.
+    await relaunchApp();
+    await waitForWorkspace();
   });
 
   it("keeps_the_child_running_when_the_window_is_killed_outright", async () => {

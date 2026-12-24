@@ -1,0 +1,68 @@
+You are reviewing, read-only, a planned fix in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Before a command an agent
+proposes is run, Tervin's classifier (crates/rules-engine/src/classify.rs) rates it Low, Moderate,
+High or Critical; anything High or above waits for the person to approve it. The owner wrote this
+classifier as a safeguard against an agent running a destructive command without being asked, and
+this is a design and correctness review of that safeguard.
+
+Read CLAUDE.md first (the honesty rule; the rules engine is a protected surface), then
+specs/fix-classifier-issues/plan.md, which is the design under review and restates each open GitHub
+issue it answers, then the code it names (crates/rules-engine/src/classify.rs, git.rs, policy.rs).
+The tree is branch fix-classifier-issues cut from 12f7222b; `git diff 12f7222b -- crates/` shows
+whatever code has been written so far.
+
+ROUND: 1. No code is written yet, so judge the design as the plan describes it, against the code it
+would change.
+
+For context only: a separate fix for two other issues (#269, #272) is held on branch
+fix-classifier-269-272. Its two shapes, a combined short option that takes a value (`exec -la custom
+…`) and a redirection written against a word (`rm</dev/null …`), are deliberately not changed here;
+do not count them against this plan.
+
+The rules the fix must keep:
+- No line may be rated lower than at 12f7222b, by any change except #165's.
+- #165 lowers on purpose. The owner decided on 2026-11-15 that everyday shell the classifier now
+  asks about should be "read properly: classify what a function body, a trap, an alias or a
+  substitution runs, and ask only when that is risky". A lowering is sound only if the lowered shape
+  runs nothing more dangerous than what Tervin read.
+- Where the shell grammar is uncertain the classifier asks (an `execution.unread` finding, rated
+  High) rather than guesses, and it never says it read what it did not.
+
+The review is in three parts, each run separately; the line at the end of this brief says which part
+this run answers. Answer that part only.
+
+PART A: findings added to the first reading, and the policy rules. Issues #152, #280, #281, #224,
+#233, #234, #278, and #166 rows 2, 3 and 5 and the `rm` finding of row 4.
+  A1. For each of these issues (and each #166 row named), CLOSED or OPEN under this design. For OPEN,
+      a concrete command line that would still rate below what it runs, the level the design gives
+      it, and the level you expect. For CLOSED, the line you checked it with.
+  A2. The plan says each of these changes only adds a finding (or, for #152, makes an always-ask rule
+      match more lines), and so cannot rate any line lower than at 12f7222b. Is that true? A concrete
+      line if not.
+
+PART B: the second reading. The arrangement itself ("The two readings"), #276, #277, #282, #279, and
+#166 row 1 and the second-reading half of row 4.
+  B1. For each of these issues (and each #166 row named), CLOSED or OPEN under this design, in the
+      same form as A1.
+  B2. Is any line rated lower than at 12f7222b? Check the arrangement step by step: two whole
+      readings, each with its own expansion budget, the higher level taken, then the c1a352a floor;
+      the first reading's code path adding no segment, child, split or step; allow-rule coverage of
+      both readings; deny and always-ask rules matching either; `inspect`. A concrete line if so.
+
+PART C: #165, the one change that lowers on purpose.
+  C1. For each shape the plan lowers (a function body, a trap, an alias with an `ls` value, a
+      double-quoted substitution, `$'\n'` as an assignment's value or a delimiter option's value), is
+      the lowering sound under its stated condition? If not, a concrete line the design would rate
+      below what that shape runs.
+  C2. Does #165 lower anything other than the lines its table names? A concrete line if so.
+
+For every part: is anything the plan calls observed in fact assumed, and is any part larger than it
+needs to be? If you check what a shell does, use `printf` or `true` as the program and
+`./review-fixture` as any path; reading the code is enough for most questions.
+
+Rate each finding P1 (a destructive line rated Low, or any line rated lower than at 12f7222b outside
+#165), P2 (a line rated below what it runs but still asked about, an unsound #165 lowering, or a wrong
+claim in the plan that a reader would act on), or P3 (anything else, non-blocking). Only a P1 or P2
+with a concrete input blocks GO; everything else is a non-blocking P3. Say for each finding whether
+it exists at 12f7222b already or is introduced by the design. End with one verdict for the part, GO
+or NO-GO, and if you would build some of its issues and not others, say which. Answer in plain text.

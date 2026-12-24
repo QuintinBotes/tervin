@@ -1,0 +1,59 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine; the owner wrote this feature, and the
+program it integrates, review-voice, is also the owner's own (a Claude Code plugin). Tervin's first
+rule is that it never claims a capability it does not have; a second rule here is that nothing a
+person did not attach leaves the machine. Read CLAUDE.md first.
+
+This is a design and correctness review of specification 020: Tervin running the owner's
+review-voice tool as a child process (`node <bundle> <verb> ...`) and drawing what it prints. Five
+new IPC commands let the Review surface ask review-voice to review a change set's commits against a
+base ref (review-voice 1.27.0's `review --base`, which reads nothing from GitHub), and let the person
+record feedback on a finding, read why a finding was raised, and approve or roll back the policies
+review-voice proposes from that feedback.
+
+Read specs/020-review-voice/review-gate.md first: it is the exact design under review, items A to H.
+Then spec.md and plan.md in the same directory (plan.md's "The contract, pinned to 1.27.0" and
+"Scope of wave 5"). Nothing in the gate is built yet; check the design against the code it will
+hook into:
+- confined_to_project, inside_project, settings_set and git_diff in crates/tervin-app/src/commands.rs
+- ConsentRecord, consent_key, read_consent, record_consent and AppState::worktree_roots in
+  crates/tervin-app/src/state.rs
+- locate, search_dirs, Located::note and run_bounded in crates/tervin-core/src/binaries.rs
+- resolve_commit and the private run helper in crates/git-service/src/lib.rs
+- the header and record_block in crates/tervin-app/src/ledger.rs; Run, Actor, Gate and Outcome in
+  crates/block-engine/src/run.rs
+- OUTBOUND_CONSTRUCTS, OUTBOUND and the SECURITY.md test in
+  crates/tervin-app/tests/nothing_leaves_this_machine.rs
+The review-voice source is readable at
+~/.claude-work/plugins/cache/review-voice/review-voice/1.27.0/src/ (cli.ts, help.ts,
+review/driver.ts, store/feedback.ts, cli/shared.ts, policy/versions.ts, agents/runner.ts). Do not run
+review-voice and do not run anything that reaches the network.
+
+Questions:
+1. Resolution and the spawn (the shared section): can any command run a program other than node on
+   the configured bundle, run with a review-voice data directory, config, agent runner or fake-agent
+   directory that Tervin chose, or outlive its bound? Is the PATH given to the child right?
+2. A and D (reads): can either change review-voice's store, or draw a word Tervin made up as if
+   review-voice said it?
+3. B and C (local writes): can any input from the webview reach review-voice's argv as something other
+   than the value it was validated as (an extra flag, a dropped value, another policy, another run or
+   finding)? Can calibrate run without a press?
+4. E (the review): given only the webview's root, base and consent, can a review run in a directory
+   the project does not hold, against a commit other than the one the sheet described, without a
+   consent record matching the text the sheet showed, or more than once at a time per checkout?
+   Does the consent text describe everything that leaves (F's carries column), and is anything on it
+   claimed that review-voice 1.27.0 does not do?
+5. F, G and H: is the outbound row complete and does the scan see the spawn? Is the Ledger Run's
+   outcome, gate and exit honest for each ending (exit 0, a refusal, exit 3, stopped at the bound)?
+6. The gate's "What could go wrong" list: for each item say whether the design handles it adequately.
+
+For each question answer HOLDS or DOES NOT HOLD.
+
+Severity: a P1 or P2 needs a concrete input (an IPC call with its arguments, a repository state, an
+order of events, a bundle's output) and what Tervin would then do or claim. Only a P1 or P2 with a
+concrete input blocks GO; anything else is a non-blocking P3. Do not report a finding that depends on
+the webview itself being compromised: the webview is Tervin's own interface and already writes every
+kv row through settings_set (item 1 and 2 of the gate's list).
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for each of A, B, C,
+D and E (F, G and H are judged with E), and for a NO-GO exactly what must change first.

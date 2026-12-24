@@ -57,8 +57,6 @@ const MATCHED_COMMAND = "cargo build";
 let readiness: PaneReadiness;
 /** Set to make the pane fail to answer at all, which is the case nothing plans for. */
 let observeThrows: Error | null;
-/** Whether the fixture pane's program has bracketed paste on. */
-let bracketedPaste: boolean;
 /** Every text a run put on the pane's prompt, decoded back from the bytes. */
 let writes: string[];
 /** What Tervin Rules answers, by command. Anything absent is allowed. */
@@ -88,13 +86,11 @@ const ports = (): TriggerRunPorts => ({
         if (observeThrows) throw observeThrows;
         return readiness;
       },
-      bracketedPaste: () => bracketedPaste,
       // `writeToPane` in the product, which is this call with the pane's session id
       // looked up in a mounted terminal's registry. The boundary is the same one, which
       // is what makes "nothing was written" assertable here.
-      submit: (_paneId, text) => {
-        void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
-      },
+      submit: (_paneId, text, origin, match) =>
+        api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text), origin, match),
       backendId: () => BACKEND_PANE,
     }),
   say: (text) => useWorkspace.getState().pushNotice(text),
@@ -107,7 +103,6 @@ beforeEach(() => {
 
   readiness = { kind: "observed" };
   observeThrows = null;
-  bracketedPaste = true;
   writes = [];
   verdicts = new Map();
   asked = [];
@@ -196,6 +191,8 @@ function fired(over: Partial<api.TriggerFired> = {}): api.TriggerFired {
     // Nothing withheld: the trigger is the user's own. What a project trigger's
     // held-back match produces is asserted where the gate is.
     withheld: null,
+    match: null,
+    project: null,
     ...over,
   };
 }
@@ -240,7 +237,8 @@ function finishBlock(command: string, over: Partial<api.BlockSummary> = {}): voi
     cwd: "/proj",
     host: "local",
     project: "proj",
-    started_at: "2026-08-12T09:30:00.000Z",
+    // Now, after the step was written: a Block that started before it is not the step (#534).
+    started_at: new Date().toISOString(),
     duration_ms: 40,
     exit_code: 0,
     status: "succeeded",
@@ -535,26 +533,16 @@ describe("a trigger whose action is to run a command", () => {
     expect(await run.outcome).toEqual({ kind: "completed" });
   });
 
-  it("a_command_of_several_lines_arrives_as_one_bracketed_paste", async () => {
-    // A newline written straight to a prompt is accept-line, so an unframed write would
-    // run the first line and leave the rest queued in a tty the run has stopped
-    // watching. Between the paste markers the whole thing is one accept-line, one
-    // preexec and one Block. Measured in `crates/shell-integration/tests/real_shells.rs`.
-    const command = "cargo fmt\ncargo check";
-    await dispatch({ run: [command] });
-
-    expect(writes).toEqual([`\x1b[200~${command}\x1b[201~\r`]);
-  });
-
-  it("a_pane_whose_program_frames_nothing_is_refused_rather_than_typed_into", async () => {
-    bracketedPaste = false;
-
+  it("a_command_of_several_lines_is_refused_rather_than_framed_or_typed_into", async () => {
+    // #223: a paste frame decided from xterm's mode bit reached a bash 3.2 vi-mode Readline
+    // as keys after a nested zsh was killed with the mode still on. Nothing at the terminal
+    // says which editor reads the bytes, so a step of several lines is not sent at all.
     const run = await dispatch({ run: ["cargo fmt\ncargo check"] });
     const ended = await run.outcome;
 
     expect(api.ptyWrite).not.toHaveBeenCalled();
     expect(ended.kind).toBe("refused");
-    expect(notices().join("\n")).toContain("bracketed paste");
+    expect(notices().join("\n")).toContain("2 command lines");
   });
 
   it("a_pane_that_cannot_report_what_a_command_did_is_refused_with_its_own_reason", async () => {
@@ -632,6 +620,53 @@ describe("a trigger firing on what its own command printed", () => {
     finishBlock(MATCHED_COMMAND, { id: "block_2" });
     await settle();
     expect(writes).toEqual(["cargo check\r", "cargo check\r"]);
+  });
+
+  it("another_projects_trigger_at_the_same_place_is_not_held_back_by_this_one", async () => {
+    // #491.
+    const here = { run: ["cargo check"], triggerId: "project:triggers.toml#0", project: "a" };
+    const run = await dispatch(here);
+    await settle();
+    finishBlock("cargo check");
+    await run.outcome;
+    await settle();
+
+    expect(runTriggerCommands(fired(here), ports())).toMatchObject({ reason: "cooling" });
+    expect(runTriggerCommands(fired({ ...here, project: "b" }), ports()).kind).toBe("waiting");
+  });
+
+  it("a_match_the_host_will_not_run_any_more_says_so_and_ends", async () => {
+    // #470, #471: what the match asked for was taken back while it waited.
+    vi.mocked(api.ptyWrite).mockRejectedValueOnce({
+      code: "trigger_withheld",
+      message: "The trigger was changed, switched off or removed after it matched.",
+    });
+
+    const run = await dispatch({ run: ["cargo check"], match: 3 });
+    expect(await run.outcome).toMatchObject({ kind: "not_decided", at: 0 });
+    await settle();
+
+    expect(vi.mocked(api.ptyWrite).mock.calls.map((call) => call[3])).toEqual([3]);
+    expect(notices().join("\n")).toContain(
+      "`cargo check`: The trigger was changed, switched off or removed after it matched. " +
+        "Nothing was submitted for it.",
+    );
+  });
+
+  it("a_block_that_arrives_before_the_refusal_does_not_hide_it", async () => {
+    // The person ran the same line while the host was still answering.
+    let refuse!: (reason: unknown) => void;
+    vi.mocked(api.ptyWrite).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    const run = await dispatch({ run: ["cargo check"], match: 3 });
+    finishBlock("cargo check");
+    await settle();
+    refuse({ code: "trigger_withheld", message: "It was switched off." });
+
+    expect(await run.outcome).toMatchObject({ kind: "not_decided", at: 0 });
   });
 
   it("lets_go_of_the_guard_when_the_run_fails_in_a_way_nothing_planned_for", async () => {
@@ -741,7 +776,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         triggerId: "project:triggers.toml#0",
         triggerName: "Rust error",
         run: [],
-        withheld: { reason: "unasked", run: 1, startThread: 0 },
+        withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
       }),
       ports(),
     );
@@ -765,7 +800,7 @@ describe("a match the host withheld because the project is not enabled", () => {
       fired({
         triggerId: "project:triggers.toml#0",
         run: [],
-        withheld: { reason: "stale", run: 0, startThread: 1 },
+        withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false },
       }),
       ports(),
     );
@@ -780,6 +815,102 @@ describe("a match the host withheld because the project is not enabled", () => {
     expect(api.rulesEvaluate).not.toHaveBeenCalled();
   });
 
+  const withheldRun = (reason: api.TriggerWithheld["reason"], over = {}) =>
+    runTriggerCommands(
+      fired({
+        triggerId: "project:triggers.toml#0",
+        run: [],
+        withheld: { reason, run: 1, startThread: 0, keepsPane: reason !== "unasked" },
+        ...over,
+      }),
+      ports(),
+    );
+
+  it("each_reason_a_match_is_withheld_for_is_said_once_as_itself", () => {
+    // #444. The file changed, that was said, and the new file was enabled in another
+    // window: what holds the old trigger back now is something else, and is said too.
+    for (const reason of ["unasked", "stale", "stale", "other_files", "other_files"] as const) {
+      withheldRun(reason);
+    }
+    expect(notices()).toHaveLength(3);
+    expect(notices()[2]).toContain("for other files than the ones this trigger was read from");
+    expect(notices()[2]).toContain("by itself");
+  });
+
+  it("no_other_trigger_runs_in_the_place_of_one_that_is_not_the_one_consented_to", async () => {
+    // #444. Two triggers match one line, and the first is withheld.
+    for (const reason of ["stale", "other_files"] as const) {
+      forgetTriggerRuns();
+      useWorkspace.setState({ notices: [] });
+      withheldRun(reason);
+      expect(notices()[0]).toContain("No other trigger runs a command in that pane");
+
+      const second = fired({ triggerId: "t_second", run: ["echo second"] });
+      expect(runTriggerCommands(second, ports())).toEqual({ kind: "held", reason: "pane_kept" });
+      expect(notices()[1]).toContain("`echo second` was not submitted in its place");
+      await settle();
+      finishMatchedBlock();
+      await settle();
+      expect(writes).toEqual([]);
+    }
+
+    // The pane is let go once that command finished, and another match there runs.
+    await dispatch({ triggerId: "t_second", run: ["echo second"], blockId: MATCHED_BLOCK });
+    expect(writes).toEqual(["echo second\r"]);
+  });
+
+  it("the_pane_of_a_withheld_match_is_kept_for_as_long_as_its_command_runs", async () => {
+    withheldRun("stale");
+    await settle();
+    await vi.advanceTimersByTimeAsync(TRIGGER_BLOCK_WAIT_MS * 2 + 1);
+    expect(runTriggerCommands(fired({ run: ["echo second"] }), ports())).toEqual({
+      kind: "held",
+      reason: "pane_kept",
+    });
+    finishMatchedBlock();
+    await settle();
+    await dispatch({ run: ["echo second"] });
+    expect(writes).toEqual(["echo second\r"]);
+  });
+
+  it("a_project_nobody_enabled_stops_no_other_trigger", async () => {
+    withheldRun("unasked");
+    expect(notices()[0]).not.toContain("No other trigger");
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
+  it("a_changed_file_nobody_approved_stops_no_other_trigger", async () => {
+    withheldRun("stale", { withheld: { reason: "stale", run: 1, startThread: 0, keepsPane: false } });
+    expect(notices()[0]).not.toContain("No other trigger");
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
+  it("a_kept_pane_is_said_for_each_block_and_holds_no_match_of_another", () => {
+    // What is said, not what the rail draws: it does not repeat a line still on it.
+    const said: string[] = [];
+    const mine = (blockId: string) =>
+      runTriggerCommands(fired({ triggerId: "t_mine", run: ["echo mine"], blockId }), {
+        ...ports(),
+        say: (sentence) => void said.push(sentence),
+      });
+    for (const blockId of ["b_1", "b_2"]) {
+      withheldRun("stale", { blockId });
+      expect(mine(blockId)).toEqual({ kind: "held", reason: "pane_kept" });
+      mine(blockId);
+    }
+    expect(said.filter((n) => n.includes("that pane is kept"))).toHaveLength(2);
+    // Kept for b_2 still: a match in the next Block is not refused for the last one.
+    expect(mine("b_3")).not.toEqual({ kind: "held", reason: "pane_kept" });
+  });
+
+  it("a_withheld_thread_keeps_no_pane_because_it_would_have_used_none", async () => {
+    withheldRun("stale", { withheld: { reason: "stale", run: 0, startThread: 1, keepsPane: false } });
+    await dispatch({ triggerId: "t_mine", run: ["echo mine"] });
+    expect(writes).toEqual(["echo mine\r"]);
+  });
+
   it("a_thousand_held_back_matches_are_one_sentence_and_not_a_thousand", () => {
     // The flood this exists to avoid: a committed trigger on `warning:` against a build
     // that prints two hundred thousand of them. The reason is worth saying once.
@@ -788,7 +919,7 @@ describe("a match the host withheld because the project is not enabled", () => {
         fired({
           triggerId: "project:triggers.toml#0",
           run: [],
-          withheld: { reason: "unasked", run: 1, startThread: 0 },
+          withheld: { reason: "unasked", run: 1, startThread: 0, keepsPane: false },
         }),
         ports(),
       );

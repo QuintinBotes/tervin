@@ -45,7 +45,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   chmodSync,
   closeSync,
@@ -372,9 +372,9 @@ describe("a file that is not a document", () => {
   });
 
   it("says it is a File, and names the grammar it is being parsed with", async () => {
-    const { container } = await openReal(copyOfCargoToml("labelled.toml"));
+    await openReal(copyOfCargoToml("labelled.toml"));
 
-    expect(container.querySelector(".panel-header .label")!.textContent).toBe("File");
+    expect(within(screen.getByTestId("markdown-view")).getByText("File")).toBeTruthy();
     // Named rather than left to be inferred from the fact that something on screen is
     // coloured. This assertion used to be the opposite claim — that nothing is coloured,
     // because choosing a language would be a guess from a name — and the editor changed
@@ -413,7 +413,7 @@ describe("a file the host could not open for writing", () => {
     const lines = source.split("\n");
     if (source.endsWith("\n")) lines.pop();
 
-    const rows = [...container.querySelectorAll('[data-testid="file-view"] > .row')];
+    const rows = [...container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])')];
     expect(rows.length).toBe(lines.length);
     expect(rows.length).toBeGreaterThan(10);
 
@@ -445,7 +445,7 @@ describe("a file the host could not open for writing", () => {
     if (!locksHold(path)) return;
     const { container } = await openReal(path);
 
-    const gutter = container.querySelector('[data-testid="file-view"] > .row > span')!;
+    const gutter = container.querySelector('[data-testid="file-view"] > div:not([data-testid]) > span')!;
     expect((gutter as HTMLElement).style.userSelect).toBe("none");
   });
 
@@ -459,7 +459,7 @@ describe("a file the host could not open for writing", () => {
     if (!locksHold(unterminated)) return;
 
     const { container, unmount } = await openReal(unterminated);
-    expect(container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    expect(container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])').length).toBe(2);
     // git's own words for it, which is what the row is a rendering of.
     expect(screen.getByTestId("file-view-no-newline").textContent).toContain(
       "No newline at end of file.",
@@ -469,7 +469,7 @@ describe("a file the host could not open for writing", () => {
     const second = await openReal(terminated);
     // Two lines either way — the difference is the note, which is the only thing on
     // screen that can carry it.
-    expect(second.container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    expect(second.container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])').length).toBe(2);
     expect(second.container.querySelector('[data-testid="file-view-no-newline"]')).toBeNull();
   });
 });
@@ -697,7 +697,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     expect(writeToPane).not.toHaveBeenCalled();
   });
 
-  it("copies the path from its own control, and opens nothing", async () => {
+  it("copies the path from the row menu, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("main.rs");
 
@@ -705,10 +705,8 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    const control = screen
-      .getAllByTestId("explorer-type-path")
-      .find((c) => c.getAttribute("title")!.includes("main.rs"))!;
-    fireEvent.click(control);
+    fireEvent.contextMenu(screen.getByText("main.rs").closest('[role="treeitem"]')!);
+    fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
     expect(writeToPane).not.toHaveBeenCalled();
@@ -716,12 +714,14 @@ describe("the explorer's one-click contract, after the second route arrived", ()
   });
 
   it("leaves the reader where they are, because copying moves nothing", async () => {
-    // The inverse of what this asserted. The control wrote at a prompt, both callers could
-    // be pressed from somewhere the panes were not on screen, and a line typed where nobody
-    // is looking is a silent write — so it switched surface on success. Copying puts nothing
-    // anywhere a reader has to be taken to see, so the switch is gone and its absence is
-    // the claim: a control that moved you for a clipboard write would be moving you for
-    // nothing.
+    // Copying puts nothing anywhere a reader has to be taken to see, so the surface must
+    // not change. Its absence is the claim: a control that moved you for a clipboard
+    // write would be moving you for nothing.
+    //
+    // The menu's *Insert path* row is the one that does move you, and deliberately: it
+    // writes at a prompt that is off screen from here, and a line typed where nobody is
+    // looking is a silent write. The two rows differ on exactly this, which is why the
+    // claim is worth keeping now that they sit next to each other.
     useWorkspace.getState().setSurface("agents");
     render(<FileExplorer where="agents" />);
     await screen.findByText("main.rs");
@@ -730,11 +730,8 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    fireEvent.click(
-      screen
-        .getAllByTestId("explorer-type-path")
-        .find((c) => c.getAttribute("title")!.includes("main.rs"))!,
-    );
+    fireEvent.contextMenu(screen.getByText("main.rs").closest('[role="treeitem"]')!);
+    fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
     expect(useWorkspace.getState().surface).toBe("agents");
@@ -750,10 +747,13 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     // failed to keep.
     expect(footer).toContain("A click opens the file in a panel");
     expect(footer).toContain("markdown rendered, anything else as its own text");
-    // And the guarantee, which moved with the behaviour rather than being deleted with
-    // it: the footer still says a path is typed and nothing runs, about the control that
-    // now does the typing.
-    expect(footer).toContain("types the shell-quoted path");
-    expect(footer).toContain("runs nothing");
+    // And the gesture that reaches everything else. Named because a menu nobody
+    // right-clicks for is a menu that is not there, and the keyboard half is named
+    // because it is the one nobody guesses.
+    expect(footer).toContain("Right-click a row");
+    expect(footer).toContain("Shift-F10");
+    // The guarantee moved with the behaviour rather than being deleted with it, and says
+    // what Tervin sends rather than what the shell will do with it.
+    expect(footer).toContain("with no Return");
   });
 });

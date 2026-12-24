@@ -24,6 +24,15 @@ use serde_json::Value;
 /// Sent during `initialize`; the agent replies with the version it will use.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// The error a newer agent answers `initialize` with when it supports no version at or
+/// below the one requested, carrying `{requested, supported}` in its `data`. Defined by
+/// the ACP v2 draft's negotiation rules, which a v1 client still has to recognise.
+pub const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// The longest text a request may have for an id. Each one waits in memory to be sent back until
+/// the agent reads it, and a name or a UUID is far shorter.
+const MAX_ID_BYTES: usize = 256;
+
 // ---------------------------------------------------------------- envelopes
 
 /// A JSON-RPC request or notification Tervin sends.
@@ -68,10 +77,16 @@ pub enum Incoming {
     /// A response to something Tervin asked.
     Response { id: u64, result: Value },
     /// An error response to something Tervin asked.
-    Error { id: u64, code: i64, message: String },
+    Error {
+        id: u64,
+        code: i64,
+        message: String,
+        data: Value,
+    },
     /// A request *from* the agent, which Tervin must answer.
     Request {
-        id: u64,
+        /// A whole number, or text, and answered as it was sent (#448).
+        id: Value,
         method: String,
         params: Value,
     },
@@ -85,46 +100,244 @@ pub enum Incoming {
 /// caller records as runtime noise rather than treating as a protocol failure —
 /// some agents print diagnostics on stdout.
 pub fn classify(value: &Value) -> Option<Incoming> {
-    let method = value.get("method").and_then(Value::as_str);
-    // An id may be a number or a string; only numeric ids are minted by Tervin,
-    // and a string id from an agent is still answerable.
-    let id = value.get("id").and_then(|v| {
-        v.as_u64()
-            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-    });
+    if let Some(method) = value.get("method").and_then(Value::as_str) {
+        let method = method.to_string();
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        return Some(match value.get("id").and_then(request_id) {
+            Some(id) => Incoming::Request { id, method, params },
+            None => Incoming::Notification { method, params },
+        });
+    }
 
-    match (method, id) {
-        // A request from the agent: has both a method and an id.
-        (Some(method), Some(id)) => Some(Incoming::Request {
+    // Only numeric ids are minted by Tervin, and an agent may send one back as text.
+    let id = value.get("id")?;
+    let id = id.as_u64().or_else(|| id.as_str()?.parse().ok())?;
+    Some(match value.get("error") {
+        Some(error) => Incoming::Error {
             id,
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A notification: method, no id.
-        (Some(method), None) => Some(Incoming::Notification {
-            method: method.to_string(),
-            params: value.get("params").cloned().unwrap_or(Value::Null),
-        }),
-        // A response: id, no method.
-        (None, Some(id)) => {
-            if let Some(error) = value.get("error") {
-                Some(Incoming::Error {
-                    id,
-                    code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                    message: error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown error")
-                        .to_string(),
-                })
-            } else {
-                Some(Incoming::Response {
-                    id,
-                    result: value.get("result").cloned().unwrap_or(Value::Null),
-                })
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error")
+                .to_string(),
+            data: error.get("data").cloned().unwrap_or(Value::Null),
+        },
+        None => Incoming::Response {
+            id,
+            result: value.get("result").cloned().unwrap_or(Value::Null),
+        },
+    })
+}
+
+fn request_id(id: &Value) -> Option<Value> {
+    match id {
+        Value::String(text) if text.len() > MAX_ID_BYTES => {
+            text.parse::<u64>().ok().map(Value::from)
+        }
+        Value::String(_) => Some(id.clone()),
+        // JSON-RPC allows any whole number, and `-1` unanswered leaves the agent waiting (#516).
+        Value::Number(number) => {
+            let negative = number
+                .as_f64()
+                .is_some_and(|n| n.fract() == 0.0 && (i64::MIN as f64..0.0).contains(&n));
+            (number.is_i64() || negative || whole(number).is_some()).then(|| id.clone())
+        }
+        _ => None,
+    }
+}
+
+/// The whole number this is, however it is spelled: JSON has one kind of number, and `1e0` is 1
+/// (#465).
+pub fn whole(number: &serde_json::Number) -> Option<u64> {
+    let float = || {
+        number
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && (0.0..u64::MAX as f64).contains(n))
+    };
+    number.as_u64().or_else(|| float().map(|n| n as u64))
+}
+
+/// What can be told of a message too long to keep.
+#[derive(Debug, PartialEq)]
+pub enum Cut {
+    /// A request, which has to be answered for the agent to go on.
+    Request { id: Value },
+    /// An answer to something Tervin asked.
+    Answer { id: u64 },
+    /// A notification, a diagnostic, or a message without a usable id.
+    Other,
+}
+
+/// [`classify`], for a message cut short (#465).
+pub fn classify_cut(whole: &[u8]) -> Cut {
+    let mut scan = CutScan::default();
+    scan.feed(whole);
+    scan.finish()
+}
+
+/// The id may follow a result larger than the entire line buffer (#516).
+#[derive(Default)]
+pub struct CutScan {
+    part: CutPart,
+    depth: usize,
+    in_string: bool,
+    escaped: bool,
+    key: Vec<u8>,
+    id: Vec<u8>,
+    asks: bool,
+    answers: bool,
+}
+
+#[derive(Default)]
+enum CutPart {
+    #[default]
+    Start,
+    Key,
+    Colon,
+    BeforeValue,
+    Id,
+    AfterId,
+    Skip,
+    Done,
+}
+
+impl CutScan {
+    /// A chunk may end anywhere, even in an escape.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        use CutPart::*;
+        for &byte in bytes {
+            if self.in_string {
+                self.string_byte(byte);
+                continue;
+            }
+            if byte.is_ascii_whitespace() {
+                if matches!(self.part, Id) {
+                    self.part = AfterId;
+                }
+                continue;
+            }
+            match self.part {
+                Start if byte == b'{' => {
+                    self.depth = 1;
+                    self.part = Key;
+                }
+                Key if byte == b'"' => {
+                    self.key.clear();
+                    self.in_string = true;
+                }
+                Colon if byte == b':' => self.part = BeforeValue,
+                BeforeValue if self.key == b"id" && matches!(byte, b'"' | b'-' | b'0'..=b'9') => {
+                    self.part = Id;
+                    self.id_byte(byte);
+                    self.in_string = byte == b'"';
+                }
+                BeforeValue => {
+                    // A diagnostic may have a string called "error" too.
+                    self.answers |= self.key == b"error" && byte == b'{';
+                    self.skip(byte);
+                }
+                Id if matches!(byte, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') => {
+                    self.id_byte(byte);
+                }
+                Id | AfterId => {
+                    if !matches!(byte, b',' | b'}') {
+                        self.id.clear();
+                    }
+                    self.skip(byte);
+                }
+                Skip => self.skip(byte),
+                _ => {
+                    self.part = Done;
+                    return;
+                }
             }
         }
-        (None, None) => None,
+    }
+
+    fn string_byte(&mut self, byte: u8) {
+        use CutPart::*;
+        self.in_string = self.escaped || byte != b'"';
+        self.escaped = !self.escaped && byte == b'\\';
+        match self.part {
+            Key if !self.in_string => {
+                // A name may be spelled with escapes, and `\u0069d` is `id`.
+                if self.key.contains(&b'\\') {
+                    let mut quoted = Vec::with_capacity(self.key.len() + 2);
+                    quoted.push(b'"');
+                    quoted.extend_from_slice(&self.key);
+                    quoted.push(b'"');
+                    self.key = serde_json::from_slice::<String>(&quoted)
+                        .map(String::into_bytes)
+                        .unwrap_or_default();
+                }
+                match self.key.as_slice() {
+                    b"id" => self.id.clear(),
+                    b"method" | b"params" => self.asks = true,
+                    b"result" => self.answers = true,
+                    _ => {}
+                }
+                self.part = Colon;
+            }
+            // Room for the longest name that counts, every letter escaped.
+            Key if self.key.len() < 64 => self.key.push(byte),
+            Key => self.part = Skip,
+            Id => {
+                if !self.in_string {
+                    self.part = AfterId;
+                }
+                self.id_byte(byte);
+            }
+            _ => {}
+        }
+    }
+
+    fn id_byte(&mut self, byte: u8) {
+        if self.id.len() < MAX_ID_BYTES + 2 {
+            self.id.push(byte);
+        } else {
+            self.id.clear();
+            self.part = CutPart::Skip;
+        }
+    }
+
+    fn skip(&mut self, byte: u8) {
+        self.part = CutPart::Skip;
+        match byte {
+            b'"' => self.in_string = true,
+            b'{' | b'[' => self.depth += 1,
+            b'}' | b']' if self.depth == 1 => self.part = CutPart::Done,
+            b'}' | b']' => self.depth -= 1,
+            b',' if self.depth == 1 => self.part = CutPart::Key,
+            _ => {}
+        }
+    }
+
+    /// Even a partial line can identify a caller waiting for an answer.
+    pub fn finish(&self) -> Cut {
+        // Until the comma or closing brace, 7 may still be the start of 78.
+        if self.id.is_empty() || matches!(self.part, CutPart::Id | CutPart::AfterId) {
+            return Cut::Other;
+        }
+        let Ok(id) = serde_json::from_slice::<Value>(&self.id) else {
+            return Cut::Other;
+        };
+        if self.asks {
+            if let Some(id) = request_id(&id) {
+                return Cut::Request { id };
+            }
+        }
+        if self.answers {
+            let id = match id {
+                Value::Number(number) => whole(&number),
+                Value::String(text) => text.parse().ok(),
+                _ => None,
+            };
+            if let Some(id) = id {
+                return Cut::Answer { id };
+            }
+        }
+        Cut::Other
     }
 }
 
@@ -204,6 +417,15 @@ pub struct AgentCapabilities {
     pub load_session: bool,
     #[serde(rename = "promptCapabilities")]
     pub prompt: PromptCapabilities,
+    #[serde(rename = "mcpCapabilities")]
+    pub mcp: McpCapabilities,
+}
+
+/// Which MCP transports beyond stdio the agent connects to itself.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct McpCapabilities {
+    pub http: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -258,6 +480,9 @@ pub enum SessionUpdate {
         kind: String,
         status: String,
         raw_input: Value,
+        /// The tool's own name, where the agent said it beside the protocol: Claude Code's
+        /// adapter puts it in `_meta.claudeCode.toolName`.
+        tool_name: Option<String>,
     },
     /// A tool call progressing or finishing.
     ToolCallUpdate {
@@ -329,6 +554,10 @@ pub fn parse_session_update(params: &Value) -> Option<(String, SessionUpdate)> {
                 .unwrap_or("pending")
                 .to_string(),
             raw_input: body.get("rawInput").cloned().unwrap_or(Value::Null),
+            tool_name: body
+                .pointer("/_meta/claudeCode/toolName")
+                .and_then(Value::as_str)
+                .map(String::from),
         },
         "tool_call_update" => SessionUpdate::ToolCallUpdate {
             id: body
@@ -377,6 +606,12 @@ pub fn content_text(value: &Value) -> Option<String> {
             .get("text")
             .and_then(Value::as_str)
             .map(String::from)
+            // A tool call's content wraps its block: `{"type": "content", "content": {...}}`.
+            .or_else(|| {
+                (value.get("type").and_then(Value::as_str) == Some("content"))
+                    .then(|| value.get("content").and_then(content_text))
+                    .flatten()
+            })
             .or_else(|| {
                 // A resource or resource_link block: show its URI rather than
                 // nothing.
@@ -404,6 +639,9 @@ pub struct PermissionRequest {
     pub kind: String,
     /// The tool's raw arguments, used for risk classification.
     pub raw_input: Value,
+    /// Files the tool call names beside its input, in `locations` and then in diffs,
+    /// each once in the order named (#513).
+    pub files: Vec<String>,
     /// The options the agent will accept as an answer.
     pub options: Vec<PermissionOption>,
 }
@@ -412,22 +650,35 @@ pub struct PermissionRequest {
 pub struct PermissionOption {
     pub id: String,
     pub name: String,
-    /// `allow_once`, `allow_always`, `reject_once`, `reject_always`.
+    /// `allow_once`, `allow_always`, `reject_once` or `reject_always` as the agent sent
+    /// it; empty when it sent none. Only the two once-only kinds are ever selected, by
+    /// exact match, so a missing or unknown kind is never read as either.
     pub kind: String,
 }
 
 impl PermissionOption {
-    pub fn is_allow(&self) -> bool {
-        self.kind.starts_with("allow")
+    pub fn is_allow_once(&self) -> bool {
+        self.kind == "allow_once"
     }
 
-    pub fn is_always(&self) -> bool {
-        self.kind.ends_with("always")
+    pub fn is_reject_once(&self) -> bool {
+        self.kind == "reject_once"
     }
 }
 
 pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
     let tool_call = params.get("toolCall").unwrap_or(params);
+
+    let items = |key: &str| tool_call[key].as_array().into_iter().flatten();
+    let diffs = items("content").filter(|item| item["type"] == "diff");
+    let mut seen = std::collections::HashSet::new();
+    let files = items("locations")
+        .chain(diffs)
+        .filter_map(|item| item["path"].as_str())
+        .filter(|path| !path.is_empty())
+        .filter(|path| seen.insert(*path))
+        .map(String::from)
+        .collect();
 
     let options = params
         .get("options")
@@ -446,7 +697,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
                         kind: o
                             .get("kind")
                             .and_then(Value::as_str)
-                            .unwrap_or("allow_once")
+                            .unwrap_or_default()
                             .to_string(),
                     })
                 })
@@ -471,6 +722,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
             .unwrap_or("other")
             .to_string(),
         raw_input: tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
+        files,
         options,
     })
 }
@@ -521,6 +773,114 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_whole_number_is_an_id_however_it_is_spelled() {
+        let id = |id: &str| {
+            let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
+            match classify(&serde_json::from_str(&request).unwrap()) {
+                Some(Incoming::Request { id, .. }) => id.as_f64(),
+                _ => None,
+            }
+        };
+        for (spelled, read) in [
+            ("1e0", Some(1.0)),
+            ("42", Some(42.0)),
+            ("1e16", Some(1e16)),
+            ("1.5", None),
+            ("-1", Some(-1.0)),
+            ("-1e0", Some(-1.0)),
+            ("-1.5", None),
+            ("18446744073709551616", None),
+        ] {
+            assert_eq!(id(spelled), read, "{spelled}");
+        }
+    }
+
+    #[test]
+    fn a_message_cut_short_is_known_by_what_came_first() {
+        let cut = |start: &str| classify_cut(start.as_bytes());
+        let request = Cut::Request { id: json!(7) };
+        assert_eq!(
+            cut(r#"{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x"#),
+            request
+        );
+        assert_eq!(cut(r#"{"method":"m","id":7,"params":[1,2"#), request);
+        assert_eq!(cut(r#"{"id":7,"params":{"result":"x"#), request);
+        let answer = Cut::Answer { id: 7 };
+        assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7,"x":"y"#), answer);
+        assert_eq!(cut(r#"{"result":{},"id":7}   "#), answer);
+        for other in [
+            r#"{"result":{"id":8,"a":"x"#,
+            r#"{"result":{},"id":7"#,
+            r#"{"id":7,"level":"warn","error":"a diagnostic"#,
+            r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
+            r#"{"id":[1,1,1,1,1"#,
+            r#"{"id":null,"method":"m","params":"x"#,
+            r#"{"x":"id\":7,\"result"#,
+            "[7, 7, 7",
+            "a banner",
+        ] {
+            assert_eq!(cut(other), Cut::Other, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_message_too_long_to_keep_is_known_by_all_of_it() {
+        // #516: an answer whose id came after its long result, or quoted, or that carried an
+        // error, left its turn waiting; and a request under `-1` or `1e0` was never refused.
+        let cut = |whole: &str| classify_cut(whole.as_bytes());
+        let answer = Cut::Answer { id: 7 };
+        assert_eq!(
+            cut(r#"{"jsonrpc":"2.0","result":{"stopReason":"end_turn","x":"}{\"id\":8"},"id":7}"#),
+            answer
+        );
+        assert_eq!(cut(r#"{"result":{},"id":"7"}"#), answer);
+        assert_eq!(cut(r#"{"\u0069d":7,"r\u0065sult":{"text":"x"#), answer);
+        assert_eq!(
+            cut(r#"{"\u006d\u0065\u0074\u0068\u006f\u0064":"m","id":-2}"#),
+            Cut::Request { id: json!(-2) }
+        );
+        assert_eq!(cut(r#"{"result":{},"id":"7","x":"y"#), answer);
+        assert_eq!(
+            cut(r#"{"id":7,"error":{"code":-32603,"message":"long"#),
+            answer
+        );
+        assert_eq!(
+            cut(r#"{"error":{"code":1,"data":[{"id":9}]},"id":7e0}"#),
+            answer
+        );
+        assert_eq!(
+            cut(r#"{"id":-1,"method":"fs/write_text_file","params":{"content":"x"#),
+            Cut::Request { id: json!(-1) }
+        );
+        assert_eq!(
+            cut(r#"{"params":{"content":"x"},"method":"m","id":"read-1"}"#),
+            Cut::Request {
+                id: json!("read-1")
+            }
+        );
+        match cut(r#"{"jsonrpc":"2.0","method":"m","id":1e0,"params":{"x":"#) {
+            Cut::Request { id } => assert_eq!(id.as_f64(), Some(1.0)),
+            other => panic!("{other:?}"),
+        }
+        for other in [
+            r#"{"id":7,"error":"a diagnostic","x":"y"}"#,
+            r#"{"result":{"id":7}}"#,
+            r#"{"id":1.5,"method":"m","params":"x"}"#,
+            r#"{"method":"m","params":{"id":3}}"#,
+        ] {
+            assert_eq!(cut(other), Cut::Other, "{other}");
+        }
+        // Fed as it streams past, in pieces of any size, it is told the same.
+        let whole = r#"{"result":{"text":"a \"quoted\" }"},"id":7}"#;
+        let mut scan = CutScan::default();
+        for byte in whole.as_bytes() {
+            scan.feed(std::slice::from_ref(byte));
+        }
+        assert_eq!(scan.finish(), answer);
+    }
+
+    #[test]
     fn classifies_a_response() {
         let value = json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}});
         match classify(&value) {
@@ -537,7 +897,9 @@ mod tests {
         let value =
             json!({"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"no such method"}});
         match classify(&value) {
-            Some(Incoming::Error { id, code, message }) => {
+            Some(Incoming::Error {
+                id, code, message, ..
+            }) => {
                 assert_eq!(id, 3);
                 assert_eq!(code, -32601);
                 assert_eq!(message, "no such method");
@@ -574,12 +936,28 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_string_id_from_an_agent() {
-        // Tervin mints numeric ids, but an agent's own request may use a string.
-        let value = json!({"jsonrpc":"2.0","id":"42","method":"fs/read_text_file","params":{}});
+    fn a_request_keeps_the_id_it_came_with() {
+        // #448. `"42"` was answered as 42, and `"read-1"` not at all.
+        for id in [json!("42"), json!("read-1"), json!(42), json!(1.0)] {
+            let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
+            match classify(&value) {
+                Some(Incoming::Request { id: kept, .. }) => assert_eq!(kept, id),
+                other => panic!("expected a request, got {other:?}"),
+            }
+        }
+        // One too long to send back is the number it spells, as it was, or no id.
+        let long = |id: String| match classify(&json!({"id":id,"method":"m"})) {
+            Some(Incoming::Request { id, .. }) => Some(id),
+            _ => None,
+        };
+        assert_eq!(long("a".repeat(256)), Some(json!("a".repeat(256))));
+        assert_eq!(long("a".repeat(257)), None);
+        assert_eq!(long(format!("{}7", "0".repeat(256))), Some(json!(7)));
+        // An answer to Tervin's own request is found by its number either way.
+        let value = json!({"jsonrpc":"2.0","id":"42","result":{}});
         assert!(matches!(
             classify(&value),
-            Some(Incoming::Request { id: 42, .. })
+            Some(Incoming::Response { id: 42, .. })
         ));
     }
 
@@ -739,10 +1117,64 @@ mod tests {
         assert_eq!(request.raw_input["command"], json!("rm -rf build"));
         assert_eq!(request.options.len(), 3);
 
-        let allow_once = &request.options[0];
-        assert!(allow_once.is_allow() && !allow_once.is_always());
-        assert!(request.options[1].is_allow() && request.options[1].is_always());
-        assert!(!request.options[2].is_allow());
+        assert!(request.options[0].is_allow_once());
+        assert!(!request.options[1].is_allow_once() && !request.options[1].is_reject_once());
+        assert!(request.options[2].is_reject_once());
+    }
+
+    #[test]
+    fn an_option_without_a_kind_is_never_an_allowance() {
+        // `kind` is the only thing that says what an option grants. One with none, or
+        // with a kind this build does not know, says nothing a decision can be matched
+        // to, so it is neither a once-only allowance nor a once-only refusal.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{"title":"Run `ls`","rawInput":{"command":"ls"}},
+            "options":[
+                {"optionId":"none","name":"Always"},
+                {"optionId":"odd","name":"Allow","kind":"allow_sometimes"},
+                {"optionId":"odder","name":"Reject","kind":"reject_maybe"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            request.options.len(),
+            3,
+            "an unreadable kind drops no option"
+        );
+        for option in &request.options {
+            assert!(!option.is_allow_once(), "{} read as allow_once", option.id);
+            assert!(
+                !option.is_reject_once(),
+                "{} read as reject_once",
+                option.id
+            );
+        }
+    }
+
+    #[test]
+    fn a_permission_request_keeps_the_files_named_beside_its_input() {
+        // #513. Each once, in the order named; text content and a location with no path name none.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{
+                "kind":"edit",
+                "title":"Update config",
+                "locations":[{"path":"/p/a"},{"line":3},{"path":""},{"path":"/p/.env","line":3}],
+                "content":[
+                    {"type":"diff","path":"/p/.env","oldText":"a","newText":"b"},
+                    {"type":"content","content":{"type":"text","text":"/p/text"}},
+                    {"type":"diff","path":"/p/b","newText":"c"}
+                ]
+            }
+        }))
+        .unwrap();
+        assert_eq!(request.files, ["/p/a", "/p/.env", "/p/b"]);
+        assert_eq!(
+            request.raw_input,
+            Value::Null,
+            "the input is as it was sent"
+        );
     }
 
     #[test]

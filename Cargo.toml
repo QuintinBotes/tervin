@@ -10,13 +10,21 @@ members = [
     "crates/session-manager",
     "crates/agent-runtime",
     "crates/rules-engine",
+    "crates/tervin-work",
+    "crates/tervin-connect",
     "crates/tervin-app",
 ]
 
 [workspace.package]
 version = "2.2.0"
 edition = "2021"
-rust-version = "1.82"
+# The highest `rust-version` in the locked graph: Tauri 2.12 declares 1.90, and it is the
+# oldest Tauri on a `tao` past RUSTSEC-2026-0717, so the advisory raised the floor from 1.89
+# on 2026-12-23. Tauri 2.13 has the same fix and declares 1.92. The workspace was checked on
+# 1.90 with `cargo +1.90 check --workspace --all-targets` that day. Every crate inherits it,
+# which until 2026-11-20 none did: cargo applied no MSRV at all and warned that the field was
+# unused.
+rust-version = "1.90"
 license = "MIT"
 
 [workspace.dependencies]
@@ -29,6 +37,8 @@ file-index = { path = "crates/file-index" }
 session-manager = { path = "crates/session-manager" }
 agent-runtime = { path = "crates/agent-runtime" }
 rules-engine = { path = "crates/rules-engine" }
+tervin-work = { path = "crates/tervin-work" }
+tervin-connect = { path = "crates/tervin-connect" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,7 +48,7 @@ anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "net"] }
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+jiff = "1.1"
 parking_lot = "0.12"
 regex = "1"
 shell-words = "1"

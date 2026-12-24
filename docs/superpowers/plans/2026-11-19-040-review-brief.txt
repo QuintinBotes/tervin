@@ -1,0 +1,49 @@
+You are reviewing, read-only, a written design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. It serves a local control socket,
+`ctl.sock` (crates/tervin-app/src/ctl.rs), that `tervin ctl` and scripts use to list panes, read
+records, type at a prompt and open a tab. This is a design and correctness review, by the project's
+owner, of a safeguard the owner decided on: by default only programs started inside a Tervin pane
+may use the socket, and each new acting verb is decided by Tervin Rules and held for the person by
+default. Read CLAUDE.md first (the honesty rule, the testing standard), then
+specs/040-gated-control-surface/spec.md, then the design under review,
+specs/040-gated-control-surface/review-gate.md, and the observations it rests on,
+specs/040-gated-control-surface/research.md. None of the design is built yet; judge it against the
+code as it is now: crates/tervin-app/src/ctl.rs (serve_connection, handle, audit_pair, open_tab,
+send_text), crates/tervin-app/src/state.rs (Terminals, CTL_KEY), crates/terminal-core/src/pty.rs
+(PtySession), crates/terminal-core/src/registry.rs, crates/terminal-core/src/daemon/protocol.rs
+(PROTOCOL_VERSION, PaneStatus) and server.rs, crates/rules-engine/src/policy.rs (decide,
+evaluate_subject, covers_everything_that_runs) and classify.rs (Subject, classify_subject), and
+crates/tervin-app/src/commands.rs (ctl_status, ctl_set, settings_set).
+
+The design has three parts. Judge each on its own.
+
+Part A, who may use the socket. Questions: Does the walk in A.3, with the start-time guards in
+research.md R3, ever answer "descended from a pane" for a program that was not started in one, other
+than through the route A.7 already concedes (a program running as the user that reaches a pane
+first)? Consider a reused process id at either end of the chain, a caller that exits before or
+during the check, a descriptor passed or inherited across processes, a pane whose child has exited
+but whose record is still listed, the quick terminal's panes, and a parent that is not readable.
+Does the check in A.5 stand in front of every verb, including a line that does not parse, and does
+anything a refused caller sends reach a verb, the audit table or a pane? Is the mode read so that
+narrowing it in Settings takes effect for a connection already open? Is the origin text in A.6 ever
+stronger than what was checked? Is anything in the refusal sentences or the Settings wording a claim
+the mechanism does not support?
+
+Part B, the daemon protocol step. Questions: Is a pane child's id and start time read and carried so
+that a daemon-held pane is matched exactly as an in-process one is? Is the step from 5 to 6 needed
+and sufficient, and does a skewed peer get refused rather than half understood?
+
+Part C, `split-pane`. Questions: With `Subject::Control` rated High, is every split held, and does
+the socket's existing refusal of a hold leave nothing pending and nothing emitted? Can a split be
+allowed by anything other than an allow rule the person wrote, for example a standing grant, an allow
+rule written for commands, or the low-risk allow? Can the action text built from caller-supplied
+words (pane id, direction, directory) make an allow rule cover more than the person meant, or make a
+deny rule miss? Is the order in C.2 (pane, containment, requested row, decision, decided row, event)
+right, and is the event emitted only on an allow? Does the reply claim more than the hand-over?
+
+For each part answer GO or NO-GO. Rate each finding P1 (a program outside every pane is answered
+under the default, an acting verb acts without a rule's allow, or the audit says something that did
+not happen), P2 (a wrong but visible result, or a claim stronger than the mechanism) or P3 (anything
+else, non-blocking). A P1 or P2 needs a concrete input: the process arrangement, request line or
+rule, and what happens. Only a P1 or P2 blocks GO. Answer in plain text, findings first, then one
+line per part: "Part A: GO" or "Part A: NO-GO", and the same for B and C.

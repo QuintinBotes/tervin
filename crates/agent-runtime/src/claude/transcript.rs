@@ -52,6 +52,9 @@ pub struct TranscriptReader {
     /// Shell tool calls seen but not yet resolved, so a `tool_result` can be recognised
     /// as a command's outcome rather than some other tool's.
     shell_calls: ShellCalls,
+    /// Edit calls seen but not yet resolved, so a change is recorded only once its result
+    /// says the edit succeeded.
+    file_changes: FileChanges,
     /// Lines that were not valid JSON, or were a conversational turn this build
     /// could make nothing of.
     ///
@@ -82,6 +85,7 @@ impl TranscriptReader {
             path: path.into(),
             offset: 0,
             shell_calls: ShellCalls::default(),
+            file_changes: FileChanges::default(),
             unrecognised: 0,
         }
     }
@@ -98,6 +102,7 @@ impl TranscriptReader {
             path,
             offset,
             shell_calls: ShellCalls::default(),
+            file_changes: FileChanges::default(),
             unrecognised: 0,
         }
     }
@@ -150,7 +155,7 @@ impl TranscriptReader {
             }
             match serde_json::from_slice::<Line>(line) {
                 Ok(parsed) => {
-                    if !parsed.push_into(&mut out, &mut self.shell_calls) {
+                    if !parsed.push_into(&mut out, &mut self.shell_calls, &mut self.file_changes) {
                         self.unrecognised += 1;
                     }
                 }
@@ -162,32 +167,48 @@ impl TranscriptReader {
     }
 }
 
-/// Shell tool calls awaiting a result.
+/// Tool calls awaiting a result, each with what its result will complete.
 ///
 /// Bounded, because a transcript read from the middle can contain results for calls whose
 /// requests were never seen — and an unbounded set of ids that will never be resolved is
 /// a slow leak for a long-running session.
-#[derive(Debug, Default)]
-struct ShellCalls {
-    /// Call id to the command it ran, oldest first.
-    pending: std::collections::VecDeque<(String, String)>,
+#[derive(Debug)]
+struct Pending<T> {
+    /// Call id to what it will complete, oldest first.
+    pending: std::collections::VecDeque<(String, T)>,
 }
 
-impl ShellCalls {
-    /// Most unresolved shell calls remembered at once.
+/// Shell calls, by id, to the command each ran.
+/// A shell call's command, and the id its Block is kept by (see `normalize::call_key`).
+type ShellCalls = Pending<(String, Option<String>)>;
+
+/// Edit calls, by id, to the change each asked for. A request is at most a proposal: the
+/// change is recorded only when a result says the tool succeeded.
+type FileChanges = Pending<FileChange>;
+
+impl<T> Default for Pending<T> {
+    fn default() -> Self {
+        Self {
+            pending: Default::default(),
+        }
+    }
+}
+
+impl<T> Pending<T> {
+    /// Most unresolved calls of one kind remembered at once.
     const MAX: usize = 64;
 
-    fn started(&mut self, id: String, command: String) {
+    fn started(&mut self, id: String, value: T) {
         if self.pending.len() >= Self::MAX {
             self.pending.pop_front();
         }
-        self.pending.push_back((id, command));
+        self.pending.push_back((id, value));
     }
 
-    /// Take the command for a call id, if it was a shell call.
-    fn finish(&mut self, id: &str) -> Option<String> {
+    /// Take what a call id will complete, if it is one of this kind.
+    fn finish(&mut self, id: &str) -> Option<T> {
         let index = self.pending.iter().position(|(pending, _)| pending == id)?;
-        self.pending.remove(index).map(|(_, command)| command)
+        self.pending.remove(index).map(|(_, value)| value)
     }
 }
 
@@ -208,8 +229,17 @@ struct Line {
     ///
     /// For a shell call that is `stdout`, `stderr` and `interrupted` — enough to build a
     /// real Block for a command run in a pane, rather than a bare "a tool ran" row.
+    ///
+    /// Held as a value because it is an object only on success: a refused or failed call
+    /// writes a bare string ("Error: ..."), and declaring it a struct failed the whole line.
     #[serde(rename = "toolUseResult")]
-    tool_use_result: Option<ToolUseResult>,
+    tool_use_result: Option<serde_json::Value>,
+    /// The host's own word that a call did not run (#303), read by `normalize::not_run`.
+    #[serde(rename = "toolDenialKind")]
+    tool_denial_kind: Option<serde_json::Value>,
+    #[serde(rename = "permissionDecision")]
+    permission_decision: Option<serde_json::Value>,
+    tool_result_meta: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -286,7 +316,12 @@ impl Line {
     /// Returns false only when this build could not account for the line: a
     /// conversational turn it read nothing out of. A bookkeeping entry returns true,
     /// because ignoring it is the intended outcome rather than a gap.
-    fn push_into(self, out: &mut Vec<TranscriptEntry>, shell_calls: &mut ShellCalls) -> bool {
+    fn push_into(
+        self,
+        out: &mut Vec<TranscriptEntry>,
+        shell_calls: &mut ShellCalls,
+        file_changes: &mut FileChanges,
+    ) -> bool {
         let sidechain = self.is_sidechain;
         let ts = self.timestamp.clone();
         let before = out.len();
@@ -364,18 +399,23 @@ impl Line {
                         Block::ToolUse { id, name, input } => {
                             // A file edit is worth its own event: Review and the
                             // Deck key off `file.changed`, and a tool row alone
-                            // would not reach them.
+                            // would not reach them. Held until its result, because
+                            // the request is only what the agent asked for.
                             if let Some(change) = file_change(&name, &input) {
-                                push(EventPayload::FileChanged { change });
+                                file_changes.started(id.clone(), change);
                             }
                             // A shell call is a command, and a command should become a
                             // Block — searchable and bookmarkable with the rest of the
                             // user's history rather than only a tool row here.
                             if let Some(command) = shell_command(&name, &input) {
-                                shell_calls.started(id.clone(), command.clone());
+                                let call_id = crate::claude::normalize::call_key(&id, &input);
+                                shell_calls.started(id.clone(), (command.clone(), call_id.clone()));
                                 push(EventPayload::CommandStarted {
                                     command,
                                     block_id: None,
+                                    allowed: false,
+                                    call_id,
+                                    by_person: false,
                                 });
                             }
                             push(EventPayload::ToolRequested {
@@ -392,12 +432,31 @@ impl Line {
                         } => {
                             let id = tool_use_id.unwrap_or_default();
 
+                            // An edit is a change only once its result says it succeeded.
+                            if let Some(change) = file_changes.finish(&id) {
+                                if !is_error {
+                                    push(EventPayload::FileChanged { change });
+                                }
+                            }
+
                             // A result for a shell call closes that command. The output
                             // comes from `toolUseResult` when the line carries it, which
                             // has stdout and stderr apart, and falls back to the block's
                             // own content when it does not.
-                            if let Some(command) = shell_calls.finish(&id) {
-                                let (stdout, stderr, interrupted) = match &self.tool_use_result {
+                            if let Some((command, call_id)) = shell_calls.finish(&id) {
+                                let streams = self
+                                    .tool_use_result
+                                    .as_ref()
+                                    .and_then(|r| ToolUseResult::deserialize(r).ok());
+                                let evidence = serde_json::json!({
+                                    "toolUseResult": self.tool_use_result,
+                                    "toolDenialKind": self.tool_denial_kind,
+                                    "permissionDecision": self.permission_decision,
+                                    "tool_result_meta": self.tool_result_meta,
+                                });
+                                let refused =
+                                    crate::claude::normalize::not_run(&evidence, &id, is_error);
+                                let (stdout, stderr, interrupted) = match streams {
                                     Some(r) => (
                                         r.stdout.clone().unwrap_or_default(),
                                         r.stderr.clone().unwrap_or_default(),
@@ -415,6 +474,7 @@ impl Line {
                                             stream,
                                             excerpt: clamp(text),
                                             block_id: None,
+                                            call_id: call_id.clone(),
                                         });
                                     }
                                 }
@@ -434,7 +494,10 @@ impl Line {
                                     },
                                     duration_ms: 0,
                                     exit_code_reported: false,
+                                    exit_observed: false,
                                     block_id: None,
+                                    call_id,
+                                    refused,
                                 });
                             }
 
@@ -772,7 +835,9 @@ mod tests {
         // One line, as the agent writes it. The `\n` inside the command is escaped
         // JSON, so it is part of the string rather than a line break.
         let line = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test --workspace\nsecond line"}},{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/proj/src/main.rs","old_string":"a","new_string":"b"}},{"type":"tool_use","id":"t3","name":"Read","input":{}}]},"timestamp":"2026-08-02T15:29:02.000Z"}"#;
-        let path = write(&dir, "s.jsonl", &format!("{line}\n"));
+        // The edit's result, without which the request is only a proposal.
+        let edited = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"The file /proj/src/main.rs has been updated successfully."}]},"timestamp":"2026-08-02T15:29:03.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{line}\n{edited}\n"));
 
         let entries = TranscriptReader::new(&path).read_new().unwrap();
         let rows = texts(&entries);
@@ -788,6 +853,130 @@ mod tests {
         );
         // A call with no recognisable argument still names the tool.
         assert!(rows.contains(&"tool: Read".to_string()), "{rows:?}");
+    }
+
+    /// An accepted `Edit` and its result, from a transcript Claude Code 2.1.325 wrote,
+    /// with the path moved under `/proj`, the strings shortened, `isSidechain` set false
+    /// (it was a subagent's), and the usage and classifier bookkeeping removed.
+    /// `toolUseResult` is an object on success.
+    const REAL_EDIT_CALL: &str = r#"{"parentUuid":"118036c0","isSidechain":false,"message":{"model":"claude-opus-5-5","id":"msg_011Ch5UpppPLCsgPFxRwpbfp","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_01P2NLrYCFJjTsegSBpd8RDh","name":"Edit","input":{"replace_all":false,"file_path":"/proj/ui/src/lib/panes.test.ts","old_string":"  leaf,\n  listPanes,","new_string":"  leaf,\n  listPanes,\n  neighbour,"},"caller":{"type":"direct"}}],"stop_reason":"tool_use"},"type":"assistant","uuid":"ca904124","timestamp":"2026-11-15T22:12:05.340Z","cwd":"/proj","sessionId":"c8a53322","version":"2.1.325"}"#;
+    const REAL_EDIT_ACCEPTED: &str = r#"{"parentUuid":"ca904124","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01P2NLrYCFJjTsegSBpd8RDh","type":"tool_result","content":"The file /proj/ui/src/lib/panes.test.ts has been updated successfully."}]},"uuid":"bcbaac6c","timestamp":"2026-11-15T22:12:24.033Z","toolUseResult":{"filePath":"/proj/ui/src/lib/panes.test.ts","oldString":"  leaf,\n  listPanes,","newString":"  leaf,\n  listPanes,\n  neighbour,","originalFile":null,"structuredPatch":[{"oldStart":7,"oldLines":2,"newStart":7,"newLines":3,"lines":["   leaf,","   listPanes,","+  neighbour,"]}],"userModified":false,"replaceAll":false},"sourceToolAssistantUUID":"ca904124","permissionDecision":{"decision":"accept","source":"config","reasonType":"classifier"},"cwd":"/proj","sessionId":"c8a53322","version":"2.1.325"}"#;
+    /// A refused `Edit`, from the same transcript. The refusal is a `tool_result` with
+    /// `is_error` set, and `toolUseResult` is a *string* on this line, not an object.
+    const REAL_EDIT_CALL_REFUSED: &str = r#"{"parentUuid":"0c1324b2","isSidechain":false,"message":{"model":"claude-opus-5-5","id":"msg_011Ch5VLjRmhhri7V6hh7GKo","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_018d9RzwWGWTd5iWnkoj4URJ","name":"Edit","input":{"replace_all":false,"file_path":"/proj/specs/051-pane-layouts/tasks.md","old_string":"- [ ] T046","new_string":"- [x] T046"},"caller":{"type":"direct"}}],"stop_reason":"tool_use"},"type":"assistant","uuid":"12831b8a","timestamp":"2026-11-15T22:18:25.638Z","cwd":"/proj","sessionId":"c8a53322","version":"2.1.325"}"#;
+    const REAL_EDIT_REFUSED: &str = r#"{"parentUuid":"12831b8a","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].","is_error":true,"tool_use_id":"toolu_018d9RzwWGWTd5iWnkoj4URJ"}]},"uuid":"8392886b","timestamp":"2026-11-15T22:18:35.835Z","toolUseResult":"Error: Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].","toolDenialKind":"automode-blocked","sourceToolAssistantUUID":"12831b8a","permissionDecision":{"decision":"reject","source":"config","reasonType":"classifier","reasonCode":"classifier:auto-mode","classifierCategory":"undermining_oversight"},"cwd":"/proj","sessionId":"c8a53322","version":"2.1.325"}"#;
+
+    fn changed_paths(entries: &[TranscriptEntry]) -> Vec<String> {
+        entries
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::FileChanged { change } => Some(change.path.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_edit_in_a_transcript_is_a_change_only_once_its_result_says_it_succeeded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(&dir, "s.jsonl", &format!("{REAL_EDIT_CALL}\n"));
+        let mut reader = TranscriptReader::new(&path);
+
+        // The request alone is what the agent asked for, which is at most a proposal.
+        let asked = reader.read_new().unwrap();
+        assert!(changed_paths(&asked).is_empty(), "{:?}", texts(&asked));
+
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(file, "{REAL_EDIT_ACCEPTED}").unwrap();
+        drop(file);
+
+        // The result that says it was written is what makes it a change, and it is
+        // stamped with the result's time rather than the request's.
+        let answered = reader.read_new().unwrap();
+        assert_eq!(
+            changed_paths(&answered),
+            vec!["/proj/ui/src/lib/panes.test.ts".to_string()]
+        );
+        let change = answered
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::FileChanged { .. }))
+            .unwrap();
+        assert_eq!(change.ts.as_deref(), Some("2026-11-15T22:12:24.033Z"));
+        assert_eq!(reader.unrecognised(), 0);
+    }
+
+    #[test]
+    fn a_refused_edit_in_a_transcript_records_no_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            &dir,
+            "s.jsonl",
+            &format!("{REAL_EDIT_CALL_REFUSED}\n{REAL_EDIT_REFUSED}\n"),
+        );
+        let mut reader = TranscriptReader::new(&path);
+        let entries = reader.read_new().unwrap();
+
+        assert!(
+            changed_paths(&entries).is_empty(),
+            "a refused edit was recorded as a change: {:?}",
+            texts(&entries)
+        );
+        // The refusal itself was read, not skipped: the line whose `toolUseResult` is a
+        // string still parses, and its tool row says it failed.
+        assert!(
+            texts(&entries).contains(&"result: error=true".to_string()),
+            "{:?}",
+            texts(&entries)
+        );
+        assert_eq!(reader.unrecognised(), 0);
+    }
+
+    #[test]
+    fn an_edit_whose_result_was_never_read_records_no_change() {
+        // A session that ends, or is read from the middle, between the request and its
+        // result has no evidence the file was written.
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            &dir,
+            "s.jsonl",
+            &format!("{REAL_EDIT_CALL}\n{REAL_EDIT_CALL_REFUSED}\n"),
+        );
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(changed_paths(&entries).is_empty(), "{:?}", texts(&entries));
+        // The requests are still on the timeline as tool rows.
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|e| e.payload.kind() == "tool.requested")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn pending_file_changes_are_bounded_like_shell_calls() {
+        let mut changes = FileChanges::default();
+        let change = |i: usize| FileChange {
+            path: format!("/proj/{i}.rs"),
+            kind: FileChangeKind::Modified,
+            added_lines: None,
+            removed_lines: None,
+        };
+        for i in 0..FileChanges::MAX + 50 {
+            changes.started(format!("id{i}"), change(i));
+        }
+        assert_eq!(FileChanges::MAX, ShellCalls::MAX);
+        assert_eq!(changes.pending.len(), FileChanges::MAX);
+        assert!(changes.finish("id0").is_none());
+        assert_eq!(
+            changes
+                .finish(&format!("id{}", FileChanges::MAX + 49))
+                .map(|c| c.path),
+            Some(format!("/proj/{}.rs", FileChanges::MAX + 49))
+        );
     }
 
     #[test]
@@ -892,6 +1081,45 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_calls_events_carry_its_id_and_a_refusal_says_so() {
+        // #303: the Block pairs a result with its own call, and a refused call is not a run.
+        let dir = tempfile::tempdir().unwrap();
+        let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"rm -rf build"}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let refused = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier.","is_error":true,"tool_use_id":"t9"}]},"timestamp":"2026-08-02T15:29:30.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{refused}\n"));
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandStarted { call_id: Some(c), .. } if c == "t9"
+        )));
+        assert!(entries.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandCompleted { call_id: Some(c), refused: true, .. } if c == "t9"
+        )));
+    }
+
+    #[test]
+    fn a_background_call_is_not_keyed_by_its_launch() {
+        // #303, review round 1: a background call's result is its launch, and keying the
+        // Block by it sealed a command as finished while it still ran.
+        let dir = tempfile::tempdir().unwrap();
+        let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"bg","name":"Bash","input":{"command":"cargo test","run_in_background":true}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
+        let launched = r#"{"type":"user","toolUseResult":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"b1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg","is_error":false,"content":"Command running in background with ID: b1"}]},"timestamp":"2026-08-02T15:29:01.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{launched}\n"));
+        let entries = TranscriptReader::new(&path).read_new().unwrap();
+        assert!(entries.iter().all(|e| !matches!(
+            &e.payload,
+            EventPayload::CommandStarted {
+                call_id: Some(_),
+                ..
+            } | EventPayload::CommandCompleted {
+                call_id: Some(_),
+                ..
+            }
+        )));
+    }
+
+    #[test]
     fn a_result_pairs_with_its_own_call_even_out_of_order() {
         // Two calls in flight, resolved in the reverse order. Pairing by position would
         // attribute each command's output to the other one.
@@ -935,7 +1163,7 @@ mod tests {
         // A session where results are never seen must not grow a set of ids forever.
         let mut calls = ShellCalls::default();
         for i in 0..ShellCalls::MAX + 50 {
-            calls.started(format!("id{i}"), format!("command {i}"));
+            calls.started(format!("id{i}"), (format!("command {i}"), None));
         }
         assert_eq!(calls.pending.len(), ShellCalls::MAX);
         // The oldest were dropped, the newest kept — a result is far likelier to arrive

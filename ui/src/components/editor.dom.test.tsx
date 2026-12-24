@@ -165,7 +165,7 @@ describe("what a file is parsed as", () => {
       ["crates/tervin-core/src/paths.rs", "rust"],
       ["ui/src/lib/keymap.ts", "typescript"],
       ["ui/src/components/FileView.tsx", "tsx"],
-      ["ui/src/design/base.css", "css"],
+      ["ui/src/design/theme.css", "css"],
       ["package.json", "json"],
       ["Cargo.toml", "toml"],
       ["README.md", "markdown"],

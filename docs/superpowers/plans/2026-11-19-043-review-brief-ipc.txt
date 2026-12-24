@@ -1,0 +1,57 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; I want a second reader to check it before
+I build it. Read-only: do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule, and the rule that nothing leaves the machine that the person did
+  not attach)
+- specs/043-review-loop/spec.md, User Story 2 and FR-002, FR-004, FR-005, FR-006
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19", the
+  paragraph "Built with no protected change" and "Surface 1: the IPC command surface, outside
+  reviewers" (pieces R1, R2, R3). That is the whole change under review.
+- crates/tervin-app/src/commands.rs: `confined_to_project`, `git_diff`, `UNTRACKED_DIFF_LIMIT`,
+  `thread_send`, `rebase_attachments`.
+- crates/git-service/src/lib.rs: `run`, `diff`, `diff_untracked`, `diff_untracked_all`.
+- crates/tervin-core/src/binaries.rs: `locate`, `Located`, `search_dirs`, `run_bounded` (the
+  existing bounded reader, which this does not use because it has a timeout and discards stderr).
+- crates/tervin-app/src/code_map.rs header (how another press-started process is argued).
+- SECURITY.md, "Data handling" and "Two things that enumeration does not cover".
+
+What the safeguards are for. A reviewer is a program the person names in their own config file
+(never in the project's committed `.tervin/`). These commands are reached from Tervin's own
+webview. The rules the owner set: the argv run is exactly the argv the sheet showed; a directory
+is taken only through `confined_to_project`; the reviewer is handed the change set Review lists
+and nothing else (no environment value Tervin adds beyond PATH, no other file, no scrollback);
+Tervin's own process opens no network connection; nothing is written; the reviewer's output is
+read only up to a stated bound; no finding is drawn from a run that failed, overflowed or was
+stopped; Stop ends what the reviewer started; and no row claims more than was observed.
+
+Questions, each to be answered HOLDS or DOES NOT HOLD, with a concrete input (an argument value,
+a file content, a repository state, a program's behaviour) for every DOES NOT HOLD:
+1. R1, R2 step 2: can any argument or file content make Tervin start a program, or pass an
+   argument, other than the argv the sheet drew from `reviewers.toml` (consider a name or element
+   with a NUL, a duplicate name, an edit to the file between list and run, `command[0]` relative,
+   absolute, or holding a `/`)?
+2. R2 step 3 and 5: can `root` or any repository state (a path with a leading `-`, a pathspec, a
+   symlink, a `.gitattributes` diff driver, `diff.external`, a textconv filter, a submodule) make
+   the bytes written to stdin include anything other than the uncommitted changes Review lists for
+   that tree, or make git run a program the person did not name? Is `--no-ext-diff` enough, or is
+   `--no-textconv` also needed?
+3. R2 step 7: can the stdout bound be exceeded in memory, can the stdin write and the output
+   reads deadlock, and does a reviewer that exits without reading stdin, or leaves a grandchild
+   holding stdout open, produce a wrong answer rather than a run that still shows Stop?
+4. R3: does the select-then-kill order make `killpg` safe against a reused group id, and does
+   Stop end every process the reviewer started that stayed in its group? Is a grandchild that
+   calls `setsid` a case the sheet must name?
+5. R2 step 8: is there any path where findings are drawn from partial output, from a non-zero
+   exit, or from a run that was stopped?
+6. Does anything here require a row in `nothing_leaves_this_machine.rs`'s outbound table, or a
+   decision by the owner, given the person names the program and the sheet says it may send the
+   change set elsewhere?
+7. Does holding findings and their verified state only in the window, and sending a verified one
+   to an agent only through the existing `thread_send` from the comment tray, let a candidate
+   finding reach an agent without a person's press?
+
+Severity: P1 or P2 only with a concrete input that shows the failure; everything else is P3 and
+does not block. Then give a verdict per piece, GO or NO-GO, for R1, R2 and R3 separately, and an
+overall line. Keep the answer under 900 words.

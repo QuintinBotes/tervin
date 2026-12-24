@@ -33,20 +33,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { NO_INSPECTOR_ON_AGENTS, useWorkspace, type ThreadView } from "../lib/store";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
 
-/** The shipped stylesheet, found from either working directory vitest may run in. */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
 
 /** A Thread as the store holds one, with every field a card reads spelled out. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -94,6 +85,13 @@ function pendingRequest(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRe
     available_scopes: [{ scope: "once" }, { scope: "workspace" }],
     ...over,
   };
+}
+
+/** What the host is holding: startup reads it, so a request only in the store is dropped. */
+let held: api.ApprovalRequest[] = [];
+function hold(request: api.ApprovalRequest) {
+  held = [request];
+  return held;
 }
 
 /** A file as `git status` reports one. */
@@ -155,9 +153,12 @@ function decisionState() {
   };
 }
 
-/** Press ⌘B the way the window handler sees it, aimed at nothing in particular. */
+/**
+ * The palette's "Show the context inspector" row, which runs the store's rule. ⌘B pinned the
+ * inspector until spec 048 T066 gave the chord to the pinned Agents panel.
+ */
 function toggleChord() {
-  return pressKey(document.body, "b", { meta: true });
+  useWorkspace.getState().toggleInspector();
 }
 
 beforeAll(() => {
@@ -166,7 +167,7 @@ beforeAll(() => {
   setWindowWidth(1400);
   Element.prototype.scrollIntoView = () => {};
   const sheetEl = document.createElement("style");
-  sheetEl.textContent = baseCss();
+  sheetEl.textContent = PAGE_CSS;
   document.head.append(sheetEl);
 });
 
@@ -186,10 +187,14 @@ beforeEach(() => {
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   // What the host answers once a decision has been made: the rules engine drops the
   // request from its pending set, so the re-read comes back empty.
-  vi.spyOn(api, "rulesPending").mockResolvedValue([]);
-  vi.spyOn(api, "rulesResolve").mockResolvedValue({
+  held = [];
+  vi.spyOn(api, "rulesPending").mockImplementation(async () => held);
+  vi.spyOn(api, "rulesResolve").mockImplementation(async () => {
+    held = [];
+    return {
     result: "approved",
     command: "rm -rf build",
+  };
   });
 });
 
@@ -205,7 +210,7 @@ describe("opening and closing zone 4", () => {
     await mountApp();
     expect(inspector()).toBeNull();
 
-    expect(toggleChord().reachedTarget).toBe(false);
+    act(() => toggleChord());
     const panel = inspector();
     if (!panel) throw new Error("the chord did not open the inspector");
 
@@ -221,7 +226,7 @@ describe("opening and closing zone 4", () => {
     expect(useWorkspace.getState().inspectorOpen).toBe(true);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "true");
 
-    toggleChord();
+    act(() => toggleChord());
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
     expect(api.settingsSet).toHaveBeenCalledWith("inspectorOpen", "false");
@@ -277,9 +282,8 @@ describe("opening and closing zone 4", () => {
     act(() => useWorkspace.getState().setSurface("agents"));
     const before = document.querySelector('[data-testid="surface-area"]')!.childElementCount;
 
-    // Handled, so the keystroke does not fall through into whatever is running in a
-    // pane — and answered, so it is not a chord that quietly does nothing.
-    expect(toggleChord().reachedTarget).toBe(false);
+    // Answered, so it is not a row that quietly does nothing.
+    act(() => toggleChord());
 
     expect(inspector()).toBeNull();
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
@@ -303,7 +307,7 @@ describe("opening and closing zone 4", () => {
 
     // Pressed twice, it says the same thing once: a refusal that stacked up a rail full
     // of identical lines would be worse than the silence it replaced.
-    toggleChord();
+    act(() => toggleChord());
     expect(said()).toHaveLength(1);
   });
 
@@ -354,7 +358,7 @@ describe("opening and closing zone 4", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread() },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest({ interceptable: false })],
+      pendingApprovals: hold(pendingRequest({ interceptable: false })),
       // Answered here rather than in the sheet, so the card is the rendering on screen.
       deferredApprovalId: "req-1",
       inspectorOpen: true,
@@ -401,7 +405,7 @@ describe("answering a permission request", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread() },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest()],
+      pendingApprovals: hold(pendingRequest()),
     });
   }
 
@@ -468,7 +472,7 @@ describe("answering a permission request", () => {
     // And the pending set was re-read from the host rather than inferred by dropping
     // the answered request locally — a scope wider than `once` leaves a grant behind.
     const resolved = vi.mocked(api.rulesResolve).mock.invocationCallOrder[0]!;
-    const reread = vi.mocked(api.rulesPending).mock.invocationCallOrder[0]!;
+    const reread = vi.mocked(api.rulesPending).mock.invocationCallOrder.at(-1)!;
     expect(reread).toBeGreaterThan(resolved);
   });
 
@@ -514,7 +518,7 @@ describe("answering a permission request", () => {
     useWorkspace.setState({
       threads: { [thread().id]: thread(), [other.id]: other },
       activeThreadId: thread().id,
-      pendingApprovals: [pendingRequest()],
+      pendingApprovals: hold(pendingRequest()),
     });
     await mountApp();
 
@@ -540,7 +544,7 @@ describe("answering a permission request", () => {
     // A command Tervin classified in a pane has no Thread and therefore no card. An
     // absent control is correct here; a disabled one would be the silent disabled
     // control docs/DESIGN.md rejects by name.
-    useWorkspace.setState({ pendingApprovals: [pendingRequest({ thread_id: null })] });
+    useWorkspace.setState({ pendingApprovals: hold(pendingRequest({ thread_id: null })) });
     await mountApp();
 
     expect(sheet()).not.toBeNull();
@@ -678,10 +682,11 @@ describe("the changed-file footer", () => {
     });
 
     expect(useWorkspace.getState().surface).toBe("review");
-    // Nothing claimed, so Review picks its own first row rather than being told a path
-    // it cannot honour.
+    // Nothing claimed, so Review opens its own first row rather than being told a path
+    // it cannot honour. Review derives the open file from its list now and no longer
+    // writes it back into the store, so what is read is the file it drew.
     await waitFor(() =>
-      expect(useWorkspace.getState().reviewFile).toBe("sub/deep/other.rs"),
+      expect(document.querySelector('[data-testid="review-file"]')?.textContent).toContain("sub/deep/other.rs"),
     );
   });
 

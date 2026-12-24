@@ -12,9 +12,11 @@ use super::protocol::{PlanEntry, SessionUpdate, StopReason};
 use serde_json::Value;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, OutputStream, PlanStep,
+    TestOutcome,
 };
 use tervin_core::{
-    AgentIdentity, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId, ThreadState, Tier,
+    AgentIdentity, BlockId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId, ThreadState,
+    Tier,
 };
 
 /// A tool call in flight, so an update can be matched to what started it.
@@ -22,11 +24,44 @@ use tervin_core::{
 struct PendingTool {
     title: String,
     kind: String,
+    /// The tool's name where the agent gave one, else its title: ACP itself names none.
+    name: String,
     /// The command, for an `execute` call.
     command: Option<String>,
     /// The path, for a file call.
     path: Option<String>,
     started: tervin_core::Timestamp,
+}
+
+/// How a command Tervin ran for the agent ended, as Tervin saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// The process exited and its wait returned this code.
+    Exited(i32),
+    /// Tervin killed it, so it has no status of its own.
+    Terminated,
+    /// It ended without a code: a signal Tervin did not send, or a wait that failed.
+    NoStatus,
+}
+
+/// The signal `tokio::process::Child::kill` sends on Unix. Fixed by POSIX at 9, and
+/// written here rather than taken from `libc`, which this crate does not depend on.
+const SIGKILL: i32 = 9;
+
+impl Ending {
+    /// What a wait's status, and whether Tervin sent a kill, say about the ending.
+    ///
+    /// Terminated needs both halves: a kill Tervin sent, and a process that died of
+    /// SIGKILL. A kill can arrive after the process already ended on its own, and then
+    /// what the wait returns is that ending: a code, or a different signal. Calling either
+    /// terminated would claim a kill that did nothing. A failed wait says nothing either way.
+    pub fn of(kill_sent: bool, code: Option<i32>, signal: Option<i32>) -> Self {
+        match (code, signal) {
+            (Some(code), _) => Ending::Exited(code),
+            (None, Some(SIGKILL)) if kill_sent => Ending::Terminated,
+            _ => Ending::NoStatus,
+        }
+    }
 }
 
 /// Normalises one ACP session.
@@ -43,6 +78,9 @@ pub struct Normalizer {
     thought_buffer: String,
     pub session_id: Option<String>,
     pub mode: Option<String>,
+    /// How often the agent has said which mode it is in, so whoever asked for one can tell whether
+    /// it spoke since.
+    pub mode_reports: u64,
     pub cost: CostSnapshot,
     pub denials: Vec<String>,
 }
@@ -69,6 +107,7 @@ impl Normalizer {
             thought_buffer: String::new(),
             session_id: None,
             mode: None,
+            mode_reports: 0,
             cost: CostSnapshot::default(),
             denials: Vec::new(),
         }
@@ -130,9 +169,19 @@ impl Normalizer {
                 id,
                 title,
                 kind,
+                status,
                 raw_input,
-                ..
+                tool_name,
             } => {
+                // A call can arrive already finished, as Tervin's own `fs/read_text_file`
+                // answer does (`acp/mod.rs`'s `handle_read`), and then no update follows.
+                let finished = matches!(status.as_str(), "completed" | "failed").then(|| {
+                    SessionUpdate::ToolCallUpdate {
+                        id: id.clone(),
+                        status: Some(status),
+                        content: None,
+                    }
+                });
                 // A tool call ends the current message: flush it first so the
                 // timeline reads in the order things happened.
                 out.extend(self.flush_buffers());
@@ -151,6 +200,7 @@ impl Normalizer {
                 self.tools.insert(
                     id.clone(),
                     PendingTool {
+                        name: tool_name.unwrap_or_else(|| title.clone()),
                         title: title.clone(),
                         kind: kind.clone(),
                         command: command.clone(),
@@ -189,24 +239,9 @@ impl Normalizer {
                         }
                         self.transition(ThreadState::Executing, &mut out);
                     }
-                    "read" => {
-                        if let Some(path) = &path {
-                            out.push(
-                                self.event(
-                                    format!("Read {}", short_path(path)),
-                                    EventPayload::FileRead {
-                                        path: path.clone(),
-                                        lines: None,
-                                    },
-                                )
-                                .with_links(vec![Link::File {
-                                    path: path.clone(),
-                                    line: None,
-                                }]),
-                            );
-                        }
-                        self.transition(ThreadState::Reading, &mut out);
-                    }
+                    // `file.read` waits for a completed status, as `patch.applied` does:
+                    // `kind` is the call's intent, and the code map draws this as "read".
+                    "read" => self.transition(ThreadState::Reading, &mut out),
                     "edit" | "delete" | "move" => {
                         if let Some(path) = &path {
                             out.push(
@@ -238,6 +273,9 @@ impl Normalizer {
                     "search" | "fetch" => self.transition(ThreadState::Reading, &mut out),
                     _ => self.transition(ThreadState::WaitingForExternalTool, &mut out),
                 }
+                if let Some(update) = finished {
+                    out.extend(self.ingest(update));
+                }
             }
 
             SessionUpdate::ToolCallUpdate {
@@ -264,10 +302,18 @@ impl Normalizer {
                 self.tools.remove(&id);
 
                 let is_error = status.as_deref() == Some("failed");
-                let duration = (tervin_core::now() - pending.started)
-                    .num_milliseconds()
-                    .max(0) as u64;
+                let duration = (tervin_core::now() - pending.started).as_millis().max(0) as u64;
                 let output = content.unwrap_or_default();
+                // A call to Proofmesh's own server says what it answered, under the tool's own
+                // name so the window can tell it from any other (#344).
+                let (tool_name, output_summary) =
+                    match crate::mcp::proofmesh_summary(&pending.name, is_error, &output) {
+                        Some(said) => (pending.name.clone(), said),
+                        None => (
+                            pending.kind.clone(),
+                            crate::mcp::not_proofmeshs(first_line(&output, 200)),
+                        ),
+                    };
 
                 out.push(self.event(
                     format!(
@@ -277,9 +323,9 @@ impl Normalizer {
                     ),
                     EventPayload::ToolCompleted {
                         tool_use_id: id,
-                        tool_name: pending.kind.clone(),
+                        tool_name,
                         is_error,
-                        output_summary: first_line(&output, 200),
+                        output_summary,
                         duration_ms: Some(duration),
                     },
                 ));
@@ -293,6 +339,7 @@ impl Normalizer {
                                 stream: OutputStream::Stdout,
                                 excerpt: truncate(&output, 4000),
                                 block_id: None,
+                                call_id: None,
                             },
                         ));
                     }
@@ -316,9 +363,27 @@ impl Normalizer {
                             // Derived from a tool-call status: this path is a report that
                             // the call failed, not a process exit status.
                             exit_code_reported: false,
+                            exit_observed: false,
                             block_id: None,
+                            call_id: None,
+                            refused: false,
                         },
                     ));
+                }
+
+                if pending.kind == "read" && !is_error {
+                    if let Some(path) = pending.path.clone() {
+                        out.push(
+                            self.event(
+                                format!("Read {}", short_path(&path)),
+                                EventPayload::FileRead {
+                                    path: path.clone(),
+                                    lines: None,
+                                },
+                            )
+                            .with_links(vec![Link::File { path, line: None }]),
+                        );
+                    }
                 }
 
                 if matches!(pending.kind.as_str(), "edit" | "delete" | "move") && !is_error {
@@ -360,7 +425,11 @@ impl Normalizer {
             }
 
             SessionUpdate::ModeUpdated { mode } => {
-                self.mode = Some(mode.clone());
+                // One that names no mode says nothing about which it is in.
+                if !mode.is_empty() {
+                    self.mode = Some(mode.clone());
+                    self.mode_reports += 1;
+                }
                 out.push(self.event(
                     format!("Mode: {mode}"),
                     EventPayload::RuntimeUnclassified {
@@ -421,7 +490,13 @@ impl Normalizer {
     ///
     /// Attributed to Tervin because under ACP the gate is real: the agent was
     /// waiting for this answer and honours it.
-    pub fn decided(&mut self, action: &str, allowed: bool, reason: &str) -> Vec<TervinEvent> {
+    pub fn decided(
+        &mut self,
+        action: &str,
+        allowed: bool,
+        reason: &str,
+        role: Option<String>,
+    ) -> Vec<TervinEvent> {
         if !allowed {
             self.denials.push(action.to_string());
         }
@@ -442,6 +517,7 @@ impl Normalizer {
                     request_id: None,
                     action: action.to_string(),
                     authority: DecisionAuthority::Tervin,
+                    role,
                     reason: Some(reason.to_string()),
                 },
             )
@@ -476,12 +552,16 @@ impl Normalizer {
     }
 
     /// A command Tervin started for the agent, through `terminal/create`.
-    pub fn command_started(&mut self, command: &str) -> Vec<TervinEvent> {
+    pub fn command_started(&mut self, command: &str, block: &BlockId) -> Vec<TervinEvent> {
         let mut out = vec![self.event(
             format!("$ {}", first_line(command, 120)),
             EventPayload::CommandStarted {
                 command: command.to_string(),
-                block_id: None,
+                block_id: Some(block.clone()),
+                // Only called once Tervin Rules allowed the terminal and Tervin started it.
+                allowed: true,
+                call_id: None,
+                by_person: false,
             },
         )];
         self.transition(ThreadState::Executing, &mut out);
@@ -490,17 +570,24 @@ impl Normalizer {
 
     /// A command Tervin ran for the agent finished.
     ///
-    /// The exit code here is a real one — Tervin owned the process — unlike the
-    /// success/failure flag a `tool_call_update` carries. When `terminated` is set,
-    /// Tervin killed it, and the summary says so rather than presenting the
-    /// stand-in code as something the process reported.
+    /// Only [`Ending::Exited`] is a status: Tervin owned the process and read it off
+    /// the wait, which is why that one alone is marked reported and observed. A
+    /// killed process and a failed wait have none, and their summaries say which
+    /// rather than printing a stand-in number as if the program returned it.
+    ///
+    /// `whole` is the caller's word that `output` is everything the process wrote:
+    /// both pipes reached end of file and nothing was dropped. A test count is read
+    /// from it only then, and only for a process that exited on its own, because a
+    /// count from a cut-off buffer or a killed run would be presented beside an
+    /// observation it does not deserve.
     pub fn command_finished(
         &mut self,
         command: &str,
-        exit_code: i32,
+        block: &BlockId,
+        ending: Ending,
         duration_ms: u64,
         output: &str,
-        terminated: bool,
+        whole: bool,
     ) -> Vec<TervinEvent> {
         let mut out = Vec::new();
         if !output.trim().is_empty() {
@@ -509,14 +596,15 @@ impl Normalizer {
                 EventPayload::CommandOutput {
                     stream: OutputStream::Stdout,
                     excerpt: truncate(output, 4000),
-                    block_id: None,
+                    block_id: Some(block.clone()),
+                    call_id: None,
                 },
             ));
         }
-        let ending = if terminated {
-            "terminated by Tervin".to_string()
-        } else {
-            format!("exit {exit_code}")
+        let (exit_code, observed, ending) = match ending {
+            Ending::Exited(code) => (code, true, format!("exit {code}")),
+            Ending::Terminated => (-1, false, "terminated by Tervin".to_string()),
+            Ending::NoStatus => (-1, false, "ended with no exit status".to_string()),
         };
         out.push(self.event(
             format!("$ {}: {ending}", first_line(command, 80)),
@@ -524,12 +612,38 @@ impl Normalizer {
                 command: command.to_string(),
                 exit_code,
                 duration_ms,
-                // A real status: this comes from waiting on the ACP terminal, which is
-                // why the summary above prints the number.
-                exit_code_reported: true,
-                block_id: None,
+                exit_code_reported: observed,
+                exit_observed: observed,
+                block_id: Some(block.clone()),
+                call_id: None,
+                refused: false,
             },
         ));
+        let tests = (observed && whole)
+            .then(|| block_engine::parse::extract(output, &self.cwd).tests)
+            .flatten();
+        if let Some(t) = tests {
+            let outcome = if t.failed > 0 || exit_code != 0 {
+                TestOutcome::Failed
+            } else {
+                TestOutcome::Passed
+            };
+            out.push(self.event(
+                match outcome {
+                    TestOutcome::Passed => format!("Tests passed ({})", t.passed),
+                    _ => format!("Tests failed ({} failing)", t.failed),
+                },
+                EventPayload::TestCompleted {
+                    suite: command.to_string(),
+                    outcome,
+                    passed: t.passed,
+                    failed: t.failed,
+                    skipped: t.skipped,
+                    duration_ms: Some(duration_ms),
+                    block_id: Some(block.clone()),
+                },
+            ));
+        }
         out
     }
 
@@ -600,6 +714,17 @@ impl Normalizer {
                 recoverable: Some(true),
             },
         )]
+    }
+
+    /// Record that Tervin ended the process, by a person's press or on its way out. Never
+    /// `disconnected`: "unexpectedly" over somebody's own End Thread is false.
+    pub fn ended(&mut self, detail: &str) -> Vec<TervinEvent> {
+        let mut events = self.disconnected(detail);
+        if let Some(event) = events.last_mut() {
+            self.state = ThreadState::Interrupted;
+            event.summary = "Ended from Tervin".to_string();
+        }
+        events
     }
 
     /// Record the user's own turn.
@@ -878,6 +1003,77 @@ mod tests {
     }
 
     #[test]
+    fn a_read_is_recorded_only_once_the_agent_reports_it_completed() {
+        // `kind: "read"` names the tool's intent, not an outcome. The code map draws
+        // `file.read` as "read" (spec 053, review round 1 finding 3), so it waits for one.
+        let mut n = normalizer();
+        let requested = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"r1","title":"Read lib.rs","kind":"read","status":"pending","rawInput":{"path":"/p/src/lib.rs"}}}),
+        );
+        assert!(
+            !kinds(&requested).contains(&"file.read"),
+            "a read was recorded from the intent: {:?}",
+            kinds(&requested)
+        );
+        assert_eq!(n.state(), ThreadState::Reading);
+
+        let events = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"completed"}}),
+        );
+        let read = events
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::FileRead { .. }))
+            .expect("a completed read recorded no file.read");
+        match &read.payload {
+            EventPayload::FileRead { path, .. } => assert_eq!(path, "/p/src/lib.rs"),
+            _ => unreachable!(),
+        }
+        assert!(matches!(read.links.first(), Some(Link::File { .. })));
+    }
+
+    #[test]
+    fn a_read_tervin_answered_itself_is_recorded_as_read() {
+        // `handle_read` in `acp/mod.rs` reports Tervin's own `fs/read_text_file` answer as a
+        // tool call that arrives already completed, and no update follows it. Waiting for
+        // one would lose the read that has the best evidence of all.
+        let mut n = normalizer();
+        let events = n.ingest(SessionUpdate::ToolCall {
+            id: "tervin-fs-read-7".into(),
+            title: "Read /p/src/lib.rs".into(),
+            kind: "read".into(),
+            status: "completed".into(),
+            raw_input: json!({ "path": "/p/src/lib.rs" }),
+            tool_name: None,
+        });
+        let seen = kinds(&events);
+        assert!(seen.contains(&"file.read"), "{seen:?}");
+        assert!(seen.contains(&"tool.completed"), "{seen:?}");
+        // Closed, so a later update for the same id is not a second completion.
+        assert!(n.tools.is_empty(), "a finished call was left open");
+    }
+
+    #[test]
+    fn a_read_the_agent_reports_failed_records_no_read() {
+        let mut n = normalizer();
+        let mut events = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"r1","title":"Read lib.rs","kind":"read","status":"pending","rawInput":{"path":"/p/src/lib.rs"}}}),
+        );
+        events.extend(feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"failed","content":{"type":"text","text":"No such file"}}}),
+        ));
+        assert!(
+            !kinds(&events).contains(&"file.read"),
+            "{:?}",
+            kinds(&events)
+        );
+        assert!(kinds(&events).contains(&"tool.completed"));
+    }
+
+    #[test]
     fn an_update_for_an_unknown_call_is_recorded_not_dropped() {
         let mut n = normalizer();
         let events = feed(
@@ -928,47 +1124,177 @@ mod tests {
         assert_eq!(n.state(), ThreadState::WaitingForPermission);
     }
 
-    #[test]
-    fn a_command_tervin_ran_itself_reports_a_real_exit_code() {
-        // Distinct from a tool_call_update, where success is a flag and the exit
-        // status is not reported at all.
-        let mut n = normalizer();
-        let events = n.command_finished("cargo test", 101, 4200, "error: 1 failed", false);
-        let completed = events
+    fn completion(events: &[TervinEvent]) -> (&TervinEvent, i32, bool, bool, Option<&BlockId>) {
+        events
             .iter()
             .find_map(|e| match &e.payload {
                 EventPayload::CommandCompleted {
                     exit_code,
-                    duration_ms,
+                    exit_code_reported,
+                    exit_observed,
+                    block_id,
                     ..
-                } => Some((*exit_code, *duration_ms)),
+                } => Some((
+                    e,
+                    *exit_code,
+                    *exit_code_reported,
+                    *exit_observed,
+                    block_id.as_ref(),
+                )),
                 _ => None,
             })
-            .expect("no command.completed");
-        assert_eq!(completed, (101, 4200));
-        assert!(events.iter().any(|e| e.kind() == "command.output"));
-        assert!(
-            events.iter().any(|e| e.summary.contains("exit 101")),
-            "the summary should carry the real status"
+            .expect("no command.completed")
+    }
+
+    const CARGO_SUMMARY: &str = "test result: FAILED. 3 passed; 1 failed; 2 ignored; 0 measured\n";
+
+    #[test]
+    fn a_command_tervin_waited_on_is_marked_observed_and_names_its_block() {
+        // Distinct from a tool_call_update, where success is a flag and the exit
+        // status is not reported at all.
+        let mut n = normalizer();
+        let block = BlockId::new();
+        let started = n.command_started("cargo test", &block);
+        assert!(started.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandStarted { block_id: Some(b), allowed: true, .. } if *b == block
+        )));
+        let events = n.command_finished(
+            "cargo test",
+            &block,
+            Ending::Exited(101),
+            4200,
+            CARGO_SUMMARY,
+            true,
         );
+        let (event, code, reported, observed, id) = completion(&events);
+        assert_eq!(
+            (code, reported, observed, id),
+            (101, true, true, Some(&block))
+        );
+        assert!(event.summary.contains("exit 101"), "{}", event.summary);
+        let output_ids: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::CommandOutput { block_id, .. } => Some(block_id.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(output_ids, vec![Some(&block)]);
+        let tests = events
+            .iter()
+            .find_map(|e| match &e.payload {
+                EventPayload::TestCompleted {
+                    passed,
+                    failed,
+                    skipped,
+                    block_id,
+                    ..
+                } => Some((*passed, *failed, *skipped, block_id.clone())),
+                _ => None,
+            })
+            .expect("no test.completed");
+        assert_eq!(tests, (3, 1, 2, Some(block)));
     }
 
     #[test]
-    fn a_terminated_command_does_not_present_its_stand_in_code_as_a_status() {
+    fn a_kill_that_found_the_process_already_ended_keeps_its_exit() {
+        // The race a session's cleanup can lose: the command ended on its own, its
+        // waiter had not yet run, and the kill arrived first. Its code is its own.
+        assert_eq!(Ending::of(true, Some(0), None), Ending::Exited(0));
+        // Or it died of a signal of its own, such as an abort.
+        assert_eq!(Ending::of(true, None, Some(6)), Ending::NoStatus);
+        // A wait that failed after the kill shows nothing, the kill included.
+        assert_eq!(Ending::of(true, None, None), Ending::NoStatus);
+        assert_eq!(Ending::of(true, None, Some(9)), Ending::Terminated);
+        // A SIGKILL Tervin did not send is not Tervin's.
+        assert_eq!(Ending::of(false, None, Some(9)), Ending::NoStatus);
+        assert_eq!(Ending::of(false, Some(3), None), Ending::Exited(3));
+    }
+
+    #[test]
+    fn a_terminated_command_is_neither_reported_nor_observed() {
         // A killed process reports no exit code. Showing "-1" as though the program
-        // returned it would be a small lie in the place a user looks first.
+        // returned it would be a small lie in the place a user looks first, and a
+        // count from its output would sit beside an exit nobody saw.
         let mut n = normalizer();
-        let events = n.command_finished("sleep 120", -1, 40, "", true);
-        let completed = events
-            .iter()
-            .find(|e| e.kind() == "command.completed")
-            .expect("no command.completed");
-        assert!(
-            completed.summary.contains("terminated by Tervin"),
-            "summary was {}",
-            completed.summary
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Terminated,
+            40,
+            CARGO_SUMMARY,
+            true,
         );
-        assert!(!completed.summary.contains("exit -1"));
+        let (event, _, reported, observed, _) = completion(&events);
+        assert!(!reported && !observed);
+        assert!(
+            event.summary.contains("terminated by Tervin"),
+            "{}",
+            event.summary
+        );
+        assert!(!event.summary.contains("exit -1"));
+        assert!(!events.iter().any(|e| e.kind() == "test.completed"));
+    }
+
+    #[test]
+    fn a_command_with_no_status_is_not_summarised_as_exit_minus_one() {
+        let mut n = normalizer();
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::NoStatus,
+            40,
+            "",
+            true,
+        );
+        let (event, _, reported, observed, _) = completion(&events);
+        assert!(!reported && !observed);
+        assert!(
+            event.summary.contains("ended with no exit status"),
+            "{}",
+            event.summary
+        );
+        assert!(!event.summary.contains("-1"));
+    }
+
+    #[test]
+    fn a_test_summary_past_the_excerpt_is_still_reported() {
+        // The excerpt is cut at 4,000 characters for the timeline; the count is read
+        // from the whole buffer, so a long run's summary at the end is not lost.
+        let mut n = normalizer();
+        let output = format!("{}\n{CARGO_SUMMARY}", "x".repeat(9000));
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Exited(101),
+            40,
+            &output,
+            true,
+        );
+        assert!(events.iter().any(|e| matches!(
+            e.payload,
+            EventPayload::TestCompleted {
+                passed: 3,
+                failed: 1,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_cut_off_buffer_reports_no_count() {
+        // Not the whole output: a summary in it may be one of several, so no count.
+        let mut n = normalizer();
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Exited(101),
+            40,
+            CARGO_SUMMARY,
+            false,
+        );
+        assert!(!events.iter().any(|e| e.kind() == "test.completed"));
     }
 
     #[test]
@@ -992,7 +1318,7 @@ mod tests {
     #[test]
     fn decisions_are_attributed_to_tervin() {
         let mut n = normalizer();
-        match &n.decided("rm -rf /", false, "Denied by Tervin Rules")[0].payload {
+        match &n.decided("rm -rf /", false, "Denied by Tervin Rules", None)[0].payload {
             EventPayload::PermissionDenied { authority, .. } => {
                 assert_eq!(*authority, DecisionAuthority::Tervin)
             }
@@ -1086,5 +1412,58 @@ mod tests {
             json!({"sessionId":"s1","update":{"sessionUpdate":"future_thing"}}),
         );
         assert_eq!(kinds(&events), vec!["runtime.unclassified"]);
+    }
+
+    /// ACP names no tool, so the call's name is read where agents put it: Claude Code's adapter
+    /// in `_meta.claudeCode.toolName`, and as the title. The answer comes as ACP's nested content.
+    #[test]
+    fn a_proofmesh_claim_an_acp_agent_checked_carries_its_verdict() {
+        let said = r#"{"tool":"verify_claim","data":{"verdict":"refuted"}}"#;
+        let completed = |title: &str, meta: serde_json::Value| {
+            let mut n = normalizer();
+            feed(
+                &mut n,
+                json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"v1",
+                    "title":title,"kind":"other","status":"pending","rawInput":{},"_meta":meta}}),
+            );
+            let events = feed(
+                &mut n,
+                json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"v1",
+                    "status":"completed",
+                    "content":[{"type":"content","content":{"type":"text","text":said}}]}}),
+            );
+            events
+                .into_iter()
+                .find_map(|e| match e.payload {
+                    EventPayload::ToolCompleted {
+                        tool_name,
+                        output_summary,
+                        ..
+                    } => Some((tool_name, output_summary)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let verdict = "Proofmesh verdict: refuted".to_string();
+        assert_eq!(
+            completed("mcp__proofmesh__verify_claim", json!(null)),
+            ("mcp__proofmesh__verify_claim".to_string(), verdict.clone())
+        );
+        assert_eq!(
+            completed(
+                "verify_claim",
+                json!({"claudeCode":{"toolName":"mcp__plugin_proofmesh_proofmesh__verify_claim"}})
+            ),
+            (
+                "mcp__plugin_proofmesh_proofmesh__verify_claim".to_string(),
+                verdict.clone()
+            )
+        );
+        // Another server's tool, and a title that only mentions Proofmesh.
+        for title in ["mcp__other__verify_claim", "Proofmesh verify_claim"] {
+            let (tool, summary) = completed(title, json!(null));
+            assert_eq!(tool, "other", "{title}");
+            assert_ne!(summary, verdict, "{title}");
+        }
     }
 }

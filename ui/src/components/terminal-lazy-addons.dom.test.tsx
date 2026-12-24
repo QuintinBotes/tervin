@@ -178,6 +178,37 @@ describe("the image gate, driven directly with a real terminal", () => {
     return lines.filter(Boolean);
   }
 
+  it("says when output held for the addon has been written, which is after it arrived", async () => {
+    // #436: a save in between reads a screen without it, and must not count it as saved.
+    const { term, gate } = gatedTerminal();
+    let released: string[] | null = null;
+    gate.onReleased = () => term.write("", () => (released = bufferLines(term)));
+    gate.write(encoder.encode(`\x1bP0;0;8q"1;1;4;4#0;2;100;0;0#0~~~~$\x1b\\BUILD DONE\r\n`));
+    expect(gate.state).toBe("loading");
+    expect(released).toBeNull();
+
+    await vi.waitFor(() => expect(released?.join(" ")).toContain("BUILD DONE"));
+    term.dispose();
+  });
+
+  it("a write of Tervin's own meant to follow the output waits for the output held here", async () => {
+    // #187, finding 12: the replay's boundary ran before a replay with an image in it was
+    // parsed, so the replay's own marks were counted as live ones.
+    const { term, gate } = gatedTerminal();
+    let seen: string[] | null = null;
+    gate.write(encoder.encode(`${SIXEL}\r\nREPLAYED\r\n`));
+    gate.writeAfter("", () => (seen = bufferLines(term)));
+    gate.writeAfter("BANNER\r\n");
+    gate.write(encoder.encode("LIVE\r\n"));
+    expect(gate.state).toBe("loading");
+
+    await vi.waitFor(() => expect(bufferLines(term).join(" ")).toContain("LIVE"));
+    expect(seen).toContain("REPLAYED");
+    expect(seen).not.toContain("BANNER");
+    expect(bufferLines(term).filter((line) => /^[A-Z]+$/.test(line))).toEqual(["REPLAYED", "BANNER", "LIVE"]);
+    term.dispose();
+  });
+
   it("ordinary output, colours included, never triggers the load", async () => {
     const { term, gate } = gatedTerminal();
     gate.write(encoder.encode("plain\r\n\x1b[1;32mgreen\x1b[0m\r\n\x1b]0;a title\x07"));

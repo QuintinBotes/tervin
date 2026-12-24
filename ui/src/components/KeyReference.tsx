@@ -36,6 +36,10 @@ import {
 } from "../lib/keymap";
 import { t } from "../lib/strings";
 import { useKeymap, useWorkspace } from "../lib/store";
+import { Button } from "./ui/button";
+import { CommandDialog } from "./ui/command";
+import { Input } from "./ui/input";
+import { Kbd } from "./ui/kbd";
 
 /** A row: the binding, the chord in force, and what the chord actually reaches. */
 interface Row {
@@ -168,271 +172,148 @@ export function KeyReference() {
   const hits = rows.filter((row) => matches(row, query.trim()));
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("keys.label")}
+    // A fixed height where the old sheet drew a maximum. The difference is the filter:
+    // typing "split" takes fifty rows down to two, and a card sized to its content would
+    // collapse under the fingers of somebody who is still typing.
+    <CommandDialog
+      label={t("keys.label")}
+      onClose={() => s.setReference(false)}
       data-testid="key-reference"
-      onClick={() => s.setReference(false)}
-      style={{
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--sp-6)",
-        // Above the palette, which is what opens it: 200 there, and a sheet drawn
-        // under the surface that launched it would be invisible. `.overlay-scrim`
-        // sets 100 as the floor; an inline value is how a dialog rises above another.
-        zIndex: 210,
-      }}
+      className="h-[min(660px,80vh)] max-h-[80vh] w-[700px]"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        // The redesign's 700, and a *fixed* height where it draws a maximum. The
-        // difference is the filter, which the reference build has not got: typing "split"
-        // takes fifty rows down to two, and a card sized to its content would collapse
-        // under the fingers of somebody who is still typing. 80vh is the redesign's cap.
-        style={{ width: "min(700px, 94vw)", height: "min(660px, 80vh)" }}
-      >
-        {/*
-          The redesign's overlay header: a title, then one line saying what the sheet is
-          for. The filter and Close sit on the same row rather than under the line,
-          because the line is the sheet's one sentence and a control between it and the
-          title would break the pair apart.
+      {/*
+        A title, then one line saying what the sheet is for. The filter and Close sit on
+        the title's row rather than under the line, because the line is the sheet's one
+        sentence and a control between it and the title would break the pair apart.
 
-          `--text-section` at 18 where the redesign draws an overlay title at 19–21. 19
-          is on neither of this sheet's two scales and this file may not add a rung; 18
-          is the nearest, and it is the rung already worn by the one heading per panel,
-          which is what this is.
-
-          One sentence, and it is the sheet's whole argument: the rows that answer
-          nothing are here, so a chord absent from this list is a chord Tervin does not
-          have rather than one the document forgot.
-        */}
-        <div
-          style={{
-            flex: "none",
-            padding: "var(--sp-5) var(--sp-7) var(--sp-4)",
-            borderBottom: "1px solid var(--tervin-line)",
-          }}
-        >
-          <div className="row" style={{ gap: "var(--sp-3)" }}>
-            <h2
-              style={{
-                margin: 0,
-                fontSize: "var(--text-section)",
-                fontWeight: 500,
-                flex: "none",
-              }}
-            >
-              {t("keys.title")}
-            </h2>
-            <div className="grow" />
-            <input
-              ref={inputRef}
-              data-testid="key-reference-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("keys.filter")}
-              aria-label={t("keys.filter.label")}
-              spellCheck={false}
-              style={{
-                border: "1px solid var(--tervin-line)",
-                borderRadius: "var(--radius-panel)",
-                height: "var(--h-28)",
-                padding: "0 var(--sp-3)",
-                fontSize: "var(--text-control)",
-                background: "transparent",
-                minWidth: 0,
-                // Wide enough for a whole action name — "Toggle file explorer" is the
-                // longest thing anybody types in here — and it gives way before the
-                // title does, which is why it is `flex` rather than a fixed width.
-                flex: "0 1 232px",
-              }}
-            />
-            <button
-              className="btn btn-xs"
-              data-testid="key-reference-close"
-              onClick={() => s.setReference(false)}
-            >
-              {t("keys.close")}
-            </button>
-          </div>
-          <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
-            {t("keys.line")}
-          </div>
+        The sentence is the sheet's whole argument: the rows that answer nothing are
+        here, so a chord absent from this list is a chord Tervin does not have rather
+        than one the document forgot.
+      */}
+      <div className="flex-none border-b px-6 pt-4 pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <h2 className="flex-none text-[15px] font-semibold">{t("keys.title")}</h2>
+          <div className="min-w-0 flex-1" />
+          <Input
+            ref={inputRef}
+            data-testid="key-reference-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("keys.filter")}
+            aria-label={t("keys.filter.label")}
+            spellCheck={false}
+            // Wide enough for a whole action name — "Toggle file explorer" is the
+            // longest thing anybody types in here — and it gives way before the title
+            // does, which is why it is a basis and not a width.
+            className="h-8 min-w-0 flex-[0_1_232px] text-sm"
+          />
+          <Button variant="outline" size="sm" data-testid="key-reference-close" onClick={() => s.setReference(false)}>
+            {t("keys.close")}
+          </Button>
         </div>
-
-        <div
-          className="grow"
-          style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-5) var(--sp-7) var(--sp-8)" }}
-        >
-          {hits.length === 0 ? (
-            <div className="empty">
-              No action and no chord matches “{query.trim()}”. This lists Tervin's own
-              bindings; a key the shell answers is not one of them.
-            </div>
-          ) : (
-            KEY_CONTEXTS.map(([context, heading, hint]) => {
-              const group = hits.filter((row) => row.binding.when === context);
-              // A scope with nothing left after filtering is dropped whole, heading and
-              // all: an empty group under a search is a heading with no information in
-              // it, and four of them push the matches off the screen.
-              if (group.length === 0) return null;
-
-              return (
-                <section
-                  key={context}
-                  data-testid={`key-reference-group-${context}`}
-                  style={{ marginBottom: "var(--sp-5)" }}
-                >
-                  {/* `.label`, so the scope reads as machine vocabulary rather than as a
-                      small paragraph: the redesign draws every group heading in an
-                      overlay this way, and this sheet's headings are scope names — the
-                      same kind of word as `terminal` and `overlay` in the keymap. `h3`
-                      is kept because the sheet's title above is the `h2`, and a heading
-                      level chosen for its size is what `.label` exists to stop. */}
-                  <h3 className="label" style={{ margin: 0 }}>
-                    {heading}
-                  </h3>
-                  <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-                    {hint}
-                  </div>
-
-                  {/*
-                    No frame and no hairlines between the rows, which is the redesign's
-                    shape for a list of chords and a departure from the `.field-list` this
-                    was. A rule under every row of a fifty-row document is fifty rules,
-                    and the chord column already does the aligning a frame was there for.
-                    What the frame did keep is written down in case anyone puts one back:
-                    `.field-list` owns the corner and draws the separator on every child
-                    *but the last*, so a rebuilt inline version carries the two defects
-                    `components.test.ts`'s `owns_the_hairline_so_the_last_row_cannot_carry_one`
-                    was written for.
-                  */}
-                  <div className="col" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-0)" }}>
-                    {group.map((row) => (
-                      <div
-                        key={row.binding.id}
-                        className="row"
-                        data-testid={`key-reference-row-${row.binding.id}`}
-                        style={{
-                          padding: "var(--sp-1) 0",
-                          gap: "var(--sp-5)",
-                          alignItems: "baseline",
-                        }}
-                      >
-                        {/*
-                          The chord first, in the accent, at a fixed width — the
-                          redesign's arrangement, and the reverse of what this sheet drew.
-                          It is what a reader scans: somebody arrives holding ⇧⌘I and
-                          wanting the label, far more often than the other way round, and
-                          a right-aligned chord column ragged against fifty labels of
-                          different lengths cannot be scanned at all.
-
-                          78px rather than the reference build's 72. The widest chord the
-                          formatter can emit is ⌃⌥⇧⌘⏎ — `formatChord` puts the four
-                          modifiers in that order — and five glyphs of `--font-meta` at
-                          12px do not fit 72. `Not bound` is the other thing this column
-                          holds and it is wider still, so it is allowed to overflow into
-                          the gap rather than setting the width: it appears on a handful
-                          of rows and sizing the column for it would move every chord in
-                          the sheet away from its label.
-                        */}
-                        {row.chord === null ? (
-                          <span
-                            className="meta"
-                            style={{ flex: "none", width: 78 }}
-                            data-testid={`key-reference-chord-${row.binding.id}`}
-                          >
-                            {t("keys.notBound")}
-                          </span>
-                        ) : (
-                          <span
-                            className="mono"
-                            style={{
-                              flex: "none",
-                              width: 78,
-                              color: "var(--tervin-accent)",
-                              fontSize: "var(--text-secondary)",
-                            }}
-                            data-testid={`key-reference-chord-${row.binding.id}`}
-                          >
-                            {row.chord}
-                          </span>
-                        )}
-
-                        <span
-                          className="grow"
-                          style={{
-                            minWidth: 0,
-                            fontSize: "var(--text-body)",
-                            // Dimmed rather than hidden. The row is still the answer to
-                            // "what is this chord", and the sentence beside it says that
-                            // pressing it is not how the action happens.
-                            color: row.elsewhere ? "var(--tervin-muted)" : "var(--tervin-ink)",
-                          }}
-                        >
-                          {row.binding.label}
-                        </span>
-
-                        {/* Both reasons in the right-hand column, stacked, because a row
-                            can carry both: an action nothing dispatches can also have
-                            been unbound in Settings, and the two are different facts. 300
-                            is the redesign's cap and it wraps rather than clipping —
-                            these are sentences, and half a sentence about why a key does
-                            nothing is worse than none. */}
-                        {(row.elsewhere || row.absent) && (
-                          <span
-                            className="col meta"
-                            style={{
-                              flex: "none",
-                              maxWidth: 300,
-                              gap: "var(--sp-0)",
-                              textWrap: "pretty",
-                            }}
-                          >
-                            {row.elsewhere && <span>{row.elsewhere}</span>}
-                            {row.absent && <span>{row.absent}</span>}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-            })
-          )}
-        </div>
-
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-2)",
-          }}
-        >
-          {/* Two claims and nothing else. The sentence between them — where a chord is
-              changed — was the button beside it saying its own label twice. */}
-          <span className="meta grow" style={{ textWrap: "pretty" }}>
-            {t("keys.footer")}
-          </span>
-          <button
-            className="btn btn-xs"
-            data-testid="key-reference-settings"
-            onClick={() => {
-              // One overlay at a time: this closes so the panel it opens is not drawn
-              // under a sheet the user then has to dismiss twice.
-              s.setReference(false);
-              s.setSettings(true);
-            }}
-          >
-            {t("keys.settings")}
-          </button>
-        </div>
+        <p className="mt-1 text-xs text-muted-foreground text-pretty">{t("keys.line")}</p>
       </div>
-    </div>
+
+      <div className="min-h-0 flex-1 overflow-auto px-6 pt-4 pb-6">
+        {hits.length === 0 ? (
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
+            No action and no chord matches “{query.trim()}”. This lists Tervin's own
+            bindings; a key the shell answers is not one of them.
+          </div>
+        ) : (
+          KEY_CONTEXTS.map(([context, heading, hint]) => {
+            const group = hits.filter((row) => row.binding.when === context);
+            // A scope with nothing left after filtering is dropped whole, heading and
+            // all: an empty group under a search is a heading with no information in
+            // it, and four of them push the matches off the screen.
+            if (group.length === 0) return null;
+
+            return (
+              <section key={context} data-testid={`key-reference-group-${context}`} className="mb-4">
+                {/* `h3` is kept because the sheet's title above is the `h2`; the heading
+                    level is chosen for the outline and the look for the design. */}
+                <h3 className="text-xs font-medium text-muted-foreground">{heading}</h3>
+                <div className="max-w-[68ch] text-xs text-muted-foreground text-pretty">{hint}</div>
+
+                {/* No frame and no hairlines between the rows: a rule under every row of
+                    a fifty-row document is fifty rules, and the chord column already does
+                    the aligning a frame was there for. */}
+                <div className="mt-2 flex min-w-0 flex-col">
+                  {group.map((row) => (
+                    <div
+                      key={row.binding.id}
+                      className="flex min-w-0 items-baseline gap-4 py-1"
+                      data-testid={`key-reference-row-${row.binding.id}`}
+                    >
+                      {/* The chord first, at a fixed width. It is what a reader scans:
+                          somebody arrives holding ⇧⌘I and wanting the label, far more
+                          often than the other way round. 78px holds the widest chord the
+                          formatter can emit, ⌃⌥⇧⌘⏎. `Not bound` is wider still, so it is
+                          allowed to overflow into the gap rather than setting the width:
+                          sizing the column for it would move every chord in the sheet
+                          away from its label. */}
+                      {row.chord === null ? (
+                        <span
+                          className="w-[78px] flex-none text-xs text-muted-foreground"
+                          data-testid={`key-reference-chord-${row.binding.id}`}
+                        >
+                          {t("keys.notBound")}
+                        </span>
+                      ) : (
+                        <span className="w-[78px] flex-none">
+                          <Kbd data-testid={`key-reference-chord-${row.binding.id}`}>{row.chord}</Kbd>
+                        </span>
+                      )}
+
+                      {/* Dimmed rather than hidden. The row is still the answer to "what
+                          is this chord", and the sentence beside it says that pressing it
+                          is not how the action happens. */}
+                      <span
+                        className={
+                          row.elsewhere
+                            ? "min-w-0 flex-1 text-sm text-muted-foreground"
+                            : "min-w-0 flex-1 text-sm text-foreground"
+                        }
+                      >
+                        {row.binding.label}
+                      </span>
+
+                      {/* Both reasons, stacked, because a row can carry both: an action
+                          nothing dispatches can also have been unbound in Settings, and
+                          the two are different facts. They wrap rather than clip: half a
+                          sentence about why a key does nothing is worse than none. */}
+                      {(row.elsewhere || row.absent) && (
+                        <span className="flex max-w-[300px] flex-none flex-col text-xs text-muted-foreground text-pretty">
+                          {row.elsewhere && <span>{row.elsewhere}</span>}
+                          {row.absent && <span>{row.absent}</span>}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })
+        )}
+      </div>
+
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        {/* Two claims and nothing else. */}
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">{t("keys.footer")}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="key-reference-settings"
+          onClick={() => {
+            // This closes, because the surface it moves to would otherwise be drawn
+            // under a sheet the user then has to dismiss to reach it.
+            s.setReference(false);
+            s.setSurface("settings");
+          }}
+        >
+          {t("keys.settings")}
+        </Button>
+      </div>
+    </CommandDialog>
   );
 }

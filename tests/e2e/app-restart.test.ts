@@ -17,8 +17,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { startAppOnce } from "./app";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { freePort, startAppOnce } from "./app";
 
 /** Where this file's throwaway launchers and pid files live. */
 let scratch: string;
@@ -38,17 +38,10 @@ afterEach(async () => {
   while (opened.length) await opened.pop()?.();
 });
 
-/** A port nothing is using, from the kernel rather than from a guess. */
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  const port = await new Promise<number>((resolve) => {
-    probe.listen({ host: "127.0.0.1", port: 0 }, () => {
-      resolve((probe.address() as net.AddressInfo).port);
-    });
-  });
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
+// So runs do not pile up in `$TMPDIR` (#400).
+afterAll(() => {
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
 
 /**
  * An executable launcher that runs `source` under this Node, in the shape of the
