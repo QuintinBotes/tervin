@@ -1,7 +1,7 @@
 //! The part of libghostty-vt 1.1.0's C interface the daemon uses, and a safe handle
 //! over it.
 //!
-//! Declared by hand against the 1.1.0 headers rather than generated: it is sixteen
+//! Declared by hand against the 1.1.0 headers rather than generated: it is seventeen
 //! functions, and upstream's 1.x promise is that a release only adds to them. What a
 //! replay is made of is decided in `screen.rs`; this file only says what the library
 //! was asked and whether it answered.
@@ -39,6 +39,36 @@ struct ModeConfig {
     value: bool,
 }
 
+/// `GhosttyPoint`, with the coordinate half of its union spelled out and the rest padding.
+#[repr(C)]
+struct Point {
+    tag: c_int,
+    at: Coordinate,
+}
+
+#[repr(C, align(8))]
+struct Coordinate {
+    x: u16,
+    y: u32,
+    _padding: u64,
+}
+
+/// `GhosttyGridRef`: a cell, good until the terminal next changes.
+#[repr(C)]
+struct GridRef {
+    node: *mut c_void,
+    x: u16,
+    y: u16,
+}
+
+/// `GhosttySelection`, both ends included.
+#[repr(C)]
+struct Selection {
+    start: GridRef,
+    end: GridRef,
+    rectangle: bool,
+}
+
 /// `GhosttyTerminalMemoryUsage`, sized: the library fills the fields `size` covers.
 #[repr(C)]
 #[derive(Default)]
@@ -62,6 +92,7 @@ extern "C" {
     ) -> c_int;
     fn ghostty_terminal_set(terminal: Handle, option: c_int, value: *const c_void) -> c_int;
     fn ghostty_terminal_get(terminal: Handle, data: c_int, out: *mut c_void) -> c_int;
+    fn ghostty_terminal_grid_ref(terminal: Handle, point: Point, out: *mut GridRef) -> c_int;
     fn ghostty_terminal_vt_write(terminal: Handle, data: *const u8, len: usize);
     fn ghostty_terminal_continuation_write(terminal: Handle, writer: Writer) -> c_int;
     fn ghostty_formatter_terminal_new(
@@ -91,6 +122,9 @@ const OPT_APC_MAX_BYTES: c_int = 20;
 const OPT_SCROLLBACK_MAX_BYTES: c_int = 28;
 const OPT_SCROLLBACK_MAX_LINES: c_int = 29;
 const OPT_CONTINUATION_MAX_BYTES: c_int = 32;
+const OPT_MODE: c_int = 35;
+const DATA_COLS: c_int = 1;
+const DATA_ROWS: c_int = 2;
 const DATA_CURSOR_X: c_int = 3;
 const DATA_CURSOR_Y: c_int = 4;
 const DATA_ACTIVE_SCREEN: c_int = 6;
@@ -106,7 +140,10 @@ const DATA_MEMORY_USAGE: c_int = 42;
 const FORMATTER_OPT_EMIT: c_int = 1;
 const FORMATTER_OPT_UNWRAP: c_int = 2;
 const FORMATTER_OPT_TRIM: c_int = 3;
+const FORMATTER_OPT_SELECTION: c_int = 4;
 const FORMATTER_OPT_EXTRAS: c_int = 5;
+const POINT_ACTIVE: c_int = 0;
+const POINT_SCREEN: c_int = 2;
 const FORMAT_PLAIN: c_int = 0;
 const FORMAT_VT: c_int = 1;
 /// Every extra but the palette (bit 0). The palette is the window's theme: written back,
@@ -114,6 +151,8 @@ const FORMAT_VT: c_int = 1;
 const EXTRAS: u32 = 0xFFF & !1;
 /// DECAWM, a DEC private mode, so the ANSI bit is clear.
 const MODE_WRAPAROUND: u16 = 7;
+/// Measuring a whole emoji sequence as one character, also a DEC private mode.
+const MODE_GRAPHEME_CLUSTER: u16 = 2027;
 
 /// A call the library refused, and which one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -224,17 +263,15 @@ impl Terminal {
         // unfinished one is collected in.
         terminal.set(OPT_KITTY_IMAGE_STORAGE_LIMIT, &0u64)?;
         terminal.set(OPT_APC_MAX_BYTES, &0usize)?;
+        // The byte limit starts at 10,000, which one page already passes, so lines would
+        // never be what decides.
+        terminal.set(OPT_SCROLLBACK_MAX_BYTES, &usize::MAX)?;
         terminal.keep_lines(lines)?;
         Ok(terminal)
     }
 
-    /// Bound the history, dropping what is past the bound. Zero keeps none.
+    /// Bound the history, dropping what is past the bound.
     pub(super) fn keep_lines(&self, lines: usize) -> Result<(), VtError> {
-        // The byte limit starts at 10,000, which one page already passes, so lines would
-        // never be what decides. Zero lines is asked for through it because that is the
-        // form documented to erase what is there.
-        let bytes = if lines == 0 { 0 } else { usize::MAX };
-        self.set(OPT_SCROLLBACK_MAX_BYTES, &bytes)?;
         self.set(OPT_SCROLLBACK_MAX_LINES, &lines)
     }
 
@@ -260,6 +297,22 @@ impl Terminal {
         // SAFETY: the pointer and length are one live slice, and `&mut self` keeps every
         // other call on this terminal out.
         unsafe { ghostty_terminal_vt_write(self.0, bytes.as_ptr(), bytes.len()) }
+        // The window's xterm has no such mode and gives each part of an emoji its own cells,
+        // so a program that turns it on without asking whether it took is measured there as
+        // if it had not. A failure leaves a width wrong and nothing else.
+        if self.mode(MODE_GRAPHEME_CLUSTER).unwrap_or(false) {
+            let off = ModeConfig {
+                mode: MODE_GRAPHEME_CLUSTER,
+                value: false,
+            };
+            let _ = self.set(OPT_MODE, &off);
+        }
+    }
+
+    fn mode(&self, mode: u16) -> Result<bool, VtError> {
+        let mut config = ModeConfig { mode, value: false };
+        self.get(DATA_MODE, &mut config)?;
+        Ok(config.value)
     }
 
     pub(super) fn resize(&mut self, cols: u16, rows: u16) -> Result<(), VtError> {
@@ -341,17 +394,19 @@ impl Terminal {
         })
     }
 
-    /// The screen on display with its history, in at most `limit` bytes.
-    pub(super) fn format(&self, format: Format, limit: usize) -> Result<Vec<u8>, VtError> {
+    /// The screen on display with its history but for the oldest `skip` rows of it, in at
+    /// most `limit` bytes.
+    pub(super) fn format(
+        &self,
+        format: Format,
+        skip: usize,
+        limit: usize,
+    ) -> Result<Vec<u8>, VtError> {
         // A line the terminal wrapped is written as one line, so the window wraps it
         // itself and goes on knowing it is one: copying it and resizing it both depend on
         // that. Not while a program has wrapping off, because that mode is written back
         // first and the window would then cut the line at its edge.
-        let mut wraparound = ModeConfig {
-            mode: MODE_WRAPAROUND,
-            value: false,
-        };
-        self.get(DATA_MODE, &mut wraparound)?;
+        let wraparound = self.mode(MODE_WRAPAROUND)?;
         let formatter = Formatter::new(self)?;
         formatter.set(
             FORMATTER_OPT_EMIT,
@@ -360,11 +415,26 @@ impl Terminal {
                 Format::Vt => FORMAT_VT,
             },
         )?;
-        formatter.set(FORMATTER_OPT_UNWRAP, &wraparound.value)?;
+        formatter.set(FORMATTER_OPT_UNWRAP, &wraparound)?;
         // Trimmed, the blank rows at the foot of the screen would go, and everything
         // above them would land that much too low.
         formatter.set(FORMATTER_OPT_TRIM, &false)?;
         formatter.set(FORMATTER_OPT_EXTRAS, &EXTRAS)?;
+        if skip > 0 {
+            let (mut cols, mut rows) = (0u16, 0u16);
+            self.get(DATA_COLS, &mut cols)?;
+            self.get(DATA_ROWS, &mut rows)?;
+            let selection = Selection {
+                start: self.cell(POINT_SCREEN, 0, u32::try_from(skip).unwrap_or(u32::MAX))?,
+                end: self.cell(
+                    POINT_ACTIVE,
+                    cols.saturating_sub(1),
+                    u32::from(rows.saturating_sub(1)),
+                )?,
+                rectangle: false,
+            };
+            formatter.set(FORMATTER_OPT_SELECTION, &selection)?;
+        }
         written("formatter_format", limit, |writer| {
             // SAFETY: the formatter is live and borrows `self`, which outlives it, and
             // the callback only touches its own `Sink`.
@@ -372,12 +442,28 @@ impl Terminal {
         })
     }
 
-    /// A second terminal in the same state.
+    /// Where a cell is, counting rows from the top of the screen `tag` names.
+    fn cell(&self, tag: c_int, x: u16, y: u32) -> Result<GridRef, VtError> {
+        let at = Coordinate { x, y, _padding: 0 };
+        let mut cell = GridRef {
+            node: ptr::null_mut(),
+            x: 0,
+            y: 0,
+        };
+        // SAFETY: the handle is live, the point is passed by value, and `cell` is writable.
+        // What comes back points into the terminal, and is used before anything changes it.
+        check("terminal_grid_ref", unsafe {
+            ghostty_terminal_grid_ref(self.0, Point { tag, at }, &mut cell)
+        })?;
+        Ok(cell)
+    }
+
+    /// A second terminal in the same state, by way of at most `limit` bytes.
     ///
     /// The formatter only reaches the screen on display, so this is how the shell's own
     /// screen is read while a full-screen program covers it.
-    pub(super) fn copy(&self) -> Result<Self, VtError> {
-        let bytes = written("snapshot_encode", usize::MAX, |writer| {
+    pub(super) fn copy(&self, limit: usize) -> Result<Self, VtError> {
+        let bytes = written("snapshot_encode", limit, |writer| {
             // SAFETY: the handle is live, and the callback only touches its own `Sink`.
             unsafe { ghostty_snapshot_encode(self.0, writer) }
         })?;

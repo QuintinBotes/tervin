@@ -275,7 +275,7 @@
 //!   test can drive.
 
 use crate::recorder::audit_row;
-use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
+use crate::state::{AppState, PaneState, TerminalError, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
@@ -717,9 +717,10 @@ pub struct ReplayBoundary {
     /// out — and this process observed none of the loss, so it has nothing of its
     /// own to add.
     pub missing: Option<String>,
-    /// Whether the replay ended on the alternate screen, where a line written under it
-    /// would be drawn over a program's own screen.
+    /// Whether the replay ended on the alternate screen.
     pub alternate_screen: bool,
+    /// The columns and rows it was laid out for, for a window that is another size.
+    pub size: (u16, u16),
 }
 
 /// What an attach found.
@@ -732,6 +733,11 @@ pub struct AttachResponse {
     /// still remembers it, which is a different fact from a pane it never had. Either
     /// way there is nothing to take over, and the caller opens a shell instead.
     pub alive: bool,
+    /// Whether the pane is reading input it does not echo.
+    ///
+    /// In the answer as well as in the event every change is announced by, because the
+    /// two travel separately and the window makes the pane writable on this one.
+    pub secure_input: bool,
 }
 
 /// Take over a pane a previous Tervin process opened, and stream it from where it is.
@@ -812,10 +818,10 @@ pub async fn pty_attach(
             bytes: replay.bytes,
             missing: replay.missing,
             alternate_screen: replay.alternate_screen,
+            size: replay.size,
         });
         // Announced before the gate opens, so the two cannot be reordered even in
-        // principle: the line the user reads sits under the replay and above whatever
-        // the pane says next.
+        // principle: the window treats what is ahead of it as what was already there.
         //
         // A boundary that could not be serialised — which nothing here can produce,
         // since every field is a string, a number or a flag — leaves the gate shut rather than
@@ -835,8 +841,14 @@ pub async fn pty_attach(
         Err(e) => {
             // Nothing will ever be delivered to it. Left behind, the builder would sit
             // in the map for the life of the window holding a spill directory for a
-            // pane that never opened.
-            state.panes.write().remove(&id);
+            // pane that never opened. Unless an earlier attach is still being answered,
+            // whose pane this is.
+            if !matches!(
+                &e,
+                TerminalError::Daemon(terminal_core::ClientError::AlreadyAttaching(_))
+            ) {
+                state.panes.write().remove(&id);
+            }
             return Err(CommandError::new("pty_attach", e));
         }
     };
@@ -848,6 +860,8 @@ pub async fn pty_attach(
     Ok(AttachResponse {
         pane_id: id.to_string(),
         alive: status.alive,
+        // As of now rather than as of the answer: the sink has had every change since.
+        secure_input: state.is_secure_input(&id),
     })
 }
 

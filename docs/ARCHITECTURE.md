@@ -913,20 +913,30 @@ and the scanner above is still what finds every signal. Five things follow from 
 - **It is written back as escape sequences**, so a replay travels as ordinary output frames and the
   window has no second decoder. The shell's screen comes first and the program's over it, so quitting
   `vim` uncovers the shell (`vim_and_the_shell_under_it_both_come_back_while_another_pane_is_busy`).
-- **It is laid out for one size.** `Attach` carries the grid the window draws at and the pane is
-  resized to it first, because the cursor is placed by row and column.
+- **It is laid out for one size.** `Attach` carries the grid the window draws at, and the pane is
+  resized to it and written back under one hold of its lock, because the cursor is placed by row and
+  column. The boundary names the size it was laid out for, the window keeps its grid until it has read
+  that far, and if the window was meanwhile resized the pane is told its new size then.
 - **It never answers a program.** The library replies to a query only through a callback, and none is
-  installed (`a_program_that_asks_the_terminal_a_question_is_never_answered_by_the_daemon`).
+  installed (`a_program_that_asks_the_terminal_a_question_is_never_answered_by_the_daemon`). Nor does
+  the window's xterm, to anything in a replay: the replies it generates are dropped until the boundary
+  has been read, and what a person types meanwhile is held and then sent
+  (`answers_no_question_the_replay_asked_and_loses_nothing_typed_meanwhile`).
 - **A sequence the attach cuts is finished.** The half already written is sent as the first live
-  bytes, after the boundary, so a line the window draws there cannot land inside it.
+  bytes, after the boundary, and the window writes nothing of its own between the two.
 - **It is bounded.** At least the last 1,000 lines are kept, which is about 1.6 MiB for a full pane
-  120 columns wide, and one replay is at most 3 MiB: past that the screen is sent without its history.
+  120 columns wide, and everything sent for one attach is at most 3 MiB: past that the newest history
+  that fits is sent, and the count of lines left out. The pane's output waits while it is made, about
+  20 ms for the heaviest pane that can be sent
+  (`the_heaviest_pane_holds_its_output_up_for_less_than_a_tenth_of_a_second`).
 
-What it cannot give back, `Replay.missing` says: history past the bound, pictures, and terminal
-colours a program changed. `None` claims that nothing known was left out. Two losses are not in it.
-The shell's saved cursor (`ESC 7`) is not kept, and the first sixteen colours come back in their short
-form whichever way they were written, so bold `38;5;4` is drawn bright
-(`a_colour_under_sixteen_is_sent_short_so_bold_text_stays_bright`).
+What it cannot give back, `Replay.missing` says: history past a bound, image or file data the pane
+wrote, terminal colours a program changed, and a cursor position a program saved (`ESC 7`), which the
+library does not expose. `None` claims that nothing known was left out. One difference is not in it:
+xterm measures text by Unicode 11 and the library by a later version, so a character added since can
+take one cell in one and two in the other, and shift the rest of its line. The library's grapheme
+clustering (mode 2027) is kept off, because xterm has none
+(`an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for`).
 
 **The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
 1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from
@@ -940,14 +950,25 @@ a chunk that changes the alternate screen is dropped whole and takes the buffer 
 `1049h` and `1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh
 terminal a sequence with nothing to take it out.
 
-The tests are `crates/terminal-core/src/daemon/screen/tests.rs`: inside the crate, because what they
-compare is two of `vt.rs`'s terminals, one fed what a window that never left was sent and one fed what
-a window attaching was.
+The tests are in two halves. `crates/terminal-core/src/daemon/screen/tests.rs` compares two of
+`vt.rs`'s terminals, one fed what a window that never left was sent and one fed what a window
+attaching was. `ui/src/components/terminal-replay.dom.test.tsx` draws the same replays, recorded, in
+the real pane and compares its xterm with one that was given everything, and
+`the_replays_recorded_for_the_window_are_the_ones_sent_today` fails when the recording is not what the
+daemon sends.
 
-**The window says where the replay ended, and not over a program.** A replay that ends on the
-alternate screen sets `alternate_screen` on the boundary, and the pane raises a notice instead of
-writing lines into the program's screen. A pane reattached after it lost its supervisor first scrolls
-what it was showing up into its history, because a screen is drawn from the top left.
+**An attach and an exit take turns.** The answer, the resize, the replay and the boundary are queued
+under the pane's lock, and so is an exit, so a pane that ends during an attach is either answered as
+ended or ends after the boundary (`an_exit_never_lands_inside_a_replay`). The answer also says whether
+the pane is reading a password, which the window knows before anything typed is sent. A second attach
+from one client while the first is unanswered is refused.
+
+**The window says a pane came back in a notice, never in the pane.** The cursor is where the program
+left it, which may be inside what it printed, so a line of Tervin's there would overwrite output, move
+the cursor or split a sequence. The notice is raised for each pane on that pane's own boundary; panes
+that would say the same words share one. A pane reattached after it lost its supervisor first scrolls
+what it was showing up into its history, with the lines that say it was lost, because a screen is
+drawn from the top left.
 
 **The library is fetched, not built.** `scripts/libghostty-vt.sh` downloads the pinned release and
 checks it by sha256, `pnpm app` and the other scripts that compile Rust run it, and `build.rs` only
@@ -1003,8 +1024,9 @@ its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_f
 holds the refusal at the handshake.
 
 **A replay is a screen, and both halves have to know it.** Version 7 was taken for the size on
-`Attach` and the `alternate_screen` on `Replayed` (#336). A version 6 app would write its lines over a
-full-screen program, and would be sent a screen for whatever size the pane was last given.
+`Attach`, the size and `alternate_screen` on `Replayed`, and `secure_input` on `PaneStatus` (#336). A
+version 6 app would write its lines over a full-screen program, and would be sent a screen for
+whatever size the pane was last given.
 `an_app_from_the_release_before_screen_replays_is_refused_not_half_understood` holds the refusal.
 
 ### A lost connection is not an exit
@@ -1044,9 +1066,9 @@ again.
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
   changes neither. Where neither is on record, as for a session stored before Tervin kept the
   reported one, the session goes on and a notice says its mode was not checked (#782).
-- **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never fed to a fresh
-  `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
-  captured. The line under the replay states that.
+- **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
+  fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
+  captured. The notice states that.
 - **A pane belongs to the window that opened it, and cannot move to another.** Workspace windows
   (#330) are webviews of one process, so there is one `AppState::panes`, keyed on ids `pty_spawn`
   mints and no two windows share, and one `BlockBuilder` per pane. `PaneState::window` records the

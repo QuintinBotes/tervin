@@ -74,7 +74,7 @@ use crate::daemon::protocol::{
 };
 use crate::pty::{PtyConfig, PtyEvent};
 use parking_lot::{Condvar, Mutex};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{hash_map::Entry, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -159,6 +159,10 @@ pub enum ClientError {
         what: &'static str,
         waited: Duration,
     },
+    /// Not sent, because the two could not be told apart: the replay on its way is the
+    /// first one's, and a second set of callbacks would be handed the rest of it.
+    #[error("pane {0} is already being attached to")]
+    AlreadyAttaching(PaneId),
     #[error("pane {0} is not open through this client")]
     NoSuchPane(PaneId),
     #[error("the daemon answered `{0}`, which is not an answer to what was asked")]
@@ -186,12 +190,8 @@ pub struct DaemonClient {
     replies: Mutex<Replies>,
     answered: Condvar,
     sinks: Mutex<HashMap<PaneId, Sink>>,
-    /// Who is owed a replay boundary, by pane.
-    ///
-    /// Entered by [`DaemonClient::attach`] and taken out when the boundary arrives, so
-    /// it fires once — which is what the daemon sends, one per attach that subscribed
-    /// to a live pane.
-    boundaries: Mutex<HashMap<PaneId, Boundary>>,
+    /// The attaches whose replay has not ended, by pane, and so never two for one.
+    attaching: Mutex<HashMap<PaneId, Attaching>>,
     /// Who to tell when this connection ends, if anybody asked to be told.
     ///
     /// Its own lock rather than a field of `Replies`, because it is run outside every
@@ -229,9 +229,10 @@ pub struct Replay {
     /// is carried across verbatim, because it is the daemon's own account of what it
     /// lost and this side observed none of it.
     pub missing: Option<String>,
-    /// Whether the replay left the terminal on the alternate screen, with a program
-    /// drawing it.
+    /// Whether the replay left the terminal on the alternate screen.
     pub alternate_screen: bool,
+    /// The columns and rows it is laid out for.
+    pub size: (u16, u16),
 }
 
 /// Where a pane's events go. Spelled out in [`DaemonClient::spawn`]'s signature
@@ -243,6 +244,15 @@ type Sink = Arc<dyn Fn(PtyEvent) + Send + Sync>;
 /// Told where a replay ended, on the reader thread, between the last replayed chunk
 /// and the first live one. See the module docs for why that position is the point.
 type Boundary = Box<dyn FnOnce(Replay) + Send>;
+
+/// An attach the daemon has been asked for.
+struct Attaching {
+    /// Moved to `sinks` as the answer arrives and not before: a pane this connection was
+    /// already watching goes on speaking until then, and that is output from before the
+    /// replay.
+    sink: Option<Sink>,
+    boundary: Boundary,
+}
 
 /// Told once, when this connection ends, whatever ended it.
 type Watcher = Box<dyn FnOnce(Disconnect) + Send>;
@@ -307,7 +317,7 @@ impl DaemonClient {
             }),
             answered: Condvar::new(),
             sinks: Mutex::new(HashMap::new()),
-            boundaries: Mutex::new(HashMap::new()),
+            attaching: Mutex::new(HashMap::new()),
             watcher: Mutex::new(None),
         });
 
@@ -386,13 +396,17 @@ impl DaemonClient {
         sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
         boundary: Boundary,
     ) -> Result<PaneStatus, ClientError> {
-        // Both registered before the request goes out, for the reason `spawn`
-        // registers its sink first: the answer, the replay and the boundary are
-        // written back to back, and the reader thread can be delivering the replay
-        // while this call is still waking up from the answer. Registered afterwards,
-        // the pane's history would arrive with nowhere to go.
-        self.sinks.lock().insert(pane_id.clone(), sink);
-        self.boundaries.lock().insert(pane_id.clone(), boundary);
+        // Both in place before the request goes out, for the reason `spawn` registers its
+        // sink first: the answer, the replay and the boundary are written back to back,
+        // and the reader thread can be delivering the replay while this call is still
+        // waking up from the answer.
+        match self.attaching.lock().entry(pane_id.clone()) {
+            Entry::Occupied(_) => return Err(ClientError::AlreadyAttaching(pane_id.clone())),
+            Entry::Vacant(entry) => entry.insert(Attaching {
+                sink: Some(sink),
+                boundary,
+            }),
+        };
 
         let request = ControlMessage::Attach {
             pane_id: pane_id.clone(),
@@ -416,10 +430,7 @@ impl DaemonClient {
         // is not coming. The sink stays: `Exited` is on its way to it, or has already
         // arrived, and it is the last thing the daemon says about the pane.
         if !matches!(&status, Ok(status) if status.alive) {
-            self.boundaries.lock().remove(pane_id);
-        }
-        if status.is_err() {
-            self.sinks.lock().remove(pane_id);
+            self.attaching.lock().remove(pane_id);
         }
         status
     }
@@ -705,17 +716,19 @@ impl DaemonClient {
                 bytes,
                 missing,
                 alternate_screen,
+                size,
             }) => {
                 // Taken out rather than read: one attach, one boundary. Run outside
                 // the lock for the reason a sink is — it is the caller's code, and it
                 // is free to call back into this client.
-                let boundary = self.boundaries.lock().remove(&pane_id);
-                match boundary {
-                    Some(boundary) => boundary(Replay {
+                let attach = self.attaching.lock().remove(&pane_id);
+                match attach {
+                    Some(attach) => (attach.boundary)(Replay {
                         pane_id,
                         bytes,
                         missing,
                         alternate_screen,
+                        size,
                     }),
                     // Kept rather than dropped. A boundary nobody asked for means this
                     // side's account of which panes it attached disagrees with the
@@ -751,13 +764,21 @@ impl DaemonClient {
                 // And a boundary still owed on a pane that has just ended is never
                 // going to arrive — the daemon stops replaying the moment the child
                 // is gone. Dropped here so the closure is not held for the life of
-                // the connection.
-                self.boundaries.lock().remove(&pane_id);
+                // the connection. Not one still waiting for its answer: that is a later
+                // attach, and what it is told about the pane is on its way.
+                self.attaching
+                    .lock()
+                    .retain(|attached, attach| *attached != pane_id || attach.sink.is_some());
                 if let Some(sink) = sink {
                     sink(PtyEvent::Exited { pane_id, exit_code });
                 }
             }
-            Message::Control(control) => self.answer(control),
+            Message::Control(control) => {
+                if let ControlMessage::Panes { panes } = &control {
+                    self.begin_feeding(panes);
+                }
+                self.answer(control);
+            }
             Message::Input { pane_id, bytes } => {
                 // Input travels app to daemon and never back. A peer that sends one
                 // is not a daemon this build knows how to talk to, and reading its
@@ -768,6 +789,36 @@ impl DaemonClient {
                     bytes.len()
                 ));
             }
+        }
+    }
+
+    /// Hand a pane to the sink its attach came with, as the answer arrives.
+    ///
+    /// Here rather than in `attach`, because everything after the answer is that sink's and
+    /// the reader does not wait for the caller to wake. The password state goes first, for
+    /// the same reason: whoever is told the pane is theirs has been told this already.
+    fn begin_feeding(&self, panes: &[PaneStatus]) {
+        let asked = self.replies.lock().asked.clone();
+        let Some(Request::Attach { pane_id }) = asked else {
+            return;
+        };
+        let Some(status) = panes.iter().find(|status| status.pane_id == pane_id) else {
+            return;
+        };
+        let sink = self
+            .attaching
+            .lock()
+            .get_mut(&pane_id)
+            .and_then(|attach| attach.sink.take());
+        let Some(sink) = sink else {
+            return;
+        };
+        self.sinks.lock().insert(pane_id.clone(), sink.clone());
+        if status.secure_input {
+            sink(PtyEvent::SecureInput {
+                pane_id,
+                active: true,
+            });
         }
     }
 

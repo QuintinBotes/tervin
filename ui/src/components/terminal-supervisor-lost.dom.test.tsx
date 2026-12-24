@@ -159,7 +159,7 @@ beforeEach(() => {
     integration_installed: true,
     integration_note: null,
   } as Awaited<ReturnType<typeof api.ptySpawn>>);
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, _size, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
     attaches.push(paneId);
     const answer = onAttach();
     // `Terminals::attach` reconnects before it asks, so a supervisor that answered is
@@ -175,9 +175,10 @@ beforeEach(() => {
         bytes: replayed.length,
         missing: null,
         alternate_screen: false,
+        size: [size.cols, size.rows],
       });
     }
-    return { pane_id: paneId, alive: answer.alive };
+    return { pane_id: paneId, alive: answer.alive, secure_input: false };
   });
 
   useWorkspace.setState({
@@ -433,15 +434,24 @@ describe("Reattaching after a supervisor went away", () => {
       expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
     );
     expect(document.querySelector('[data-testid="supervisor-lost"]')).toBeNull();
-    // Waited on in the order the pane writes them, which is the reverse of the order
-    // they read in. `onOutput` carries the replayed bytes and `onReplayed` writes the
-    // banner after them, and both land in one xterm whose renderer flushes on its own
-    // schedule — so waiting for the bytes and then asserting the banner is asserting a
-    // write that may not have been flushed yet. It failed exactly that way once on a
-    // loaded machine and never on its own. Waiting for the *last* thing written is what
-    // makes the earlier one a fact rather than a hope.
-    await waitFor(() => expect(document.body.textContent).toContain("still running"));
-    expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON);
+    // Said once the replay has been read, so the replay is on the screen by then.
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.join()).toContain("its session is still running"),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON));
+  });
+
+  it("asks_once_however_often_it_is_pressed_before_the_answer", async () => {
+    await aRunningPane();
+    await theSupervisorGoes();
+    const button = document.querySelector('[data-testid="supervisor-lost"] button')!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
+    );
+    expect(attaches).toEqual([BACKEND]);
+    expect(serialisePane(PANE)!.split("asking for this session again")).toHaveLength(2);
   });
 
   it("marks_where_a_replay_of_output_already_on_screen_begins", async () => {

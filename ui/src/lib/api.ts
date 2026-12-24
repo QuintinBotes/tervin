@@ -1599,12 +1599,10 @@ export interface ReplayBoundary {
    * daemon left nothing out — and the UI has nothing of its own to add either way.
    */
   missing: string | null;
-  /**
-   * Whether the replay ended on the alternate screen, with a program drawing it.
-   *
-   * A line written into the terminal then lands in the middle of the program's screen.
-   */
+  /** Whether the replay ended on the alternate screen. Not who is drawing it, or whether anyone is. */
   alternate_screen: boolean;
+  /** The columns and rows the replay was laid out for. */
+  size: [number, number];
 }
 
 export interface AttachResponse {
@@ -1617,6 +1615,13 @@ export interface AttachResponse {
    * starts a shell instead.
    */
   alive: boolean;
+  /**
+   * Whether the pane is reading input it does not echo.
+   *
+   * Here as well as in `pane://secure-input`, because an event and this answer arrive in
+   * either order and the pane is written to on the strength of this one.
+   */
+  secure_input: boolean;
 }
 
 /**

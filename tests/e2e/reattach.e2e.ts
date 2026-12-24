@@ -56,6 +56,7 @@ import {
   openTerminalSurface,
   paneCount,
   paneIds,
+  reattachNotice,
   runInNamedPane,
   runInPane,
   typeInNamedPane,
@@ -87,11 +88,11 @@ const MARKER = `reattach-${RUN}`;
  */
 const REPLAYED_BANNER = "restored from your last session; nothing above is running";
 
-/** And the line a reattached pane draws instead. Same rule, opposite expectation. */
-const REATTACHED_BANNER = "the session that wrote the output above is still running";
+/** What a notice says of a reattached pane instead. Same rule, opposite expectation. */
+const STILL_RUNNING = "its session is still running";
 
-/** The line that says why a command already under way will not become a Block. */
-const CAPTURE_RESUMES = "Blocks resume from here";
+/** And why a command already under way will not become a Block. */
+const CAPTURE_RESUMES = "a command already under way is not recorded";
 
 /** The workspace id the session snapshot is stored under; see ui/src/lib/session.ts. */
 const SESSION_ID = "last-session";
@@ -203,6 +204,8 @@ describe("A pane in a daemon", () => {
   /** The pane's own shell, and the child it was left running. */
   let shellPid = 0;
   let sleepPid = 0;
+  /** What the notice rail said as the window came back. */
+  let noticed = "";
   /**
    * The supervisor's id for the pane under test.
    *
@@ -322,6 +325,7 @@ describe("A pane in a daemon", () => {
 
     await relaunchApp("SIGKILL");
     await waitForWorkspace();
+    noticed = await reattachNotice();
     // Asserted rather than assumed: a session that quietly reattached to the process it
     // was already talking to would make everything below true and empty.
     expect(appPid()).not.toBe(killed);
@@ -377,13 +381,13 @@ describe("A pane in a daemon", () => {
     expect(daemonRunningPanes()).toBeGreaterThan(0);
   });
 
-  it("says_the_session_above_is_still_running_and_never_that_nothing_is", async () => {
+  it("says_the_session_is_still_running_and_never_that_nothing_is", async () => {
     await openTerminalSurface();
     // A layout change is what provokes a session save, and the `cd` that
     // `persistence.e2e.ts` uses is not available here: the pane's shell is not reading,
     // it is running a `sleep`. A new pane changes the layout without touching it, and
-    // `saveSession` serialises every pane's visible buffer — which is how the line
-    // drawn under a reattached pane becomes readable from a test at all.
+    // `saveSession` serialises every pane's visible buffer — which is how what a
+    // reattached pane shows becomes readable from a test at all.
     //
     // Inlined rather than `newPane()`, which also waits for the new pane to take the
     // keyboard. Nothing here types, and a pane that is drawn is what makes the layout
@@ -398,9 +402,8 @@ describe("A pane in a daemon", () => {
     });
 
     // A *newer* save than the one the restore itself provoked. That one is written
-    // while the panes are still being drawn, so it holds the daemon's replay without
-    // the line drawn under it, and reading it would be asserting against a screen from
-    // before the moment under test.
+    // while the panes are still being drawn, and reading it would be asserting against a
+    // screen from before the moment under test.
     await browser.waitUntil(async () => (await savedAt()) !== wasSavedAt, {
       timeout: 60_000,
       timeoutMsg: "the layout change never reached disk, so there is nothing to read back",
@@ -410,19 +413,19 @@ describe("A pane in a daemon", () => {
       throw new Error(`the saved session holds no pane running ${session}`);
     }
 
-    // The output the pane produced before the window died came back, under a line that
-    // says what it is.
+    // The output the pane produced before the window died came back, and a notice says
+    // what it is.
     expect(output).toContain(flatten(MARKER));
-    expect(output).toContain(flatten(REATTACHED_BANNER));
+    expect(noticed).toContain(STILL_RUNNING);
     expect(output).not.toContain(flatten(REPLAYED_BANNER));
     // Block capture resumes at the attach and says so, because it does not resume
     // before it: the builder is created in this process, and the command that was
     // running when the last one died has no start marker for it to bracket against.
-    expect(output).toContain(flatten(CAPTURE_RESUMES));
-    // And under, not over. A line above the replay would be describing the prompt.
-    expect(output.indexOf(flatten(MARKER))).toBeLessThan(
-      output.indexOf(flatten(REATTACHED_BANNER)),
-    );
+    expect(noticed).toContain(CAPTURE_RESUMES);
+    // Neither is in the pane. Words written there land wherever the program left its
+    // cursor, which may be inside what it printed (#336).
+    expect(output).not.toContain(flatten(STILL_RUNNING));
+    expect(output).not.toContain(flatten(CAPTURE_RESUMES));
   });
 
   it("keeps_one_panes_history_under_one_pane_id_across_both_windows", async () => {
@@ -454,11 +457,15 @@ describe("A pane in a daemon", () => {
             ?.includes("alternate screen") ?? false,
         paneId,
       );
+    // Printed by nothing but vim, so finding it is finding vim's screen.
+    const line = `in-the-editor-${RUN}`;
+    const file = path.join(profileHome(), "reattach-vim.txt");
+    fs.writeFileSync(file, `${line}\n`);
     const before = await openScratchPane();
     const opened = `echo ${RUN}-before-vim`;
     await runInNamedPane(before, opened);
     const editor = (await waitForBlock(opened)).pane_id;
-    await runInNamedPane(before, "/usr/bin/vim -u NONE -N");
+    await runInNamedPane(before, `/usr/bin/vim -u NONE -N '${file}'`);
     await browser.waitUntil(() => covered(before), {
       timeout: 30_000,
       timeoutMsg: "vim never took the alternate screen",
@@ -481,9 +488,27 @@ describe("A pane in a daemon", () => {
       },
       { timeout: 60_000, timeoutMsg: "the pane did not come back on the editor's screen" },
     );
-    // Read by nobody but a person: the claims here are that vim is there and answers, and
-    // what its screen looks like is held to the live one in `daemon/screen/tests.rs`.
+    // For a person. What the test reads is what the pane's own xterm holds, out of a save
+    // made after the pane came back: vim has printed nothing since, so its text is there
+    // only if the replay put it there.
     await browser.saveScreenshot(path.join(screenshotDir, "reattached-editor.png"));
+    const wasSavedAt = await savedAt();
+    const panes = await paneCount();
+    await browser.keys([Key.Command, "t"]);
+    await browser.waitUntil(async () => (await paneCount()) > panes, {
+      timeout: 20_000,
+      timeoutMsg: "⌘T opened no pane, so no layout change provoked a session save",
+    });
+    await browser.waitUntil(async () => (await savedAt()) !== wasSavedAt, {
+      timeout: 60_000,
+      timeoutMsg: "the layout change never reached disk, so there is nothing to read back",
+    });
+    expect(await savedOutputOfSession(editor)).toContain(flatten(line));
+    await browser.keys([Key.Command, "w"]);
+    await browser.waitUntil(async () => (await paneCount()) === panes, {
+      timeout: 20_000,
+      timeoutMsg: "⌘W did not close the pane that was opened for the save",
+    });
 
     // The keys reach the vim that was there, and leaving it leaves a shell that works.
     await typeInNamedPane(after, `${Key.Escape}:q!\n`);

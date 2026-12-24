@@ -256,6 +256,7 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
             pane_id: pane_id.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -283,6 +284,7 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
             pane_id: pane_id.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -430,6 +432,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             pane_id: pane.clone(),
             alive: true,
             child,
+            secure_input: false,
         }],
         "the daemon lost track of a pane it is still running"
     );
@@ -444,6 +447,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             pane_id: pane.clone(),
             alive: true,
             child,
+            secure_input: false,
         }]
     );
 
@@ -495,6 +499,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
             pane_id: pane.clone(),
             alive: false,
             child: None,
+            secure_input: false,
         }]
     );
     match client.expect_control() {

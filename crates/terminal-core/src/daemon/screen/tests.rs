@@ -7,10 +7,11 @@
 //! terminal of their own and compared. Inside the crate rather than in `tests/`, because
 //! that terminal is the one `vt.rs` wraps and nothing outside has a use for it.
 //!
-//! A terminal agreeing with itself is not xterm agreeing with it. The window's half was
-//! compared by hand when this was written, and `tests/e2e/reattach.e2e.ts` drives it.
+//! A terminal agreeing with itself is not xterm agreeing with it. That half is
+//! `ui/src/components/terminal-replay.dom.test.tsx`, which draws replays recorded here in the
+//! window's own pane, and `tests/e2e/reattach.e2e.ts` drives the real app.
 
-use super::model::MAX_SIDE;
+use super::model::{MAX_SCREEN_BYTES, MAX_SIDE};
 use super::Screen;
 use crate::daemon::vt::{Format, Terminal};
 use crate::daemon::{DaemonClient, Replay, Supervisor, MAX_FRAME_BYTES};
@@ -44,7 +45,7 @@ struct Drawn {
 
 fn drawn(terminal: &Terminal) -> Drawn {
     let text = |format| {
-        String::from_utf8_lossy(&terminal.format(format, usize::MAX).unwrap()).into_owned()
+        String::from_utf8_lossy(&terminal.format(format, 0, usize::MAX).unwrap()).into_owned()
     };
     // A replay says outright that both character sets are ASCII, which is what they start
     // as, and the library's description tells the two apart.
@@ -474,6 +475,34 @@ fn a_pane_resized_before_and_by_the_attach_comes_back_laid_out_for_the_window() 
 }
 
 #[test]
+fn a_replay_is_laid_out_for_the_size_its_own_attach_asked_for_whoever_else_resizes() {
+    let daemon = Daemon::start();
+    let pane = PaneId::from("pane_pulled");
+    daemon.write("one", "0123456789".repeat(10));
+    let watcher = daemon.open(&pane, PRINT, (COLS, ROWS));
+    until("the line", || watcher.all().len() == 100);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let other = {
+        let (stop, client, pane) = (stop.clone(), watcher.client.clone(), pane.clone());
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                client.resize(&pane, COLS, ROWS).unwrap();
+            }
+        })
+    };
+    let cursors: Vec<_> = (0..100)
+        .map(|_| {
+            let back = daemon.attach(&pane, Some((80, ROWS)));
+            terminal(80, ROWS, &back.replayed()).cursor().unwrap()
+        })
+        .collect();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    other.join().unwrap();
+    // One row down, where a line of a hundred characters ends at eighty columns.
+    assert_eq!(cursors, vec![(20, 1); 100]);
+}
+
+#[test]
 fn the_program_is_told_the_size_an_attach_asks_for() {
     let daemon = Daemon::start();
     let pane = PaneId::from("pane_told");
@@ -545,6 +574,17 @@ fn a_pane_too_large_to_model_is_replayed_from_its_bytes_and_says_why() {
         "{:?}",
         back.missing()
     );
+
+    // Under a full-screen program there are no bytes either, and it says only that.
+    let pane = PaneId::from("pane_vast_program");
+    daemon.write("one", "hello \x1b[?1049hready");
+    let watcher = daemon.open(&pane, PRINT, (MAX_SIDE + 1, ROWS));
+    watcher.wait_for("ready");
+    let back = daemon.attach(&pane, None);
+    assert_eq!(back.replayed(), b"");
+    let missing = back.missing();
+    assert!(missing.contains("nothing was replayed"), "{missing:?}");
+    assert!(!missing.contains("was replayed instead"), "{missing:?}");
 }
 
 #[test]
@@ -572,32 +612,6 @@ fn screen(bytes: &[u8]) -> Screen {
 
 fn missing(bytes: &[u8]) -> String {
     screen(bytes).replay().unwrap().missing.unwrap_or_default()
-}
-
-/// The trade: the library forgets which of two ways a colour under 16 was written. Written
-/// short, bold text keeps the bright colour xterm gives it, and a program that wrote bold
-/// `38;5;4` to avoid that gets it anyway.
-#[test]
-fn a_colour_under_sixteen_is_sent_short_so_bold_text_stays_bright() {
-    let sent =
-        |bytes: &str| String::from_utf8(screen(bytes.as_bytes()).replay().unwrap().bytes).unwrap();
-    let short = sent("\x1b[1;34mbold\x1b[0m \x1b[94mbright\x1b[0m \x1b[41;102mback\x1b[0m");
-    assert!(short.contains("\x1b[34mbold"), "{short:?}");
-    assert!(short.contains("\x1b[94mbright"), "{short:?}");
-    assert!(short.contains("\x1b[102mback"), "{short:?}");
-    assert!(!short.contains("8;5;"), "{short:?}");
-    assert_eq!(
-        sent("\x1b[1;38;5;4mbold\x1b[0m"),
-        sent("\x1b[1;34mbold\x1b[0m"),
-        "the two forms can be told apart after all, so the trade is no longer needed"
-    );
-
-    // Anything else is left alone: a longer index, truecolor, and text that only looks
-    // like a sequence.
-    let kept = sent("\x1b[38;5;16mcube\x1b[0m \x1b[48;2;1;2;3mrgb\x1b[0m [38;5;4m 38;5;4m");
-    assert!(kept.contains("\x1b[38;5;16mcube"), "{kept:?}");
-    assert!(kept.contains("\x1b[48;2;1;2;3mrgb"), "{kept:?}");
-    assert!(kept.contains("[38;5;4m 38;5;4m"), "{kept:?}");
 }
 
 /// What a shell or a program leaves set can put the other half of a replay in the wrong
@@ -644,10 +658,11 @@ fn what_a_replay_leaves_out_is_named_and_what_only_looks_like_it_is_not() {
     for picture in [
         "\x1b_Ga=T,f=100;AAAA\x1b\\",
         "\x1b]1337;File=inline=1:AAAA\x07",
+        "\x1b]1337;File=inline=0:AAAA\x07",
         "\x1bP0;1;0q#0;2;0;0;0#0~~\x1b\\",
     ] {
         assert!(
-            missing(picture.as_bytes()).contains("pictures"),
+            missing(picture.as_bytes()).contains("image or file data"),
             "{picture:?}"
         );
         // However it was cut on the way in.
@@ -655,46 +670,210 @@ fn what_a_replay_leaves_out_is_named_and_what_only_looks_like_it_is_not() {
             let mut screen = screen(&picture.as_bytes()[..at]);
             screen.feed(&picture.as_bytes()[at..]);
             let missing = screen.replay().unwrap().missing.unwrap_or_default();
-            assert!(missing.contains("pictures"), "{picture:?} cut at {at}");
+            assert!(
+                missing.contains("image or file data"),
+                "{picture:?} cut at {at}"
+            );
+        }
+        assert_eq!(
+            missing([picture.as_bytes(), b"\x1bc"].concat().as_slice()),
+            ""
+        );
+    }
+    for save in ["\x1b7", "\x1b[s", "\x1b[?1048h"] {
+        for at in 1..=save.len() {
+            let mut screen = screen(b"\x1b[2;4H");
+            screen.feed(&save.as_bytes()[..at]);
+            screen.feed(&save.as_bytes()[at..]);
+            screen.feed(b"\x1b[9;9Helsewhere");
+            let missing = screen.replay().unwrap().missing.unwrap_or_default();
+            assert!(missing.contains("cursor position"), "{save:?} cut at {at}");
         }
     }
     assert!(missing(b"\x1b]4;1;rgb:00/ff/00\x07").contains("own colours"));
     assert!(missing(b"\x1b]11;#102030\x07").contains("own colours"));
-    // A question about pictures, two other OSC 1337s and a DCS that is not a sixel.
-    let none = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b]1337;SetMark\x07\
+    // Margins and the alternate screen, neither of which is a program saving the cursor. A
+    // question about pictures, two other OSC 1337s and a DCS that is not a sixel.
+    let none = b"\x1b[?69h\x1b[2;30s\x1b[?1049h\x1b[?1049l\x1b[?1000h\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b]1337;SetMark\x07\
                  \x1b]1337;CurrentDir=/tmp\x07\x1bP+q544e\x1b\\\x1b]11;?\x07";
     assert_eq!(missing(none), "");
 }
 
-#[test]
-fn a_replay_too_large_to_send_keeps_the_screen_and_drops_the_history_and_says_so() {
-    let mut deep = String::new();
-    for row in 0..900u32 {
-        for col in 0..u32::from(COLS) {
+/// Every cell its own two colours, which is the most a cell can cost to send.
+fn painted(cols: u16, rows: usize) -> String {
+    let mut out = String::new();
+    for row in 0..rows {
+        for col in 0..usize::from(cols) {
             let cell = row * 131 + col;
+            let [r, g, b, red, green, blue] =
+                [251, 241, 239, 233, 229, 227].map(|prime| 100 + cell % prime % 150);
             write!(
-                deep,
-                "\x1b[38;2;{};{};{}m\x1b[48;2;{};{};{}m#",
-                cell % 251,
-                cell % 241,
-                cell % 239,
-                cell % 233,
-                cell % 229,
-                cell % 227
+                out,
+                "\x1b[38;2;{r};{g};{b}m\x1b[48;2;{red};{green};{blue}m#"
             )
             .unwrap();
         }
-        deep.push_str("\x1b[0m\r\n");
+        out.push_str("\x1b[0m\r\n");
     }
-    deep.push_str("ready");
+    out
+}
+
+#[test]
+fn a_replay_too_large_to_send_keeps_the_newest_history_that_fits_and_says_how_much() {
+    let deep = painted(COLS, 900) + "ready";
     let replay = screen(deep.as_bytes()).replay().unwrap();
-    assert!(replay.bytes.len() < MAX_FRAME_BYTES);
-    assert!(replay.missing.unwrap().contains("only its screen was"));
+    assert!(replay.bytes.len() <= MAX_SCREEN_BYTES);
     let live = drawn(&terminal(COLS, ROWS, deep.as_bytes()));
     let back = drawn(&terminal(COLS, ROWS, &replay.bytes));
     assert_eq!(live.cursor, back.cursor);
+    assert!(live.styled.ends_with(&back.styled[back.styled.len() / 2..]));
     assert!(live.text.ends_with(&back.text));
-    assert_eq!(back.text.lines().count(), usize::from(ROWS));
+    let above = back.text.lines().count() - usize::from(ROWS);
+    assert!(above > 300, "{above} lines of history were sent");
+    let missing = replay.missing.unwrap();
+    assert!(
+        missing.contains(&format!("only the newest {above} of the 861 lines")),
+        "{missing:?}"
+    );
+}
+
+/// What a client's queue is sized against is everything an attach adds to it.
+#[test]
+fn nothing_sent_after_the_history_takes_a_replay_past_its_bound() {
+    let deep = painted(COLS, 900);
+    let program = format!("\x1b[?1049h\x1b[H{}", painted(COLS, 30));
+    let title = format!("\x1b]2;{}", "a".repeat(900 * 1024));
+    for (name, bytes) in [
+        ("a cursor shape", format!("{deep}\x1b[2 q")),
+        ("a program", format!("{deep}{program}")),
+        ("half a title", format!("{deep}{title}")),
+        // The history alone fits here, with less to spare than the title takes.
+        ("the title only", format!("{}{title}", painted(COLS, 640))),
+        ("all three", format!("{deep}\x1b[2 q{program}{title}")),
+    ] {
+        let replay = screen(bytes.as_bytes()).replay().unwrap();
+        let sent = replay.bytes.len() + replay.unfinished.len();
+        assert!(sent <= MAX_SCREEN_BYTES, "{name}: {sent} bytes");
+        assert!(sent > MAX_SCREEN_BYTES * 9 / 10, "{name}: {sent} bytes");
+    }
+}
+
+/// The window's xterm gives each part of a joined emoji its own cells, and has no mode for
+/// doing otherwise.
+#[test]
+fn an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for() {
+    let mut screen = screen(b"\x1b[?2027h");
+    screen.feed("\u{1f469}\u{200d}\u{1f4bb}AB".as_bytes());
+    let cursor = screen.terminal.as_ref().unwrap().cursor().unwrap();
+    assert_eq!(cursor, (6, 0));
+}
+
+/// The pane's output waits for this, so it is measured on the panes that cost the most:
+/// history past what fits, a second screen to copy, and each side at its longest.
+#[test]
+fn the_heaviest_pane_holds_its_output_up_for_less_than_a_tenth_of_a_second() {
+    for (cols, rows) in [(COLS, ROWS), (300, 100), (MAX_SIDE, 60)] {
+        let mut screen = Screen::new(cols, rows);
+        // In parts, because a test beside this one measures the memory of the process.
+        for _ in 0..28 {
+            screen.feed(painted(cols, 50).as_bytes());
+        }
+        for program in [
+            String::new(),
+            format!("\x1b[?1049h\x1b[H{}", painted(cols, usize::from(rows))),
+        ] {
+            screen.feed(program.as_bytes());
+            let took = (0..5).map(|_| {
+                let from = Instant::now();
+                let _ = screen.replay();
+                from.elapsed()
+            });
+            // The quickest of a few, because the others are partly this machine's load.
+            let took = took.min().unwrap();
+            println!("{cols} by {rows}, {} bytes on: {took:?}", program.len());
+            assert!(
+                took < Duration::from_millis(100),
+                "{cols} by {rows}: {took:?}"
+            );
+        }
+    }
+}
+
+/// What the window's own test draws, in `terminal-replay.dom.test.tsx`.
+const RECORDED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../ui/src/components/__fixtures__/reattach-replays.json"
+);
+
+/// This file compares one libghostty terminal with another. The window compares what these
+/// replays make of an xterm with what the pane's own output makes of one, and this is what
+/// says that they are the replays the daemon sends. Written again with
+/// `TERVIN_RECORD=1 cargo test -p terminal-core --lib recorded_for_the_window`.
+#[test]
+fn the_replays_recorded_for_the_window_are_the_ones_sent_today() {
+    let mut log = build_log(6 * 1024);
+    log.push_str("\u{65e5}\u{672c}\u{8a9e} cafe\u{301} \u{1f469}\u{200d}\u{1f4bb} \x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\\r\n");
+    log.push_str("\x1b[1;34mbold blue\x1b[0m \x1b[38;5;4mthe same by number\x1b[0m \x1b[48;2;1;2;3mrgb\x1b[0m\r\n");
+    log.push_str(&"wrap ".repeat(40));
+    log.push_str("\r\n\x1b[32m~\x1b[0m $ ");
+    let program = "\x1b[?1049h\x1b[2J\x1b[H\x1b[7mfile.rs\x1b[0m\x1b[3;20r\x1b[4;1Hfn main() {\r\n\
+                   \x1b(0lqqk\x1b(B\r\n}\x1b[24;1H\x1b[1m-- INSERT --\x1b[0m\x1b[5;3H\x1b[36m";
+    let panes = [
+        (
+            "a prompt under a build log",
+            log.clone(),
+            "ls\r\n\x1b[1mfile.rs\x1b[0m\r\n",
+        ),
+        (
+            "a prompt that reads focus, mouse and pasted text",
+            format!("{log}\x1b[?1004h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1h"),
+            "x",
+        ),
+        (
+            "a cursor back inside what was printed",
+            "one\r\ntwo\r\nthree\r\nfour\x1b[1;31m\x1b[1;2H".to_string(),
+            "X\x1b[K",
+        ),
+        (
+            "a full-screen program over a shell",
+            format!("{log}{program}"),
+            "typed\r\n\r\nmore",
+        ),
+        (
+            "a full-screen program that then quits",
+            format!("{log}{program}"),
+            "\x1b[r\x1b[0m\x1b[?1049lback at the shell",
+        ),
+        ("half a colour", format!("{log}\x1b[3"), "1mred\x1b[0m"),
+    ];
+    let (cols, rows) = (80, 24);
+    let recorded: Vec<_> = panes
+        .into_iter()
+        .map(|(name, before, next)| {
+            let mut screen = Screen::new(cols, rows);
+            screen.feed(before.as_bytes());
+            let sent = screen.replay().unwrap();
+            let text = |bytes| String::from_utf8(bytes).unwrap();
+            serde_json::json!({
+                "name": name,
+                "size": [cols, rows],
+                "before": before,
+                "replay": text(sent.bytes),
+                "alternate": sent.alternate,
+                "next": text(sent.unfinished) + next,
+                "live": next,
+            })
+        })
+        .collect();
+    let today = serde_json::to_string_pretty(&recorded).unwrap() + "\n";
+    if std::env::var_os("TERVIN_RECORD").is_some() {
+        std::fs::write(RECORDED, &today).unwrap();
+    }
+    let kept = std::fs::read_to_string(RECORDED).unwrap_or_default();
+    assert!(
+        kept == today,
+        "the replays the window is tested with are not the ones the daemon sends"
+    );
 }
 
 #[test]
@@ -710,7 +889,7 @@ fn a_sequence_that_never_ends_costs_a_bounded_amount_and_is_owned_up_to() {
         // Loose, because the tests beside this one are part of the same measurement. What
         // it has to tell apart is holding the sequence and not.
         assert!(
-            grown < 100 * 1024 * 1024,
+            grown < 200 * 1024 * 1024,
             "{opening:?} grew by {grown} bytes"
         );
         let replay = screen.replay().unwrap();

@@ -151,7 +151,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
                 )
             ),
             "a spawn is answered with the pane it opened and its child; saw {:?}",
@@ -175,7 +175,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
                 )
             ),
             "an attach is answered before anything is replayed; saw {:?}",
@@ -597,7 +597,7 @@ fn a_replay_from_bytes_does_not_put_a_window_into_the_alternate_screen() {
     );
     let missing = missing.expect("nothing was replayed and the boundary gave no reason");
     assert!(
-        missing.contains("full-screen program"),
+        missing.contains("alternate screen"),
         "the reason nothing was replayed does not say what stopped it: {missing:?}"
     );
 
@@ -638,7 +638,7 @@ fn a_replay_from_bytes_does_not_put_a_window_into_the_alternate_screen() {
     let (_, missing) = third.boundary();
     let missing = missing.expect("the editor's output was discarded and the boundary said nothing");
     assert!(
-        missing.contains("full-screen program"),
+        missing.contains("alternate screen"),
         "the boundary does not say why the editor's own output is absent: {missing:?}"
     );
 }

@@ -91,7 +91,7 @@ use crate::daemon::protocol::{
 };
 use crate::daemon::screen::{Screen, ScreenReplay};
 use crate::osc::{PendingMarker, PrivateMode};
-use crate::pty::{PtyChunk, PtyError, PtyEvent};
+use crate::pty::{PtyChunk, PtyError, PtyEvent, PtySession};
 use crate::registry::TerminalRegistry;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -194,14 +194,6 @@ pub struct Supervisor {
     /// across the broadcast, and a single lock would put every pane's pump behind
     /// every other pane's.
     backlogs: Mutex<HashMap<PaneId, Arc<Mutex<Backlog>>>>,
-    /// Panes currently reading input they do not echo.
-    ///
-    /// A set of the panes holding one rather than a flag per pane, because the answer
-    /// for a pane not in it is the same as for a pane the daemon has never had: it is
-    /// not reading a password. Kept at all because an attach has to be told — the
-    /// state is a transition, and a client that connects between the two edges of one
-    /// would otherwise learn nothing until the prompt ended.
-    secure_input: Mutex<HashSet<PaneId>>,
     /// Panes whose child has exited, oldest first, with the status if there was one.
     exits: Mutex<VecDeque<(PaneId, Option<i32>)>>,
     next_client_id: AtomicU64,
@@ -254,7 +246,6 @@ impl Supervisor {
             clients: Mutex::new(Vec::new()),
             spawn_gate: Mutex::new(()),
             backlogs: Mutex::new(HashMap::new()),
-            secure_input: Mutex::new(HashSet::new()),
             exits: Mutex::new(VecDeque::new()),
             next_client_id: AtomicU64::new(1),
             stopping: AtomicBool::new(false),
@@ -508,10 +499,10 @@ impl Supervisor {
         // The buffer is in place before the pane can produce a byte, for the same
         // reason. A backlog created after the spawn returned would begin at the
         // second thing the shell said.
-        self.backlogs.lock().insert(
-            pane_id.clone(),
-            Arc::new(Mutex::new(Backlog::new(config.cols, config.rows))),
-        );
+        let backlog = Arc::new(Mutex::new(Backlog::new(config.cols, config.rows)));
+        self.backlogs
+            .lock()
+            .insert(pane_id.clone(), Arc::clone(&backlog));
 
         // `Weak`, because the sink is owned by the session, which is owned by the
         // registry, which is owned by the supervisor: an `Arc` here would be a
@@ -529,11 +520,7 @@ impl Supervisor {
                 // Answered rather than left silent: a client must not have to infer
                 // that a pane opened from the absence of a refusal.
                 client.send_control(&ControlMessage::Panes {
-                    panes: vec![PaneStatus {
-                        pane_id,
-                        alive: session.is_alive(),
-                        child: session.child_process(),
-                    }],
+                    panes: vec![Self::status(&session, &backlog.lock())],
                 });
             }
             Err(err) => {
@@ -547,18 +534,41 @@ impl Supervisor {
         }
     }
 
+    fn backlog_of(&self, pane_id: &PaneId) -> Option<Arc<Mutex<Backlog>>> {
+        self.backlogs.lock().get(pane_id).cloned()
+    }
+
+    /// What the daemon observes of a pane it holds, with that pane's lock held.
+    fn status(session: &PtySession, backlog: &Backlog) -> PaneStatus {
+        PaneStatus {
+            pane_id: session.pane_id().clone(),
+            alive: session.is_alive(),
+            child: session.child_process(),
+            secure_input: backlog.secure_input,
+        }
+    }
+
     /// Tell a pane its size, and its model with it.
     ///
     /// Under the pane's own lock, so no output is read into the model between the two.
     fn resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> Result<(), PtyError> {
-        let backlog = self.backlogs.lock().get(pane_id).cloned();
-        let mut held = backlog.as_deref().map(|backlog| backlog.lock());
+        match self.backlog_of(pane_id) {
+            Some(backlog) => self.resize_held(pane_id, &mut backlog.lock(), (cols, rows)),
+            None => self.registry.resize(pane_id, cols, rows),
+        }
+    }
+
+    fn resize_held(
+        &self,
+        pane_id: &PaneId,
+        backlog: &mut Backlog,
+        (cols, rows): (u16, u16),
+    ) -> Result<(), PtyError> {
         self.registry.resize(pane_id, cols, rows)?;
         // Only once the pane has it: a model at a size its program was never told would
         // wrap every line in the wrong place.
-        if let Some(backlog) = held.as_deref_mut() {
-            backlog.screen.resize(cols, rows);
-        }
+        backlog.screen.resize(cols, rows);
+        backlog.size = (cols, rows);
         Ok(())
     }
 
@@ -568,70 +578,55 @@ impl Supervisor {
     /// whatever the pane says next. A client therefore never has to infer which side
     /// of the boundary a frame was on.
     ///
+    /// All of it under the pane's own lock, which its pump holds while it broadcasts and
+    /// its exit is handled under. Without that a flush landing between the subscribe and
+    /// the replay would reach this client *before* output older than itself, a resize by
+    /// someone else would lay the replay out for their window, and an exit landing there
+    /// would be told to everybody but the client being told the pane is running.
+    ///
     /// `size` is what the client will draw at, applied first so the screen is laid out
     /// for it. With several clients on one pane that is the last one to ask, which is
     /// what a [`ControlMessage::Resize`] from any of them already does.
     fn attach(&self, client: &Arc<Client>, pane_id: PaneId, size: Option<(u16, u16)>) {
-        if let Some(session) = self.registry.get(&pane_id) {
-            let alive = session.is_alive();
-            let child = session.child_process();
-            if let Some((cols, rows)) = size {
-                // A pane that will not take a size is one whose terminal has gone, and
-                // its exit is on the way. Its replay is still owed, at the size it had.
-                let _ = self.resize(&pane_id, cols, rows);
-            }
-            let backlog = self.backlogs.lock().get(&pane_id).cloned();
-            // The subscription, the replay and the boundary happen under the pane's
-            // own backlog lock — the same one its pump holds while it broadcasts.
-            // Without that, a flush landing between the subscribe and the replay
-            // would reach this client *before* output older than itself, and the
-            // pane would show its history out of order.
-            let held = backlog.as_deref().map(|backlog| backlog.lock());
+        let backlog = self.backlog_of(&pane_id);
+        let mut held = backlog.as_deref().map(|backlog| backlog.lock());
+        // An ended pane is still in reach of an attach that took hold of it before the
+        // exit was handled, and is answered below like any other finished one.
+        let open = held.as_deref_mut().filter(|backlog| !backlog.ended);
+        if let (Some(backlog), Some(session)) = (open, self.registry.get(&pane_id)) {
             client.subscribe(&pane_id);
+            let status = Self::status(&session, backlog);
+            let alive = status.alive;
             client.send_control(&ControlMessage::Panes {
-                panes: vec![PaneStatus {
-                    pane_id: pane_id.clone(),
-                    alive,
-                    child,
-                }],
+                panes: vec![status],
             });
-
-            let sent = match held.as_deref() {
-                Some(backlog) => replay(client, &pane_id, backlog),
-                // Unreachable: a live session always has a backlog, because one is
-                // put in place before its PTY is opened. Said rather than assumed,
-                // because a client that received no replay and no explanation would
-                // read an empty one as "the pane has printed nothing".
-                None => Sent {
-                    missing: Some("the daemon holds no buffered output for this pane".to_string()),
-                    ..Sent::default()
-                },
-            };
-            let secure = self.secure_input.lock().contains(&pane_id);
+            if !alive {
+                // Its terminal has closed and its exit has not been handled yet. There is
+                // no live stream to mark the start of, and `Exited` is on its way.
+                return;
+            }
+            if let Some(size) = size {
+                // Refused only by a terminal that has just gone. The replay is still owed,
+                // and the boundary says which size it is laid out for.
+                let _ = self.resize_held(&pane_id, backlog, size);
+            }
+            let sent = replay(client, &pane_id, backlog);
             client.send_control(&ControlMessage::Replayed {
-                pane_id: pane_id.clone(),
+                pane_id,
                 bytes: sent.bytes,
                 missing: sent.missing,
                 alternate_screen: sent.alternate_screen,
+                size: backlog.size,
             });
             // The first live bytes, though they were written before the attach: the rest
-            // of the sequence they open is still to come, and whatever a window draws at
-            // the boundary would otherwise land inside it.
+            // of the sequence they open is still to come, and a window that treats a
+            // replay differently from live output has to have both halves on one side.
             if let Some(chunk) = sent.unfinished {
                 push_chunk(client, &chunk);
             }
-            // After the boundary, because it is a statement about the pane *now*
-            // rather than about anything in the replay. Sent only when it is true: a
-            // pane not holding one is the default every client already starts from,
-            // and saying so would be a message per attach that changes nothing.
-            if secure {
-                client.send_control(&ControlMessage::SecureInput {
-                    pane_id,
-                    active: true,
-                });
-            }
             return;
         }
+        drop(held);
 
         if let Some(exit_code) = self.remembered_exit(&pane_id) {
             // The pane is gone and this says why. "No such pane" would be a
@@ -642,6 +637,7 @@ impl Supervisor {
                     pane_id: pane_id.clone(),
                     alive: false,
                     child: None,
+                    secure_input: false,
                 }],
             });
             // No boundary here, and none is owed. A boundary marks where a replay
@@ -686,8 +682,7 @@ impl Supervisor {
                 // broadcast reads it, and a pane's whole output would otherwise be
                 // copied once per flush for the buffer's sake alone.
                 let chunk = Arc::new(chunk);
-                let backlog = self.backlogs.lock().get(&chunk.pane_id).cloned();
-                match backlog {
+                match self.backlog_of(&chunk.pane_id) {
                     // Held across both, not merely across the record: an `Attach` that
                     // slotted its replay between the two would send this chunk twice.
                     // Sent before it is recorded, so nobody watching waits for the
@@ -704,14 +699,17 @@ impl Supervisor {
                 }
             }
             PtyEvent::SecureInput { pane_id, active } => {
-                // Recorded before the send, so an `Attach` racing this transition
-                // reads the state the subscribers are being told about rather than
-                // the one it is replacing.
-                if active {
-                    self.secure_input.lock().insert(pane_id.clone());
-                } else {
-                    self.secure_input.lock().remove(&pane_id);
+                // Under the pane's lock, so an `Attach` racing this transition is either
+                // answered with it or subscribed in time to be told. A pane that has
+                // ended is reading nothing, whatever its watcher last saw.
+                let Some(backlog) = self.backlog_of(&pane_id) else {
+                    return;
+                };
+                let mut held = backlog.lock();
+                if held.ended {
+                    return;
                 }
+                held.secure_input = active;
                 for client in self.subscribers(&pane_id) {
                     client.send_control(&ControlMessage::SecureInput {
                         pane_id: pane_id.clone(),
@@ -725,14 +723,17 @@ impl Supervisor {
                 // session in the registry, or record the exit before `spawn_pane`'s
                 // `forget_exit` erased it, so a later attach was told the pane never ran.
                 let _gate = self.spawn_gate.lock();
+                let backlog = self.backlog_of(&pane_id);
+                // The whole of the exit is one step to an attach. See `attach`.
+                let mut held = backlog.as_deref().map(|backlog| backlog.lock());
+                if let Some(backlog) = held.as_deref_mut() {
+                    backlog.ended = true;
+                }
                 self.record_exit(pane_id.clone(), exit_code);
-                // A pane that has ended holds nothing. Dropped rather than reported
-                // as ended: `Exited` is already on its way to every subscriber and is
-                // the end of every claim the pane made.
-                self.secure_input.lock().remove(&pane_id);
-                // This pane's own session first, so an attach by anyone who has heard
-                // `Exited` finds the pane finished and is owed no boundary (#503). Only
-                // its own: dropping another can wait on that pane's child.
+                // An attach by anyone who has heard `Exited` finds the pane finished and
+                // is owed no boundary (#503). Only this pane's own session: another whose
+                // terminal has closed is still owed its own exit, and dropping it can wait
+                // on that pane's child.
                 self.registry.reap_pane(&pane_id);
                 // The fact of the exit outlives the session, but the output does
                 // not: a finished pane's screen and bytes would hold well over a MiB per
@@ -744,10 +745,6 @@ impl Supervisor {
                         exit_code,
                     });
                 }
-                // Reaping frees the pty, the child handle and the threads behind
-                // them; `exits` keeps what a client reattaching later actually
-                // needs, which is the status.
-                self.registry.reap();
             }
         }
     }
@@ -796,13 +793,11 @@ impl Supervisor {
             .registry
             .pane_ids()
             .into_iter()
-            .map(|pane_id| {
-                let session = self.registry.get(&pane_id);
-                PaneStatus {
-                    alive: session.as_ref().is_some_and(|session| session.is_alive()),
-                    child: session.and_then(|session| session.child_process()),
-                    pane_id,
-                }
+            .filter_map(|pane_id| {
+                let session = self.registry.get(&pane_id)?;
+                let backlog = self.backlog_of(&pane_id)?;
+                let status = Self::status(&session, &backlog.lock());
+                Some(status)
             })
             .collect();
 
@@ -815,6 +810,7 @@ impl Supervisor {
                     pane_id: pane_id.clone(),
                     alive: false,
                     child: None,
+                    secure_input: false,
                 });
             }
         }
@@ -841,7 +837,7 @@ impl Supervisor {
     }
 
     /// What a pane holds, watched without holding it.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(test)]
     pub(super) fn backlog(&self, pane_id: &PaneId) -> Option<Weak<Mutex<Backlog>>> {
         self.backlogs.lock().get(pane_id).map(Arc::downgrade)
     }
@@ -983,9 +979,8 @@ fn unlock(file: &File) -> std::io::Result<()> {
 /// not happened yet, which leaves a freshly opened terminal stuck in a screen nothing
 /// will take it out of.
 const ALTERNATE_SCREEN_REPLAY: &str =
-    "a full-screen program is drawing this pane, and the daemon has its bytes rather than \
-     its screen; nothing was replayed, because a screen cannot be rebuilt from an arbitrary \
-     part of the output that drew it";
+    "this pane is on the alternate screen, and nothing was replayed, because what draws one \
+     is not kept: a screen cannot be rebuilt from an arbitrary part of the output that drew it";
 
 /// One pane's screen and recent output, kept so a client attaching later is not shown a
 /// pane that is live and blank.
@@ -1002,6 +997,12 @@ const ALTERNATE_SCREEN_REPLAY: &str =
 /// middle would paint a screen that never existed.
 pub(super) struct Backlog {
     screen: Screen,
+    /// The columns and rows the pane has.
+    size: (u16, u16),
+    /// Whether the program is reading input it does not echo.
+    secure_input: bool,
+    /// The exit has been handled, and nothing more will be said about this pane.
+    ended: bool,
     /// Whether the program had asked for colour-scheme reports at the last chunk.
     color_scheme_updates: bool,
     /// Whether the last chunk ended inside a marker.
@@ -1022,6 +1023,9 @@ impl Backlog {
     fn new(cols: u16, rows: u16) -> Self {
         Self {
             screen: Screen::new(cols, rows),
+            size: (cols, rows),
+            secure_input: false,
+            ended: false,
             color_scheme_updates: false,
             in_marker: false,
             chunks: VecDeque::new(),
@@ -1101,14 +1105,15 @@ impl Backlog {
         let mut reasons = Vec::new();
         if self.evicted > 0 {
             reasons.push(format!(
-                "{} earlier bytes are past the {} KiB the daemon keeps for each pane",
+                "{} earlier bytes are past the {} KiB the daemon keeps for each pane, so what was \
+                 replayed may begin part-way through a line or an escape sequence",
                 self.evicted,
                 MAX_REPLAY_BYTES / 1024
             ));
         }
         if self.full_screen > 0 {
             reasons.push(format!(
-                "{} bytes were written while a full-screen program held this pane and were not \
+                "{} bytes were written while this pane was on the alternate screen and were not \
                  kept",
                 self.full_screen
             ));
@@ -1199,10 +1204,11 @@ fn replay_bytes(client: &Arc<Client>, backlog: &Backlog, why: Option<String>) ->
 
     let reasons = [
         why.map(|why| {
-            format!(
-                "the daemon could not rebuild this pane's screen ({why}), so its most recent \
-                 output was replayed instead"
-            )
+            let instead = match bytes {
+                0 => "and has no output to replay instead",
+                _ => "so its most recent output was replayed instead",
+            };
+            format!("the daemon could not rebuild this pane's screen ({why}), {instead}")
         }),
         backlog.missing(),
         (unframed > 0)
@@ -1511,5 +1517,251 @@ mod tests {
             supervisor.pane_ids().is_empty()
         });
         assert_eq!(supervisor.remembered_exit(&pane), Some(Some(3)));
+    }
+
+    /// What one attach was given, in the order its client was told it.
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    enum Told {
+        Replayed,
+        Exited,
+        Secure(bool),
+    }
+
+    type Attached = (PaneStatus, Arc<DaemonClient>);
+
+    /// Attach on a thread of its own.
+    fn attaching(
+        client: Arc<DaemonClient>,
+        pane: &PaneId,
+    ) -> (std::thread::JoinHandle<Attached>, Arc<Mutex<Vec<Told>>>) {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let (events, ends) = (Arc::clone(&told), Arc::clone(&told));
+        let pane = pane.clone();
+        let attach = std::thread::spawn(move || {
+            let status = client
+                .attach(
+                    &pane,
+                    None,
+                    Arc::new(move |event| match event {
+                        PtyEvent::Exited { .. } => events.lock().push(Told::Exited),
+                        PtyEvent::SecureInput { active, .. } => {
+                            events.lock().push(Told::Secure(active))
+                        }
+                        PtyEvent::Chunk(_) => {}
+                    }),
+                    Box::new(move |_| ends.lock().push(Told::Replayed)),
+                )
+                .unwrap();
+            (status, client)
+        });
+        (attach, told)
+    }
+
+    /// A pane that runs `script`, says so by making `pane.ready` in `dir`, and ends in
+    /// silence when `pane.go` is written to: a key would be echoed, and an exit behind
+    /// output is held up by it.
+    fn opened(socket: &Path, pane: &PaneId, script: &str) -> Arc<DaemonClient> {
+        let client = DaemonClient::connect(socket).unwrap();
+        let at = socket.with_file_name(pane.as_str());
+        let at = at.display();
+        let script = format!("mkfifo {at}.go; {script} : > {at}.ready; read x < {at}.go");
+        let config = PtyConfig::command(
+            pane.clone(),
+            "/bin/sh",
+            vec!["-c".into(), script],
+            Some(std::env::temp_dir().display().to_string()),
+        );
+        client.spawn(config, Arc::new(|_| {})).unwrap();
+        until("the pane starting", || {
+            socket.with_file_name(format!("{pane}.ready")).exists()
+        });
+        // Its last output flushed.
+        std::thread::sleep(Duration::from_millis(50));
+        client
+    }
+
+    fn end(socket: &Path, pane: &PaneId) {
+        std::fs::write(socket.with_file_name(format!("{pane}.go")), "\n").unwrap();
+    }
+
+    /// Whichever of the two reaches the pane first, a window is never left holding a pane
+    /// it was told is running and never told the end of.
+    #[test]
+    fn an_attach_and_an_exit_at_once_leave_no_window_believing_the_pane_is_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let supervisor = Supervisor::bind(&socket).unwrap();
+        // Long enough for a thread to reach the pane's lock and wait on it.
+        let reaches_the_lock = Duration::from_millis(400);
+
+        for exit_first in [false, true] {
+            let pane = PaneId::from(format!("pane_race_{exit_first}"));
+            let _opener = opened(&socket, &pane, "");
+            let backlog = supervisor.backlog(&pane).unwrap().upgrade().unwrap();
+            let window = DaemonClient::connect(&socket).unwrap();
+            let held = backlog.lock();
+            let attach = if exit_first {
+                end(&socket, &pane);
+                std::thread::sleep(reaches_the_lock);
+                attaching(window, &pane)
+            } else {
+                let attach = attaching(window, &pane);
+                std::thread::sleep(reaches_the_lock);
+                end(&socket, &pane);
+                attach
+            };
+            std::thread::sleep(reaches_the_lock);
+            drop(held);
+
+            let (status, _client) = attach.0.join().unwrap();
+            let told = attach.1;
+            until("the exit reaching the window", || {
+                told.lock().last() == Some(&Told::Exited)
+            });
+            let expected = match status.alive {
+                true => vec![Told::Replayed, Told::Exited],
+                false => vec![Told::Exited],
+            };
+            assert_eq!(*told.lock(), expected, "exit first: {exit_first}");
+        }
+    }
+
+    /// The exit arrives while the replay is being queued, here with the window's queue
+    /// held so that it is certain to.
+    #[test]
+    fn an_exit_never_lands_inside_a_replay() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let supervisor = Supervisor::bind(&socket).unwrap();
+        for round in 0..8 {
+            let pane = PaneId::from(format!("pane_cut_{round}"));
+            let _opener = opened(&socket, &pane, "echo hello;");
+            let known: Vec<u64> = supervisor.clients.lock().iter().map(|c| c.id).collect();
+            let window = DaemonClient::connect(&socket).unwrap();
+            let theirs = {
+                let clients = supervisor.clients.lock();
+                let new = clients.iter().find(|client| !known.contains(&client.id));
+                Arc::clone(new.unwrap())
+            };
+            let queue = theirs.outbox.lock();
+            let (attach, told) = attaching(window, &pane);
+            std::thread::sleep(Duration::from_millis(50));
+            end(&socket, &pane);
+            std::thread::sleep(Duration::from_millis(50));
+            drop(queue);
+            let (status, _client) = attach.join().unwrap();
+            assert!(status.alive);
+            until("the exit reaching the window", || {
+                told.lock().last() == Some(&Told::Exited)
+            });
+            assert_eq!(*told.lock(), [Told::Replayed, Told::Exited], "{round}");
+        }
+    }
+
+    /// `sudo` waiting for a password is what a window is most likely to come back to, and
+    /// what it may write to the pane and keep of its screen both turn on knowing.
+    #[test]
+    fn a_window_knows_the_pane_is_reading_a_password_before_its_attach_is_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let _supervisor = Supervisor::bind(&socket).unwrap();
+        let pane = PaneId::from("pane_password");
+        let watcher = DaemonClient::connect(&socket).unwrap();
+        let (tx, asked) = std::sync::mpsc::channel();
+        let config = PtyConfig::command(
+            pane.clone(),
+            "/bin/sh",
+            vec!["-c".into(), "stty -echo; read x; stty echo; read y".into()],
+            Some(dir.path().display().to_string()),
+        );
+        let sink = move |event| {
+            if let PtyEvent::SecureInput { active, .. } = event {
+                let _ = tx.send(active);
+            }
+        };
+        watcher.spawn(config, Arc::new(sink)).unwrap();
+        assert_eq!(asked.recv_timeout(Duration::from_secs(20)), Ok(true));
+
+        let window = DaemonClient::connect(&socket).unwrap();
+        let (tx, answered) = std::sync::mpsc::channel();
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&told);
+        let status = window
+            .attach(
+                &pane,
+                None,
+                Arc::new(move |event| {
+                    if let PtyEvent::SecureInput { active, .. } = event {
+                        events.lock().push(active);
+                    }
+                }),
+                // Held at the boundary, so nothing after it can be what is seen.
+                Box::new(move |_| {
+                    let _ = answered.recv_timeout(Duration::from_secs(20));
+                }),
+            )
+            .unwrap();
+        assert!(status.alive);
+        assert_eq!(*told.lock(), [true]);
+        tx.send(()).unwrap();
+        watcher.write(&pane, b"secret\r").unwrap();
+        until("the password prompt ending", || {
+            told.lock()[..] == [true, false]
+        });
+    }
+
+    #[test]
+    fn a_second_attach_neither_takes_the_first_ones_replay_nor_is_sent_live_bytes_early() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let supervisor = Supervisor::bind(&socket).unwrap();
+        let pane = PaneId::from("pane_twice");
+        let _opener = opened(&socket, &pane, "echo hello;");
+        let window = DaemonClient::connect(&socket).unwrap();
+        let backlog = supervisor.backlog(&pane).unwrap().upgrade().unwrap();
+
+        let attach = |client: &Arc<DaemonClient>| {
+            let seen = Arc::new(Mutex::new((Vec::new(), 0)));
+            let (bytes, ends) = (Arc::clone(&seen), Arc::clone(&seen));
+            let (client, pane) = (Arc::clone(client), pane.clone());
+            let attach = std::thread::spawn(move || {
+                client.attach(
+                    &pane,
+                    None,
+                    Arc::new(move |event| {
+                        if let PtyEvent::Chunk(chunk) = event {
+                            bytes.lock().0.extend(chunk.bytes);
+                        }
+                    }),
+                    Box::new(move |_| ends.lock().1 += 1),
+                )
+            });
+            (attach, seen)
+        };
+        let waiting = Duration::from_millis(200);
+
+        let held = backlog.lock();
+        let first = attach(&window);
+        std::thread::sleep(waiting);
+        let second = attach(&window);
+        std::thread::sleep(waiting);
+        drop(held);
+        assert!(first.0.join().unwrap().unwrap().alive);
+        until("the first replay ending", || first.1.lock().1 == 1);
+        let refused = second.0.join().unwrap();
+        assert!(refused.is_err(), "a second attach was sent for the pane");
+        assert_eq!(*second.1.lock(), (Vec::new(), 0));
+
+        // With the first one over, another is welcome. Until it is answered the pane's
+        // output still belongs to whoever had it.
+        let held = backlog.lock();
+        let third = attach(&window);
+        std::thread::sleep(waiting);
+        supervisor.broadcast(&Arc::new(PtyChunk::plain(pane.clone(), b"LIVE".to_vec())));
+        until("the live bytes", || first.1.lock().0.ends_with(b"LIVE"));
+        assert!(third.1.lock().0.is_empty());
+        drop(held);
+        assert!(third.0.join().unwrap().unwrap().alive);
+        until("the third replay ending", || third.1.lock().1 == 1);
     }
 }

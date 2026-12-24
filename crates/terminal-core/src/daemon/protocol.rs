@@ -74,9 +74,10 @@ use tervin_core::PaneId;
 /// which is a fact about the daemon's build and not about the panes, so the skew is
 /// refused at hello instead.
 /// 7 makes a replay a screen rather than a suffix of bytes (#336). [`ControlMessage::Attach`]
-/// says what size it will be drawn at, and [`ControlMessage::Replayed`] says when it
-/// leaves the window on the alternate screen. An app at 6 would draw its own lines over
-/// the program there, and would be sent a screen laid out for whatever size the pane had.
+/// says what size it will be drawn at, [`ControlMessage::Replayed`] says which size it was
+/// laid out for and whether it ends on the alternate screen, and [`PaneStatus`] says when
+/// the pane is reading a password. An app at 6 would draw its own lines over the screen it
+/// was sent, and would write to a password prompt it had not been told of yet.
 pub const PROTOCOL_VERSION: u32 = 7;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
@@ -196,17 +197,18 @@ pub enum ControlMessage {
     /// a pane whose fd lives in the daemon process is one this side could not read
     /// for itself, which is why it travels here at all.
     ///
-    /// Sent to every subscriber on the transition, and again to a client that
-    /// attaches while a pane is holding one, because the state is what decides
-    /// whether that client may persist the pane's screen or fan its keystrokes out.
+    /// Sent to every subscriber on the transition. A client that attaches while a pane is
+    /// holding one learns it from the answer, as [`PaneStatus::secure_input`]: the state
+    /// decides whether that client may persist the pane's screen or fan its keystrokes
+    /// out, so it cannot arrive after the pane is writable.
     SecureInput { pane_id: PaneId, active: bool },
     /// Where a pane's replay ends: everything sent for that pane before this is
     /// the pane as it was, and everything after it is live.
     ///
     /// The first bytes after it can be the start of an escape sequence, or of a character,
     /// that the pane had half written at the attach. They were written before it, and are
-    /// sent after it because the rest of them is still to come: a line a window draws at
-    /// the boundary would otherwise land in the middle.
+    /// sent after it because the rest of them is still to come, and a window that acts only
+    /// on live output has to be given both halves of it.
     ///
     /// Sent once per [`ControlMessage::Attach`] that subscribes to a live pane,
     /// after the answer and before any live frame, so a client never has to guess
@@ -232,9 +234,12 @@ pub enum ControlMessage {
         missing: Option<String>,
         /// Whether the replay leaves the terminal on the alternate screen.
         ///
-        /// True only where a full-screen program's screen was sent, so a window knows not
-        /// to write a line of its own over it.
+        /// Says which screen is on display and not who is drawing it: a program can end
+        /// without leaving the alternate one, and the daemon would not know.
         alternate_screen: bool,
+        /// The columns and rows the replay is laid out for, which are the ones the pane had
+        /// as it was made. Not the ones asked for if the pane would not take those.
+        size: (u16, u16),
     },
     /// The daemon declined, and this is why.
     ///
@@ -359,6 +364,9 @@ pub struct PaneStatus {
     /// The pane's child, read by the daemon from the kernel when it spawned it, or `None` for
     /// a pane it holds only the exit of, or whose child it could not read (protocol 6).
     pub child: Option<ChildProcess>,
+    /// Whether the pane is reading input it does not echo. Everything said about it
+    /// later, in [`ControlMessage::SecureInput`], follows this answer.
+    pub secure_input: bool,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which
