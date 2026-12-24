@@ -604,7 +604,7 @@ export function useSpecs(): SpecsView {
         .questionResolve({
           source: question.source,
           questionRef: question.id,
-          ...(question.source === "speckit-marker" && { expectedProject: listed?.project_root }),
+          ...(inFile(question.source) && { expectedProject: listed?.project_root }),
           shownSha256: detail.summary.hash ?? "",
           ...(option !== undefined && { chosenOption: option }),
           answer: resolution,
@@ -627,7 +627,8 @@ export function useSpecs(): SpecsView {
 
   // Asked again whenever the Spec was read again: an answer or an overturned item changes both.
   const readGrills = useMemo(() => {
-    if (!detail || detail.task_count === 0 || detail.summary.speckit) return null;
+    // A feature's is its Clarify's, which needs no Task.
+    if (!detail || (detail.task_count === 0 && !detail.summary.speckit)) return null;
     const { id } = detail.summary;
     return () => api.specGrills(id);
   }, [detail]);
@@ -640,7 +641,7 @@ export function useSpecs(): SpecsView {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newlyAsked, grills.value]);
 
-  // A Grill's turn ended, among the rest: what it asked is on this Spec or on another.
+  // A Grill's or a Clarify's turn ended, among the rest: what it asked is on this Spec or on another.
   useEffect(() => {
     if (!detail || !readGrills) return;
     const stop = api.on("board://handoff", () => {
@@ -657,6 +658,17 @@ export function useSpecs(): SpecsView {
     });
     return () => void stop.then((done) => done());
   }, [adopt, currentProject, detail, readGrills]);
+
+  // The rows too: what a Clarify asked is counted on its feature's, whichever Spec is open.
+  useEffect(() => {
+    const stop = api.on("board://handoff", () => {
+      void api.specList().then(
+        (found) => { if (currentProject()) setSpecs(found); },
+        () => undefined,
+      );
+    });
+    return () => void stop.then((done) => done());
+  }, [currentProject]);
 
   const overturn = useCallback(
     (taskId: string, questionId: string) => {
@@ -803,7 +815,7 @@ export function resolvedNotice(
   source: api.DecisionSource = "tervin-spec",
 ): string {
   const did =
-    source === "speckit-marker"
+    inFile(source)
       ? "Answered here, and open until Save writes it into spec.md."
       : "Question resolved.";
   const why = spec?.read_problem ?? problem;
@@ -812,13 +824,17 @@ export function resolvedNotice(
   return open === 0 ? `${did} Nothing is open.` : `${did} ${open} still open.`;
 }
 
+/** Whether a source's answers are settled by `spec.md`, which Save writes them into. */
+const inFile = (source: api.DecisionSource): boolean =>
+  source === "speckit-marker" || source === "clarify";
+
 /** A question answered here whose file does not hold the answer: still open, and Save's to write. */
 export const unsavedAnswer = (question: api.SpecQuestion): boolean =>
   question.decision !== null && question.resolution === null;
 
 /** Whether a question has left the list for the Decided section: a spec-kit one does once saved. */
 export const isDecided = (question: api.SpecQuestion): boolean =>
-  question.decision !== null && (question.source !== "speckit-marker" || question.decision.written_to_file);
+  question.decision !== null && (!inFile(question.source) || question.decision.written_to_file);
 
 /** What a decided row says under its question (spec 032). */
 export function decidedLine({ source, decision, task_key, asked }: api.DecidedRow): string {

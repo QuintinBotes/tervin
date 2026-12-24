@@ -1200,6 +1200,30 @@ Tervin does not expand is rated High rather than guessed at. **Tervin does not p
 language.** A program that perl, PHP or awk builds in a variable before running it is High and not
 Critical, since what it will run is not on the line.
 
+**An agent's write outside the open project asks, where Tervin can read where it goes.** A shell
+redirection, `tee`, `cp`, `mv`, `ln`, `install`, `rsync`, `dd of=`, `sed -i`, `touch`, `mkdir`,
+`truncate`, `curl -o`, `wget -O`, awk's `print >` and an agent's own file-writing tools are placed
+against the open project, the Thread's own worktree and the system's temporary folders, with links
+followed (`every_writer_that_is_read_asks_about_a_file_outside_the_project`,
+`a_link_is_followed_to_where_it_leads`). It holds for a Thread's agent and for `tervin ctl`, and not
+for a line you type (`an_agents_write_outside_the_project_asks_and_a_persons_does_not`).
+**Claude Code's own plans and its memory notes on this project are not asked about for being outside**
+(`claude_code_saves_its_plan_and_its_note_on_this_project_without_asking`): files inside `plans/` and
+inside this project's `memory/` folder, under the config folder that Thread was launched with. Its
+settings, `CLAUDE.md`, hooks, skills, agents, commands, plugins, transcripts and other projects' memory
+are, and so is a line that sets `HOME` or a Thread launched with a home of its own. A rule, another check
+or Claude Code itself can still ask. Later Claude sessions can read a memory note, so an agent that
+writes one can influence them and nobody is asked. The Thread's timeline and the audit log show the write afterwards; Review does not, and the
+Ledger does only for a shell command. **It is a
+rating and not a sandbox.** What a program writes from inside itself is not seen: a build, a script,
+`git clone ~/x`, `tar -C`, `scp`. A name only the shell knows, such as `> "$X"` or a glob, keeps the
+rating it had and is not called inside the project, unless the part before it is already outside, as
+in `> /etc/$X` (`a_destination_only_the_shell_knows_keeps_its_rating`). A line that names more than
+1,024 destinations, or grows past what Tervin will fill in, asks without being read to the end
+(`a_line_that_names_more_than_is_read_asks`). A disk that does not answer within a second leaves the
+path's text to decide, and then a link out of the project is not seen. Nor is a link changed between
+the answer and the write.
+
 ## Why unsigned was a decision, and what changed
 
 **The decision was reversed on 2026-08-27, and no artefact ever moved.** The developer program is

@@ -160,8 +160,9 @@ its own `tasks.md`:
   Spec. US3: an Orbit run's pending question is answered on its Agents card through `orbit decide`
   (answer on stdin, recorded once after exit 0). US2 (`feat-decisions-032c`, 2026-12-22): a spec-kit marker
   is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
-  into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 waits on a launch with
-  no Task; Utopia and Stint are not wanted. The Decided section is built to decision 3's recommendation, which the
+  into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 (`clarify-849`, 2026-12-23):
+  "Clarify this spec" asks a read-only Claude Code or Codex what a feature leaves open, claiming no
+  Task, which is recommended and **not confirmed by the owner**; no real agent has been asked. Utopia and Stint are not wanted. The Decided section is built to decision 3's recommendation, which the
   owner has not confirmed. The rest is carried by
   `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter

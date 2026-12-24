@@ -35,7 +35,7 @@ fn write(root: &Path, name: &str, text: &str) {
 #[test]
 fn every_feature_with_a_spec_is_listed_with_what_its_directory_holds() {
     let dir = project();
-    let listed = speckit::list(dir.path());
+    let listed = speckit::list(dir.path(), &Default::default());
     let slugs: Vec<_> = listed.iter().map(|spec| spec.slug.as_str()).collect();
     assert_eq!(slugs, ["001-empty", "002-payments"]);
 
@@ -59,6 +59,7 @@ fn a_feature_reads_its_criteria_and_questions_and_says_when_it_is_a_template() {
         &Store::open_in_memory().unwrap(),
         dir.path(),
         "002-payments",
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(read.criteria[0].text, "SC-001: No charge is made twice.");
@@ -66,8 +67,13 @@ fn a_feature_reads_its_criteria_and_questions_and_says_when_it_is_a_template() {
     // FR-001 has no SC naming it, which is a traceability finding and nothing else.
     assert!(read.findings.iter().all(|f| f.kind == "traceability"));
 
-    let template =
-        speckit::read(&Store::open_in_memory().unwrap(), dir.path(), "001-empty").unwrap();
+    let template = speckit::read(
+        &Store::open_in_memory().unwrap(),
+        dir.path(),
+        "001-empty",
+        &Default::default(),
+    )
+    .unwrap();
     assert!(template.findings[0]
         .message
         .starts_with("Template not filled in"));
@@ -84,7 +90,13 @@ fn fr_and_sc_lines_fill_requirements_and_criteria_and_draw_every_fr_without_a_li
          - **FR-001**: It MUST retry.\n- **FR-002**: It MUST stop.\n\n\
          ## Success Criteria\n\n- **SC-001**: Retries are counted (FR-001, NFR-002).\n",
     );
-    let read = speckit::read(&Store::open_in_memory().unwrap(), dir.path(), "005-linked").unwrap();
+    let read = speckit::read(
+        &Store::open_in_memory().unwrap(),
+        dir.path(),
+        "005-linked",
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(
         read.requirement_rows
             .iter()
@@ -124,17 +136,23 @@ fn a_link_anywhere_on_the_way_is_not_followed() {
     )
     .unwrap();
 
-    let listed = speckit::list(dir.path());
+    let listed = speckit::list(dir.path(), &Default::default());
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert!(
         !listed[1].speckit.as_ref().unwrap().tasks,
         "a linked tasks.md was counted"
     );
-    assert!(speckit::read(&Store::open_in_memory().unwrap(), dir.path(), "004-linked").is_err());
+    assert!(speckit::read(
+        &Store::open_in_memory().unwrap(),
+        dir.path(),
+        "004-linked",
+        &Default::default()
+    )
+    .is_err());
 
     let linked = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(dir.path().join("specs"), linked.path().join("specs")).unwrap();
-    assert!(speckit::list(linked.path()).is_empty());
+    assert!(speckit::list(linked.path(), &Default::default()).is_empty());
 }
 
 #[test]
@@ -247,7 +265,7 @@ fn where_the_file_and_the_board_differ_both_are_said_and_neither_is_changed() {
         .replace("- [ ] T005 [US1] Retry the charge\n", "");
     write(dir.path(), "specs/002-payments/tasks.md", &edited);
 
-    let read = speckit::read(&board, dir.path(), "002-payments").unwrap();
+    let read = speckit::read(&board, dir.path(), "002-payments", &Default::default()).unwrap();
     let file = read.tasks_md.unwrap();
     assert_eq!((file.lines, file.unreadable, file.imported), (3, 1, 2));
     let key = |n: usize| cards[n].task.key.clone();
@@ -299,7 +317,7 @@ fn a_save_ticks_the_lines_whose_tasks_are_done_and_leaves_every_other_byte() {
             }
         }
     }
-    let read = speckit::read(&board, dir.path(), "002-payments").unwrap();
+    let read = speckit::read(&board, dir.path(), "002-payments", &Default::default()).unwrap();
     assert_eq!(read.tasks_md.unwrap().to_tick, 1);
     assert_eq!(saved().unwrap(), 1);
     assert_eq!(
@@ -368,6 +386,6 @@ fn an_import_links_each_new_task_to_the_criteria_its_line_names_and_they_can_be_
     let refused = work::set_task_criteria(&board, &project, &first, &[draft("SC-009")]);
     assert_eq!(refused.unwrap_err().message, "This Spec writes no SC-009");
 
-    let read = speckit::read(&board, dir.path(), "002-payments").unwrap();
+    let read = speckit::read(&board, dir.path(), "002-payments", &Default::default()).unwrap();
     assert!(!read.findings.iter().any(|f| f.message.contains(&named)));
 }

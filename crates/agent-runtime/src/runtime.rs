@@ -830,6 +830,11 @@ pub enum Delivery {
 /// as provider-native. The distinction is never blurred.
 #[async_trait]
 pub trait PermissionArbiter: Send + Sync {
+    /// Told by an adapter before its agent starts: the folder that agent keeps its own files in,
+    /// or `None` where it cannot be told. An arbiter that is told nothing asks about every write
+    /// there (#521).
+    fn keeps_notes_in(&self, _thread_id: &ThreadId, _folder: Option<std::path::PathBuf>) {}
+
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
 
     /// [`Self::decide`] for an adapter that reports what became of a refusal. Only

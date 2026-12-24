@@ -209,6 +209,7 @@ describe("a spec-kit feature in the list", () => {
     expect(container.querySelector('[data-testid="spec-approve"]')).toBeNull();
     expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Resolve",
+      "Clarify this spec",
       "Check the file again",
     ]);
   });
@@ -1210,6 +1211,118 @@ describe("Plan from an Unknot campaign", () => {
   });
 });
 
+describe("Clarify on a spec-kit feature (spec 032 US4)", () => {
+  const SHEET: api.ClarifySheet = {
+    id: "sheet-1", feature: "002-payments", profile_id: "claude", profile: "Claude", model: null,
+    profiles: [{ id: "claude", name: "Claude", unmet: null }, { id: "g", name: "Gemini", unmet: "It cannot be held." }],
+    lines: ["Tervin refuses such a call before it runs.", "It claims no Task, so no card on the Board moves."],
+    prompt: "Clarify the feature specified in specs/002-payments/spec.md.",
+  };
+  const ASKED: api.SpecQuestion = {
+    id: "002-payments#clarify:0123456789ab", text: "Which card?", resolution: null, resolved_at: null,
+    source: "clarify", decision: null,
+    asked: { task_key: null, question: {
+      changes: ["proof"], evidence: [], recommendation: "A", recommendation_reason: "it is common",
+      options: [{ label: "A", description: "Visa", consequences: "one contract" }],
+    } },
+  };
+  const feature = { ...FEATURE, hash: "h-shown" };
+  const open = async (over: Partial<api.SpecDetail> = {}) => {
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ summary: feature, ...over }));
+    const { container } = await mount([feature]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
+    });
+    return { container, read };
+  };
+  const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+
+  it("is_offered_only_on_a_spec_kit_feature_and_opens_the_sheet_instead_of_sending", async () => {
+    vi.spyOn(api, "specGrills").mockResolvedValue([]);
+    const sheet = vi.spyOn(api, "clarifySheet").mockResolvedValue(SHEET);
+    const run = vi.spyOn(api, "clarifyRun").mockResolvedValue("thread_1");
+    const { container, read } = await open();
+    await press("Clarify this spec");
+    expect(sheet).toHaveBeenCalledWith("speckit:002-payments", undefined);
+    expect(run).not.toHaveBeenCalled();
+    const drawn = container.querySelector('[data-testid="clarify-sheet"]')!;
+    expect(drawn.querySelector("pre")!.textContent).toBe(SHEET.prompt);
+    for (const line of ["Claude", ...SHEET.lines]) expect(drawn.textContent).toContain(line);
+
+    await press("Cancel");
+    expect(container.querySelector('[data-testid="clarify-sheet"]')).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+
+    await press("Clarify this spec");
+    const before = read.mock.calls.length;
+    await press("Send and start");
+    expect(run.mock.calls).toEqual([["sheet-1"]]);
+    expect(read.mock.calls.length).toBeGreaterThan(before);
+    cleanup();
+
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({}));
+    const own = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(own.container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    expect(own.container.querySelector('[data-testid="spec-detail"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Clarify this spec" })).toBeNull();
+  });
+
+  it("says_why_it_did_not_start_and_offers_it_again", async () => {
+    vi.spyOn(api, "specGrills").mockResolvedValue([]);
+    vi.spyOn(api, "clarifySheet").mockResolvedValue(SHEET);
+    vi.spyOn(api, "clarifyRun").mockRejectedValue(new Error("the profile changed"));
+    await open();
+    await press("Clarify this spec");
+    await press("Send and start");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain("Clarify did not start: the profile changed");
+    expect(screen.getByRole("button", { name: "Clarify this spec" })).toBeTruthy();
+  });
+
+  it("draws_what_it_asked_as_open_questions_and_names_the_option_that_was_picked", async () => {
+    vi.spyOn(api, "specGrills").mockResolvedValue([
+      { task_id: null, task_key: "Clarify", assumed: [], raw: [{ key: "", text: "<b>prose</b>", note: null }], problem: null, filed: 0 },
+    ]);
+    const decision = { ...DECIDED, answer: "A: Visa", chosen_option: "A" };
+    const held = detail({ summary: feature, questions: [{ ...ASKED, decision }] });
+    const resolve = vi.spyOn(api, "questionResolve").mockResolvedValue({ decision, reread_problem: null, spec: held });
+    const { container } = await open({ questions: [ASKED] });
+    const row = container.querySelector(`[data-testid="spec-question-${ASKED.id}"]`)!;
+    expect(row.textContent).toContain("Asked by a Clarify of this feature");
+    expect(row.textContent).not.toMatch(/orbit|Grill|criterion/);
+    const raw = container.querySelector('[data-testid="spec-grill-raw"]')!;
+    expect(raw.textContent).toContain("the rest of the Clarify's answer, as written");
+    expect(raw.querySelector("pre")!.textContent).toBe("<b>prose</b>");
+    await press("A");
+    await press("Resolve");
+    expect(resolve).toHaveBeenCalledWith({
+      source: "clarify", questionRef: ASKED.id, expectedProject: "/proj", shownSha256: "h-shown", chosenOption: "A", answer: "A: Visa",
+    });
+    expect(container.textContent).toContain("Still open; Save writes it into spec.md's Clarifications.");
+    expect(container.querySelector('[data-testid="feature-save-answers"]')!.textContent).toBe("Save 1 answer to spec.md");
+    // Answered once: a second option would be drawn as chosen and never saved.
+    expect(screen.queryByRole("button", { name: "A" })).toBeNull();
+  });
+
+  it("counts_what_was_asked_on_the_features_row_while_another_spec_is_open", async () => {
+    vi.spyOn(api, "specGrills").mockResolvedValue([]);
+    const ends: (() => void)[] = [];
+    vi.spyOn(api, "on").mockImplementation(async (event, handler) => {
+      if (event === "board://handoff") ends.push(handler as () => void);
+      return () => {};
+    });
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({}));
+    const { container } = await mount([summary(), feature]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    vi.spyOn(api, "specList").mockResolvedValue([summary(), { ...feature, open_questions: 4 }]);
+    await act(async () => ends.forEach((end) => end()));
+    expect(container.querySelector('[data-testid="spec-row-002-payments"]')!.textContent).toContain("4 open questions");
+  });
+});
+
 describe("what a Grill left on a Spec (spec 018)", () => {
   const grill = (over: Partial<api.GrillView> = {}): api.GrillView => ({
     task_id: "task_1",
@@ -1344,19 +1457,20 @@ describe("what a Grill left on a Spec (spec 018)", () => {
   });
 
   it("a_grill_that_ends_while_its_spec_is_open_is_drawn_without_a_press", async () => {
-    const heard = new Map<string, () => void>();
+    const heard: (() => void)[] = [];
     vi.spyOn(api, "on").mockImplementation(async (name, handler) => {
-      heard.set(name, handler as () => void);
+      if (name === "board://handoff") heard.push(handler as () => void);
       return () => undefined;
     });
     const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 1, questions: [] }));
     vi.spyOn(api, "specGrills").mockResolvedValue([grill()]);
     const { container } = await mount([summary()]);
     fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
-    await waitFor(() => expect(heard.has("board://handoff")).toBe(true));
+    // The list's, and the open Spec's once it is read.
+    await waitFor(() => expect(heard.length).toBeGreaterThan(1));
     expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).toBeNull();
     read.mockResolvedValue(detail({ task_count: 1, questions: [RAISED] }));
-    act(() => heard.get("board://handoff")!());
+    act(() => heard.forEach((ends) => ends()));
     await waitFor(() =>
       expect(container.querySelector(`[data-testid="spec-question-${RAISED.id}"]`)).not.toBeNull(),
     );

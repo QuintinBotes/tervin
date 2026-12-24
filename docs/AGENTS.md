@@ -1884,7 +1884,8 @@ cut off, and says `"withheld": "command_output"`.
 `allow`, `ask` or `deny`, the reason, the rule that decided or the classifier's check that asks,
 and the risk Tervin reads in the line; for a line one of your aliases changed it says so and
 keeps the expansion back. It refuses what `send-text` would refuse. It is the answer the
-person gets from Settings' "Try a command". It also reads and never acts: no request is held, no
+person gets from Settings' "Try a command", except that a write outside the open project asks here
+and not there: that check is about what an agent does. It also reads and never acts: no request is held, no
 grant is used up and no audit row is written, so a later rule or grant can change the answer.
 
 ### Keys

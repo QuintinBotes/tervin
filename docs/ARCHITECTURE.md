@@ -489,6 +489,17 @@ asked. A Grill that ended while Tervin was quitting is read at the next start (`
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 
+`tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
+its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
+because it asks about a whole feature and a claimed Task would look started. A feature has no row on the
+board either, so its questions are stored nowhere: they are read again from the Threads a person's sealed
+`clarify_launch` Runs name, and one nobody answered goes when its Thread is forgotten. An answer is a
+`decisions` row holding the question's words, open until Save has written it into `spec.md` as a marker's
+is, and an open one refuses the feature's launches as an open marker does. The person is shown the whole
+prompt first. Only Claude Code and Codex are offered, held read-only as a Grill is on each, Claude Code at
+the Plan level besides. It takes no message after the sheet's and its process ends with its one turn, so
+nothing said to it replaces what it asked.
+
 `tervin-app/src/orbit.rs` (spec 018) reads Orbit from outside: what its CLI prints as JSON and
 NDJSON, and none of its code. A field Orbit adds later is ignored, a timeline line this build cannot
 read is kept as printed, and a category word it does not know is kept as written. Everything read
@@ -1276,7 +1287,8 @@ cannot disagree. It returns the rule that decided, an ask rule's included, which
 inspection, and both the Settings field (`rules_preview`, as the person, standing where
 `rules_evaluate` stands a line: a named pane's own directory and host, so a pane that ssh'd away is
 not met by this machine's project rules, #659) and `tervin ctl try-command` (as the context `send-text --submit` is decided
-under) answer through it, so an agent is told what the person is.
+under) answer through it, so an agent is told what the person is,
+except about a write outside the open project, which asks only for an agent (#521, below).
 
 A third source, `RuleSource::Project`, is a project's `.tervin/policy.yaml`
 (`tervin-app/src/project_rules.rs`, read whole by `workspace_dir::policy`). The `.tervin/` panel lists
@@ -1338,7 +1350,22 @@ is a change. `RulesEngine::decide` applies the level after the deny rules and be
 allows, and an agent's `ActionContext` cannot be built without one, so the level can only make an
 answer stricter.
 
-`rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
+`rules-engine/src/writes.rs` says when an agent's action writes outside the open project (#521), which
+no level from `classify` can, because `classify` rates a line whoever typed it and knows no project.
+`RulesEngine::decide` asks it only where `ActionContext::by_agent` is true (a Thread's agent, or a
+caller on the control socket), and raises the rating to High as `write.outside_project`; it never
+lowers one, and a person's own line and a project's checks are not asked about. The project is the
+`Ground` the arbiter already gathers: the open project's root, the Thread's own worktree, and `.git`
+in the repository that worktree was cut from. The system's temporary folders are exempt, and so are two
+places of a Claude Code Thread's own, its plans and its memory of this project: the adapter tells the
+arbiter which config folder the launch uses (`PermissionArbiter::keeps_notes_in`), and the arbiter puts
+the two on the `Ground` for that runtime alone (`specs/writes-claude-notes-521/plan.md`). It reads the
+disk to follow links, on a thread given one second, after which the path's text decides. A
+destination only the shell knows (`> "$X"`, a glob) keeps the rating it had, unless what comes before
+the unknown part is already outside; `specs/writes-outside-521/plan.md` has the writers it reads and
+why an unknown one does not ask.
+
+`rules-engine/src/repository.rs` reads the disk too, and only a repository. For `git checkout
 <name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
 that name, by reading git's ref files the way git's files backend does: no process, since running git
 can run a repository's `core.fsmonitor`, opens that refuse a link or a FIFO, bounds on every read, and
