@@ -2326,6 +2326,45 @@ export const scfSettingsSave = (url: string, tokenEnv: string) =>
 export const scfRead = (command: ScfCommand, argument: string | null) =>
   invoke<ScfRead>("scf_read", { command, argument });
 
+/** What SCF takes as an answer, in its own words. */
+export type ScfAction = "approve" | "reject" | "request_changes" | "escalate";
+
+/** One SCF approval as it was read: SCF's request and context, whole, and what may be pressed. */
+export interface ScfApproval {
+  id: string;
+  server: string;
+  read_at: string;
+  approval: Record<string, unknown>;
+  context: Record<string, unknown>;
+  /** Why SCF would refuse this token's answer, in SCF's words. */
+  cannot_decide: string | null;
+  /** Whether a deciding token was held for the read. */
+  held: boolean;
+  actions: ScfAction[];
+  /** Handed back with a press: the host reads again and sends nothing where it differs. */
+  digest: string;
+}
+
+/** What one press came to. `unseen` is sent with no answer seen: neither of the other two. */
+export interface ScfSent {
+  state: "recorded" | "refused" | "unseen" | "not_sent";
+  words: string;
+}
+
+/** Hold a pasted deciding token in the host's memory. No command gives it back. */
+export const scfDecidingHold = (token: string) => invoke<boolean>("scf_deciding_hold", { token });
+
+export const scfDecidingForget = () => invoke<boolean>("scf_deciding_forget");
+
+export const scfDecidingHeld = () => invoke<boolean>("scf_deciding_held");
+
+/** One press, two or three reads of SCF, one Ledger row. */
+export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
+
+/** One person's press: at most one decision sent. `shown` is the digest of the read on screen. */
+export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
+  invoke<ScfSent>("scf_decide", { id, action, note, shown });
+
 /** Follow one run's events into a read-only Thread, drawn as SCF's. */
 export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
 

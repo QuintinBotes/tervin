@@ -2,9 +2,9 @@
  * Board, SCF (spec 042): what Swarm Code Factory's own command line answered, drawn as SCF's.
  *
  * Every row here is SCF's, under the line saying where and when it was read; none is a Task,
- * none sits in a column, and nothing here answers or starts anything in SCF. A field Tervin
- * has no column for is kept behind a "raw" disclosure rather than dropped. A run is opened by
- * its id because `forge-cli` has no command that lists runs.
+ * and none sits in a column. An approval opens under its row, where a person can answer it. A
+ * field Tervin has no column for is kept behind a "raw" disclosure rather than dropped. A run is
+ * opened by its id because `forge-cli` has no command that lists runs.
  */
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { ScfApproval, ScfDeciding } from "./ScfApproval";
 
 /** The columns each read draws; anything else in a row is raw. */
 const COLUMNS: Record<api.ScfCommand, string[]> = {
@@ -29,6 +30,8 @@ function text(value: unknown): string {
 }
 
 function ScfRow({ command, row }: { command: api.ScfCommand; row: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  const approval = command === "approvals" && typeof row.id === "string" ? row.id : null;
   const columns = COLUMNS[command];
   const extra = Object.keys(row).some((key) => !columns.includes(key));
   return (
@@ -40,12 +43,13 @@ function ScfRow({ command, row }: { command: api.ScfCommand; row: Record<string,
           </span>
         ))}
         <Badge variant="outline">{t("glyph.observed")}</Badge>
+        {approval && (
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? t("scf.approval.close") : t("scf.approval.open")}
+          </Button>
+        )}
       </div>
-      {command === "approvals" && (
-        <span className="text-xs text-muted-foreground" data-testid="scf-answer-in-scf">
-          {t("scf.approval.answer")}
-        </span>
-      )}
+      {approval && open && <ScfApproval id={approval} />}
       {extra && (
         <details data-testid="scf-raw">
           <summary className="cursor-pointer text-xs text-muted-foreground">{t("scf.raw")}</summary>
@@ -65,6 +69,8 @@ export function ScfView() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [following, setFollowing] = useState<string | null>(null);
+  /** Counts the times a deciding token was held or forgotten, which closes what was read before. */
+  const [token, setToken] = useState(0);
   const needs = command === "runs" ? t("scf.runId") : command === "specs" ? t("scf.project") : null;
 
   async function ask() {
@@ -132,6 +138,7 @@ export function ScfView() {
         </Button>
       </form>
       {command === "runs" && <p className="text-xs text-muted-foreground">{t("scf.noRunList")}</p>}
+      {command === "approvals" && <ScfDeciding onChange={() => setToken((n) => n + 1)} />}
       {problem && <p role="alert" className="text-sm text-destructive select-text">{problem}</p>}
       {read && (
         <>
@@ -142,7 +149,7 @@ export function ScfView() {
             <p className="text-sm">{t("scf.none")}</p>
           ) : (
             <ul className="flex min-w-0 flex-col">
-              {read.rows.map((row, i) => <ScfRow key={i} command={command} row={row} />)}
+              {read.rows.map((row, i) => <ScfRow key={`${token}:${i}`} command={command} row={row} />)}
             </ul>
           )}
           {command === "runs" && readRun && (
@@ -161,7 +168,6 @@ export function ScfView() {
       )}
       {/* Said where the controls would be; no control is drawn, dimmed or otherwise. */}
       <div className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="scf-deferred">
-        <span>{t("scf.deferred.approve")}</span>
         <span>{t("scf.deferred.start")}</span>
       </div>
     </section>

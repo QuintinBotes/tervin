@@ -1,9 +1,9 @@
 //! Swarm Code Factory, connected (spec 042): its board, specs, approvals and one run read
 //! through the person's own `scf-cli` (or `forge-cli`), and one run's event stream followed
-//! into a read-only Thread.
+//! into a read-only Thread; and, on a person's press, one of SCF's approvals answered.
 //!
 //! **Everything here is SCF's, drawn as SCF's.** A row read is never a Task, an event followed
-//! is never one of Tervin's gates, and nothing here answers, starts or steers anything in SCF.
+//! is never one of Tervin's gates, and an answer given here is recorded and enforced by SCF.
 //! SCF's `enforceable: true` means *SCF's* gate decided; Tervin's word means a Rules denial
 //! stops it, so SCF's flag is kept in the raw payload and every event Tervin stores is worded
 //! "gated by SCF" or "observed by SCF", never as Tervin's decision.
@@ -14,8 +14,13 @@
 //! log or error text; every text a child or a server sent back has it taken out before it is
 //! shown.
 //!
-//! **Nothing runs until a person presses.** Each read and each follow is one Ledger Run,
-//! `Actor::Human` and `ungated`: the press is the consent.
+//! **The deciding token is held, and never named.** SCF gives no token both powers, and a
+//! variable is what every pane and every agent inherits: an agent that could read this one could
+//! approve its own gate. So it is pasted, kept in [`Desk`] in this process's memory for the one
+//! server it was pasted for, and gone when Tervin closes.
+//!
+//! **Nothing runs until a person presses.** Each read, each follow and each answer is one Ledger
+//! Run, `Actor::Human` and `ungated`: the press is the consent.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -60,6 +65,9 @@ pub const KEY_PREFIX: &str = "scf.";
 
 /// A follow running now, by Thread id, holding its Ledger intent until its row is written.
 const FOLLOWING_PREFIX: &str = "scf.following.";
+
+/// An acting request on its way, holding its Ledger intent until its row is written.
+const SENDING_PREFIX: &str = "scf.sending.";
 
 /// How long one read or one request may take before Tervin stops waiting.
 const READ_BOUND: Duration = Duration::from_secs(30);
@@ -420,15 +428,18 @@ pub fn capabilities() -> tervin_core::Capabilities {
          the tests ran against a recorded stream on this machine.",
     );
     caps.native_permission_bridge = L::unsupported(
-        "SCF's gates decide this run's approvals. Answer them in SCF; Tervin draws them as gated by SCF.",
+        "SCF's gates decide this run's approvals, drawn as gated by SCF. Answer one in SCF, or from \
+         Board, SCF, Approvals.",
     );
     caps.multi_turn = L::unsupported(STEER_IN_SCF);
     caps.steer = L::unsupported(STEER_IN_SCF);
     caps.interrupt =
         L::unsupported("This run is SCF's. Stop it in SCF; Tervin can only stop following it.");
     caps.concurrent_turns = L::unsupported(STEER_IN_SCF);
-    caps.channel_relay =
-        L::unsupported("Nothing SCF's run asks reaches Tervin to answer. Answer it in SCF.");
+    caps.channel_relay = L::unsupported(
+        "Nothing this run asks can be answered in its Thread. Answer it in SCF, or from \
+                         Board, SCF, Approvals.",
+    );
     caps.plan_mode = L::unsupported(STEER_IN_SCF);
     caps.resume = L::unsupported("Follow the run again from Board, SCF; SCF replays what it kept.");
     caps.file_edits = L::unsupported("SCF's run edits SCF's checkout, not this machine's.");
@@ -569,14 +580,105 @@ fn token(
     }
 }
 
-/// `text` with every copy of `secret` taken out, for anything shown that a child or a server
-/// wrote.
+/// `text` with every copy of `secret`, and of the deciding token held now, taken out: for
+/// anything shown that a child or a server wrote.
 fn without(text: &str, secret: &str) -> String {
-    if secret.is_empty() {
-        text.to_string()
-    } else {
-        text.replace(secret, "<token>")
+    let deciding = desk().0.lock().deciding.clone();
+    let deciding = deciding.map(|(_, value)| value).unwrap_or_default();
+    [secret, deciding.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .fold(text.to_string(), |text, s| text.replace(s, "<token>"))
+}
+
+// ------------------------------------------------------------------ what this process holds
+
+/// What acting on SCF keeps in memory and nowhere else: the deciding token with the one server
+/// it was given for, and the digest of each thing now on the person's screen.
+///
+/// No `Debug` and no `Serialize`, so the value cannot be printed or sent by accident.
+#[derive(Default)]
+pub struct Desk(parking_lot::Mutex<OnDesk>);
+
+#[derive(Default)]
+struct OnDesk {
+    deciding: Option<(String, String)>,
+    shown: HashMap<String, String>,
+}
+
+/// The app's own. A test makes one of its own.
+pub fn desk() -> &'static Desk {
+    static DESK: OnceLock<Desk> = OnceLock::new();
+    DESK.get_or_init(Default::default)
+}
+
+impl Desk {
+    /// Hold `pasted` as the deciding token for the server saved now.
+    pub fn hold(&self, store: &block_engine::Store, pasted: &str) -> Result<(), String> {
+        let (url, _) = connection(store)?;
+        let value = tervin_core::binaries::usable_key(pasted.trim().as_bytes())
+            .map_err(|why| format!("Tervin holds no deciding token: what was pasted {why}."))?;
+        *self.0.lock() = OnDesk {
+            deciding: Some((url, value)),
+            shown: HashMap::new(),
+        };
+        Ok(())
     }
+
+    pub fn forget(&self) {
+        *self.0.lock() = OnDesk::default();
+    }
+
+    /// Whether a deciding token is held for the server saved now. One held for another is
+    /// dropped here.
+    pub fn holds(&self, store: &block_engine::Store) -> bool {
+        match connection(store) {
+            Ok((url, _)) => self.deciding(&url).is_some(),
+            Err(_) => {
+                self.forget();
+                false
+            }
+        }
+    }
+
+    fn deciding(&self, url: &str) -> Option<String> {
+        let mut desk = self.0.lock();
+        if desk.deciding.as_ref().is_some_and(|(to, _)| to != url) {
+            *desk = OnDesk::default();
+        }
+        desk.deciding.as_ref().map(|(_, value)| value.clone())
+    }
+
+    fn show(&self, what: String, digest: &str) {
+        self.0.lock().shown.insert(what, digest.to_string());
+    }
+
+    /// Take what was shown for one press, so a second press of the same thing sends nothing.
+    fn press(&self, what: &str, digest: &str) -> Result<(), String> {
+        let mut desk = self.0.lock();
+        if desk.shown.get(what).is_some_and(|shown| shown == digest) {
+            desk.shown.remove(what);
+            return Ok(());
+        }
+        Err(
+            "This was already sent, or is not what Tervin last showed. Nothing was sent. Open it \
+             again to read it as it is."
+                .into(),
+        )
+    }
+}
+
+/// [`save_settings`], and the deciding token dropped unless the server is still the one it was
+/// given for.
+pub fn save_connection(
+    store: &block_engine::Store,
+    desk: &Desk,
+    url: &str,
+    token_env: &str,
+) -> Result<Settings, String> {
+    let saved = save_settings(store, url, token_env)?;
+    desk.holds(store);
+    Ok(saved)
 }
 
 /// [`without`] for a whole answer: every string and every key, after it is parsed, so an
@@ -760,6 +862,348 @@ fn ledger_row(
         spec_hash: None,
         role_id: None,
         role_name: None,
+    }
+}
+
+fn record(store: &block_engine::Store, row: &Run) -> bool {
+    store
+        .append_run(row)
+        .map_err(|e| tracing::warn!("a request to SCF could not be recorded in the ledger: {e}"))
+        .is_ok()
+}
+
+// ------------------------------------------------------------------ one approval
+
+/// The answers SCF takes, in its own words.
+pub const ACTIONS: [&str; 4] = ["approve", "reject", "request_changes", "escalate"];
+
+/// One SCF approval as it was read, whole, and what may be pressed on it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Approval {
+    pub id: String,
+    pub server: String,
+    pub read_at: tervin_core::Timestamp,
+    /// SCF's request, and SCF's context: what it says a person must be shown.
+    pub approval: Value,
+    pub context: Value,
+    /// Why SCF would refuse this token's answer, in SCF's words.
+    pub cannot_decide: Option<String>,
+    /// Whether a deciding token was held for the read.
+    pub held: bool,
+    /// The answers offered: SCF's `available_actions`, without Approve where SCF says the
+    /// details are missing, and none where this token could give none.
+    pub actions: Vec<String>,
+    /// Of the server and everything SCF said, which a press hands back.
+    pub digest: String,
+}
+
+/// SCF's ids are UUIDs; anything else is kept out of a path.
+fn checked_id(id: &str) -> Result<&str, String> {
+    let id = id.trim();
+    match uuid::Uuid::try_parse(id) {
+        Ok(_) if id.len() == 36 => Ok(id),
+        _ => Err(format!("{id:?} is not an SCF id.")),
+    }
+}
+
+/// Read one thing, or the sentence saying why it could not be.
+async fn get(
+    base: &str,
+    path: &str,
+    token: &str,
+    secrets: &[&str],
+) -> Result<Value, (Outcome, String)> {
+    match request(reqwest::Method::GET, base, path, token, None, secrets).await {
+        Answer::Said { status, body } if (200..300).contains(&status) => Ok(body),
+        Answer::Said { status, body } => Err((Outcome::Failed, said_no(status, &body))),
+        Answer::NotSent(why) | Answer::Unseen(why) => Err((Outcome::Unobserved, why)),
+    }
+}
+
+async fn read_gate(
+    base: &str,
+    id: &str,
+    token: &str,
+    held: bool,
+    secrets: &[&str],
+) -> Result<Approval, (Outcome, String)> {
+    let word = |from: &Value, name: &str| from[name].as_str().map(str::to_string);
+    let named = |from: &Value, name: &str| {
+        from[name]
+            .as_str()
+            .is_some_and(|said| said.eq_ignore_ascii_case(id))
+    };
+    let approval = get(base, &format!("/approvals/{id}"), token, secrets).await?;
+    let context = get(base, &format!("/approvals/{id}/context"), token, secrets).await?;
+    if !named(&approval, "id") || !named(&context, "approval_id") {
+        return Err((
+            Outcome::Failed,
+            "SCF did not answer with this approval, so nothing was drawn.".into(),
+        ));
+    }
+    let pending = approval["status"] == "pending";
+    // SCF says who may decide only in its list, for the token that asks.
+    let cannot_decide = if held && pending {
+        let mut path = "/approvals?status=pending".to_string();
+        for name in ["gate_type", "project_id"] {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            if let Some(value) = word(&approval, name).filter(|v| v.chars().all(plain)) {
+                path.push_str(&format!("&{name}={value}"));
+            }
+        }
+        let list = get(base, &path, token, secrets).await?;
+        let row = list
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| named(row, "id")));
+        match row {
+            Some(row) => word(row, "cannot_decide"),
+            None => Some("SCF's list of pending approvals did not name this one.".into()),
+        }
+    } else {
+        None
+    };
+    let offered = context["available_actions"].as_array();
+    let missing = !context["details_missing"].is_null();
+    let actions = ACTIONS
+        .iter()
+        .filter(|_| held && pending && cannot_decide.is_none())
+        .filter(|a| offered.is_some_and(|all| all.iter().any(|one| one == *a)))
+        .filter(|a| !(missing && **a == "approve"))
+        .map(|a| a.to_string())
+        .collect();
+    let all = serde_json::json!([base, id, approval, context, cannot_decide]);
+    Ok(Approval {
+        id: id.to_string(),
+        server: base.to_string(),
+        read_at: tervin_core::now(),
+        digest: crate::handoff_snapshots::sha256_hex(&all.to_string()),
+        approval,
+        context,
+        cannot_decide,
+        held,
+        actions,
+    })
+}
+
+/// Read one approval for a person to look at: with the deciding token where one is held, and
+/// with the named variable's otherwise, which reads and offers no answer.
+pub async fn approval(
+    store: &block_engine::Store,
+    desk: &Desk,
+    id: &str,
+    env: impl Fn(&str) -> Option<String>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+) -> Result<Approval, String> {
+    let id = checked_id(id)?;
+    let (url, name) = connection(store)?;
+    let deciding = desk.deciding(&url);
+    let start = token(&name, &env, &login);
+    let using = match (&deciding, &start) {
+        (Some(value), _) | (None, Ok(value)) => value.clone(),
+        (None, Err(why)) => return Err(why.clone()),
+    };
+    let secrets = [using.as_str(), start.as_deref().unwrap_or_default()];
+    let started_at = tervin_core::now();
+    let read = read_gate(&url, id, &using, deciding.is_some(), &secrets).await;
+    let outcome = match &read {
+        Ok(_) => Outcome::Ok,
+        Err((outcome, _)) => *outcome,
+    };
+    let intent = format!("read SCF approval {id} at {}", host_of(&url));
+    record(store, &ledger_row(intent, started_at, outcome, None));
+    let read = read.map_err(|(_, why)| why)?;
+    desk.show(format!("approval:{id}"), &read.digest);
+    Ok(read)
+}
+
+/// What one press that sends came to, in the words the window draws.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Sent {
+    pub state: SentState,
+    pub words: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SentState {
+    /// SCF took it.
+    Recorded,
+    /// SCF answered that it did not.
+    Refused,
+    /// It may have arrived and SCF's answer was not seen. Never drawn as either of the others.
+    Unseen,
+    NotSent,
+}
+
+/// One acting request, and where it goes.
+struct Act<'a> {
+    /// The Ledger's words: ids and the host, never the text sent.
+    intent: String,
+    base: &'a str,
+    path: String,
+    token: &'a str,
+    body: Value,
+    secrets: &'a [&'a str],
+    /// A text field a success has to carry. Without it, what SCF did was not seen.
+    proof: &'static str,
+}
+
+/// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
+async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, Sent>, String> {
+    let started_at = tervin_core::now();
+    // Kept until the row is written, so a window closed mid-request is recorded at the next start.
+    let marker = format!("{SENDING_PREFIX}{}", RunId::new().as_str());
+    store
+        .kv_set(&marker, &act.intent)
+        .map_err(|e| e.to_string())?;
+    let sent = |state, words: String| Err(Sent { state, words });
+    let unseen = |why: String| {
+        let words = format!("Sent, and SCF's answer was not seen. {why} SCF may have recorded it.");
+        let said = " (answer not seen)".to_string();
+        (Outcome::Unobserved, said, sent(SentState::Unseen, words))
+    };
+    let post = reqwest::Method::POST;
+    let answer = request(
+        post,
+        act.base,
+        &act.path,
+        act.token,
+        Some(&act.body),
+        act.secrets,
+    )
+    .await;
+    let (outcome, said, result) = match answer {
+        Answer::Said { status, body } if (200..300).contains(&status) => {
+            if body[act.proof].is_string() {
+                (Outcome::Ok, String::new(), Ok(body))
+            } else {
+                unseen(format!(
+                    "HTTP {status} came in a form Tervin does not read."
+                ))
+            }
+        }
+        // A server's error can follow the write as well as precede it.
+        Answer::Said { status, body } if status >= 500 => unseen(said_no(status, &body)),
+        Answer::Said { status, body } => {
+            let words = format!("Refused. {}", said_no(status, &body));
+            let said = format!(" (HTTP {status})");
+            (Outcome::Failed, said, sent(SentState::Refused, words))
+        }
+        Answer::Unseen(why) => unseen(why),
+        Answer::NotSent(why) => {
+            let words = format!("Nothing was sent. {why}");
+            let said = " (not sent)".to_string();
+            (Outcome::Failed, said, sent(SentState::NotSent, words))
+        }
+    };
+    let intent = format!("{}{said}", act.intent);
+    if record(store, &ledger_row(intent, started_at, outcome, None)) {
+        let _ = store.kv_delete(&marker);
+    }
+    Ok(result)
+}
+
+/// Answer one approval: one press, one request. `shown` is the digest of what the person read;
+/// the gate is read again first, and nothing is sent where it is not the same.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the press's own words, and the seams scf_act.rs swaps"
+)]
+pub async fn decide(
+    store: &block_engine::Store,
+    desk: &Desk,
+    id: &str,
+    action: &str,
+    note: Option<String>,
+    shown: &str,
+    env: impl Fn(&str) -> Option<String>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+) -> Result<Sent, String> {
+    let id = checked_id(id)?;
+    if !ACTIONS.contains(&action) {
+        return Err(format!("{action:?} is not one of SCF's answers."));
+    }
+    let (url, name) = connection(store)?;
+    let deciding = desk
+        .deciding(&url)
+        .ok_or("Tervin holds no deciding token for this server. Nothing was sent.")?;
+    desk.press(&format!("approval:{id}"), shown)?;
+    let start = token(&name, &env, &login).unwrap_or_default();
+    let secrets = [deciding.as_str(), start.as_str()];
+    let intent = format!("{action} SCF approval {id} at {}", host_of(&url));
+
+    let started_at = tervin_core::now();
+    let now = match read_gate(&url, id, &deciding, true, &secrets).await {
+        Ok(now) if now.digest != shown => Err(
+            "This approval changed in SCF after it was shown. Nothing was sent. Read it again."
+                .to_string(),
+        ),
+        Ok(now) if !now.actions.iter().any(|a| a == action) => Err(format!(
+            "SCF does not offer {action} on this approval. Nothing was sent."
+        )),
+        Ok(now) => Ok(now),
+        Err((_, why)) => Err(format!("Nothing was sent. {why}")),
+    };
+    let now = match now {
+        Ok(now) => now,
+        Err(why) => {
+            let intent = format!("{intent} (not sent)");
+            record(
+                store,
+                &ledger_row(intent, started_at, Outcome::Failed, None),
+            );
+            return Err(why);
+        }
+    };
+
+    let mut body = serde_json::json!({
+        "decision": action,
+        "note": note.filter(|n| !n.trim().is_empty()),
+    });
+    // The facts of the read just compared, so the ones that were on the screen. A list SCF did
+    // not send was not looked up, which is not the same as none.
+    if let (true, Some(facts)) = (
+        action == "approve" && now.context["gate_type"] == "spec",
+        now.context["knowledge_refs"].as_array(),
+    ) {
+        body["fact_ids"] = facts.iter().map(|f| f["fact_id"].clone()).collect();
+    }
+    let answer = act(
+        store,
+        Act {
+            intent,
+            base: &url,
+            path: format!("/approvals/{id}/decision"),
+            token: &deciding,
+            body,
+            secrets: &secrets,
+            proof: "status",
+        },
+    )
+    .await?;
+    Ok(answer.map_or_else(|sent| sent, |said| recorded(action, &now.approval, &said)))
+}
+
+/// SCF's resolution in words. "In SCF" in every one: SCF recorded it, and SCF enforces it.
+fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
+    let mut words = match (said["status"].as_str().unwrap_or_default(), action) {
+        ("approved", _) if approval["enforceable"] == false => {
+            "Approval recorded in SCF. SCF says it holds nothing on this kind of gate.".to_string()
+        }
+        ("approved", _) => "Approved in SCF.".into(),
+        ("rejected", _) => "Rejected in SCF.".into(),
+        ("changes_requested", _) => "Changes requested in SCF.".into(),
+        ("pending", "escalate") => "Escalated in SCF. The gate is still pending.".into(),
+        ("pending", _) => "Recorded in SCF. The gate is still pending.".into(),
+        (other, _) => format!("Recorded in SCF, which now calls this gate {other}."),
+    };
+    let reasons = said["outcome"]["blocking_reasons"].as_array();
+    for reason in reasons.into_iter().flatten().filter_map(Value::as_str) {
+        words.push_str(&format!(" SCF says: {reason}"));
+    }
+    Sent {
+        state: SentState::Recorded,
+        words,
     }
 }
 
@@ -1332,9 +1776,17 @@ pub fn follow(
     Ok(shown)
 }
 
-/// At start: one `Unobserved` Ledger Run for each follow a closed window left without its
-/// row, and its Thread said to be followed no longer.
+/// At start: one `Unobserved` Ledger Run for each acting request and each follow a closed window
+/// left without its row, and a follow's Thread said to be followed no longer.
 pub fn reconcile(store: &block_engine::Store) {
+    let sending = store.kv_under(SENDING_PREFIX).unwrap_or_default();
+    for (key, intent) in sending.into_iter().flatten() {
+        let intent = format!("{intent} (answer not seen)");
+        let row = ledger_row(intent, tervin_core::now(), Outcome::Unobserved, None);
+        if record(store, &row) {
+            let _ = store.kv_delete(&key);
+        }
+    }
     let Ok(left) = store.kv_under(FOLLOWING_PREFIX) else {
         return;
     };
@@ -1402,7 +1854,7 @@ pub async fn scf_settings_save(
 ) -> CommandResult<Settings> {
     let store = state.store.clone();
     blocking(move || {
-        save_settings(&store, &url, &token_env).map_err(|e| CommandError::new("scf", e))
+        save_connection(&store, desk(), &url, &token_env).map_err(|e| CommandError::new("scf", e))
     })
     .await
 }
@@ -1421,6 +1873,77 @@ pub async fn scf_read(
                 &command,
                 argument,
                 locate_cli,
+                |name| std::env::var(name).ok(),
+                tervin_core::binaries::login_env_var,
+            ))
+            .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+/// Hold a pasted deciding token. All that is answered is that one is held.
+#[tauri::command]
+pub async fn scf_deciding_hold(
+    state: State<'_, Arc<AppState>>,
+    token: String,
+) -> CommandResult<bool> {
+    let store = state.store.clone();
+    blocking(move || {
+        let held = desk().hold(&store, &token);
+        held.map(|()| true).map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn scf_deciding_forget() -> CommandResult<bool> {
+    desk().forget();
+    Ok(false)
+}
+
+#[tauri::command]
+pub async fn scf_deciding_held(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
+    let store = state.store.clone();
+    blocking(move || Ok(desk().holds(&store))).await
+}
+
+#[tauri::command]
+pub async fn scf_approval(state: State<'_, Arc<AppState>>, id: String) -> CommandResult<Approval> {
+    let store = state.store.clone();
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(approval(
+                &store,
+                desk(),
+                &id,
+                |name| std::env::var(name).ok(),
+                tervin_core::binaries::login_env_var,
+            ))
+            .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+/// One person's press on one approval. The window is the only caller: no `tervin ctl` verb, MCP
+/// tool, rule or trigger reaches this.
+#[tauri::command]
+pub async fn scf_decide(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    action: String,
+    note: Option<String>,
+    shown: String,
+) -> CommandResult<Sent> {
+    let store = state.store.clone();
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(decide(
+                &store,
+                desk(),
+                &id,
+                &action,
+                note,
+                &shown,
                 |name| std::env::var(name).ok(),
                 tervin_core::binaries::login_env_var,
             ))

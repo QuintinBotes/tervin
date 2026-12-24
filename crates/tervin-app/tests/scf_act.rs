@@ -7,8 +7,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
+use block_engine::run::{Actor, Gate as RunGate, Outcome};
 use serde_json::{json, Value};
-use tervin_app::scf::{self, Answer};
+use tervin_app::scf::{self, Answer, Desk, Sent, SentState};
+use tervin_core::binaries::LoginVar;
 
 const START: &str = "scfpat_start_fixture_value";
 
@@ -204,4 +206,478 @@ fn a_refusal_is_quoted_in_each_shape_scf_writes_one() {
         "SCF answered HTTP 409: [\"body\",\"note\"] too long"
     );
     assert_eq!(scf::said_no(502, &Value::Null), "SCF answered HTTP 502.");
+}
+
+// ------------------------------------------------------------------ deciding
+
+const DECIDE: &str = "scfpat_decide_fixture_value";
+const GATE: &str = "11111111-2222-4333-8444-555555555555";
+const FACT: &str = "99999999-2222-4333-8444-555555555555";
+
+fn env(name: &str) -> Option<String> {
+    (name == "SCF_FIXTURE_TOKEN").then(|| START.to_string())
+}
+
+fn no_login(_: &str) -> Result<LoginVar, String> {
+    Ok(LoginVar::Unset)
+}
+
+/// SCF with one pending gate. `context` is read on each request, so a test can change it.
+#[derive(Clone)]
+struct Gate {
+    kind: &'static str,
+    status: &'static str,
+    enforceable: bool,
+    cannot_decide: Value,
+    context: Arc<Mutex<Value>>,
+    decision: Act,
+}
+
+fn gate() -> Gate {
+    Gate {
+        kind: "pr",
+        status: "pending",
+        enforceable: true,
+        cannot_decide: Value::Null,
+        context: Arc::new(Mutex::new(json!({
+            "approval_id": GATE,
+            "gate_type": "pr",
+            "goal": "Merge the port",
+            "details_missing": null,
+            "available_actions": ["approve", "reject", "request_changes", "escalate"],
+        }))),
+        decision: Act::Json(200, resolved("approved")),
+    }
+}
+
+fn resolved(status: &str) -> Value {
+    json!({"approval_id": GATE, "status": status, "outcome": {"completed": true, "blocking_reasons": []}})
+}
+
+impl Gate {
+    fn serve(&self) -> Server {
+        let gate = self.clone();
+        serve(move |line, _| {
+            let row = json!({
+                "id": GATE, "gate_type": gate.kind, "status": gate.status,
+                "enforceable": gate.enforceable, "project_id": null,
+            });
+            let path = line.split(' ').nth(1).unwrap();
+            if path.ends_with("/decision") {
+                return gate.decision.clone();
+            }
+            if path.ends_with("/context") {
+                return Act::Json(200, gate.context.lock().unwrap().clone());
+            }
+            if path.starts_with("/approvals?") {
+                let mut row = row;
+                row["cannot_decide"] = gate.cannot_decide.clone();
+                return Act::Json(200, json!([row]));
+            }
+            Act::Json(200, row)
+        })
+    }
+}
+
+/// A window on one server, with a deciding token held for it.
+struct Window {
+    dir: tempfile::TempDir,
+    store: block_engine::Store,
+    desk: Desk,
+}
+
+impl Window {
+    fn on(server: &Server) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = block_engine::Store::open(&dir.path().join("tervin.sqlite3")).unwrap();
+        scf::save_settings(&store, &server.base, "SCF_FIXTURE_TOKEN").unwrap();
+        let desk = Desk::default();
+        desk.hold(&store, &format!("  {DECIDE}\n")).unwrap();
+        Self { dir, store, desk }
+    }
+
+    async fn open(&self) -> Result<scf::Approval, String> {
+        scf::approval(&self.store, &self.desk, GATE, env, no_login).await
+    }
+
+    async fn press(&self, action: &str, note: Option<&str>, shown: &str) -> Result<Sent, String> {
+        let note = note.map(str::to_string);
+        scf::decide(
+            &self.store,
+            &self.desk,
+            GATE,
+            action,
+            note,
+            shown,
+            env,
+            no_login,
+        )
+        .await
+    }
+
+    fn rows(&self) -> Vec<(String, Outcome)> {
+        let rows = self.store.all_runs().unwrap();
+        for row in &rows {
+            assert!(matches!(row.run.actor, Actor::Human));
+            assert!(matches!(row.run.gate, RunGate::Ungated));
+        }
+        let mut rows: Vec<_> = rows
+            .into_iter()
+            .map(|r| (r.run.intent, r.run.outcome))
+            .collect();
+        rows.sort_by_key(|(intent, _)| !intent.starts_with("read"));
+        rows
+    }
+}
+
+fn decisions(server: &Server) -> Vec<Seen> {
+    let seen = server.seen().into_iter();
+    seen.filter(|s| s.line.contains("/decision")).collect()
+}
+
+#[tokio::test]
+async fn an_approval_is_answered_with_the_deciding_token_and_what_the_person_wrote() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    assert!(read.held);
+    assert_eq!(read.actions, scf::ACTIONS);
+    assert_eq!(read.context["goal"], "Merge the port");
+
+    let sent = w
+        .press("approve", Some("Reads right"), &read.digest)
+        .await
+        .unwrap();
+    assert_eq!(sent.state, SentState::Recorded);
+    assert_eq!(sent.words, "Approved in SCF.");
+    let sent = decisions(&server);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].line,
+        format!("POST /approvals/{GATE}/decision HTTP/1.1")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&sent[0].body).unwrap(),
+        json!({"decision": "approve", "note": "Reads right"})
+    );
+    for one in server.seen() {
+        assert!(
+            one.head.contains(&format!("Bearer {DECIDE}")),
+            "{}",
+            one.line
+        );
+    }
+    let host = server.base.trim_start_matches("http://");
+    let host = host.split(':').next().unwrap();
+    let rows = w.rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0]
+        .0
+        .starts_with(&format!("read SCF approval {GATE} at {host}")));
+    assert!(rows[1]
+        .0
+        .starts_with(&format!("approve SCF approval {GATE} at {host}")));
+    assert_eq!((rows[0].1, rows[1].1), (Outcome::Ok, Outcome::Ok));
+}
+
+#[tokio::test]
+async fn an_approval_that_changed_since_it_was_shown_is_not_sent() {
+    let gate = gate();
+    let server = gate.serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    gate.context.lock().unwrap()["goal"] = json!("Merge something else");
+    let why = w.press("approve", None, &read.digest).await.unwrap_err();
+    assert!(why.contains("changed in SCF after it was shown"), "{why}");
+    assert!(decisions(&server).is_empty());
+    let last = w.rows().pop().unwrap();
+    assert!(last.0.ends_with("(not sent)"), "{}", last.0);
+    assert_eq!(last.1, Outcome::Failed);
+}
+
+#[tokio::test]
+async fn two_presses_of_one_answer_send_one_request() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let (one, two) = tokio::join!(
+        w.press("approve", None, &read.digest),
+        w.press("approve", None, &read.digest)
+    );
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    assert_eq!(decisions(&server).len(), 1);
+    // Nor is a gate answered that this window never showed.
+    let unshown = Window::on(&server);
+    assert!(unshown.press("approve", None, &read.digest).await.is_err());
+    assert_eq!(decisions(&server).len(), 1);
+}
+
+#[tokio::test]
+async fn approve_is_absent_without_details_and_only_scfs_own_actions_are_offered() {
+    let mut missing = gate();
+    missing.context.lock().unwrap()["details_missing"] = json!("The plan was not found.");
+    let server = missing.serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    assert_eq!(read.actions, ["reject", "request_changes", "escalate"]);
+    let why = w.press("approve", None, &read.digest).await.unwrap_err();
+    assert!(why.contains("does not offer approve"), "{why}");
+    assert!(decisions(&server).is_empty());
+
+    missing.context.lock().unwrap()["available_actions"] = json!(["reject", "delete"]);
+    assert_eq!(w.open().await.unwrap().actions, ["reject"]);
+
+    missing.cannot_decide = json!("You asked for this one.");
+    let own = missing.serve();
+    let w = Window::on(&own);
+    let read = w.open().await.unwrap();
+    assert!(read.actions.is_empty());
+    assert_eq!(
+        read.cannot_decide.as_deref(),
+        Some("You asked for this one.")
+    );
+
+    missing.cannot_decide = Value::Null;
+    missing.status = "approved";
+    let done = missing.serve();
+    assert!(Window::on(&done).open().await.unwrap().actions.is_empty());
+}
+
+#[tokio::test]
+async fn without_a_deciding_token_an_approval_is_read_and_no_answer_is_offered() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    w.desk.forget();
+    let read = w.open().await.unwrap();
+    assert!(!read.held && read.actions.is_empty());
+    assert!(server.seen()[0].head.contains(&format!("Bearer {START}")));
+    let why = w.press("reject", None, &read.digest).await.unwrap_err();
+    assert!(why.contains("holds no deciding token"), "{why}");
+    assert!(decisions(&server).is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_server_drops_the_deciding_token_for_good() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    let save = |url: &str| {
+        scf::save_connection(&w.store, &w.desk, url, "SCF_FIXTURE_TOKEN").unwrap();
+    };
+    save(&server.base);
+    assert!(w.desk.holds(&w.store), "the same server keeps it");
+    save("https://elsewhere.test");
+    assert!(!w.desk.holds(&w.store));
+    save(&server.base);
+    assert!(!w.desk.holds(&w.store), "going back does not bring it back");
+}
+
+#[tokio::test]
+async fn an_answer_that_did_not_arrive_is_neither_approved_nor_failed() {
+    let cut = Act::Raw("HTTP/1.1 200 OK\r\ncontent-length: 90\r\n\r\n{\"sta".into());
+    for decision in [
+        cut,
+        Act::Raw(String::new()),
+        Act::Json(200, json!("a page from a proxy")),
+        Act::Json(503, json!({"detail": "database is locked"})),
+    ] {
+        let server = Gate { decision, ..gate() }.serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        let sent = w.press("approve", None, &read.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Unseen, "{sent:?}");
+        assert!(sent
+            .words
+            .starts_with("Sent, and SCF's answer was not seen."));
+        assert_eq!(decisions(&server).len(), 1, "never repeated");
+        let last = w.rows().pop().unwrap();
+        assert!(last.0.ends_with("(answer not seen)"), "{}", last.0);
+        assert_eq!(last.1, Outcome::Unobserved);
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_quoted_and_is_the_rows_outcome() {
+    let decision = Act::Json(
+        403,
+        json!({"detail": format!("{DECIDE} may not decide this")}),
+    );
+    let server = Gate { decision, ..gate() }.serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let sent = w.press("approve", None, &read.digest).await.unwrap();
+    assert_eq!(sent.state, SentState::Refused);
+    assert_eq!(
+        sent.words,
+        "Refused. SCF answered HTTP 403: <token> may not decide this"
+    );
+    let last = w.rows().pop().unwrap();
+    assert!(last.0.ends_with("(HTTP 403)"), "{}", last.0);
+    assert_eq!(last.1, Outcome::Failed);
+}
+
+#[tokio::test]
+async fn only_a_spec_gates_approval_carries_the_facts_that_were_on_the_screen() {
+    let mut spec = gate();
+    spec.kind = "spec";
+    {
+        let mut context = spec.context.lock().unwrap();
+        context["gate_type"] = json!("spec");
+        context["knowledge_refs"] = json!([{"fact_id": FACT, "statement": "The API is v2"}]);
+    }
+    for (action, carried) in [("approve", json!([FACT])), ("reject", Value::Null)] {
+        let server = spec.serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        w.press(action, Some("  "), &read.digest).await.unwrap();
+        let body: Value = serde_json::from_str(&decisions(&server)[0].body).unwrap();
+        assert_eq!(body["fact_ids"], carried);
+        assert_eq!(body["note"], Value::Null, "a blank note is none");
+    }
+}
+
+#[tokio::test]
+async fn the_words_say_what_scf_did_and_not_more() {
+    let blocked = json!({"approval_id": GATE, "status": "approved", "outcome": {"completed": false, "blocking_reasons": ["CI is red"]}});
+    for (action, status, enforceable, words) in [
+        (
+            "approve",
+            blocked,
+            true,
+            "Approved in SCF. SCF says: CI is red",
+        ),
+        (
+            "approve",
+            resolved("pending"),
+            true,
+            "Recorded in SCF. The gate is still pending.",
+        ),
+        (
+            "escalate",
+            resolved("pending"),
+            true,
+            "Escalated in SCF. The gate is still pending.",
+        ),
+        (
+            "approve",
+            resolved("approved"),
+            false,
+            "Approval recorded in SCF. SCF says it holds nothing on this kind of gate.",
+        ),
+    ] {
+        let decision = Act::Json(200, status);
+        let server = Gate {
+            decision,
+            enforceable,
+            ..gate()
+        }
+        .serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        let sent = w.press(action, None, &read.digest).await.unwrap();
+        assert_eq!(sent.words, words);
+    }
+}
+
+#[tokio::test]
+async fn neither_token_nor_the_note_is_kept_written_or_sent_to_the_window() {
+    let gate = gate();
+    gate.context.lock().unwrap()["goal"] = json!(format!("echo {DECIDE} and {START}"));
+    let decision = Act::Json(409, json!({"detail": format!("{DECIDE} {START}")}));
+    let server = Gate { decision, ..gate }.serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let mut said = serde_json::to_string(&read).unwrap();
+    let note = "words only SCF gets";
+    let sent = w.press("approve", Some(note), &read.digest).await;
+    said.push_str(&format!("{sent:?}"));
+    said.push_str(&w.press("approve", None, "x").await.unwrap_err());
+    assert!(said.contains("echo <token> and <token>"));
+    let pasted = w
+        .desk
+        .hold(&w.store, &format!("{DECIDE}\nsecond line"))
+        .unwrap_err();
+    said.push_str(&pasted);
+    // Every byte of the database: `kv`, the Ledger and anything else.
+    let mut kept = Vec::new();
+    for file in std::fs::read_dir(w.dir.path()).unwrap() {
+        kept.extend(std::fs::read(file.unwrap().path()).unwrap());
+    }
+    let kept = String::from_utf8_lossy(&kept);
+    assert!(kept.contains("approve SCF approval"), "the row is there");
+    for secret in [DECIDE, START] {
+        assert!(!said.contains(secret), "{said}");
+        assert!(!kept.contains(secret));
+    }
+    assert!(!kept.contains(note));
+}
+
+/// The app's own desk is one for the process, so this is the one test that holds in it.
+#[tokio::test]
+async fn the_deciding_token_is_in_no_childs_environment_and_out_of_what_a_child_says() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let store = block_engine::Store::open_in_memory().unwrap();
+    scf::save_settings(&store, "https://scf.test", "SCF_FIXTURE_TOKEN").unwrap();
+    let held = "scfpat_held_by_the_app_itself";
+    scf::desk().hold(&store, held).unwrap();
+    let cli = dir.path().join("scf-cli");
+    let seen = dir.path().join("env");
+    std::fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\n(env; echo \"$@\") > '{}'\necho 'no: {held}' >&2\nexit 3\n",
+            seen.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let locate = |name: &str| {
+        let on = Some(dir.path().as_os_str());
+        tervin_core::binaries::locate_with(name, on, Ok(std::ffi::OsStr::new("")))
+    };
+    let said = scf::read_with(&store, "board", None, locate, env, no_login).await;
+    scf::desk().forget();
+    let said = said.unwrap_err();
+    let child = std::fs::read_to_string(&seen).unwrap();
+    assert!(child.contains(START), "the child was given its own token");
+    assert!(!child.contains(held));
+    assert!(said.contains("no: <token>"), "{said}");
+}
+
+#[test]
+fn a_request_a_closed_window_left_is_recorded_as_not_seen() {
+    let store = block_engine::Store::open_in_memory().unwrap();
+    let left = format!("approve SCF approval {GATE} at scf.test");
+    store.kv_set("scf.sending.run-1", &left).unwrap();
+    scf::reconcile(&store);
+    scf::reconcile(&store);
+    let rows = store.all_runs().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run.intent, format!("{left} (answer not seen)"));
+    assert_eq!(rows[0].run.outcome, Outcome::Unobserved);
+}
+
+/// The press is a person's, so what sends one is the window's own command and nothing else:
+/// not `tervin ctl`, `tervin mcp`, a rule, a trigger or an agent's launch.
+#[test]
+fn nothing_but_the_windows_command_answers_an_approval() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut dirs = vec![src];
+    let mut named = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let sends = ["scf_decide", "scf::decide", "scf::desk", "scf::request"];
+                if sends.iter().any(|name| text.contains(name)) {
+                    named.push(path.file_name().unwrap().to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    named.sort();
+    assert_eq!(named, ["lib.rs", "scf.rs"]);
 }
