@@ -9,7 +9,8 @@ line before it: `false`, then ` true`, records `false` with exit status 0.
 1. At each prompt, `__tervin_precmd` keeps the last entry, number included.
 2. When a command starts and the last entry is still that one, the line was not added. That is
    either a repeat dropped by `ignoredups` or a hidden line. The entry is used only if it begins
-   with `BASH_COMMAND`, the simple command bash is about to run, ending at a word boundary.
+   with `BASH_COMMAND`, the simple command bash is about to run, and ends there or goes on with
+   `;`, `|` or `&`.
    Otherwise the command is recorded as `BASH_COMMAND`, which is what the hook already does when
    there is no history.
 
@@ -19,6 +20,8 @@ line before it: `false`, then ` true`, records `false` with exit status 0.
 - A hidden `true` straight after `true && false` is taken for a repeat of it.
 - A repeat bash spells differently from the typed text (`if`, a subshell, an assignment before a
   command, odd spacing) is named by its first simple command.
+- Under `set -T`, a DEBUG trap of the user's that prints inside every subshell puts its text in
+  one reading of the history and not the other, and the old fault is back.
 - A `PROMPT_COMMAND` entry that rewrites the history after the hook has read it.
 
 **Cost.** One forked builtin per prompt, no program started.

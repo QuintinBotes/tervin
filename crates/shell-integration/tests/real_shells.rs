@@ -2457,7 +2457,6 @@ fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
                 probe.program.display()
             );
         };
-        // Nothing has been added yet, so the last entry is whatever a history file held.
         ran(" HISTCONTROL=ignoreboth", 0, "HISTCONTROL=ignoreboth");
         ran("false", 1, "false");
         ran(" true", 0, "true");
@@ -2467,6 +2466,14 @@ fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
         // One command's name beginning another's is not a repeat of it.
         ran("true_and_more=1", 0, "true_and_more=1");
         ran(" true", 0, "true");
+        // Nor is a command with fewer arguments.
+        ran("test x = y", 1, "test x = y");
+        ran(" test x", 0, "test x");
+        // The names the hook uses are its own, and it exports none of the history.
+        ran("readonly entry=1 line=1", 0, "readonly entry=1 line=1");
+        ran("set -a", 0, "set -a");
+        let exported = "! printenv __tervin_history";
+        ran(exported, 0, exported);
         ran("HISTIGNORE='tru*'", 0, "HISTIGNORE='tru*'");
         ran("false", 1, "false");
         ran("true", 0, "true");

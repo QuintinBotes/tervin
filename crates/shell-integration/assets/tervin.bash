@@ -205,20 +205,23 @@ __tervin_preexec() {
   __tervin_executing=1
   # Prefer the history entry: BASH_COMMAND is only the current simple command,
   # so a pipeline would otherwise be reported as just its first stage.
-  local line entry
-  entry=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
-  line=$(printf '%s\n' "$entry" | sed 's/^ *[0-9]* *//')
+  local __tervin_line __tervin_entry __tervin_rest
+  __tervin_entry=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+  __tervin_line=$(printf '%s\n' "$__tervin_entry" | sed '1s/^ *[0-9]* *//')
   # The same entry as at the prompt means this line was not added: a repeat `ignoredups`
   # dropped, which the entry still names, or a line `ignorespace` or `HISTIGNORE` hid, which it
-  # does not (#909). Told apart by the command that is starting.
-  if [[ "$entry" == "$__tervin_history" ]]; then
-    case "$line" in
-      "$BASH_COMMAND"|"$BASH_COMMAND"[[:space:]\;\|\&]*) ;;
-      *) line="" ;;
+  # does not (#909). A repeat is the command that is starting, whole or up to an operator.
+  if [[ "$__tervin_entry" == "$__tervin_history" ]]; then
+    __tervin_rest="${__tervin_line#"$BASH_COMMAND"}"
+    [[ "$__tervin_rest" == "$__tervin_line" ]] && __tervin_line=""
+    __tervin_rest="${__tervin_rest#"${__tervin_rest%%[![:space:]]*}"}"
+    case "$__tervin_rest" in
+      ''|[\;\|\&]*) ;;
+      *) __tervin_line="" ;;
     esac
   fi
-  [[ -z "$line" ]] && line="$BASH_COMMAND"
-  __tervin_mark "7373;cmd=$(__tervin_b64 "$line");shell=bash" 77
+  [[ -z "$__tervin_line" ]] && __tervin_line="$BASH_COMMAND"
+  __tervin_mark "7373;cmd=$(__tervin_b64 "$__tervin_line");shell=bash" 77
   __tervin_mark "133;C" 67
 }
 
@@ -303,6 +306,8 @@ __tervin_precmd() {
   __tervin_sign 66
   __tervin_prompt_sig="$__tervin_sig"
   __tervin_history=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+  # Under `set -a` the assignment exports it, and no program is owed the last command.
+  export -n __tervin_history
   __tervin_in_prompt=""
   return $exit_code
 }
