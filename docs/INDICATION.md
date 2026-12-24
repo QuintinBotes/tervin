@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 106 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 107 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 105 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 106 expressions and 105 controls, all of them accounted for in
+the tree, and it is current: 107 expressions and 106 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-106 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 106 are below: 105 controls and, as in §1's `.catch` count, one comment
+107 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 107 are below: 106 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -357,6 +357,7 @@ settles it, and nobody has done that hover.
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
 | `PlanSurface` · Run it in a new Thread | the plan is empty, or one is already being sent | a `title` saying the plan goes to the composer and that nothing is sent until Send. Dim only where there is no plan to run, which is a state this surface is almost never in | added by spec 39's follow-up |
 | `MarkdownView` · Save | nothing has been changed yet, or a save is in flight | the sentence beside it, which is drawn in both states rather than only in the dim one: "The file matches what is on screen." while there is nothing to write, "This edit is not in the file yet." while there is. Plus a `title` naming which of the two, and the label reads "Saving…" while it is. The sentence is deliberately the primary indication and the `title` the spare, which is this section's own caveat applied at the site that was written after it | added with the file panel's editor |
+| `Notebook` · Save, during a save | one save of a notebook runs at a time, and the next has to name the text this one writes | the label reads "Saving…" | #873: only Save waits; typing, cells and runs go on |
 | `Notebook` · New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button, *title only* | present, with the caveat above |
 | `Workflows` · Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |
 | `surfaces/ledger/useLedger.ts` · Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present, and not one of the 49: the hook builds the whole `ButtonProps` and the grep reads JSX |

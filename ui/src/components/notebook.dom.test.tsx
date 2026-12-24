@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { leaf } from "../lib/panes";
@@ -286,6 +286,57 @@ function finishBlock(command: string, over: Partial<api.BlockSummary> = {}) {
 /** Let everything already queued run, the way `lib/steprunner.test.ts` does. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 24; i++) await Promise.resolve();
+}
+
+/** A notebook with a heading and one command, which is all the saves below need. */
+function oneCell(title: string, command: string): api.NotebookSegment[] {
+  return [
+    { kind: "prose", text: `# ${title}\n` },
+    { kind: "cell", index: 0, info: "sh tervin", command, runs: [], evidence: [] },
+  ];
+}
+
+/** The command the stored file holds, which is not always the one on screen. */
+function storedCommand(path: string): string | null {
+  const cell = files.get(path)?.find((s) => s.kind === "cell");
+  return cell?.kind === "cell" ? cell.command : null;
+}
+
+/** Refuse a save whose old text is not what the file holds, as the host does (#246). */
+function refuseStaleSaves() {
+  const store = vi.mocked(api.notebookSave).getMockImplementation()!;
+  vi.mocked(api.notebookSave).mockImplementation(async (path, document, expected) => {
+    if ((files.has(path) ? viewOf(path).text : null) !== expected) {
+      throw { code: "notebook_changed", message: "The file changed since it was read." };
+    }
+    return store(path, document, expected);
+  });
+}
+
+/** Keep the next save running until the test says how it ended. */
+function holdNextSave() {
+  const store = vi.mocked(api.notebookSave).getMockImplementation()!;
+  let release!: () => void;
+  let reject!: (reason: unknown) => void;
+  const ended = new Promise<void>((resolve, refuse) => {
+    release = resolve;
+    reject = refuse;
+  });
+  vi.mocked(api.notebookSave).mockImplementationOnce(async (path, document, expected) => {
+    await ended;
+    return store(path, document, expected);
+  });
+  // Inside `act`, because most of what follows asserts that nothing moved, and that is
+  // only worth asserting once the panel has drawn whatever the answer did to it.
+  const settled = (end: () => void) =>
+    act(async () => {
+      end();
+      await settle();
+    });
+  return {
+    answer: () => settled(release),
+    refuse: (message: string) => settled(() => reject({ code: "notebook_changed", message })),
+  };
 }
 
 describe("notebooks", () => {
@@ -652,5 +703,315 @@ describe("notebooks", () => {
     expect((await findByTestId("notebook-refusal")).textContent).toContain(
       "Project directory",
     );
+  });
+
+  it("a_cell_changed_while_a_save_runs_keeps_the_change_and_stays_unsaved", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
+    await save.answer();
+
+    expect((getByTestId("notebook-command-input") as HTMLTextAreaElement).value).toBe("make three");
+    expect(document.body.textContent).toContain("notebooks/a.md · unsaved");
+    expect(storedCommand("notebooks/a.md")).toBe("make two");
+  });
+
+  it("a_run_recorded_while_a_save_runs_is_kept_and_only_it_reads_as_not_in_the_file", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, getAllByTestId, findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-run"));
+    await settle();
+    finishBlock("make one");
+    await findByTestId("notebook-unsaved-run");
+
+    fireEvent.click(await findByTestId("notebook-run"));
+    await settle();
+    expect(written).toEqual(["make one\r", "make one\r"]);
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save"));
+    finishBlock("make one", { id: "block_second" });
+    await waitFor(() => expect(getAllByTestId("notebook-unsaved-run")).toHaveLength(2));
+    await save.answer();
+
+    // The first run went into the file with this save, so saying it is not there yet
+    // would be false; the second did not.
+    expect(getAllByTestId("notebook-run-block")).toHaveLength(1);
+    expect(getAllByTestId("notebook-unsaved-run")).toHaveLength(1);
+    expect(document.body.textContent).toContain("notebooks/a.md · unsaved");
+
+    fireEvent.click(getByTestId("notebook-save"));
+    await waitFor(() => expect(document.body.textContent).not.toContain("· unsaved"));
+    const cell = files.get("notebooks/a.md")?.find((s) => s.kind === "cell");
+    expect(cell?.kind === "cell" && cell.runs.map((run) => run.block_id)).toEqual([
+      "block_make_one",
+      "block_second",
+    ]);
+  });
+
+  it("the_save_after_a_change_made_during_one_names_the_text_the_file_now_holds", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
+    await save.answer();
+    const now = viewOf("notebooks/a.md").text;
+
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    expect((await findByTestId("notebook-command")).textContent).toBe("make three");
+    expect(vi.mocked(api.notebookSave).mock.calls[1]?.[2]).toBe(now);
+    expect(storedCommand("notebooks/a.md")).toBe("make three");
+    expect(document.body.textContent).not.toContain("· unsaved");
+  });
+
+  it("a_notebook_opened_again_during_its_save_opens_on_what_the_save_wrote", async () => {
+    // Read from the file at this moment, it would be the text the save is replacing, and a
+    // change made to that copy would be refused.
+    refuseStaleSaves();
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.click(getByTestId("notebook-back"));
+    fireEvent.click(await findByTestId("notebook-row"));
+    expect((await findByTestId("notebook-refusal")).textContent).toContain("still being saved");
+    expect(queryByTestId("notebook-command")).toBeNull();
+
+    await save.answer();
+    expect((await findByTestId("notebook-command")).textContent).toBe("make two");
+    expect(queryByTestId("notebook-refusal")).toBeNull();
+    fireEvent.click(getByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    await findByTestId("notebook-document");
+    expect(storedCommand("notebooks/a.md")).toBe("make three");
+  });
+
+  it("a_notebook_waiting_for_its_save_does_not_open_over_one_asked_for_later", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    files.set("notebooks/b.md", oneCell("B", "make other"));
+    const { getByTestId, findByTestId, findAllByTestId } = await open();
+    fireEvent.click((await findAllByTestId("notebook-row"))[0]!);
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.click(getByTestId("notebook-back"));
+    fireEvent.click((await findAllByTestId("notebook-row"))[0]!);
+    fireEvent.click((await findAllByTestId("notebook-row"))[1]!);
+    await findByTestId("notebook-command");
+    await save.answer();
+
+    expect(getByTestId("notebook-command").textContent).toBe("make other");
+  });
+
+  it("cancel_during_a_save_goes_back_to_what_is_being_written", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
+    fireEvent.click(getByTestId("notebook-cancel-edit"));
+    expect(getByTestId("notebook-command").textContent).toBe("make two");
+    await save.answer();
+
+    expect(getByTestId("notebook-command").textContent).toBe("make two");
+    expect(document.body.textContent).not.toContain("· unsaved");
+    expect(queryByTestId("notebook-refusal")).toBeNull();
+  });
+
+  it("a_save_refused_after_the_panel_closed_is_said_on_the_rail", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, unmount } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    unmount();
+    await save.refuse("The file changed since it was read.");
+    expect(useWorkspace.getState().notices.join(" ")).toContain("The file changed since it was read.");
+  });
+
+  it("the_answer_to_one_notebooks_save_leaves_another_opened_meanwhile_as_it_was", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    files.set("notebooks/b.md", oneCell("B", "make other"));
+    const { getByTestId, findByTestId, findAllByTestId } = await open();
+    fireEvent.click((await findAllByTestId("notebook-row"))[0]!);
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.click(getByTestId("notebook-back"));
+    fireEvent.click((await findAllByTestId("notebook-row"))[1]!);
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make mine" } });
+    await save.answer();
+
+    expect((getByTestId("notebook-command-input") as HTMLTextAreaElement).value).toBe("make mine");
+    expect(document.body.textContent).toContain("notebooks/b.md · unsaved");
+    expect(storedCommand("notebooks/a.md")).toBe("make two");
+    expect(storedCommand("notebooks/b.md")).toBe("make other");
+  });
+
+  it("the_refusal_of_one_notebooks_save_is_not_shown_on_another_and_is_still_said", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    files.set("notebooks/b.md", oneCell("B", "make other"));
+    const { getByTestId, findByTestId, findAllByTestId, queryByTestId } = await open();
+    fireEvent.click((await findAllByTestId("notebook-row"))[0]!);
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.click(getByTestId("notebook-back"));
+    fireEvent.click((await findAllByTestId("notebook-row"))[1]!);
+    await findByTestId("notebook-document");
+    await save.refuse("The file changed since it was read.");
+
+    expect(queryByTestId("notebook-refusal")).toBeNull();
+    expect(getByTestId("notebook-command").textContent).toBe("make other");
+    expect(document.body.textContent).not.toContain("· unsaved");
+    // The person has left the document it is about, so the rail is where it can be read.
+    const said = useWorkspace.getState().notices.join(" ");
+    expect(said).toContain("notebooks/a.md");
+    expect(said).toContain("The file changed since it was read.");
+  });
+
+  it("a_notebook_created_and_left_during_its_save_does_not_put_another_into_editing", async () => {
+    files.set("notebooks/b.md", oneCell("B", "make other"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    const save = holdNextSave();
+    fireEvent.change(getByTestId("notebook-new-name"), { target: { value: "new" } });
+    fireEvent.click(getByTestId("notebook-create"));
+    fireEvent.click(await findByTestId("notebook-back"));
+    fireEvent.click(await findByTestId("notebook-row"));
+    await findByTestId("notebook-command");
+    await save.answer();
+
+    expect(queryByTestId("notebook-editor")).toBeNull();
+    expect(getByTestId("notebook-command").textContent).toBe("make other");
+    expect(files.has("notebooks/new.md")).toBe(true);
+  });
+
+  it("a_save_with_nothing_changed_meanwhile_leaves_editing_with_nothing_unsaved", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    await save.answer();
+
+    expect(queryByTestId("notebook-editor")).toBeNull();
+    expect(getByTestId("notebook-command").textContent).toBe("make two");
+    expect(document.body.textContent).not.toContain("· unsaved");
+    expect(queryByTestId("notebook-refusal")).toBeNull();
+  });
+
+  it("a_notebook_has_one_save_running_at_a_time_and_its_button_says_so", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    const button = getByTestId("notebook-save-edit") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe("Saving…");
+    fireEvent.click(button);
+    // Only Save waits: everything else in the document goes on.
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
+    await save.answer();
+
+    expect(api.notebookSave).toHaveBeenCalledTimes(1);
+    expect((getByTestId("notebook-save-edit") as HTMLButtonElement).disabled).toBe(false);
+    expect(getByTestId("notebook-save-edit").textContent).toBe("Save");
+  });
+
+  it("a_notebook_created_with_the_name_of_one_being_saved_never_replaces_it", async () => {
+    refuseStaleSaves();
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    fireEvent.click(getByTestId("notebook-back"));
+    fireEvent.change(await findByTestId("notebook-new-name"), { target: { value: "a" } });
+    fireEvent.click(getByTestId("notebook-create"));
+    expect((await findByTestId("notebook-refusal")).textContent).toContain(
+      "no notebook of that name was created",
+    );
+    await save.answer();
+
+    expect(api.notebookSave).toHaveBeenCalledTimes(1);
+    expect(storedCommand("notebooks/a.md")).toBe("make two");
+    expect(queryByTestId("notebook-editor")).toBeNull();
+  });
+
+  it("a_notebook_opened_while_another_of_its_name_is_being_created_shows_what_the_file_holds", async () => {
+    refuseStaleSaves();
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId, queryByTestId } = await open();
+    const save = holdNextSave();
+    fireEvent.change(getByTestId("notebook-new-name"), { target: { value: "a" } });
+    fireEvent.click(getByTestId("notebook-create"));
+    fireEvent.click(await findByTestId("notebook-back"));
+    fireEvent.click(await findByTestId("notebook-row"));
+    await save.answer();
+
+    expect((await findByTestId("notebook-command")).textContent).toBe("make one");
+    expect(document.body.textContent).not.toContain("· unsaved");
+    expect(queryByTestId("notebook-refusal")).toBeNull();
+    expect(queryByTestId("notebook-blocked")).toBeNull();
+    expect(useWorkspace.getState().notices.join(" ")).toContain("notebooks/a.md");
+  });
+
+  it("a_refused_save_changes_nothing_in_the_working_copy", async () => {
+    files.set("notebooks/a.md", oneCell("A", "make one"));
+    const { getByTestId, findByTestId } = await open();
+    fireEvent.click(await findByTestId("notebook-row"));
+    fireEvent.click(await findByTestId("notebook-edit"));
+    fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make two" } });
+
+    const save = holdNextSave();
+    fireEvent.click(getByTestId("notebook-save-edit"));
+    await save.refuse("The file changed since it was read.");
+
+    expect((getByTestId("notebook-command-input") as HTMLTextAreaElement).value).toBe("make two");
+    expect(document.body.textContent).toContain("notebooks/a.md · unsaved");
+    expect(getByTestId("notebook-refusal").textContent).toContain(
+      "The file changed since it was read.",
+    );
+    expect(storedCommand("notebooks/a.md")).toBe("make one");
   });
 });

@@ -82,7 +82,29 @@ interface Open {
 export function Notebook() {
   const s = useWorkspace();
   const [list, setList] = useState<api.NotebookList | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
+  const [open, drawOpen] = useState<Open | null>(null);
+  /**
+   * What `open` is now, for an answer that arrives later.
+   *
+   * A save and a run both outlive the render that started them, and the `open` they closed
+   * over is the document as it was then.
+   */
+  const opened = useRef<Open | null>(null);
+  const setOpen = useCallback((next: Open | null) => {
+    opened.current = next;
+    drawOpen(next);
+  }, []);
+  /**
+   * The saves the host has not answered, by path: what was submitted, and when it is over.
+   *
+   * One for each notebook at most. A second would have to name the text the first is still
+   * writing as the old text, and be refused as stale over this panel's own save (#246).
+   */
+  const saving = useRef(new Map<string, { submitted: Open; over: Promise<unknown> }>());
+  /** The same paths, for the Save buttons. */
+  const [savingPaths, setSavingPaths] = useState<string[]>([]);
+  /** Counts the documents asked for, so that only the last one asked for is opened. */
+  const asked = useRef(0);
   const [editing, setEditing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   /** What the last export wrote, or why it did not. Cleared when another one starts. */
@@ -115,6 +137,14 @@ export function Notebook() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Nothing is on screen once the panel is closed, so a refusal still to come goes to the rail.
+  useEffect(
+    () => () => {
+      opened.current = null;
+    },
+    [],
+  );
+
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
   const paneId = tab?.activePaneId ?? null;
   const run = runId && s.stepRun?.id === runId ? s.stepRun : null;
@@ -136,13 +166,25 @@ export function Notebook() {
     // where it reports, which is what makes leaving the panel a normal thing to do.
     setRunId(null);
     setRunCell(null);
+    const ask = ++asked.current;
+    const running = saving.current.get(path);
+    if (running) {
+      // Read now, the file may still be the one the save is replacing, and a change made to
+      // that copy could not be saved.
+      setOpen(null);
+      setRefusal(`${path} is still being saved. It opens when that is done.`);
+      await running.over;
+      if (ask !== asked.current) return;
+      setRefusal(null);
+    }
     try {
       const file = await api.notebookOpen(path);
+      if (ask !== asked.current) return;
       setOpen({ path, file, segments: file.segments, dirty: false });
     } catch (e) {
-      setRefusal(describeError(e));
+      if (ask === asked.current) setRefusal(describeError(e));
     }
-  }, []);
+  }, [setOpen]);
 
   /**
    * The notebook the palette named, opened once the listing has been read.
@@ -164,31 +206,56 @@ export function Notebook() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, s.notebookFocus]);
 
-  /** Write the working copy, and take what the file then holds as the truth. */
+  /**
+   * Write the working copy, and take what the file then holds as the truth.
+   *
+   * Except for what was changed here while the save ran, which the file does not have
+   * (#873): that stays, unsaved, on top of the file as it now is.
+   */
   const save = useCallback(
     async (current: Open) => {
+      const { path } = current;
+      if (saving.current.has(path)) return null;
       setRefusal(null);
-      try {
-        // What the file held when this copy was read: a file changed since is refused
-        // rather than replaced (#246).
-        const file = await api.notebookSave(
-          current.path,
-          { segments: current.segments },
-          current.file?.text ?? null,
-        );
-        setOpen({ path: current.path, file, segments: file.segments, dirty: false });
-        setEditing(false);
-        await reload();
-        return file;
-      } catch (e) {
-        // Every refusal this raises — a path that is not a notebook path, too many cells,
-        // too large — is about the document on screen, so it belongs on the document
-        // rather than on the rail.
-        setRefusal(describeError(e));
-        return null;
-      }
+      const write = async () => {
+        try {
+          // What the file held when this copy was read: a file changed since is refused
+          // rather than replaced (#246).
+          const file = await api.notebookSave(
+            path,
+            { segments: current.segments },
+            current.file?.text ?? null,
+          );
+          const now = opened.current;
+          if (now?.path === path) {
+            if (JSON.stringify(now.segments) === JSON.stringify(current.segments)) {
+              setOpen({ path, file, segments: file.segments, dirty: false });
+              setEditing(false);
+            } else {
+              const segments = withWrittenRuns(now.segments, current.segments, file.segments);
+              setOpen({ path, file, segments, dirty: true });
+            }
+          }
+          return file;
+        } catch (e) {
+          // Every refusal this raises — a path that is not a notebook path, too many cells,
+          // too large — is about the document that was saved, so it belongs on that document
+          // while it is on screen, and on the rail by name once it is not.
+          if (opened.current?.path === path) setRefusal(describeError(e));
+          else useWorkspace.getState().pushNotice(`${path}: ${describeError(e)}`);
+          return null;
+        }
+      };
+      const over = write();
+      saving.current.set(path, { submitted: current, over });
+      setSavingPaths([...saving.current.keys()]);
+      const file = await over;
+      saving.current.delete(path);
+      setSavingPaths([...saving.current.keys()]);
+      if (file) await reload();
+      return file;
     },
-    [reload],
+    [reload, setOpen],
   );
 
   /**
@@ -308,14 +375,11 @@ export function Notebook() {
         // reference's `command` field exists to prevent, arrived at from the other side.
         // A record with nowhere to go is dropped: nothing was written, and the rail has
         // already said what the run did.
-        setOpen((previous) =>
-          previous === null || previous.path !== current.path
-            ? previous
-            : withRun(previous, index, record),
-        );
+        const previous = opened.current;
+        if (previous?.path === current.path) setOpen(withRun(previous, index, record));
       });
     },
-    [paneId, s],
+    [paneId, s, setOpen],
   );
 
   return (
@@ -334,6 +398,7 @@ export function Notebook() {
             variant="ghost" size="sm"
             data-testid="notebook-back"
             onClick={() => {
+              asked.current += 1;
               setOpen(null);
               setEditing(false);
               setRefusal(null);
@@ -380,18 +445,23 @@ export function Notebook() {
       ) : editing ? (
         <EditView
           open={open}
+          saving={savingPaths.includes(open.path)}
           onChange={(segments) => setOpen({ ...open, segments, dirty: true })}
           onCancel={() => {
-            // Back to the file, which is the only thing that was ever true.
+            // Back to the file, which is the only thing that was ever true. During a save
+            // that is what was submitted, since the file is about to hold it.
             setEditing(false);
             setRefusal(null);
-            if (open.file) setOpen({ ...open, segments: open.file.segments, dirty: false });
+            const running = saving.current.get(open.path);
+            if (running) setOpen(running.submitted);
+            else if (open.file) setOpen({ ...open, segments: open.file.segments, dirty: false });
           }}
           onSave={() => void save(open)}
         />
       ) : (
         <ReadView
           open={open}
+          saving={savingPaths.includes(open.path)}
           run={run}
           runCell={runCell}
           inFlight={inFlight}
@@ -422,6 +492,12 @@ export function Notebook() {
   /** Create a notebook, which is writing the file: it is in the listing from then on. */
   async function create(name: string) {
     const path = `notebooks/${name.trim().endsWith(".md") ? name.trim() : `${name.trim()}.md`}`;
+    asked.current += 1;
+    // Its answer would be taken for this one's, and the file it is writing is not this one.
+    if (saving.current.has(path)) {
+      setRefusal(`${path} is still being saved, so no notebook of that name was created.`);
+      return;
+    }
     const draft: Open = {
       path,
       file: null,
@@ -435,7 +511,8 @@ export function Notebook() {
     // The name is the host's to accept or refuse — there is one rule for what a notebook
     // path is and it is not repeated here. A refused one leaves the draft on screen with
     // the sentence saying why, rather than a file nobody asked for.
-    if (written) setEditing(true);
+    // Only on that file: another notebook may be on screen by now.
+    if (written && opened.current?.file === written) setEditing(true);
   }
 }
 
@@ -443,6 +520,32 @@ export function Notebook() {
 function basename(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? path;
+}
+
+/**
+ * A copy changed during a save, with the runs that save wrote no longer drawn as unsaved.
+ *
+ * A submitted run the file does not hold was dropped by the per-cell cap. It goes here too,
+ * because evidence is matched to the front of `runs` and a gap would shift the rest.
+ */
+function withWrittenRuns(
+  segments: api.NotebookSegment[],
+  submitted: api.NotebookSegment[],
+  file: api.NotebookSegment[],
+): api.NotebookSegment[] {
+  const sent = new Set(
+    submitted.flatMap((s) => (s.kind === "cell" ? s.runs.map((run) => run.block_id) : [])),
+  );
+  const written = new Map(
+    file
+      .flatMap((s) => (s.kind === "cell" ? s.evidence : []))
+      .map((evidence) => [evidence.block_id, evidence] as const),
+  );
+  return segments.map((segment) => {
+    if (segment.kind !== "cell") return segment;
+    const runs = segment.runs.filter((run) => !sent.has(run.block_id) || written.has(run.block_id));
+    return { ...segment, runs, evidence: runs.flatMap((run) => written.get(run.block_id) ?? []) };
+  });
 }
 
 /** Append a run reference to one cell of the working copy. */
@@ -589,6 +692,7 @@ function ListView({
 /** One notebook, drawn as the document it is. */
 function ReadView({
   open,
+  saving,
   run,
   runCell,
   inFlight,
@@ -601,6 +705,7 @@ function ReadView({
   onFollow,
 }: {
   open: Open;
+  saving: boolean;
   run: StepRun | null;
   runCell: number | null;
   inFlight: StepRun | null;
@@ -753,10 +858,10 @@ function ReadView({
           variant="default" size="sm"
           data-testid="notebook-save"
           onClick={onSave}
-          disabled={!open.dirty}
+          disabled={saving || !open.dirty}
           title={open.dirty ? undefined : "Nothing here differs from the file."}
         >
-          Save
+          {saving ? "Saving…" : "Save"}
         </Button>
       </Footer>
     </>
@@ -939,11 +1044,13 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
 /** The editor: prose and commands as text, because that is what they are. */
 function EditView({
   open,
+  saving,
   onChange,
   onCancel,
   onSave,
 }: {
   open: Open;
+  saving: boolean;
   onChange: (segments: api.NotebookSegment[]) => void;
   onCancel: () => void;
   onSave: () => void;
@@ -1026,8 +1133,8 @@ function EditView({
         <Button variant="outline" size="sm" data-testid="notebook-cancel-edit" onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="default" size="sm" data-testid="notebook-save-edit" onClick={onSave}>
-          Save
+        <Button variant="default" size="sm" data-testid="notebook-save-edit" onClick={onSave} disabled={saving}>
+          {saving ? "Saving…" : "Save"}
         </Button>
       </Footer>
     </>
