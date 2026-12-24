@@ -972,11 +972,11 @@ const SITES: Site[] = [
   },
   {
     file: "surfaces/settings/rules.tsx",
-    says: "Nothing recorded yet.",
+    says: "No audit entry.",
     kind: "list",
     routes: [{ path: "the rules engine's own writes" }],
     because:
-      "An append-only log written by the rules engine when an agent asks to run " +
+      "A log written by the rules engine when an agent asks to run " +
       "something. It is not a list anything in Settings adds to, and it must not " +
       "read as one: the sentence says what writes an entry.",
   },
@@ -1913,7 +1913,7 @@ describe("an empty state names one action and the route to it", () => {
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
       // row in it, and the sentence names the writer instead.
-      "surfaces/settings/rules.tsx: Nothing recorded yet.",
+      "surfaces/settings/rules.tsx: No audit entry.",
       "components/Workflows.tsx: This project has no workflows.",
       "components/WorkspaceDirectory.tsx: This project has no .tervin/ directory.",
       "components/WorkspaceDirectory.tsx: and nothing in it yet.",

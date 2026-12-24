@@ -22,6 +22,17 @@ marked superseded. Each entry below says what a person who used one of them does
 - One press sends one request. If SCF's answer does not come back, Tervin says so and does not send
   again by itself. Neither has been tried against a real SCF server yet.
 
+### Old audit entries are deleted
+
+- The audit log now follows the history setting, 30 days unless you changed it: entries older than
+  that are deleted when Tervin starts, and when you change the setting. **This cannot be undone.**
+  Choose *forever* at the foot of History, Prompts before you update if you want to keep them all.
+- What an entry said goes: who asked, what for, the risk and the reason. A blank stub stays, unlisted,
+  with its ids, its date and the answer (*allowed*, *denied* and so on), so that a command that is
+  still running is recorded with the decision that let it run.
+- Your commands, their output and the Ledger are kept for ever, as before. An old refusal in
+  History, Decisions stays and loses the reason beside it, which was the audit log's.
+
 ### A pane that has run many commands
 
 - A finished command appears sooner in a pane that already holds many: about half the wait on the

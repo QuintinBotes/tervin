@@ -10493,7 +10493,8 @@ pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInf
     })
 }
 
-/// Change how long agent history is kept, pruning immediately if it shrank.
+/// Change how long agent history is kept, pruning immediately if it shrank. The audit log is
+/// aged behind the answer, as a task of its own (#162).
 ///
 /// Pruning now rather than at the next launch, because a user who just reduced the
 /// window expects the data to be gone — not to be told it will go eventually.
@@ -10629,6 +10630,7 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
             .map_err(CommandError::from);
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
+        crate::tasks::prune_audit_in_background(&state);
         pruned
     })
     .await

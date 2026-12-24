@@ -128,7 +128,7 @@ export function RulesSection() {
    * Both reads used to end in `.catch(() => {})`, and an empty list is not a blank
    * here, it is a sentence. An empty policy list under a heading that says "Tervin
    * owns approvals" claims there are no rules; the audit log's own empty state says
-   * "Nothing recorded yet", which is a claim about an append-only record that a failed
+   * "No audit entry", which is a claim about a record that a failed
    * read is no evidence for. Kept per list, because one can fail while the other
    * answers.
    */
@@ -249,16 +249,17 @@ export function RulesSection() {
             </div>
           )}
           {unread.audit ? (
-            // Deliberately not the empty state. "Nothing recorded yet" is a claim about
-            // an append-only log, and a read that failed is no evidence for it.
+            // Deliberately not the empty state. "No audit entry" is a claim about
+            // a log, and a read that failed is no evidence for it.
             <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="audit-unread">
               Tervin could not read the audit log, so this shows none of it. Entries are
               written by the rules engine and are not lost by a failed read. {unread.audit}
             </div>
           ) : audit.length === 0 ? (
             <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="audit-empty">
-              Nothing recorded yet. An entry is written when a Thread asks to run
-              something and when a rule decides about it.
+              No audit entry. One is written when a Thread asks to run something and when
+              a rule decides about it, and deleted once it is older than your history
+              setting.
             </div>
           ) : (
             audit.map((r) => <AuditRow key={r.id} row={r} answeredIn={api.answeredInMs(r)} />)

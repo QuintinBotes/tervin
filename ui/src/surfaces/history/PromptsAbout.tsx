@@ -47,8 +47,8 @@ export function PromptsAbout() {
             They are small and stay useful for years.
           </div>
           <div className="mt-1">
-            <strong>Prompts</strong>, with the rest of the agent history, and saved pane
-            output expire after a window, thirty days by default, because a transcript is
+            <strong>Prompts</strong>, with the rest of the agent history, saved pane output
+            and the audit log expire after a window, thirty days by default, because a transcript is
             large and stops being useful quickly. The control is at the bottom of the list.
           </div>
         </div>

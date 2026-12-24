@@ -2609,8 +2609,8 @@ impl Store {
 
     // ----------------------------------------------------------------- audit
 
-    /// Append an audit record. Append-only by contract: nothing updates or
-    /// deletes from this table.
+    /// Append an audit record. Nothing changes a row afterwards but its age
+    /// ([`Store::erase_audit_rows`]).
     ///
     /// Returns the id of the row it wrote, which is what [`Store::gate_of_decision`]
     /// reads a decision back by. Most callers discard it — a row nobody has to find
@@ -2734,6 +2734,59 @@ impl Store {
             }
         }
         Ok(None)
+    }
+
+    /// The audit entries older than the window, for [`Store::erase_audit_rows`].
+    ///
+    /// Apart from the write, so no other process waits while stubs already erased are passed over.
+    pub fn aged_audit(
+        &self,
+        key: &str,
+        window: impl FnOnce(Option<String>) -> Result<u32>,
+    ) -> Result<Vec<i64>> {
+        let conn = self.conn.lock();
+        let Some(cutoff) = audit_cutoff(&conn, key, window)? else {
+            return Ok(Vec::new());
+        };
+        let mut stmt = conn
+            .prepare("SELECT rowid FROM audit WHERE ts < ?1 AND (actor <> '' OR action <> '')")?;
+        let rows = stmt.query_map(params![cutoff], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Erase these audit entries, at most [`AUDIT_BATCH`] to a call, and say how many (#162).
+    ///
+    /// Erased to a stub and never deleted: a Run is sealed when its command ends, with the
+    /// decision [`Store::gate_of_decision`] or [`Store::gate_of_call`] then finds, and a command,
+    /// or a transcript read again, can outlast any window. A row that went could also take a
+    /// correction with it and leave the approval it corrected. So the ids, the date, the verdict's
+    /// word and whether there was a scope stay; what was asked, by whom and why goes.
+    ///
+    /// The window is read again under the write lock, and each row's date against it: one another
+    /// process has just lengthened, or one that cannot be read, erases nothing.
+    pub fn erase_audit_rows(
+        &self,
+        rows: &[i64],
+        key: &str,
+        window: impl FnOnce(Option<String>) -> Result<u32>,
+    ) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some(cutoff) = audit_cutoff(&tx, key, window)? else {
+            return Ok(0);
+        };
+        let erased = tx.execute(
+            "UPDATE audit SET actor = '', action = '', authority = NULL, risk = NULL,
+                    detail = NULL, scope = CASE WHEN scope IS NULL THEN NULL ELSE '' END,
+                    phase = CASE WHEN phase IN ('requested', 'decided') THEN phase ELSE '' END,
+                    decision = CASE WHEN phase = 'decided' THEN decision END
+              WHERE rowid IN (SELECT value FROM json_each(?1)) AND ts < ?2
+                AND (actor <> '' OR action <> '')",
+            params![serde_json::json!(rows).to_string(), cutoff],
+        )?;
+        tx.commit()?;
+        Ok(erased)
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -3188,7 +3241,7 @@ impl Store {
     ///
     /// By the order they were written and not by `ts`, which is a clock somebody can set
     /// back: the newest of two decisions about one request is the one that stood (#440).
-    /// The table is append-only, so its `rowid` is that order.
+    /// Rows are only added, and none is deleted, so `rowid` is that order.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -3201,7 +3254,8 @@ impl Store {
                            WHERE q.thread_id = a.thread_id AND q.call_id = a.call_id
                              AND q.phase = 'requested' AND q.rowid < a.rowid)
                       END
-               FROM audit a ORDER BY a.rowid DESC LIMIT ?1"#,
+               FROM audit a WHERE a.actor <> '' OR a.action <> ''
+               ORDER BY a.rowid DESC LIMIT ?1"#,
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok(AuditRecord {
@@ -3979,6 +4033,28 @@ fn stored_unlike_decoded(
     })
 }
 
+/// How many audit entries one transaction erases. Another Tervin's write waits for the whole of
+/// it, against a five-second timeout, so this is some milliseconds' work and not the backlog's.
+pub const AUDIT_BATCH: usize = 500;
+
+/// Before when an audit entry is erased, by `window` of what is stored under `key`. `None` for a
+/// window of zero days, which is for ever.
+fn audit_cutoff(
+    conn: &Connection,
+    key: &str,
+    window: impl FnOnce(Option<String>) -> Result<u32>,
+) -> Result<Option<String>> {
+    let stored = conn
+        .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let days = window(stored)?;
+    Ok(days_ago(days)
+        .filter(|_| days > 0)
+        .map(|cutoff| rfc3339(&cutoff)))
+}
+
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
 /// Its own function so the reading of a verdict word has one implementation, beside the
@@ -4594,6 +4670,184 @@ mod ledger_tests {
         assert!(
             matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
+    }
+
+    /// Every audit row, `days` older than it was written.
+    fn age_audit(store: &Store, days: i64) {
+        let then = tervin_core::now() - SignedDuration::from_hours(24 * days);
+        let conn = store.conn.lock();
+        conn.execute("UPDATE audit SET ts = ?1", params![rfc3339(&then)])
+            .unwrap();
+    }
+
+    fn audit_row(store: &Store, action: &str) -> String {
+        store
+            .append_audit(
+                None,
+                "user",
+                action,
+                "decided",
+                Some("allowed"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+    }
+
+    /// The setting as a plain number, 30 where none is stored.
+    fn window(stored: Option<String>) -> Result<u32> {
+        stored.map_or(Ok(30), |days| {
+            days.parse()
+                .map_err(|_| StoreError::Invalid("not a number of days".to_string()))
+        })
+    }
+
+    /// One pass of what `tervin-app` runs in batches: how many entries it erased.
+    fn age_once(store: &Store) -> Result<usize> {
+        store.erase_audit_rows(&store.aged_audit("w", window)?, "w", window)
+    }
+
+    #[test]
+    fn an_old_audit_entry_is_erased_and_blocks_and_the_ledger_stay() {
+        let (store, dir) = store();
+        let mut block = crate::Block::new(
+            tervin_core::PaneId::new(),
+            tervin_core::SessionId::new(),
+            "make",
+            "/tmp",
+            "local",
+        );
+        block.started_at = tervin_core::now() - SignedDuration::from_hours(24 * 300);
+        store.upsert_block(&block).unwrap();
+        store.append_run(&run("ls")).unwrap();
+        store
+            .append_audit(
+                None,
+                "actor-word",
+                "action-word",
+                "decided",
+                Some("allowed"),
+                Some("authority-word"),
+                Some("scope-word"),
+                Some("risk-word"),
+                Some("detail-word"),
+            )
+            .unwrap();
+        // A row whose phase and word say what was done, rather than how a request went.
+        store
+            .append_audit(
+                None,
+                "actor-word",
+                "action-word",
+                "phase-word",
+                Some("decision-word"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        age_audit(&store, 31);
+        audit_row(&store, "new");
+
+        assert_eq!(age_once(&store).unwrap(), 2);
+        assert_eq!(age_once(&store).unwrap(), 0);
+        let left = store.recent_audit(10).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].action, "new");
+        // Nothing said in either is in any column, and both rows are there.
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        let mut stmt = other.prepare("SELECT * FROM audit").unwrap();
+        let columns = stmt.column_count();
+        let rows: Vec<String> = stmt
+            .query_map([], |r| {
+                (0..columns)
+                    .map(|n| Ok(format!("{:?} ", r.get_ref(n)?.as_str_or_null().unwrap())))
+                    .collect()
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(!rows.concat().contains("word"), "{rows:?}");
+        assert!(store.get_block(&block.id).unwrap().is_some());
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
+        );
+    }
+
+    #[test]
+    fn a_window_of_for_ever_one_that_cannot_be_read_or_one_just_lengthened_erases_nothing() {
+        let (store, _dir) = store();
+        audit_row(&store, "old");
+        age_audit(&store, 4000);
+        store.kv_set("w", "0").unwrap();
+        assert_eq!(age_once(&store).unwrap(), 0);
+        store.kv_set("w", "a month").unwrap();
+        assert!(age_once(&store).is_err());
+        store.kv_set("w", "30").unwrap();
+        let rows = store.aged_audit("w", window).unwrap();
+        assert_eq!(rows.len(), 1);
+        for longer in ["0", "5000"] {
+            store.kv_set("w", longer).unwrap();
+            assert_eq!(store.erase_audit_rows(&rows, "w", window).unwrap(), 0);
+        }
+        assert_eq!(store.recent_audit(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_decision_another_tervin_erased_still_says_which_gate_ran() {
+        let (ours, dir) = store();
+        let theirs = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = ThreadId::new();
+        let row = |call: &str, word: &str, scope: Option<&str>| {
+            ours.append_call_audit(
+                Some(&thread),
+                "tervin",
+                "make",
+                "decided",
+                Some(word),
+                None,
+                scope,
+                None,
+                None,
+                Some(call),
+            )
+            .unwrap();
+        };
+        row("allowed", "held", None);
+        row("allowed", "approved", Some("once"));
+        row("refused", "denied", None);
+        // Half of this one's rows are erased and half are not, and what it says rests on which
+        // `undelivered` had a scope (#688).
+        row("unheard", "unanswered", None);
+        row("unheard", "approved", Some("once"));
+        row("unheard", "undelivered", Some("once"));
+        let dispatched = audit_row(&ours, "make");
+        age_audit(&theirs, 31);
+        row("unheard", "undelivered", None);
+        let gates = || {
+            let mut gates = ["allowed", "refused", "unheard"]
+                .map(|call| ours.gate_of_call(&thread, call).unwrap())
+                .to_vec();
+            gates.push(ours.gate_of_decision(&dispatched).unwrap());
+            gates
+        };
+        let before = gates();
+        assert_eq!(
+            before,
+            [
+                Some(Gate::EnforcedAllow),
+                Some(Gate::EnforcedDeny),
+                Some(Gate::Observed),
+                Some(Gate::EnforcedAllow)
+            ]
+        );
+        assert_eq!(age_once(&theirs).unwrap(), 7);
+        assert_eq!(gates(), before);
+        assert_eq!(ours.recent_audit(10).unwrap().len(), 1);
     }
 
     /// The variable that turns this test binary into the second process of

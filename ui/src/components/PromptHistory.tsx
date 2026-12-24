@@ -16,7 +16,7 @@
  * lives next to the results rather than buried in Settings, because a search that
  * silently cannot see beyond a month is worse than one that says where it stops.
  *
- * Blocks are never pruned, and the panel says so. A command and its output are small and
+ * The audit log goes with it (#162). Blocks are never pruned, and the panel says so. A command and its output are small and
  * stay useful for years; a transcript is large and stops being useful quickly. Treating
  * them the same would throw away the valuable half to save the expensive one.
  */
@@ -101,14 +101,16 @@ export function PromptHistory() {
       // kind of thing people discover much later and cannot undo.
       s.pushNotice(
         removed > 0
-          ? `Kept the last ${days} days of agent history and removed ${removed} older event(s). Blocks were not touched.`
+          ? `Kept the last ${days} days of agent history and removed ${removed} older event(s). Audit entries older than that are deleted in the background. Blocks were not touched.`
           : days === 0
-            ? "Agent history will be kept indefinitely."
-            : `Agent history is kept for ${days} days. Nothing was old enough to remove.`,
+            ? "Agent history and the audit log will be kept indefinitely."
+            : `Agent history is kept for ${days} days, and none was old enough to remove. Audit entries older than that are deleted in the background.`,
       );
       search(query.trim());
     } catch (e) {
       s.pushNotice(describeError(e));
+      // The setting is saved before anything is deleted by it, so it may be in force.
+      void readRetention();
     }
   }
 
@@ -297,8 +299,8 @@ export function PromptHistory() {
                 aria-pressed={retention?.days === days}
                 title={
                   days === 0
-                    ? "Never delete agent history"
-                    : `Delete agent events older than ${days} days`
+                    ? "Never delete agent history or audit entries"
+                    : `Delete agent events and audit entries older than ${days} days`
                 }
               >
                 {days === 0 ? "forever" : `${days}d`}
@@ -308,8 +310,8 @@ export function PromptHistory() {
           <span className="text-xs text-muted-foreground text-pretty">
             {/* The asymmetry is deliberate and worth stating: people assume a retention
                 setting applies to everything. */}
-            This covers agent history and saved pane output. Commands, and the output
-            recorded in their blocks, are kept.
+            This covers agent history, saved pane output and the audit log. Commands, and
+            the output recorded in their blocks, are kept.
           </span>
         </div>
       )}

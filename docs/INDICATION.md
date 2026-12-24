@@ -227,7 +227,7 @@ to keep up.
 | `App.tsx` — `agent.stop` | A refused interrupt. ⌘. is a chord: pressed, released and believed. The turn went on running and nothing corrected it — an interrupt that never reached the runtime produces no event either. | fixed here — a notice saying the turn was not interrupted *and* is therefore still running |
 | `ThreadPanel.tsx` — the Interrupt button | The same failure through the second of the two call sites. | fixed here — the same sentence |
 | `SettingsPanel.tsx` — `rulesList` | The policy list rendered empty under a heading reading "Tervin owns approvals", which is a claim about a gate. | fixed here — the panel says it could not read them, and that this says nothing about which rules are in force |
-| `SettingsPanel.tsx` — `auditRecent` | The audit log drew its empty state, "Nothing recorded yet" — a statement of fact about an append-only record that a failed read is no evidence for. | fixed here — a distinct sentence, and the empty state is suppressed |
+| `SettingsPanel.tsx` — `auditRecent` | The audit log drew its empty state, now "No audit entry" — a statement of fact about a record that a failed read is no evidence for. | fixed here — a distinct sentence, and the empty state is suppressed |
 | `PromptHistory.tsx` — `historyRetention` | The whole retention row: the control, the current period, and the sentence saying Blocks are not covered by it. A control that vanishes is a silent disabled control minus the clue that it exists. | fixed here — a sentence says the setting could not be read and that nothing is deleted by it, over the periods with none of them marked (#505) |
 
 `store.ts`'s `setListColumnWidth` is a near miss worth naming rather than a defect: it
