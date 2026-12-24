@@ -61,7 +61,7 @@ pub const KEY_PREFIX: &str = "scf.";
 /// A follow running now, by Thread id, holding its Ledger intent until its row is written.
 const FOLLOWING_PREFIX: &str = "scf.following.";
 
-/// How long one read may take before the child is stopped.
+/// How long one read or one request may take before Tervin stops waiting.
 const READ_BOUND: Duration = Duration::from_secs(30);
 
 /// The runtime id a followed run's Thread is filed under.
@@ -579,6 +579,160 @@ fn without(text: &str, secret: &str) -> String {
     }
 }
 
+/// [`without`] for a whole answer: every string and every key, after it is parsed, so an
+/// escaped copy is found too.
+fn cleaned(value: Value, secrets: &[&str]) -> Value {
+    let clean = |text: String| secrets.iter().fold(text, |text, s| without(&text, s));
+    match value {
+        Value::String(text) => Value::String(clean(text)),
+        Value::Array(rows) => rows.into_iter().map(|v| cleaned(v, secrets)).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(k, v)| (clean(k), cleaned(v, secrets)))
+            .collect(),
+        other => other,
+    }
+}
+
+// ------------------------------------------------------------------ one request
+
+/// The one client every request to SCF goes through: no redirect, so a token goes to no other
+/// address, and no proxy.
+fn client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+}
+
+/// What became of one request. The three are kept apart because a person acts on each
+/// differently: only the first is SCF's word.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// SCF answered, with the tokens taken out of what it said.
+    Said { status: u16, body: Value },
+    /// No connection was made, so SCF has nothing.
+    NotSent(String),
+    /// The request may have arrived, and no whole answer came back.
+    Unseen(String),
+}
+
+/// One request to `{base}{path}` with `token` as the bearer and `body` as JSON, answered within
+/// [`READ_BOUND`] and [`READ_LIMIT`]. It is sent once: nothing here or in the client repeats it.
+/// `secrets` are taken out of everything SCF said.
+pub async fn request(
+    method: reqwest::Method,
+    base: &str,
+    path: &str,
+    token: &str,
+    body: Option<&Value>,
+    secrets: &[&str],
+) -> Answer {
+    let host = host_of(base);
+    if let Err(why) = checked_url(base) {
+        return Answer::NotSent(why);
+    }
+    let Ok(mut auth) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) else {
+        return Answer::NotSent("the token cannot be sent as a header".into());
+    };
+    auth.set_sensitive(true);
+    // The client's own default repeats a request a server says it did not process; a decision
+    // is a person's press, so even that is theirs to repeat.
+    let client = match client()
+        .retry(reqwest::retry::never())
+        .connect_timeout(READ_BOUND / 3)
+        .timeout(READ_BOUND)
+        .build()
+    {
+        Ok(client) => client,
+        Err(e) => return Answer::NotSent(e.to_string()),
+    };
+    let mut request = client
+        .request(method, format!("{base}{path}"))
+        .header(reqwest::header::ACCEPT, "application/json")
+        .header(reqwest::header::AUTHORIZATION, auth);
+    if let Some(body) = body {
+        request = request
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+    }
+    let mut response = match request.send().await {
+        Ok(response) => response,
+        Err(e) if e.is_connect() || e.is_builder() => {
+            return Answer::NotSent(format!("Tervin could not connect to {host}."))
+        }
+        Err(e) if e.is_timeout() => {
+            return Answer::Unseen(format!(
+                "{host} gave no answer in {} seconds.",
+                READ_BOUND.as_secs()
+            ))
+        }
+        Err(_) => return Answer::Unseen(format!("The connection to {host} ended with no answer.")),
+    };
+    let status = response.status();
+    let mut bytes = Vec::new();
+    let cut = loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(None) => break None,
+            Err(_) => break Some(format!("{host}'s answer was cut off.")),
+        }
+        if bytes.len() > READ_LIMIT {
+            break Some(format!(
+                "{host} answered with more than {} MiB, and Tervin stopped reading.",
+                READ_LIMIT / (1024 * 1024)
+            ));
+        }
+    };
+    let status_code = status.as_u16();
+    if let Some(why) = cut {
+        // A refusal is a refusal whatever was left unread of its reason.
+        return if status.is_client_error() {
+            Answer::Said {
+                status: status_code,
+                body: Value::Null,
+            }
+        } else {
+            Answer::Unseen(why)
+        };
+    }
+    let body = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).trim().to_string()));
+    Answer::Said {
+        status: status_code,
+        body: cleaned(body, secrets),
+    }
+}
+
+/// What SCF said with a status that is not a success, quoted: `detail` as FastAPI writes it, a
+/// sentence, an object with a `message`, or one row for each field it refused.
+pub fn said_no(status: u16, body: &Value) -> String {
+    let detail = body.get("detail").unwrap_or(body);
+    let said = match detail {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Array(rows) => rows
+            .iter()
+            .map(|row| {
+                let at = row.get("loc").map(Value::to_string).unwrap_or_default();
+                let why = row.get("msg").and_then(Value::as_str);
+                why.map_or_else(|| row.to_string(), |why| format!("{at} {why}"))
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        other => match other.get("message").and_then(Value::as_str) {
+            Some(message) => message.to_string(),
+            None => other.to_string(),
+        },
+    };
+    // A page of HTML from something in front of SCF is not a sentence anybody reads.
+    let said: String = said.chars().take(2000).collect();
+    if said.is_empty() {
+        format!("SCF answered HTTP {status}.")
+    } else {
+        format!("SCF answered HTTP {status}: {said}")
+    }
+}
+
 fn ledger_row(
     intent: String,
     started_at: tervin_core::Timestamp,
@@ -866,11 +1020,7 @@ pub async fn follow_with(
     stop: &Notify,
     draw: &(dyn Fn(Drawn) + Send + Sync),
 ) -> End {
-    let client = match reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-    {
+    let client = match client().build() {
         Ok(client) => client,
         Err(e) => return End::Refused(e.to_string()),
     };

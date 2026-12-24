@@ -553,14 +553,20 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/scf.rs",
-        constructs: &["reqwest", "locate(\"scf-cli\")", "locate(\"forge-cli\")"],
+        constructs: &[
+            "reqwest",
+            "connect_timeout",
+            "locate(\"scf-cli\")",
+            "locate(\"forge-cli\")",
+        ],
         reaches: "the SCF server the person named in Settings, Integrations (HTTPS, or HTTP \
                   on loopback only), on a press and never at startup: through the person's \
                   own `scf-cli` or `forge-cli` for one read of the board, a project's specs, \
                   the approvals or one run; and with `reqwest` on \
                   `GET <url>/agent/runs/<id>/events` while a person follows that run, \
-                  reconnecting until it ends or they stop. No redirect is followed and no \
-                  proxy is used.",
+                  reconnecting until it ends or they stop. Every other request goes through \
+                  one function that sends it once and reads a bounded answer. No redirect \
+                  is followed and no proxy is used.",
         carries: "to the CLI, the read's name, a project or run id, the URL and the \
                   variable's name as arguments, and the token only as that one variable in \
                   an environment cleared down to `PATH` and `HOME`. On the stream, the run \
