@@ -213,6 +213,14 @@ const revisions = new Map<
 >();
 
 /**
+ * The mounted surface, told when a plan's save has been written. The press's own closure
+ * cannot stand in for it: the reader may have left and come back, or moved to another plan,
+ * before the answer (#872).
+ */
+type SaveListener = (threadId: string, at: string, text: string) => void;
+const saveListeners = new Set<SaveListener>();
+
+/**
  * Forget every revision this session is holding.
  *
  * For tests, which mount this surface many times against the same Thread id and the same
@@ -534,6 +542,27 @@ export function SpecsSurface() {
     if (!thread || !proposed) return;
     revisions.set(thread.id, { at: proposed.at, draft, draftBase, steps, tookSteps });
   }, [thread, proposed, draft, draftBase, steps, tookSteps]);
+
+  // A save this plan's box was submitted to has been written, by this mount or an earlier one.
+  const threadId = thread?.id;
+  const proposedAt = proposed?.at;
+  useEffect(() => {
+    const written: SaveListener = (id, at, text) => {
+      // Another plan's box is not over the file this wrote.
+      if (id !== threadId || at !== proposedAt) return;
+      // The file now holds what the draft did, so the draft stands down and the
+      // base moves. Without this the surface stays "edited" against an original
+      // that nothing will read again, and *Save to the file* stays enabled over a
+      // file that already matches.
+      setFileText(text);
+      // A draft typed during the save carries on over what the save wrote, not what it
+      // replaced, or the next save would be refused as stale (#872).
+      setDraftBase(text);
+      setDraft((current) => (current === text ? null : current));
+    };
+    saveListeners.add(written);
+    return () => void saveListeners.delete(written);
+  }, [threadId, proposedAt]);
 
   /**
    * Whether this plan is a document rather than a list of steps.
@@ -930,13 +959,16 @@ export function SpecsSurface() {
         void api
           .planSave(thread.id, planText, draftBase ?? baseText)
           .then((written) => {
-            // The file now holds what the draft did, so the draft stands down and the
-            // base moves. Without this the surface stays "edited" against an original
-            // that nothing will read again, and *Save to the file* stays enabled over a
-            // file that already matches.
-            setFileText(planText);
-            setDraft(null);
             s.pushNotice(t("plan.save.done", { path: written }));
+            // The kept revision moves too: it is what this plan is restored from if the
+            // reader left it while the save ran.
+            const kept = revisions.get(thread.id);
+            if (kept && kept.at === proposed.at) {
+              const draft = kept.draft === planText ? null : kept.draft;
+              const draftBase = draft === null ? null : planText;
+              revisions.set(thread.id, { ...kept, draft, draftBase });
+            }
+            for (const listener of saveListeners) listener(thread.id, proposed.at, planText);
           })
           .catch((e) => s.pushNotice(describeError(e)))
           .finally(() => setSavingPlan(false));
