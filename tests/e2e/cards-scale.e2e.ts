@@ -35,12 +35,32 @@ const drawnIn = (pane: string) =>
   browser.execute((id) => document.querySelectorAll(`[data-pane="${id}"] .history-column > article`).length, pane);
 
 /** Frame gaps as the figures a table holds. */
-const summary = (gaps: number[]) => ({ frames: gaps.length, ...(gaps.length > 0 ? spread(gaps) : {}), worst: Math.max(0, ...gaps) });
+const summary = (gaps: number[]) => {
+  const { runs, median, range } = spread(gaps);
+  const p95 = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length * 0.95)];
+  return { frames: runs, medianMs: median, p95Ms: p95, worstMs: range[1] };
+};
 
-/** Lay the whole column out from nothing, then scroll it end to end at 300px a frame. */
+interface Scrolled {
+  layoutMs: number;
+  height: number;
+  gaps: number[];
+  /** How far the column went and how far it could have gone; a pane that jumped shows here. */
+  reached: number;
+  end: number;
+}
+
+/**
+ * Lay the whole column out from nothing, then scroll it end to end at 300px a frame.
+ *
+ * Started in the page and polled for: 2,000 cards take over thirty seconds, which is past the
+ * driver's bound on one script, and a script it sends again scrolls beside the first.
+ */
 const layoutAndScroll = async (pane: string, visibility: "visible" | "auto") => {
-  const read = await browser.executeAsync(
-    (id: string, value: string, done: (read: { layoutMs: number; gaps: number[]; height: number }) => void) => {
+  await browser.execute(
+    (id: string, value: string) => {
+      const w = window as unknown as { __scrolled: Scrolled | null };
+      w.__scrolled = null;
       const column = document.querySelector<HTMLElement>(`[data-pane="${id}"] .history-column`)!;
       const style = document.createElement("style");
       style.textContent = `.history-column > article { content-visibility: ${value}; contain-intrinsic-size: auto 220px; }`;
@@ -51,26 +71,37 @@ const layoutAndScroll = async (pane: string, visibility: "visible" | "auto") => 
       column.style.display = "";
       const height = column.scrollHeight;
       const layoutMs = performance.now() - from;
-      column.scrollTop = 0;
       const gaps: number[] = [];
       let last = 0;
+      let at = 0;
       const step = (now: number) => {
         if (last > 0) gaps.push(now - last);
         last = now;
-        const before = column.scrollTop;
-        column.scrollTop = before + 300;
-        if (column.scrollTop > before) requestAnimationFrame(step);
+        at += 300;
+        column.scrollTop = at;
+        const end = column.scrollHeight - column.clientHeight;
+        if (at < end) requestAnimationFrame(step);
         else {
+          w.__scrolled = { layoutMs, height, gaps, reached: column.scrollTop, end };
           style.remove();
-          done({ layoutMs, gaps, height });
         }
       };
-      requestAnimationFrame(step);
+      // The pane follows its last card when the column comes back, so the top is taken after that.
+      setTimeout(() => {
+        column.scrollTop = 0;
+        requestAnimationFrame(step);
+      }, 500);
     },
     pane,
     visibility,
   );
-  return { layoutMs: read.layoutMs, height: read.height, scroll: summary(read.gaps) };
+  let read: Scrolled | null = null;
+  await browser.waitUntil(
+    async () => (read = await browser.execute(() => (window as unknown as { __scrolled: Scrolled | null }).__scrolled)) !== null,
+    { timeout: 120_000, interval: 1_000, timeoutMsg: "the column never reached its end" },
+  );
+  const { gaps, ...rest } = read as unknown as Scrolled;
+  return { ...rest, scroll: summary(gaps) };
 };
 
 const framesWhileTyping = async (pane: string) => {
@@ -87,7 +118,11 @@ const framesWhileTyping = async (pane: string) => {
     };
     requestAnimationFrame(frame);
   });
-  for (const key of "the quick brown fox jumps over the dog") await typeInNamedPane(pane, key);
+  for (const key of "the quick brown fox jumps over the lazy dog and back again") {
+    await typeInNamedPane(pane, key);
+    // A fast typist's pace, so the reading is a few hundred frames and not one burst.
+    await browser.pause(80);
+  }
   const gaps = await browser.execute(() => {
     const w = window as unknown as { __gaps: number[] | null };
     const read = w.__gaps ?? [];
