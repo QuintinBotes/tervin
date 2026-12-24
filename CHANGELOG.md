@@ -47,6 +47,19 @@ marked superseded. Each entry below says what a person who used one of them does
 - One press sends one request. If SCF's answer does not come back, Tervin says so and does not send
   again by itself. Neither has been tried against a real SCF server yet.
 
+### Reading a GitHub release no longer asks
+
+- `gh release view` and `gh release list` run without a question, as `gh pr view` does, unless a
+  rule or a Role of yours says otherwise. So do they with `2>&1`, or piped into `head`, `grep`, `jq`
+  and a few others. Every other `gh release` command still asks, and so does either of the two with
+  `--web`, a variable, a file to write to, a setting in front such as `GH_HOST=`, or anything else
+  on the line Tervin does not read (#522).
+
+### bash records the command that ran
+
+- In bash, a command kept out of your history, by a leading space for one, was recorded under the
+  command before it, so a failed command could show as passed. It now has its own name (#909).
+
 ### Old audit entries are deleted
 
 - The audit log now follows the history setting, 30 days unless you changed it: entries older than

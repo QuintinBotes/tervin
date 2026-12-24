@@ -1464,7 +1464,11 @@ things ask on every line: a builtin that sets shell state (`setopt`, `set -a`, `
 variable that names a program, and a line whose text names a way into a terminal session outside the
 gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not read, configuration files
 and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
-`c1a352a` still holds every line.
+`c1a352a` still holds every line, with two exceptions the owner made: a commit message body in one of
+Claude Code's two shapes (spec 054, FR-034), and `gh release view` and `gh release list`, which
+`classify.rs`'s `release_reads` has every reading take for `gh pr view` and `gh pr list` (#522). That
+second one needs the whole line to be read: a flag, a neighbouring command, a redirection or a word
+it does not know, `--web` and every other `gh release` command still ask.
 
 An agent's file write under `.claude/circuit-breaker/` always waits for a person, once each time: no
 allow rule and no grant answers for it, because that file is the session the agent is held to (spec 022
