@@ -2326,6 +2326,87 @@ export const scfSettingsSave = (url: string, tokenEnv: string) =>
 export const scfRead = (command: ScfCommand, argument: string | null) =>
   invoke<ScfRead>("scf_read", { command, argument });
 
+/** What SCF takes as an answer, in its own words. */
+export type ScfAction = "approve" | "reject" | "request_changes" | "escalate";
+
+/** One SCF approval as it was read: SCF's request and context, whole, and what may be pressed. */
+export interface ScfApproval {
+  id: string;
+  server: string;
+  read_at: string;
+  approval: Record<string, unknown>;
+  context: Record<string, unknown>;
+  /** Why SCF would refuse this token's answer, in SCF's words. */
+  cannot_decide: string | null;
+  /** Whether a deciding token was held for the read. */
+  held: boolean;
+  actions: ScfAction[];
+  /** Handed back with a press: the host reads again and sends nothing where it differs. */
+  digest: string;
+}
+
+/** What one press came to. `unseen` is sent with no answer seen: neither of the other two. */
+export interface ScfSent {
+  state: "recorded" | "refused" | "unseen" | "not_sent";
+  words: string;
+}
+
+/** Whether the host holds a deciding token, and for which server. Never the token. */
+export interface ScfDeciding {
+  server: string;
+  held: boolean;
+  /** Handed back with a paste: the host keeps nothing where the server is another now. */
+  digest: string;
+}
+
+/** Hold a pasted deciding token in the host's memory. No command gives it back. */
+export const scfDecidingHold = (token: string, shown: string) =>
+  invoke<ScfDeciding>("scf_deciding_hold", { token, shown });
+
+export const scfDecidingForget = () => invoke<ScfDeciding>("scf_deciding_forget");
+
+export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
+
+/** One press, two or three reads of SCF, one Ledger row. */
+export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
+
+/** One person's press: at most one decision sent. `shown` is the digest of the read on screen. */
+export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
+  invoke<ScfSent>("scf_decide", { id, action, note, shown });
+
+/** What Start in SCF would send for one Task, whole but for the SCF task the person names. */
+export interface ScfStartSheet {
+  server: string;
+  body: {
+    objective: string;
+    /** Absent where the Task has no text of its own. */
+    description?: string;
+    acceptance_criteria: Array<{ id: string; text: string }>;
+    repo_targets: Array<{ repo: string }>;
+  };
+  digest: string;
+}
+
+/** What SCF was last asked to run for one Task. */
+export interface ScfLink {
+  server: string;
+  scf_task_id: string;
+  /** The last run SCF said it accepted, and null where it has said so of none. */
+  run_id: string | null;
+  workflow_run_id: string | null;
+  at: string;
+  /** When a start was sent whose answer was not seen, if none was seen since. */
+  unseen_at: string | null;
+}
+
+/** Reads this machine only. */
+export const scfStartSheet = (taskId: string) =>
+  invoke<ScfStartSheet>("scf_start_sheet", { taskId });
+
+/** One person's press: one request, and only of the sheet whose digest is handed back. */
+export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
+  invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
+
 /** Follow one run's events into a read-only Thread, drawn as SCF's. */
 export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
 
@@ -7951,6 +8032,8 @@ export interface TaskCard {
   arena?: Arena | null;
   /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
   handoff?: HandoffReady | null;
+  /** The run SCF was asked for from it (spec 042 US4). SCF's; no state here follows it. */
+  scf?: ScfLink | null;
 }
 
 /** A handoff a person may launch, and what was recorded that makes it due. */

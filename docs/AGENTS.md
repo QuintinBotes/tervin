@@ -252,9 +252,35 @@ connection says the run may still be going, never that it failed, and a missing 
 said, not filled in. Following is `Partial`: it has been tested against a recorded stream on
 this machine, not observed against a real SCF server.
 
-Nothing is answered or started: an SCF approval is answered in SCF, a run is started in SCF, and
-a followed run has no composer, no Stop and no approval, only **Stop following**, which leaves the
-run in SCF untouched. Tervin keeps the variable's name, never the token.
+A followed run has no composer, no Stop and no approval in its Thread, only **Stop following**,
+which leaves the run in SCF untouched.
+
+**Answering an approval.** Under SCF, Approvals, Open draws what SCF says you must be shown: the
+goal, the requirements, the change, what was verified, the risks and earlier decisions, with SCF's
+whole answer as raw JSON. The buttons are the answers SCF offers and no others, and there is no
+Approve where SCF says it does not have the details. One press sends one answer. Tervin reads the
+gate again first and sends nothing if it is not what you were shown; a change in SCF in the moment
+between that read and the answer is not caught, because SCF takes no condition with a decision. If no
+answer comes back, it says the answer was sent and SCF's reply was not seen. SCF records the decision
+and enforces it on the gates it enforces; on the others Tervin says that it holds nothing.
+
+It takes a **deciding token**, which is a second one: SCF gives no token both powers. In a browser
+signed in to SCF, create a personal token that may decide, for the surface `tervin`
+(`POST /auth/personal-tokens`, `{"name": "tervin deciding", "surface": "tervin", "decide": true}`), and paste it in SCF,
+Approvals. Tervin keeps it in memory for that one server until it closes, you forget it, or you save
+another server. Do not put it in a variable: every agent in a pane would have it.
+
+**Starting a run.** Start in SCF, in a Task's menu, opens a sheet with all that is sent: the Task's
+title, text and acceptance criteria, and `owner/name` from the project's `origin` remote. SCF runs its
+gates on a task on its own board, and a token that starts runs may not make one, so you pick the SCF
+task there. The card then names the run as SCF's; the Task's state does not move. Until SCF's gates
+pass the run has no events to follow. The token in the variable needs to be one that may start runs
+(`{"name": "tervin", "surface": "tervin", "start_runs": true}`), which also reads.
+
+Tervin has no `tervin ctl` verb, `tervin mcp` tool, rule or trigger that answers or starts anything in
+SCF. An agent in a pane does inherit the variable, so it can reach SCF with that token by itself, as
+far as SCF lets a token that starts runs go; it cannot decide a gate with it.
+Neither has been observed against a real SCF server, only against one written in the tests.
 
 ## Agents you start yourself
 
