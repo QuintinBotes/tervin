@@ -1211,7 +1211,12 @@ impl GitService {
 
     /// How many commits HEAD at `root` has that `commit` does not.
     pub fn commits_since(&self, root: &Path, commit: &str) -> Result<u64> {
-        let range = format!("{commit}..HEAD");
+        self.commits_between(root, commit, "HEAD")
+    }
+
+    /// How many commits `to` has that `from` does not.
+    pub fn commits_between(&self, root: &Path, from: &str, to: &str) -> Result<u64> {
+        let range = format!("{from}..{to}");
         let count = self.run(root, &["rev-list", "--count", "--end-of-options", &range])?;
         count
             .trim()
@@ -2093,6 +2098,78 @@ impl GitService {
     /// Detect a browser URL for the repository's remote, for pull-request links.
     pub fn remote_web_url(&self, root: &Path) -> Option<String> {
         normalise_remote_url(&self.remote_url(root)?)
+    }
+
+    /// Every remote as a web address, for matching a repository somebody else names (#328).
+    /// Reads local configuration only.
+    pub fn remote_web_urls(&self, root: &Path) -> Vec<String> {
+        let names = self.run(root, &["remote"]).unwrap_or_default();
+        names
+            .lines()
+            .filter_map(|name| self.run(root, &["remote", "get-url", "--", name]).ok())
+            .filter_map(|url| normalise_remote_url(&url))
+            .collect()
+    }
+
+    /// `git bundle create` of `base..head` under the one name `refs/heads/<branch>` (#328),
+    /// whatever the branch is called here, because a bundle carries the names its repository has.
+    ///
+    /// `scratch` is an empty directory of the caller's. A bare repository is made in it that
+    /// borrows `root`'s objects, so nothing is copied and no ref of `root` is written.
+    pub fn bundle(
+        &self,
+        root: &Path,
+        scratch: &Path,
+        base: &str,
+        head: &str,
+        branch: &str,
+    ) -> Result<Vec<u8>> {
+        if !is_object_id(base) || !is_object_id(head) {
+            return Err(GitError::Refused(
+                "A bundle needs two full commit ids.".into(),
+            ));
+        }
+        let shared = self
+            .common_dir(root)
+            .ok_or_else(|| GitError::NotARepository(root.display().to_string()))?;
+        let format = if base.len() == 64 { "sha256" } else { "sha1" };
+        // No template, so nothing a person's own template has is run or read here.
+        self.run(
+            scratch,
+            &[
+                "init",
+                "--bare",
+                "--quiet",
+                "--template=",
+                &format!("--object-format={format}"),
+                ".",
+            ],
+        )?;
+        let info = scratch.join("objects/info");
+        std::fs::create_dir_all(&info)?;
+        let mut from = shared.join("objects").into_os_string();
+        from.push("\n");
+        std::fs::write(
+            info.join("alternates"),
+            std::os::unix::ffi::OsStrExt::as_bytes(from.as_os_str()),
+        )?;
+        // Where a shallow clone's history ends is a file beside the objects, not in them.
+        if shared.join("shallow").exists() {
+            std::fs::copy(shared.join("shallow"), scratch.join("shallow"))?;
+        }
+        let name = format!("refs/heads/{branch}");
+        self.run_exact(scratch, &["update-ref", "--end-of-options", &name, head])?;
+        self.run_exact(
+            scratch,
+            &[
+                "bundle",
+                "create",
+                "--quiet",
+                "out.bundle",
+                &format!("{base}..{name}"),
+            ],
+        )?;
+        Ok(std::fs::read(scratch.join("out.bundle"))?)
     }
 
     /// `origin`'s URL as git's configuration spells it. A read of local configuration:
@@ -3800,6 +3877,45 @@ mod tests {
         assert_eq!(fetched_commit(&head(), "task/one"), Some(one.trim()));
         here.git(&["fetch", "-q", &from, "refs/heads/task/two"]);
         assert_eq!(fetched_commit(&head(), "task/one"), None);
+    }
+
+    #[test]
+    fn a_bundle_holds_the_one_branch_it_was_asked_for_and_names_no_other() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        let base = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["switch", "-q", "-c", "task/one-again"]);
+        repo.commit_file("a.txt", "two\n", "work");
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let refs = repo.read_git(&["for-each-ref"]);
+        let scratch = tempfile::tempdir().unwrap();
+        let bundle = svc()
+            .bundle(repo.path(), scratch.path(), &base, &head, "scf/run-1")
+            .unwrap();
+        assert_eq!(repo.read_git(&["for-each-ref"]), refs, "no ref was written");
+
+        let file = scratch.path().join("read.bundle");
+        std::fs::write(&file, bundle).unwrap();
+        let there = TempRepo::new();
+        let from = repo.path().to_str().unwrap();
+        there.git(&["fetch", "-q", from, &base]);
+        let file = file.to_str().unwrap();
+        there.git(&["bundle", "verify", "-q", file]);
+        assert_eq!(
+            there.read_git(&["bundle", "list-heads", file]),
+            format!("{head} refs/heads/scf/run-1")
+        );
+        there.git(&["fetch", "-q", file, "refs/heads/scf/run-1:got"]);
+        assert_eq!(there.read_git(&["show", "got:a.txt"]), "two");
+
+        for bad in ["../x", "a..b", "a b"] {
+            let scratch = tempfile::tempdir().unwrap();
+            let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, bad);
+            assert!(refused.is_err(), "{bad:?} is no branch's name");
+        }
     }
 
     #[test]
