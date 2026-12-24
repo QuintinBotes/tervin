@@ -689,17 +689,24 @@ describe("a plan the agent wrote as a document", () => {
     vi.spyOn(api, "planRead").mockResolvedValue(PLAN_MD);
     const save = vi.spyOn(api, "planSave").mockReturnValue(held);
     show(documentPlan(true));
-    const { container } = render(<SpecsSurface />);
+    let view = render(<SpecsSurface />);
     await act(async () => {});
 
-    const box = () => container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]')!;
+    const container = () => view.container;
+    /** Leave the Specs view and come back, as opening another surface does. */
+    const remount = async () => {
+      view.unmount();
+      view = render(<SpecsSurface />);
+      await act(async () => {});
+    };
+    const box = () => container().querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]')!;
     const button = () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]')!;
+      container().querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]')!;
     const type = (value: string) => act(() => void fireEvent.change(box(), { target: { value } }));
     const press = () => act(() => button().click());
     type("# Submitted\n");
     press();
-    return { container, save, box, button, type, press, answer, refuse };
+    return { container, save, box, button, type, press, answer, refuse, remount };
   }
 
   it("keeps_what_is_typed_while_a_save_is_running_and_still_calls_it_unsaved", async () => {
@@ -711,7 +718,7 @@ describe("a plan the agent wrote as a document", () => {
     expect(box().value, "the answer threw away what was typed").toBe(
       "# Submitted\n\nTyped meanwhile.\n",
     );
-    expect(container.textContent).toContain("This plan is not in the file yet.");
+    expect(container().textContent).toContain("This plan is not in the file yet.");
     expect(button().disabled).toBe(false);
   });
 
@@ -737,7 +744,7 @@ describe("a plan the agent wrote as a document", () => {
     await act(async () => answer(PLAN_PATH));
 
     expect(box().value).toBe("# Submitted\n");
-    expect(container.textContent).toContain("The file matches this plan.");
+    expect(container().textContent).toContain("The file matches this plan.");
     expect(button().disabled).toBe(true);
   });
 
@@ -747,7 +754,7 @@ describe("a plan the agent wrote as a document", () => {
     await act(async () => refuse(new Error("the file changed")));
 
     expect(box().value).toBe("# Submitted\n\nTyped meanwhile.\n");
-    expect(container.textContent).toContain("This plan is not in the file yet.");
+    expect(container().textContent).toContain("This plan is not in the file yet.");
 
     // Nothing was written, so the next save still replaces what the edit began from.
     press();
@@ -798,6 +805,34 @@ describe("a plan the agent wrote as a document", () => {
       "# Submitted\n\nTyped meanwhile.\n",
       "# Submitted\n",
     );
+  });
+
+  it("a_save_answered_after_the_surface_was_left_and_reopened_reaches_the_one_on_screen", async () => {
+    const { container, save, box, type, press, answer, remount } = await saveHeldOpen();
+    await remount();
+    type("# Submitted\n\nTyped after coming back.\n");
+    await act(async () => answer(PLAN_PATH));
+    expect(box().value).toBe("# Submitted\n\nTyped after coming back.\n");
+    expect(container().textContent).toContain("This plan is not in the file yet.");
+
+    press();
+    await act(async () => {});
+    expect(save).toHaveBeenLastCalledWith(
+      "thr_doc",
+      "# Submitted\n\nTyped after coming back.\n",
+      "# Submitted\n",
+    );
+  });
+
+  it("a_save_answered_after_reopening_with_nothing_typed_says_the_file_matches", async () => {
+    const { container, box, button, answer, remount } = await saveHeldOpen();
+    await remount();
+    expect(box().value).toBe("# Submitted\n");
+    await act(async () => answer(PLAN_PATH));
+
+    expect(box().value).toBe("# Submitted\n");
+    expect(container().textContent).toContain("The file matches this plan.");
+    expect(button().disabled).toBe(true);
   });
 
   it("survives_gaining_a_thread_after_rendering_without_one", () => {
