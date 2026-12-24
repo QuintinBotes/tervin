@@ -75,6 +75,11 @@ jobs:
       - name: Formatting
         run: cargo fmt --all --check
 
+      - name: The terminal library the daemon links
+        # `terminal-core`'s build script links it and never downloads it. The script pins
+        # the file by checksum and refuses one that does not match.
+        run: sh scripts/libghostty-vt.sh
+
       - name: Clippy
         # Warnings are failures here. A warning nobody fixes is a warning everybody
         # learns to scroll past.
@@ -348,6 +353,11 @@ jobs:
             exit 1
           }
 
+      - name: The terminal library the daemon links
+        # `terminal-core`'s build script links it and never downloads it. The script pins
+        # the file by checksum and refuses one that does not match.
+        run: sh scripts/libghostty-vt.sh
+
       - name: The desktop lane
         # `pnpm e2e` builds the UI, builds the binary with `--features e2e`, and runs
         # every spec. No separate `e2e:ci` script: there is nothing CI-specific for one
@@ -446,5 +456,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - name: The terminal library the daemon links
+        # `terminal-core`'s build script links it and never downloads it. The script pins
+        # the file by checksum and refuses one that does not match.
+        run: sh scripts/libghostty-vt.sh
+
       - name: Bundle the app
         run: pnpm exec tauri build --bundles app
