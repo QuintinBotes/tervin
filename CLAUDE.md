@@ -54,6 +54,7 @@ validate structured output, and review generated code before using it.
 
 ```sh
 pnpm install --frozen-lockfile
+sh scripts/libghostty-vt.sh   # once, and after `cargo clean`: the library the pane daemon links
 pnpm app                 # dev app, hot reload (tauri dev)
 pnpm app:build           # .app and .dmg
 
