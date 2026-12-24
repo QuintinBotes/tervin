@@ -444,6 +444,7 @@ fn a_pane_left_in_the_daemon_is_taken_back_by_the_window_that_comes_after() {
     let status = second
         .attach(
             &pane_id,
+            None,
             taken.sink(),
             Box::new(move |_| {
                 *at_boundary.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -507,6 +508,7 @@ fn a_window_that_owns_its_own_panes_refuses_an_attach_and_says_why() {
     let err = terminals
         .attach(
             &pane_id,
+            None,
             Arc::new(|_| {}),
             Box::new(|_| panic!("a window that owns its panes announced a replay boundary")),
         )

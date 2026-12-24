@@ -7,6 +7,11 @@
 //! detached pane produced comes back, that it is bounded and says so, and that a
 //! pane holding the alternate screen is not replayed into a broken one.
 //!
+//! The last two are about a pane the daemon has no screen for, which is every pane off
+//! macOS and one that is too large on it: they are opened [`UNMODELLED_COLS`] wide. A
+//! pane whose screen comes back is `src/daemon/screen/tests.rs`, inside the crate,
+//! because what those compare is two terminals.
+//!
 //! Nothing here is mocked. Every test binds a real `UnixListener`, drives a real
 //! `Supervisor`, and speaks the wire protocol over it by hand against real
 //! `/bin/sh`, real `awk` and real `vim`. The client is hand-written rather than
@@ -40,6 +45,10 @@ use tervin_core::PaneId;
 /// on a real machine sources the user's own configuration first, and vim starting
 /// under load is slow in a way that has nothing to do with any claim here.
 const TIMEOUT: Duration = Duration::from_secs(25);
+
+/// Wider than the daemon keeps a screen for, so a pane this wide is replayed from its
+/// bytes on every system.
+const UNMODELLED_COLS: u16 = 1_001;
 
 /// How long a single read may block before the deadline is re-checked.
 const POLL: Duration = Duration::from_millis(50);
@@ -142,7 +151,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
                 )
             ),
             "a spawn is answered with the pane it opened and its child; saw {:?}",
@@ -155,6 +164,7 @@ impl Client {
     fn attach(&mut self, pane_id: &PaneId) {
         self.send(&ControlMessage::Attach {
             pane_id: pane_id.clone(),
+            size: None,
         });
         self.wait_for("the replay boundary", |client| client.boundary.is_some());
 
@@ -165,7 +175,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_) }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
                 )
             ),
             "an attach is answered before anything is replayed; saw {:?}",
@@ -446,7 +456,7 @@ fn a_reattached_pane_is_given_the_output_it_missed() {
 /// replay is a *suffix* — the newest output, never a window out of the middle — and
 /// that the boundary says how much was dropped and why.
 #[test]
-fn the_replay_is_bounded_and_says_where_it_ends() {
+fn a_replay_from_bytes_is_bounded_and_says_where_it_ends() {
     if !have("awk") {
         return;
     }
@@ -470,7 +480,7 @@ fn the_replay_is_bounded_and_says_where_it_ends() {
             "sleep 60",
         ),
         dir.path(),
-        80,
+        UNMODELLED_COLS,
         24,
     );
     first.wait_for("the burst to finish", |_| {
@@ -537,7 +547,7 @@ fn the_replay_is_bounded_and_says_where_it_ends() {
 /// vim is the test because it is the real thing: it takes the screen with a real
 /// `smcup`, redraws with real cursor addressing, and gives the screen back on `:q!`.
 #[test]
-fn a_pane_in_the_alternate_screen_does_not_replay_its_way_into_one() {
+fn a_replay_from_bytes_does_not_put_a_window_into_the_alternate_screen() {
     if !have("vim") {
         return;
     }
@@ -561,7 +571,7 @@ fn a_pane_in_the_alternate_screen_does_not_replay_its_way_into_one() {
             "sleep 60",
         ),
         dir.path(),
-        90,
+        UNMODELLED_COLS,
         26,
     );
     first.wait_for("vim to take the screen", |client| client.alternate_screen);
@@ -587,7 +597,7 @@ fn a_pane_in_the_alternate_screen_does_not_replay_its_way_into_one() {
     );
     let missing = missing.expect("nothing was replayed and the boundary gave no reason");
     assert!(
-        missing.contains("full-screen program"),
+        missing.contains("alternate screen"),
         "the reason nothing was replayed does not say what stopped it: {missing:?}"
     );
 
@@ -628,7 +638,7 @@ fn a_pane_in_the_alternate_screen_does_not_replay_its_way_into_one() {
     let (_, missing) = third.boundary();
     let missing = missing.expect("the editor's output was discarded and the boundary said nothing");
     assert!(
-        missing.contains("full-screen program"),
+        missing.contains("alternate screen"),
         "the boundary does not say why the editor's own output is absent: {missing:?}"
     );
 }

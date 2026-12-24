@@ -60,8 +60,8 @@ const NEW_SESSION = "backend_new";
  * and never substituted for one another — would evaporate.
  */
 const REPLAYED = "restored from your last session; nothing above is running";
-const REATTACHED = "reattached; the session that wrote the output above is still running";
-const CAPTURE_RESUMES = "Blocks resume from here";
+const REATTACHED = "A pane was reattached; its session is still running.";
+const CAPTURE_RESUMES = "Blocks resume at its shell's next prompt";
 
 /** Every session a pane asked a supervisor about, in order. */
 let attaches: string[];
@@ -145,13 +145,20 @@ beforeEach(() => {
   // The supervisor's own answers. A session it still holds is replayed and then declared
   // live; one it watched finish is answered `alive: false` with nothing replayed, which
   // is what `daemon/server.rs` sends for a pane it remembers ending.
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, size, onOutput, onReplayed) => {
     attaches.push(paneId);
-    if (paneId !== LIVE_SESSION) return { pane_id: paneId, alive: false };
+    if (paneId !== LIVE_SESSION) return { pane_id: paneId, alive: false, secure_input: false };
     const replayed = `${DAEMON_REPLAY}\r\n`;
     onOutput(new TextEncoder().encode(replayed));
-    onReplayed({ kind: "replayed", pane_id: paneId, bytes: replayed.length, missing: null });
-    return { pane_id: paneId, alive: true };
+    onReplayed({
+      kind: "replayed",
+      pane_id: paneId,
+      bytes: replayed.length,
+      missing: null,
+      alternate_screen: false,
+      size: [size.cols, size.rows],
+    });
+    return { pane_id: paneId, alive: true, secure_input: false };
   });
 
   useWorkspace.setState({
@@ -174,6 +181,11 @@ function screenOf(container: HTMLElement): string {
   return container.textContent ?? "";
 }
 
+/** Everything the window has said about its panes rather than on one of them. */
+function notices(): string {
+  return useWorkspace.getState().notices.join("\n");
+}
+
 /** Bring both panes up together, each in its own element, and hand back both screens. */
 async function aMixedRestore() {
   const live = document.createElement("div");
@@ -192,14 +204,18 @@ describe("A restore where one pane came back live and one did not", () => {
   it("tells_each_pane_apart_rather_than_making_one_claim_about_the_window", async () => {
     const { live, gone } = await aMixedRestore();
 
-    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    await waitFor(() => expect(notices()).toContain(REATTACHED));
     await waitFor(() => expect(screenOf(gone)).toContain(REPLAYED));
 
     // Neither line may appear on the other pane. These are opposite claims about whether
     // a process is running, and a window that said either of them about both panes would
     // be wrong about one of them every time.
     expect(screenOf(live)).not.toContain(REPLAYED);
-    expect(screenOf(gone)).not.toContain(REATTACHED);
+    // Said once, for the one pane it is true of, and on neither screen: the live one is its
+    // program's, and the other is not reattached to anything.
+    expect(notices().split(REATTACHED)).toHaveLength(2);
+    expect(screenOf(live)).not.toContain("reattached");
+    expect(screenOf(gone)).not.toContain("reattached");
   });
 
   it("keeps_the_old_line_word_for_word_for_a_pane_that_could_not_be_taken_back", async () => {
@@ -231,7 +247,8 @@ describe("A restore where one pane came back live and one did not", () => {
     // command already under way has no start marker for the new builder to bracket
     // against. A pane that just started a fresh shell is at a prompt and loses nothing,
     // and telling it the same thing would be a shortfall invented for it.
-    await waitFor(() => expect(screenOf(live)).toContain(CAPTURE_RESUMES));
+    await waitFor(() => expect(notices().split(CAPTURE_RESUMES)).toHaveLength(2));
+    expect(screenOf(live)).not.toContain(CAPTURE_RESUMES);
     expect(screenOf(gone)).not.toContain(CAPTURE_RESUMES);
   });
 
@@ -436,7 +453,7 @@ describe("A pane restored with a new shell after a restart", () => {
     const held = await mount(HELD);
     const fresh = await mount(FRESH);
     await waitFor(() => expect(carries(screenOf(fresh), NEW_SHELL)).toBe(true));
-    await waitFor(() => expect(screenOf(held)).toContain(REATTACHED));
+    await waitFor(() => expect(notices()).toContain(REATTACHED));
     expect(screenOf(held)).not.toContain("a new shell");
   });
 
@@ -508,7 +525,7 @@ describe("A pane restored with a new shell after a restart", () => {
       },
     });
     const live = await mount(HELD);
-    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    await waitFor(() => expect(notices()).toContain(REATTACHED));
     expect(screenOf(live)).not.toContain("was not continued");
   });
 
@@ -631,8 +648,8 @@ describe("A Claude Code session offered back after a restart", () => {
         }),
       },
     });
-    const live = await mount(KEPT);
-    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    await mount(KEPT);
+    await waitFor(() => expect(notices()).toContain(REATTACHED));
     await new Promise((r) => setTimeout(r, 30));
     expect(useWorkspace.getState().panes[KEPT]?.pendingCommand).toBeUndefined();
     expect(resumeOffer()).toBeUndefined();

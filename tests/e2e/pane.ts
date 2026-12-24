@@ -142,6 +142,27 @@ export async function keepOnlyOnePane(): Promise<string> {
  */
 const MAX_PANES_TO_CLOSE = 12;
 
+/**
+ * What the window says about the panes it took back, as soon as it says it.
+ *
+ * In the notice rail and not in the pane: a pane that came back shows its session's own
+ * screen and nothing of Tervin's (#336). Call it straight after a relaunch, because a notice
+ * takes itself away once it has been up long enough to read.
+ */
+export async function reattachNotice(): Promise<string> {
+  let said: string[] = [];
+  await browser.waitUntil(
+    async () => {
+      said = (await $$('[data-testid="notice"]').map((row) => row.getText())).filter((text) =>
+        text.includes("A pane was reattached"),
+      );
+      return said.length > 0;
+    },
+    { timeout: 30_000, interval: 250, timeoutMsg: "no notice said that a pane was reattached" },
+  );
+  return said.join("\n");
+}
+
 /** The pane ids on screen, in document order. */
 export async function paneIds(): Promise<string[]> {
   return await browser.execute(() =>
