@@ -813,6 +813,8 @@ pub(super) fn seat_in(intent: &str) -> Option<(char, u64)> {
 
 /// Every lane as this window would launch it, all of a handoff's from the one packet.
 pub fn compose(state: &Arc<AppState>, root: &Path, draft: &ArenaDraft) -> Result<PreparedArena> {
+    let task = TaskId::from_external(draft.task_id.clone());
+    crate::work::not_leased(&state.store, &state.work, &task)?;
     let packet = std::cell::RefCell::new(None);
     preview_arena(&state.work, draft, |lane| {
         let prepared = prepare_beside(state, root, lane, packet.borrow().clone())?;

@@ -582,6 +582,21 @@ const OUTBOUND: &[Site] = &[
                   ever written down.",
     },
     Site {
+        path: "crates/tervin-app/src/scf_runner.rs",
+        constructs: &["reqwest"],
+        reaches: "the same SCF server, through `scf.rs`'s one-request function, and nothing \
+                  before a person presses Register: a press each registers, reads one run, \
+                  leases it, sends its result and asks what became of it. While that lease is \
+                  held, and without a press, it is renewed and the leased Task's agent is \
+                  reported, until the lease ends.",
+        carries: "the name `Tervin`; the runner's and the run's ids; for an event, a tool's \
+                  plain name and kind, a decision and who made it, and counts, never a \
+                  prompt, message, command, output or file; and on the press of Send to SCF \
+                  the commits since SCF's as a bundle of that one branch, with the summary, \
+                  model, tool names and isolation the sheet showed. The lease's token is SCF's, \
+                  held in memory for that lease and written nowhere.",
+    },
+    Site {
         path: "crates/tervin-app/src/preview_guard.rs",
         constructs: &["TcpListener", "TcpStream"],
         reaches: "this machine only: the loopback addresses and ports a preview was opened \
@@ -1048,7 +1063,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 27] = [
+    const NUMERAL: [&str; 28] = [
         "Zero",
         "One",
         "Two",
@@ -1076,6 +1091,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-four",
         "Twenty-five",
         "Twenty-six",
+        "Twenty-seven",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

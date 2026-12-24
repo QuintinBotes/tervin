@@ -80,6 +80,7 @@ pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
 pub mod scf;
+pub mod scf_runner;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
@@ -1279,6 +1280,8 @@ pub fn run() -> anyhow::Result<()> {
 
             // A follow of an SCF run the last window closed on gets its Ledger row (spec 042).
             scf::reconcile(&orbit_state.store);
+            // And a lease it held is said to be lost (#328).
+            scf_runner::reconcile(&orbit_state.store, &orbit_state.work);
             // So does a review-voice review whose end was missed (spec 020).
             review_voice_run::reconcile(&orbit_state.store);
 
@@ -1640,6 +1643,14 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_start,
             scf::scf_follow,
             scf::scf_unfollow,
+            scf_runner::scf_runner_state,
+            scf_runner::scf_runner_register,
+            scf_runner::scf_lease_look,
+            scf_runner::scf_lease_take,
+            scf_runner::scf_result_sheet,
+            scf_runner::scf_result_send,
+            scf_runner::scf_lease_give_back,
+            scf_runner::scf_lease_ask,
             knowledge::memory_append,
             knowledge::memory_decide,
             knowledge::memory_promote,

@@ -399,9 +399,16 @@ const STEPS = {
    * and every binary after it never runs, so the log reads as a smaller suite rather than
    * as an interrupted one. A count taken off a fail-fast log is wrong by construction, and
    * this log is about to become one.
+   *
+   * The daemon's terminal library first, because a fresh checkout does not have it and the
+   * workspace will not link without it. In place already, the script does nothing.
    */
   async cargo(args) {
     const log = path.join(args.out, "cargo.log");
+    const fetched = await run("cargo", "sh", ["scripts/libghostty-vt.sh"], {
+      log: path.join(args.out, "logs", "libghostty-vt.log"),
+    });
+    if (fetched.code !== 0) return `scripts/libghostty-vt.sh failed (exit ${fetched.code}), so nothing would link`;
     const result = await run("cargo", "cargo", ["test", "--workspace", "--no-fail-fast"], { log });
 
     if (!fs.existsSync(log)) return `no log was written to ${short(log)}`;
@@ -798,7 +805,7 @@ function printPlan(args, plan) {
     vitest: [
       `pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=${path.join(args.out, "vitest.json")} --maxWorkers=4`,
     ],
-    cargo: [`cargo test --workspace --no-fail-fast   (tee ${short(path.join(args.out, "cargo.log"))})`],
+    cargo: [`sh scripts/libghostty-vt.sh`, `cargo test --workspace --no-fail-fast   (tee ${short(path.join(args.out, "cargo.log"))})`],
     e2e: [
       args.skipBuild
         ? `pnpm exec wdio run tests/e2e/wdio.conf.ts`
@@ -825,7 +832,7 @@ function printPlan(args, plan) {
       // Wrapped where the commands beside it are not, because it is a sentence rather than
       // something to copy, and `lay` never breaks a word so no URL in it is split.
       wrapUnder(modelSentence(args), 4),
-      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e, then node scripts/e2e-stamp.mjs)`,
+      args.skipBuild ? null : `pnpm e2e:build   (which is sh scripts/libghostty-vt.sh, then pnpm build, then cargo build -p tervin-app --features e2e, then node scripts/e2e-stamp.mjs)`,
       `target/debug/tervin   (TAURI_WEBDRIVER_PORT=${args.port}, WDIO_EMBEDDED_SERVER=true, HOME=${short(path.join(args.out, "home"))})`,
       // The renderer-forcing dance, shown only when it will run: `--keep-renderer` skips
       // it and photographs whatever webgl draws, which is nothing today.

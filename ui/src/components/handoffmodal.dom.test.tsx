@@ -725,6 +725,122 @@ describe("the ask of next and what was left out", () => {
     expect(ask()!.maxLength).toBe(400);
   });
 
+  const PREPARING = "Preparing the packet again with your changes.";
+  const again = () =>
+    [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Prepare again");
+  const rebuiltWith = (askOfNext: string) =>
+    prepared({
+      prompt: `${PACKET}${askOfNext}`,
+      snapshot_id: "b".repeat(32),
+      bundle: bundle({ ask_of_next: askOfNext }),
+    });
+
+  /** Open the window, change the ask, and let the host refuse the rebuild with this reason. */
+  async function failRebuild(reason: string) {
+    await openWindow();
+    const host = vi
+      .spyOn(api, "threadHandoff")
+      .mockReset()
+      .mockRejectedValueOnce({ code: "internal", message: reason });
+    await change(ask(), "Review only.");
+    await waitFor(() => expect(text("handoff-problem")).toBe(reason));
+    return host;
+  }
+
+  it("a_failed_rebuild_says_why_and_never_that_it_is_still_preparing", async () => {
+    await failRebuild("The Thread's record could not be read.");
+    expect(text("handoff-problem")).toBe("The Thread's record could not be read.");
+    expect(dialog()?.textContent).not.toMatch(/preparing/i);
+  });
+
+  it("one_press_after_a_failed_rebuild_asks_again_with_the_same_fields_and_a_success_can_be_sent", async () => {
+    const host = await failRebuild("The Thread's record could not be read.");
+    host.mockResolvedValueOnce(rebuiltWith("Review only."));
+    await press(again());
+    await waitFor(() => expect(box()!.value).toBe(`${PACKET}Review only.`));
+    expect(host).toHaveBeenCalledTimes(2);
+    expect(host.mock.calls[1]).toEqual(host.mock.calls[0]);
+    expect(document.querySelector('[data-testid="handoff-problem"]')).toBeNull();
+    expect(again()).toBeUndefined();
+    await press(primary());
+    expect(send).toHaveBeenCalledWith("b".repeat(32), `${PACKET}Review only.`, expect.anything());
+  });
+
+  it("a_second_failed_rebuild_is_said_again_and_can_be_asked_again", async () => {
+    const host = await failRebuild("The first reason.");
+    host.mockRejectedValueOnce({ code: "internal", message: "The second reason." });
+    await press(again());
+    await waitFor(() => expect(text("handoff-problem")).toBe("The second reason."));
+    expect(dialog()?.textContent).not.toMatch(/preparing/i);
+    expect(again()).toBeDefined();
+  });
+
+  it("the_press_that_prepares_again_leaves_the_keyboard_in_the_window", async () => {
+    const host = await failRebuild("The first reason.");
+    host.mockReturnValueOnce(new Promise(() => {}));
+    again()?.focus();
+    await press(again());
+    expect(again()).toBeUndefined();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("a_running_rebuild_says_it_is_preparing_the_first_time_and_after_the_press", async () => {
+    await openWindow();
+    let fail!: (reason: unknown) => void;
+    const host = vi
+      .spyOn(api, "threadHandoff")
+      .mockReset()
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await change(ask(), "Review only.");
+    await waitFor(() => expect(host).toHaveBeenCalledTimes(1));
+    expect(dialog()?.textContent).toContain(PREPARING);
+    await act(async () => fail({ code: "internal", message: "The first reason." }));
+    await press(again());
+    expect(dialog()?.textContent).toContain(PREPARING);
+    await waitFor(() => expect(host).toHaveBeenCalledTimes(2));
+    expect(dialog()?.textContent).toContain(PREPARING);
+    expect(again()).toBeUndefined();
+  });
+
+  it("after_a_failed_rebuild_the_old_packet_can_be_neither_sent_nor_edited", async () => {
+    await failRebuild("The Thread's record could not be read.");
+    expect(primary()?.hasAttribute("disabled")).toBe(true);
+    expect(box()!.readOnly).toBe(true);
+    await press(primary());
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("changing_a_field_after_a_failed_rebuild_prepares_again_without_the_old_reason", async () => {
+    const host = await failRebuild("The first reason.");
+    host.mockResolvedValueOnce(rebuiltWith("Fix the lexer."));
+    await change(ask(), "Fix the lexer.");
+    expect(dialog()?.textContent).not.toContain("The first reason.");
+    expect(dialog()?.textContent).toContain(PREPARING);
+    await waitFor(() => expect(box()!.value).toBe(`${PACKET}Fix the lexer.`));
+    expect(host).toHaveBeenLastCalledWith(FROM, "Fix the lexer.", []);
+    expect(dialog()?.textContent).not.toContain("The first reason.");
+  });
+
+  it("a_late_failure_of_an_older_rebuild_is_not_said_of_the_one_running", async () => {
+    await openWindow();
+    let fail!: (reason: unknown) => void;
+    const host = vi
+      .spyOn(api, "threadHandoff")
+      .mockReset()
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await change(ask(), "Review only.");
+    await waitFor(() => expect(host).toHaveBeenCalledTimes(1));
+    // Away and back, so the fields match the older request while a newer one is out.
+    await change(ask(), "Fix the lexer.");
+    await change(ask(), "Review only.");
+    await waitFor(() => expect(host).toHaveBeenCalledTimes(2));
+    await act(async () => fail({ code: "internal", message: "The older reason." }));
+    expect(dialog()?.textContent).not.toContain("The older reason.");
+    expect(dialog()?.textContent).toContain(PREPARING);
+  });
+
   it("the_strip_calls_what_tervin_did_not_carry_not_included", async () => {
     vi.spyOn(api, "threadHandoff").mockResolvedValue(
       prepared({ bundle: bundle({ omissions: ["terminal scrollback"] }) }),
