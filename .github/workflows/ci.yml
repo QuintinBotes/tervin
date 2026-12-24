@@ -415,6 +415,17 @@ jobs:
             echo "scenarios ran and how each ended.)"
           fi
 
+      - name: macOS's report of a crash of the application
+        if: failure()
+        # A native crash writes nothing to either of the application's streams: a window that
+        # died 200 ms after it opened left no reason anywhere. macOS writes its report a few
+        # seconds later, into a directory the upload below does not read.
+        run: |
+          sleep 15
+          for report in "$HOME"/Library/Logs/DiagnosticReports/tervin*.ips; do
+            if [ -f "$report" ]; then cp "$report" artifacts/e2e/logs/ && echo "$report"; fi
+          done
+
       - name: Screenshots, diffs, logs, and what ran
         if: failure()
         # A red end-to-end run with nothing to look at costs more than it saves: the
