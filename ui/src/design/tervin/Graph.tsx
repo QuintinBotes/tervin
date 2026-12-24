@@ -78,11 +78,11 @@ export interface GraphProps {
 }
 
 /**
- * The count above which the SVG path stops being the right one.
+ * The count the SVG path is known to keep up at.
  *
- * 200 is section 13's figure and it is a threshold rather than a measurement: nobody has
- * run this at 200 nodes yet, which is why nothing here switches on it. It is written down
- * so phase 5 has the number the design chose to measure against.
+ * Section 13's figure, measured on 2026-12-24 (`docs/PERFORMANCE.md`, "The orchestration graph"):
+ * at 200 nodes a drag and playback hold 60 frames a second, and at 500 a drag lost frames in two
+ * runs of three. Nothing switches on it: more nodes are drawn, not dropped.
  */
 export const SVG_NODE_CEILING = 200;
 
