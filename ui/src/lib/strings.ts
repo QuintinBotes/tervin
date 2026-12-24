@@ -1551,6 +1551,8 @@ export const STRINGS = {
   "handoff.askBlank": "Write one instruction for the next agent.",
   "handoff.leftOut": "Left out: one line each, after any step Tervin found still in flight",
   "handoff.preparing": "Preparing the packet again with your changes.",
+  "handoff.rebuildFailed": "The packet does not hold your changes, so it cannot be sent.",
+  "handoff.prepareAgain": "Prepare again",
   "handoff.lockedByEdit": "The text has been edited, so change the ask and what was left out in the text itself.",
   "handoff.launch": "Launch",
   "handoff.send": "Send",

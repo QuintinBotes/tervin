@@ -3343,8 +3343,11 @@ export interface HandoffWindow {
    * window can still be closed, and the send's answer then arrives as a notice.
    */
   sending: boolean;
-  /** A failed rebuild leaves the packet intact, but a failed send can use it up. */
-  problem: { message: string; packetGone: boolean } | null;
+  /**
+   * A failed rebuild leaves the packet intact, but a failed send can use it up. `rebuild` marks
+   * the first kind: it is about the fields as they were asked with, so changing one clears it.
+   */
+  problem: { message: string; packetGone: boolean; rebuild?: boolean } | null;
 }
 
 /**
