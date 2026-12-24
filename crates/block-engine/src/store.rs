@@ -156,7 +156,16 @@ pub struct Store {
     /// Threads forgotten in this process, asked under `conn`'s lock. An agent still running goes
     /// on writing under its Thread's id, and would put back what was forgotten (#130).
     forgotten: parking_lot::Mutex<std::collections::HashSet<String>>,
+    /// The decisions this process wrote about calls whose turn is still going, by Thread and
+    /// then call, oldest first. The audit ages and any Tervin on this file may age it, while a
+    /// call can run for longer than the window (#162). Taken under `conn`'s lock.
+    calls: parking_lot::Mutex<CallDecisions>,
 }
+
+/// One `decided` row about a call: its id, its word, and whether it carries a scope.
+type CallDecision = (String, Option<String>, bool);
+type CallDecisions =
+    std::collections::HashMap<String, std::collections::HashMap<String, Vec<CallDecision>>>;
 
 impl Store {
     /// Open (and migrate) the database at `path`.
@@ -191,6 +200,7 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            calls: Default::default(),
         })
     }
 
@@ -202,6 +212,7 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            calls: Default::default(),
         })
     }
 
@@ -2609,8 +2620,8 @@ impl Store {
 
     // ----------------------------------------------------------------- audit
 
-    /// Append an audit record. Append-only by contract: nothing updates or
-    /// deletes from this table.
+    /// Append an audit record. Nothing updates a row, and only
+    /// [`Store::prune_audit_batch`] deletes one, by age.
     ///
     /// Returns the id of the row it wrote, which is what [`Store::gate_of_decision`]
     /// reads a decision back by. Most callers discard it — a row nobody has to find
@@ -2684,6 +2695,15 @@ impl Store {
                 "SQLite took no audit row for this decision".to_string(),
             ));
         }
+        if let (Some(thread), Some(call), "decided") = (thread_id, call_id, phase) {
+            self.calls
+                .lock()
+                .entry(thread.as_str().to_string())
+                .or_default()
+                .entry(call.to_string())
+                .or_default()
+                .push((id.clone(), decision.map(str::to_string), scope.is_some()));
+        }
         Ok(id)
     }
 
@@ -2700,13 +2720,31 @@ impl Store {
     ) -> Result<Option<crate::run::Gate>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT decision, scope IS NOT NULL FROM audit
+            "SELECT id, decision, scope IS NOT NULL FROM audit
               WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'decided'
               ORDER BY rowid DESC",
         )?;
-        let words = stmt.query_map(params![thread_id.as_str(), call_id], |r| {
-            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?))
-        })?;
+        let stored = stmt
+            .query_map(params![thread_id.as_str(), call_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<std::result::Result<Vec<CallDecision>, _>>()?;
+        // What this process wrote, newest first, then what the table has besides: the list the
+        // table alone gives, whether or not some of it has aged out since (#162).
+        let mut rows = self
+            .calls
+            .lock()
+            .get(thread_id.as_str())
+            .and_then(|calls| calls.get(call_id))
+            .cloned()
+            .unwrap_or_default();
+        rows.reverse();
+        let held = rows.len();
+        for row in stored {
+            if !rows[..held].iter().any(|(id, ..)| *id == row.0) {
+                rows.push(row);
+            }
+        }
         // An approval the agent did not hear (`undelivered`, written after it) decided
         // nothing for this call: what stood is whatever came before it. A refusal not known
         // to have stopped the call (`undelivered` or `delivered`) did not stop one that ran
@@ -2715,8 +2753,7 @@ impl Store {
         // hold that ran out between the two is still read as it ended (#688); one written
         // without a scope, as every one was before, is about the decision before it.
         let (mut unheard, mut approval_unheard) = (false, false);
-        for word in words {
-            let (word, scoped) = word?;
+        for (_, word, scoped) in rows {
             match word.as_deref() {
                 Some("undelivered") if scoped => approval_unheard = true,
                 Some("undelivered" | "delivered") => unheard = true,
@@ -2734,6 +2771,55 @@ impl Store {
             }
         }
         Ok(None)
+    }
+
+    /// A Thread's turn is over, so no call of it is waiting for its decision to be read.
+    pub fn forget_calls(&self, thread_id: &ThreadId) {
+        self.calls.lock().remove(thread_id.as_str());
+    }
+
+    /// Whether the audit still has the row `audit_id`. One it does not have has aged out.
+    pub fn has_audit(&self, audit_id: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM audit WHERE id = ?1)",
+            params![audit_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Delete at most [`AUDIT_BATCH`] audit rows older than the window, and say how many (#162).
+    ///
+    /// The window is `window` of what is stored under `key`, read under the write lock that
+    /// deletes: one another process has just lengthened, or one that cannot be read, deletes
+    /// nothing. Zero days is for ever. The Ledger and Blocks have no window at all.
+    ///
+    /// In any order and at any moment, because nothing needs a row that has gone:
+    /// [`Store::gate_of_call`] has its own copy of a call still running, and a dispatch is filed
+    /// only once it was allowed.
+    pub fn prune_audit_batch(
+        &self,
+        key: &str,
+        window: impl FnOnce(Option<String>) -> Result<u32>,
+    ) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let stored = tx
+            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let days = window(stored)?;
+        let Some(cutoff) = days_ago(days).filter(|_| days > 0) else {
+            return Ok(0);
+        };
+        let removed = tx.execute(
+            "DELETE FROM audit WHERE rowid IN
+               (SELECT rowid FROM audit WHERE ts < ?1 LIMIT ?2)",
+            params![rfc3339(&cutoff), AUDIT_BATCH as i64],
+        )?;
+        tx.commit()?;
+        Ok(removed)
     }
 
     /// Append one run to the ledger, sealing it against the row before it.
@@ -3188,7 +3274,7 @@ impl Store {
     ///
     /// By the order they were written and not by `ts`, which is a clock somebody can set
     /// back: the newest of two decisions about one request is the one that stood (#440).
-    /// The table is append-only, so its `rowid` is that order.
+    /// Rows are only added, or deleted by age, so `rowid` is that order.
     pub fn recent_audit(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -3979,6 +4065,10 @@ fn stored_unlike_decoded(
     })
 }
 
+/// How many audit rows one transaction ages out. Another Tervin's write waits for the whole of
+/// it, against a five-second timeout, so this is a few milliseconds' work and not the backlog's.
+pub const AUDIT_BATCH: usize = 1_000;
+
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
 /// Its own function so the reading of a verdict word has one implementation, beside the
@@ -4594,6 +4684,132 @@ mod ledger_tests {
         assert!(
             matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
         );
+    }
+
+    /// Every audit row, `days` older than it was written.
+    fn age_audit(store: &Store, days: i64) {
+        let then = tervin_core::now() - SignedDuration::from_hours(24 * days);
+        let conn = store.conn.lock();
+        conn.execute("UPDATE audit SET ts = ?1", params![rfc3339(&then)])
+            .unwrap();
+    }
+
+    fn audit_row(store: &Store, action: &str) -> String {
+        store
+            .append_audit(
+                None,
+                "user",
+                action,
+                "decided",
+                Some("allowed"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+    }
+
+    /// The setting as a plain number, 30 where none is stored.
+    fn window(stored: Option<String>) -> Result<u32> {
+        stored.map_or(Ok(30), |days| {
+            days.parse()
+                .map_err(|_| StoreError::Invalid("not a number of days".to_string()))
+        })
+    }
+
+    #[test]
+    fn the_audit_ages_on_the_window_and_blocks_and_the_ledger_do_not() {
+        let (store, _dir) = store();
+        let mut block = crate::Block::new(
+            tervin_core::PaneId::new(),
+            tervin_core::SessionId::new(),
+            "make",
+            "/tmp",
+            "local",
+        );
+        block.started_at = tervin_core::now() - SignedDuration::from_hours(24 * 300);
+        store.upsert_block(&block).unwrap();
+        store.append_run(&run("ls")).unwrap();
+        for n in 0..AUDIT_BATCH + 5 {
+            audit_row(&store, &format!("old {n}"));
+        }
+        age_audit(&store, 31);
+        audit_row(&store, "new");
+
+        // One bounded write at a time.
+        assert_eq!(store.prune_audit_batch("w", window).unwrap(), AUDIT_BATCH);
+        assert_eq!(store.prune_audit_batch("w", window).unwrap(), 5);
+        assert_eq!(store.prune_audit_batch("w", window).unwrap(), 0);
+        let left = store.recent_audit(10).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].action, "new");
+        assert!(store.get_block(&block.id).unwrap().is_some());
+        assert!(
+            matches!(store.verify_ledger().unwrap(), Verification::Intact { checked, .. } if checked == 1)
+        );
+    }
+
+    #[test]
+    fn a_window_of_for_ever_or_one_that_cannot_be_read_deletes_no_audit_row() {
+        let (store, _dir) = store();
+        audit_row(&store, "old");
+        age_audit(&store, 4000);
+        store.kv_set("w", "0").unwrap();
+        assert_eq!(store.prune_audit_batch("w", window).unwrap(), 0);
+        store.kv_set("w", "a month").unwrap();
+        assert!(store.prune_audit_batch("w", window).is_err());
+        assert_eq!(store.recent_audit(10).unwrap().len(), 1);
+        store.kv_set("w", "30").unwrap();
+        assert_eq!(store.prune_audit_batch("w", window).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_call_still_running_when_another_tervin_ages_its_decision_keeps_its_gate() {
+        let (ours, dir) = store();
+        let theirs = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let thread = ThreadId::new();
+        let row = |call: &str, word: &str, scope: Option<&str>| {
+            ours.append_call_audit(
+                Some(&thread),
+                "tervin",
+                "make",
+                "decided",
+                Some(word),
+                None,
+                scope,
+                None,
+                None,
+                Some(call),
+            )
+            .unwrap();
+        };
+        row("allowed", "held", None);
+        row("allowed", "approved", Some("once"));
+        row("refused", "denied", None);
+        // Half of this one's rows go and half stay.
+        row("unheard", "unanswered", None);
+        row("unheard", "approved", Some("once"));
+        age_audit(&theirs, 31);
+        row("unheard", "undelivered", Some("once"));
+        let gates = || {
+            ["allowed", "refused", "unheard"].map(|call| ours.gate_of_call(&thread, call).unwrap())
+        };
+        let before = gates();
+        assert_eq!(
+            before,
+            [
+                Some(Gate::EnforcedAllow),
+                Some(Gate::EnforcedDeny),
+                Some(Gate::EnforcedUnanswered)
+            ]
+        );
+        assert_eq!(theirs.prune_audit_batch("w", window).unwrap(), 5);
+        assert_eq!(gates(), before);
+        // The turn's end lets go of them.
+        ours.forget_calls(&thread);
+        assert_eq!(gates(), [None, None, None]);
+        assert!(ours.calls.lock().is_empty());
     }
 
     /// The variable that turns this test binary into the second process of

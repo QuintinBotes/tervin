@@ -98,6 +98,8 @@ pub struct BlockUpdate {
     /// Calls that ended with no result from the host: kept as Blocks, and no Run, because
     /// nothing says they ran.
     pub abandoned: Vec<Block>,
+    /// The turn, or the Thread, is over: no call of it is still to be read against its decision.
+    pub turn_over: bool,
 }
 
 impl AgentBlocks {
@@ -266,7 +268,10 @@ impl AgentBlocks {
             // for it (Codex's declined command, say), so it is closed and says nothing ran.
             EventPayload::ThreadState {
                 state: tervin_core::ThreadState::Idle,
-            } => update.abandoned = open.abandon_calls(thread_id),
+            } => {
+                update.abandoned = open.abandon_calls(thread_id);
+                update.turn_over = true;
+            }
 
             // A Thread that ends mid-command leaves a Block that would otherwise say
             // "running" forever.
@@ -284,6 +289,7 @@ impl AgentBlocks {
                     update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
                 }
                 update.abandoned = open.abandon_calls(thread_id);
+                update.turn_over = true;
             }
 
             _ => {}
@@ -296,6 +302,7 @@ impl AgentBlocks {
     pub fn turn_ended(&self, thread_id: &ThreadId) -> BlockUpdate {
         BlockUpdate {
             abandoned: self.open.lock().abandon_calls(thread_id),
+            turn_over: true,
             ..BlockUpdate::default()
         }
     }
@@ -606,6 +613,25 @@ mod tests {
                 store.upsert_block(block).unwrap();
             }
         }
+    }
+
+    /// The turn's end is what lets the store drop its copy of the decisions (#162): any sooner
+    /// and a call still open could lose its own.
+    #[test]
+    fn only_the_end_of_a_turn_or_a_thread_says_no_call_is_waiting() {
+        let (blocks, thread) = (AgentBlocks::new(), thread());
+        for event in [call_started("make", "a"), call_completed(0, "a", false)] {
+            assert!(!blocks.observe(&thread, &event).turn_over);
+        }
+        for (state, over) in [
+            (tervin_core::ThreadState::Executing, false),
+            (tervin_core::ThreadState::Idle, true),
+            (tervin_core::ThreadState::Failed, true),
+        ] {
+            let update = blocks.observe(&thread, &event(EventPayload::ThreadState { state }));
+            assert_eq!(update.turn_over, over);
+        }
+        assert!(blocks.turn_ended(&thread).turn_over);
     }
 
     #[test]

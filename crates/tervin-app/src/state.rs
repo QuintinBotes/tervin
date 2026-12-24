@@ -1688,6 +1688,17 @@ impl AppState {
             });
         }
 
+        // Off this thread, which the window waits on: the first launch to age the audit can have
+        // years of it to delete (#162).
+        {
+            let pruning = Arc::clone(&state);
+            std::thread::spawn(move || {
+                if let Err(e) = crate::tasks::prune_audit(&pruning.tasks, &pruning.store) {
+                    tracing::warn!("could not prune old audit entries: {e}");
+                }
+            });
+        }
+
         // Wire Tervin Rules in as the permission arbiter. This only takes effect
         // for runtimes that actually ask; for the rest the UI reports approvals
         // as provider-native.
@@ -2892,14 +2903,14 @@ impl AppState {
 /// Key controlling automatic shell-integration injection.
 pub const INJECTION_KEY: &str = "shell_injection";
 
-/// How long agent history is kept, in days.
+/// How long agent history and the audit log are kept, in days.
 ///
 /// A month: long enough to answer "what did I ask about this recently", short enough
 /// that a year of transcripts does not accumulate silently. Zero disables pruning.
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 
 /// The retention window a stored setting names: the default only where none is stored.
-fn stored_retention(stored: Option<String>) -> Result<u32, StoreError> {
+pub(crate) fn stored_retention(stored: Option<String>) -> Result<u32, StoreError> {
     let Some(days) = stored else {
         return Ok(DEFAULT_RETENTION_DAYS);
     };

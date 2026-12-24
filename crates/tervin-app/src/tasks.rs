@@ -279,6 +279,38 @@ pub fn prune_history(
     }
 }
 
+/// Delete audit entries past the retention window, as a task (#162).
+///
+/// The window is read again with each batch, under the lock that deletes, so one lengthened
+/// meanwhile stops this. No task where nothing was old enough, which is most launches.
+pub fn prune_audit(tasks: &Tasks, store: &Store) -> std::result::Result<usize, StoreError> {
+    let batch =
+        || store.prune_audit_batch(crate::state::RETENTION_KEY, crate::state::stored_retention);
+    let mut removed = batch()?;
+    if removed == 0 {
+        return Ok(0);
+    }
+    let id = tasks.start(TaskKind::HistoryRetention, "Prune old audit entries");
+    loop {
+        // SQLite's busy wait is a poll, so back-to-back writes could starve another Tervin's.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        match batch() {
+            Ok(0) => break,
+            Ok(n) => removed += n,
+            Err(e) => {
+                tasks.failed(&id, &e);
+                return Err(e);
+            }
+        }
+    }
+    tasks.succeeded(
+        &id,
+        Some(TaskProgress::new(removed as u64, "audit entries")),
+        None,
+    );
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     //! Real directories walked by the real index, and a real SQLite database pruned
@@ -389,6 +421,51 @@ mod tests {
         // No number: nothing was counted, and `0 files` would read as a measurement of
         // an empty project rather than the absence of one.
         assert_eq!(task.progress, None);
+    }
+
+    #[test]
+    fn old_audit_entries_go_as_a_task_and_a_launch_with_none_makes_no_task() {
+        let dir = scratch();
+        let path = dir.path().join("workspace.db");
+        let store = Store::open(&path).expect("could not open a store");
+        let row = |action| {
+            store
+                .append_audit(
+                    None,
+                    "user",
+                    action,
+                    "requested",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .expect("could not append")
+        };
+        row("old");
+        row("older");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE audit SET ts = '2020-01-01T00:00:00.000Z'", [])
+            .unwrap();
+        row("new");
+
+        let tasks = Tasks::new();
+        store.kv_set(crate::state::RETENTION_KEY, "soon").unwrap();
+        assert!(prune_audit(&tasks, &store).is_err());
+        store.kv_set(crate::state::RETENTION_KEY, "7").unwrap();
+        assert_eq!(prune_audit(&tasks, &store).unwrap(), 2);
+        assert_eq!(prune_audit(&tasks, &store).unwrap(), 0);
+        assert_eq!(store.recent_audit(10).unwrap().len(), 1);
+
+        let made = tasks.list();
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].state, TaskState::Succeeded);
+        assert_eq!(
+            made[0].progress,
+            Some(TaskProgress::new(2, "audit entries"))
+        );
     }
 
     #[test]

@@ -102,7 +102,9 @@
 //! gate itself: an origin holds the id of the row it wrote, so the gate a Run reports is
 //! the gate that ran for *that* command and not for a command that reads the same. Where
 //! the origin carries no id, or the row it names is not a decision, the Run is `Ungated`
-//! again — the direction above, unchanged.
+//! again — the direction above, unchanged. A row that has aged out while its command ran
+//! (#162) is neither: an origin is filed only once its command was allowed, so for a command
+//! old enough to have outlasted the shortest window the id alone says `EnforcedAllow`.
 //!
 //! **It is the only key.** A lookup by a Block's Thread and command line was here until
 //! #226 and #313, and every decision it found was another call's: a managed agent's own
@@ -197,6 +199,10 @@ fn agent_of(store: &Store, thread_id: &tervin_core::ThreadId) -> Actor {
     Actor::Agent { runtime_id }
 }
 
+/// How long a command has run before its decision can have aged out of the audit. The shortest
+/// window is a day; the hour is for the moments between the decision and the command's start.
+const AUDIT_CAN_AGE_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_hours(23);
+
 /// Which gate ran for a Block, as the audit table recorded it.
 ///
 /// **One key: the row a dispatch's gate wrote.** A command was gated on its way to a pane
@@ -221,10 +227,23 @@ fn agent_of(store: &Store, thread_id: &tervin_core::ThreadId) -> Actor {
 /// None of those is a licence to say a gate ran. `EnforcedAllow` beside a command that did
 /// not pass that gate is the mis-attribution this module is arranged to avoid, and it is
 /// worse than saying too little.
-fn gate_of(store: &Store, decision: Option<&str>) -> Gate {
-    decision
-        .and_then(|id| store.gate_of_decision(id).ok().flatten())
-        .unwrap_or(Gate::Ungated)
+fn gate_of(store: &Store, decision: Option<&str>, started_at: tervin_core::Timestamp) -> Gate {
+    let Some(id) = decision else {
+        return Gate::Ungated;
+    };
+    match store.gate_of_decision(id) {
+        Ok(Some(gate)) => gate,
+        // The audit ages and a command can outlast its window (#162). An origin has an id only
+        // where the row was written, and is filed only once the command was allowed. A younger
+        // command's row cannot have aged out, so one that is missing says nothing.
+        Ok(None)
+            if tervin_core::now() - started_at >= AUDIT_CAN_AGE_AFTER
+                && matches!(store.has_audit(id), Ok(false)) =>
+        {
+            Gate::EnforcedAllow
+        }
+        _ => Gate::Ungated,
+    }
 }
 
 /// Record a Block that has finished.
@@ -279,7 +298,11 @@ fn record_claimed(
     block: &Block,
     ended_at: tervin_core::Timestamp,
 ) -> Result<RunId, block_engine::StoreError> {
-    let gate = gate_of(store, claimed.as_ref().and_then(|c| c.decision.as_deref()));
+    let gate = gate_of(
+        store,
+        claimed.as_ref().and_then(|c| c.decision.as_deref()),
+        block.started_at,
+    );
     let actor = actor_of(block, claimed.map(|c| c.actor));
     append_block_run(store, block, ended_at, actor, gate)
 }
@@ -893,6 +916,40 @@ mod tests {
             newest_gate(&store).was_enforceable(),
             "a command an enforceable rule allowed still reads as ungated"
         );
+    }
+
+    #[test]
+    fn a_command_that_outlasts_the_audits_window_still_says_it_was_allowed() {
+        // #162: the decision's row aged out while the command ran. One that started an hour ago
+        // cannot have lost its row to age, and a row that is there and says no decision this
+        // build knows is no claim either.
+        let (store, dir) = store();
+        let origins = PendingOrigins::default();
+        let other = rusqlite::Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        let aged = "DELETE FROM audit WHERE id = ?1";
+        let unknown = "UPDATE audit SET decision = 'maybe' WHERE id = ?1";
+        for (change, hours, gate) in [
+            (aged, 25, Gate::EnforcedAllow),
+            (aged, 1, Gate::Ungated),
+            (unknown, 25, Gate::Ungated),
+        ] {
+            let pane = tervin_core::PaneId::new();
+            let decision = gate_decided(&store, "trigger “Rust error”", "cargo fmt", "allowed");
+            let at = tervin_core::now() - jiff::SignedDuration::from_hours(hours);
+            dispatched_by_trigger(
+                &origins,
+                "Rust error",
+                "cargo fmt",
+                &pane,
+                Some(&decision),
+                at,
+            );
+            assert_eq!(other.execute(change, [&decision]).unwrap(), 1);
+            let mut block = finished_in(&pane, "cargo fmt");
+            block.started_at = at;
+            record_block(&store, &origins, &block).unwrap();
+            assert_eq!(newest_gate(&store), gate, "{change}, {hours} hours");
+        }
     }
 
     #[test]

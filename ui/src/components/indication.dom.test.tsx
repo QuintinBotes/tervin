@@ -441,10 +441,10 @@ describe("Tervin Rules in Settings", () => {
     const view = await rulesSection();
 
     await waitFor(() => expect(view.getByTestId("audit-unread")).not.toBeNull());
-    // The exact sentence that must not appear. "Nothing recorded yet" about an
-    // append-only record is a statement of fact, and a read that failed is no evidence
+    // The exact sentence that must not appear. "No audit entry" about a
+    // record is a statement of fact, and a read that failed is no evidence
     // for it — this is the honesty rule at the smallest scale it operates at.
-    expect(view.container.textContent).not.toContain("Nothing recorded yet");
+    expect(view.container.textContent).not.toContain("No audit entry");
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
   });
 
@@ -490,7 +490,7 @@ describe("Tervin Rules in Settings", () => {
     expect(view.queryByTestId("rules-unread")).toBeNull();
     expect(view.queryByTestId("audit-unread")).toBeNull();
     expect(view.queryByTestId("audit-unsaved")).toBeNull();
-    expect(view.container.textContent).toContain("Nothing recorded yet");
+    expect(view.container.textContent).toContain("No audit entry");
   });
 });
 
@@ -581,8 +581,8 @@ describe("agent history retention", () => {
 
     const history = render(<PromptHistory />);
     await history.findByText(
-      "This covers agent history and saved pane output. Commands, and the output recorded in " +
-        "their blocks, are kept.",
+      "This covers agent history, saved pane output and the audit log. Commands, and the output " +
+        "recorded in their blocks, are kept.",
     );
     history.unmount();
 
@@ -592,7 +592,7 @@ describe("agent history retention", () => {
     expect(text).toContain(
       "Commands, and the output recorded in their blocks, are kept.",
     );
-    expect(text).toContain("the rest of the agent history, and saved pane output expire");
+    expect(text).toContain("the rest of the agent history, saved pane output and the audit log expire");
   });
 
   it("an_unreadable_retention_setting_says_so_rather_than_removing_the_control", async () => {

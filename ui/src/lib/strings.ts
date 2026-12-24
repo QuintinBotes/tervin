@@ -2573,7 +2573,7 @@ export const STRINGS = {
   "settings.section.triggers":
     "What starts without being typed; every one still goes through Tervin Rules.",
   "settings.section.rules":
-    "How risk is classified, what the policy answers, and the append-only record of both.",
+    "How risk is classified, what the policy answers, and the record of both.",
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
   "settings.section.roles":
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
@@ -2612,7 +2612,7 @@ export const STRINGS = {
   // record, and `retention_does_not_touch_the_ledger` in `block-engine/src/store.rs` is
   // the test that says it does not.
   "settings.retention.hint":
-    "Prunes agent transcripts and saved output at launch; zero switches it off. The ledger is exempt: the database refuses to delete a sealed run.",
+    "Prunes agent transcripts, saved output and the audit log at launch; zero switches it off. The ledger is exempt: the database refuses to delete a sealed run.",
   "settings.retention.never": "Never prunes",
   "settings.retention.days": "{n, plural, one {# day} other {# days}}",
   "settings.retention.unread":
@@ -2636,7 +2636,7 @@ export const STRINGS = {
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
-    "Append-only. Records what was requested, what was decided, by whom, and what ran.",
+    "Records what was requested, what was decided, by whom, and what ran. No entry is changed; entries older than the history setting are deleted.",
   "settings.policyRules.hint":
     "Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`.",
 

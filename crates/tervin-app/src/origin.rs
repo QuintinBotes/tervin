@@ -20,7 +20,7 @@
 //! reasons that are not preferences.
 //!
 //! The first is that a claim has to be **consumed**, and the audit table is append-only by
-//! contract: nothing updates or deletes from it. An audit row read twice would attribute
+//! contract: nothing updates it, and only age deletes from it. An audit row read twice would attribute
 //! two Blocks to one dispatch, and the second of those Blocks is somebody else's command.
 //!
 //! The second is that the audit's actor is a rendered sentence — `trigger “Rust error”`,

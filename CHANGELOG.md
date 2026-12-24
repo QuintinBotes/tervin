@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Old audit entries are deleted
+
+- The audit log now follows the history setting, 30 days unless you changed it: entries older than
+  that are deleted when Tervin starts, and when you shorten the setting. **This cannot be undone.**
+  Choose *forever* at the foot of History, Prompts before you update if you want to keep them all.
+- Your commands, their output and the Ledger are kept for ever, as before. An old refusal in
+  History, Decisions stays and loses the reason beside it, which was the audit log's.
+
 ### A pane that has run many commands
 
 - A finished command appears sooner in a pane that already holds many: about half the wait on the

@@ -206,7 +206,8 @@ before its own rules, for every agent that asks Tervin.
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
 - **circuit-breaker's refusal says it was its own.** The row in History, Decisions has its words under
-  the action, from the audit log. A row whose reason was not recorded has none.
+  the action, from the audit log. A row whose reason was not recorded has none, and neither has one
+  whose audit entry is older than your history setting.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code

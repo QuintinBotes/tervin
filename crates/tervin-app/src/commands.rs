@@ -681,6 +681,7 @@ fn pane_sink(
             // session mapping goes, so a new agent in a reused pane id starts clean.
             for thread_id in state.pane_agents.forget_pane(&pane_id) {
                 let update = state.agent_blocks.turn_ended(&thread_id);
+                state.store.forget_calls(&thread_id);
                 if !update.abandoned.is_empty() {
                     crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
                 }
@@ -1539,6 +1540,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         if let Some(thread_id) = &event.thread_id {
                             let restores = crate::checkpoints::restores();
                             let update = state.agent_blocks.observe(thread_id, event);
+                            if update.turn_over {
+                                state.store.forget_calls(thread_id);
+                            }
                             if update.started.is_some()
                                 || update.finished.is_some()
                                 || !update.abandoned.is_empty()
@@ -1559,6 +1563,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                     // result coming, and is closed with no Run (#303).
                     if let Some((thread_id, tervin_core::ThreadState::Idle)) = &observation.state {
                         let update = state.agent_blocks.turn_ended(thread_id);
+                        state.store.forget_calls(thread_id);
                         if !update.abandoned.is_empty() {
                             crate::agent_blocks::apply(&state.store, &state.blocks, &app, update);
                         }
@@ -8433,6 +8438,9 @@ pub(crate) async fn register_launched_thread(
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
+                if update.turn_over {
+                    store.forget_calls(&thread_id);
+                }
                 if update.started.is_some()
                     || update.finished.is_some()
                     || !update.abandoned.is_empty()
@@ -10629,6 +10637,7 @@ pub async fn set_history_retention(state: Arc<AppState>, days: u32) -> Result<us
             .map_err(CommandError::from);
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
+        crate::tasks::prune_audit(&state.tasks, &state.store).map_err(CommandError::from)?;
         pruned
     })
     .await
