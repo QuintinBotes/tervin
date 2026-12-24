@@ -17,6 +17,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - A finished command appears sooner in a pane that already holds many: about half the wait on the
   way from 500 to 2,000 commands. Every other card used to be drawn again each time.
 
+### An agent's write outside the open project asks
+
+- An agent's command or file tool that writes outside the open project and its own worktree is now
+  rated **High** and waits for you: `echo x >> ~/.bashrc`, `cp x /etc/hosts`, `sed -i` on a file in
+  your home folder, a Write to another repository. Temporary folders are exempt, and so are Claude
+  Code's own plans and its memory notes on the open project. Nothing you type
+  yourself is affected. Tervin rates what it can read on the line; it is not a sandbox, and a program
+  that writes from inside itself is not seen.
+
 ### A menu in the browser preview
 
 - A preview's window has a menu bar: Hide and Quit, the Edit items from Undo to Select All, and

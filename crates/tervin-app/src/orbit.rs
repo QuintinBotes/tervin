@@ -384,24 +384,29 @@ pub fn parse_questions(text: &str) -> Result<Vec<QuestionRecord>, String> {
 
 /// A Grill Thread's last message.
 pub fn parse_grill_reply(text: &str) -> GrillReply {
-    let whole = || GrillReply {
-        questions: Vec::new(),
-        raw: vec![(String::new(), serde_json::Value::String(text.to_string()))],
+    let (questions, raw) = parse_reply(text);
+    GrillReply { questions, raw }
+}
+
+/// The `questions` of an agent's answer and its other keys, as [`GrillReply::raw`] holds them.
+pub(crate) fn parse_reply<Q: serde::de::DeserializeOwned>(
+    text: &str,
+) -> (Vec<Q>, Vec<(String, serde_json::Value)>) {
+    let whole = || {
+        let text = serde_json::Value::String(text.to_string());
+        (Vec::new(), vec![(String::new(), text)])
     };
     let Ok(serde_json::Value::Object(mut object)) = serde_json::from_str(text.trim()) else {
         return whole();
     };
     let Some(questions) = object
         .remove("questions")
-        .and_then(|q| serde_json::from_value::<Vec<InquisitorQuestion>>(q).ok())
+        .and_then(|q| serde_json::from_value::<Vec<Q>>(q).ok())
     else {
         return whole();
     };
-    GrillReply {
-        questions,
-        // `serde_json::Map` is ordered by key, so the rows are too.
-        raw: object.into_iter().collect(),
-    }
+    // `serde_json::Map` is ordered by key, so the rows are too.
+    (questions, object.into_iter().collect())
 }
 
 /// `orbit report --json`.
@@ -1643,7 +1648,11 @@ pub async fn launch(host: &Arc<Host>, task: &TaskId, shown: &Shown) -> CommandRe
             let task = task.clone();
             move |h| {
                 let row = task_row(&h.board, &project_key(&h.root), &task)?;
-                if let Some(why) = crate::work::feature_questions_open(&h.board, &row)? {
+                if let Some(why) = crate::work::feature_questions_open(
+                    &h.board,
+                    &row,
+                    &crate::clarify::asked(&h.board, &h.store, &row.project_root),
+                )? {
                     return Err(CommandError::new("launch_unmet", why));
                 }
                 start_card(h, &task, &line)

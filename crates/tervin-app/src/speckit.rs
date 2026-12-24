@@ -17,7 +17,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use block_engine::speckit::{
-    feature_key, parse_spec, parse_tasks, Fences, Question, SpeckitSpec, Story, TaskLine, TasksFile,
+    feature_key, normalise, parse_spec, parse_tasks, Fences, Question, SpeckitSpec, Story,
+    TaskLine, TasksFile,
 };
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::Serialize;
@@ -28,10 +29,11 @@ use tervin_work::{
     SpeckitImport, SpeckitLine, SpeckitTask, Store as Board, TaskStatus,
 };
 
+use crate::clarify::{Asked, Question as AskedQuestion};
 use crate::commands::{CommandError, Result};
 use crate::work::{
     decided_at, expected_project, key_prefix, project_key, read_snapshot, spec_operation,
-    DecisionView, Finding, QuestionAnswer, QuestionResolved, SpecCriterion, SpecDetail,
+    DecisionView, Finding, GrillAsk, QuestionAnswer, QuestionResolved, SpecCriterion, SpecDetail,
     SpecQuestionView, SpecSummary,
 };
 
@@ -89,7 +91,7 @@ pub fn feature_of(id: &str) -> Option<String> {
 ///
 /// A `specs/` that is missing, is a link or cannot be opened lists nothing: a repository may
 /// keep anything under that name, and none of it is a reason to hide Tervin's own Specs.
-pub fn list(root: &Path) -> Vec<SpecSummary> {
+pub fn list(root: &Path, asked: &Asked) -> Vec<SpecSummary> {
     let project = project_key(root);
     let specs = Path::new(&project).join("specs");
     let Ok(names) = CheckedDir::open(Path::new(&project), &specs).and_then(|dir| dir.names())
@@ -106,7 +108,7 @@ pub fn list(root: &Path) -> Vec<SpecSummary> {
     features.truncate(MAX_MEMBERS);
     features
         .iter()
-        .filter_map(|feature| Feature::open(&project, feature))
+        .filter_map(|feature| Some(Feature::open(&project, feature)?.asking(asked)))
         .map(|feature| SpecSummary {
             listing_truncated: truncated,
             ..feature.summary()
@@ -115,9 +117,9 @@ pub fn list(root: &Path) -> Vec<SpecSummary> {
 }
 
 /// One feature in full, and what the board holds of it.
-pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
+pub fn read(board: &Board, root: &Path, feature: &str, asked: &Asked) -> Result<SpecDetail> {
     let project = project_key(root);
-    let feature = Feature::named(&project, feature)?;
+    let feature = Feature::named(&project, feature)?.asking(asked);
     let held = feature.held(board)?;
     let (tasks_md, unread) = match feature.tasks_text() {
         Ok(text) => (Some(compare(&parse_tasks(&text), &held)), None),
@@ -125,20 +127,21 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         Err(problem) => (None, Some(problem.message)),
     };
     let decided = feature.decided(board)?;
-    let questions = feature
+    let view = |id: &String, written: &dyn Fn(&Decision) -> bool| {
+        let given = decided.iter().find(|decision| decision.question_ref == *id);
+        given.map(|decision| DecisionView {
+            written_to_file: written(decision),
+            ..DecisionView::from(decision)
+        })
+    };
+    let mut questions: Vec<SpecQuestionView> = feature
         .questions()
         .into_iter()
         .map(|question| {
             let id = feature.question_ref(question);
             SpecQuestionView {
                 asked: None,
-                decision: decided
-                    .iter()
-                    .find(|decision| decision.question_ref == id)
-                    .map(|decision| DecisionView {
-                        written_to_file: is_written(question, decision),
-                        ..DecisionView::from(decision)
-                    }),
+                decision: view(&id, &|decision| is_written(question, decision)),
                 id,
                 text: question.text.clone(),
                 // The file's answer and never the row's: one that is not saved is open.
@@ -148,6 +151,18 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
             }
         })
         .collect();
+    questions.extend(feature.asked.iter().map(|question| SpecQuestionView {
+        id: question.question_ref.clone(),
+        text: question.text.clone(),
+        resolution: feature.spec.answer_to(&question.text).map(str::to_string),
+        resolved_at: None,
+        source: DecisionSource::Clarify,
+        decision: view(&question.question_ref, &|decision| feature.holds(decision)),
+        asked: question.ask.clone().map(|ask| GrillAsk {
+            task_key: None,
+            question: Some(ask),
+        }),
+    }));
     let mut findings = Vec::new();
     if feature.spec.template {
         findings.push(Finding {
@@ -219,7 +234,7 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
         constraints: String::new(),
         decisions: String::new(),
         raw: Vec::new(),
-        read_problem: feature.problem.clone().or(unread),
+        read_problem: feature.problem.clone().or(unread).or(asked.problem.clone()),
         frontmatter_problem: None,
         findings,
         task_count: held.len(),
@@ -232,13 +247,17 @@ pub fn read(board: &Board, root: &Path, feature: &str) -> Result<SpecDetail> {
 
 /// How many of a feature's questions are open, or why its `spec.md` could not be read. A feature
 /// whose file is gone asks nothing.
-pub(crate) fn open_questions(project: &str, feature: &str) -> std::result::Result<usize, String> {
+pub(crate) fn open_questions(
+    project: &str,
+    feature: &str,
+    asked: &Asked,
+) -> std::result::Result<usize, String> {
     let Some(feature) = Feature::open(project, feature) else {
         return Ok(0);
     };
     match feature.problem {
         Some(problem) => Err(problem),
-        None => Ok(feature.open_questions()),
+        None => Ok(feature.asking(asked).open_questions()),
     }
 }
 
@@ -264,25 +283,46 @@ fn unreadable(feature: &Feature) -> CommandError {
     )
 }
 
-/// Record a person's answer to one of a feature's markers. No file is touched, and the question
+/// Refuse a feature that is not here, or whose `spec.md` cannot be read.
+pub(crate) fn readable(project: &str, feature: &str) -> Result<()> {
+    let feature = Feature::named(project, feature)?;
+    feature
+        .hash()
+        .map(|_| ())
+        .ok_or_else(|| unreadable(&feature))
+}
+
+/// Whether a question of these words reads back as itself from a Clarifications bullet, and as
+/// nothing else: one that did not could be answered and never saved.
+pub(crate) fn reads_back(words: &str) -> bool {
+    let read = parse_spec(&format!("## Clarifications\n\n{}\n", bullet(words, "x")));
+    read.questions.is_empty() && read.clarified == [(normalise(words), "x".to_string())]
+}
+
+fn bullet(question: &str, answer: &str) -> String {
+    format!("- Q: {question} \u{2192} A: {answer}")
+}
+
+/// Record a person's answer to one of a feature's markers, or to a Clarify's question. No file is touched, and the question
 /// stays open until [`save_answers`] has written the answer into `spec.md`.
 pub fn resolve(
     board: &Board,
     root: &Path,
     request: &QuestionAnswer,
     answer: &str,
+    asked: &Asked,
 ) -> Result<QuestionResolved> {
     let not_here = || {
         CommandError::new(
             "no_such_question",
-            "That question is not in this spec.md. Check the file again.",
+            "That question is no longer asked here. Check the file again.",
         )
     };
     // Two checkouts of one repository hold the same file, so its digest does not say which.
     let project = expected_project(root, request.expected_project.as_deref().unwrap_or(""))?;
     let _operation = spec_operation(board)?;
     let (name, _) = request.question_ref.split_once('#').ok_or_else(not_here)?;
-    let feature = Feature::named(&project, name)?;
+    let feature = Feature::named(&project, name)?.asking(asked);
     let shown = feature.hash().ok_or_else(|| unreadable(&feature))?;
     if shown != request.shown_sha256 {
         return Err(CommandError::new(
@@ -291,12 +331,40 @@ pub fn resolve(
              file again, and answer what it asks now.",
         ));
     }
-    let question = feature
-        .questions()
-        .into_iter()
-        .find(|question| feature.question_ref(question) == request.question_ref)
-        .ok_or_else(not_here)?;
-    if question.resolution.is_some() {
+    let (question, in_the_file) = if request.source == DecisionSource::Clarify {
+        let question = feature
+            .asked
+            .iter()
+            .find(|question| question.question_ref == request.question_ref)
+            .ok_or_else(not_here)?;
+        let offered = |label: &String| {
+            let ask = question.ask.as_ref();
+            ask.is_some_and(|ask| ask.options.iter().any(|option| option.label == *label))
+        };
+        if request.chosen_option.as_ref().is_some_and(|o| !offered(o)) {
+            return Err(CommandError::new(
+                "no_such_option",
+                "That question does not offer this option. Check the file again.",
+            ));
+        }
+        let held = feature.spec.answer_to(&question.text).is_some();
+        (question.text.clone(), held)
+    } else {
+        let question = feature
+            .questions()
+            .into_iter()
+            .find(|question| feature.question_ref(question) == request.question_ref)
+            .ok_or_else(not_here)?;
+        (question.text.clone(), question.resolution.is_some())
+    };
+    let given = feature.decided(board)?;
+    if let Some(given) = given
+        .iter()
+        .find(|d| d.question_ref == request.question_ref)
+    {
+        return Err(decided_at(given.created_at));
+    }
+    if in_the_file {
         return Err(CommandError::new(
             "already_decided",
             "Already answered in the file. To change it, write the question again in the spec in \
@@ -306,10 +374,10 @@ pub fn resolve(
     let decision = Decision {
         id: tervin_work::mint_id("dec"),
         project_root: feature.project.clone(),
-        source: DecisionSource::SpeckitMarker,
+        source: request.source,
         question_ref: request.question_ref.clone(),
-        question: question.text.clone(),
-        question_sha256: block_engine::run::spec_hash(&question.text),
+        question_sha256: block_engine::run::spec_hash(&question),
+        question,
         chosen_option: request.chosen_option.clone(),
         answer: answer.to_string(),
         // A feature has no board row for an approval to be taken off.
@@ -325,7 +393,7 @@ pub fn resolve(
         tervin_work::WorkError::AlreadyDecided { at } => decided_at(at),
         other => CommandError::new("board_unwritable", other),
     })?;
-    let (spec, reread_problem) = match read(board, root, &feature.name) {
+    let (spec, reread_problem) = match read(board, root, &feature.name, asked) {
         Ok(detail) => (Some(detail), None),
         Err(e) => (None, Some(e.message)),
     };
@@ -364,8 +432,17 @@ pub fn save_answers(
     let decided = feature.decided(board)?;
     let mut saved = feature.spec.questions.clone();
     let mut bullets = Vec::new();
+    let mut clarified = Vec::new();
     // In the order they were given, which is the order a clarify session writes its own.
     for decision in &decided {
+        let answer = one_line(&decision.answer);
+        if decision.source == DecisionSource::Clarify {
+            if feature.spec.answer_to(&decision.question).is_none() {
+                bullets.push(bullet(&decision.question, &answer));
+                clarified.push((normalise(&decision.question), answer));
+            }
+            continue;
+        }
         let mut asked = saved
             .iter_mut()
             .filter(|question| feature.question_ref(question) == decision.question_ref)
@@ -376,8 +453,7 @@ pub fn save_answers(
         else {
             continue;
         };
-        let answer = one_line(&decision.answer);
-        bullets.push(format!("- Q: {} \u{2192} A: {answer}", question.text));
+        bullets.push(bullet(&question.text, &answer));
         asked.for_each(|question| question.resolution = Some(answer.clone()));
     }
     if bullets.is_empty() {
@@ -391,7 +467,21 @@ pub fn save_answers(
     let text = with_clarifications(&feature.text, &today, &bullets);
     // Read back before it is written: an answer holding a marker of its own, or a file whose
     // last code fence never closes, would otherwise be reported saved and still read as open.
-    if parse_spec(&text).questions != saved {
+    let after = parse_spec(&text);
+    // A Clarify's question written around an open marker's words answers that marker too, as one a
+    // clarify session writes does.
+    let as_meant = |(now, meant): (&Question, &Question)| {
+        now == meant
+            || (now.text == meant.text
+                && meant.resolution.is_none()
+                && clarified
+                    .iter()
+                    .any(|(_, answer)| Some(answer) == now.resolution.as_ref()))
+    };
+    if after.questions.len() != saved.len()
+        || !after.questions.iter().zip(&saved).all(as_meant)
+        || !clarified.iter().all(|new| after.clarified.contains(new))
+    {
         return Err(CommandError::new(
             "clarification_unreadable",
             "spec.md would not read back with these answers in it, so nothing was written and \
@@ -413,11 +503,14 @@ pub fn save_answers(
 
     let written: Vec<String> = decided
         .iter()
-        .filter(|decision| {
-            saved.iter().any(|question| {
+        .filter(|decision| match decision.source {
+            DecisionSource::Clarify => {
+                after.answer_to(&decision.question) == Some(one_line(&decision.answer).as_str())
+            }
+            _ => saved.iter().any(|question| {
                 feature.question_ref(question) == decision.question_ref
                     && is_written(question, decision)
-            })
+            }),
         })
         .map(|decision| decision.id.clone())
         .collect();
@@ -800,6 +893,8 @@ struct Feature {
     facts: Facts,
     dir: CheckedDir,
     read_at: tervin_core::Timestamp,
+    /// What a Clarify asked about it, where [`Self::asking`] was told.
+    asked: Vec<AskedQuestion>,
 }
 
 impl Feature {
@@ -816,6 +911,24 @@ impl Feature {
                 format!("There is no specs/{name}/spec.md in this project."),
             )
         })
+    }
+
+    /// With what a Clarify asked about it, less what the file itself asks in the same words.
+    fn asking(mut self, asked: &Asked) -> Self {
+        let in_file: HashSet<String> = self
+            .spec
+            .questions
+            .iter()
+            .map(|question| normalise(&question.text))
+            .collect();
+        let new = |question: &&AskedQuestion| !in_file.contains(&normalise(&question.text));
+        self.asked = asked.of(&self.name).iter().filter(new).cloned().collect();
+        self
+    }
+
+    /// Whether the file holds this answer to a Clarify's question.
+    fn holds(&self, decision: &Decision) -> bool {
+        self.spec.answer_to(&decision.question) == Some(one_line(&decision.answer).as_str())
     }
 
     /// The digest of `spec.md` as it was read, or `None` where it could not be.
@@ -838,9 +951,11 @@ impl Feature {
 
     /// How many of them `spec.md` holds no answer to, whatever has been answered here.
     fn open_questions(&self) -> usize {
-        self.questions()
-            .iter()
-            .filter(|question| question.resolution.is_none())
+        let markers = self.questions();
+        let open = markers.iter().filter(|q| q.resolution.is_none()).count();
+        let asked = self.asked.iter();
+        open + asked
+            .filter(|q| self.spec.answer_to(&q.text).is_none())
             .count()
     }
 
@@ -851,12 +966,37 @@ impl Feature {
         format!("{}#{}", self.name, &digest[..12])
     }
 
-    /// Every answer given here to this project's spec-kit questions, this feature's among
-    /// them by [`Self::question_ref`], in the order they were given.
+    /// Every answer given here to this project's spec-kit markers, this feature's among them by
+    /// [`Self::question_ref`], and to what a Clarify asked about this feature, in the order they
+    /// were given.
     fn decided(&self, board: &Board) -> Result<Vec<Decision>> {
-        board
-            .decisions_from(&self.project, DecisionSource::SpeckitMarker)
-            .map_err(|e| CommandError::new("board_unreadable", e))
+        let from = |source| {
+            board
+                .decisions_from(&self.project, source)
+                .map_err(|e| CommandError::new("board_unreadable", e))
+        };
+        let mut decided = from(DecisionSource::SpeckitMarker)?;
+        let own = |decision: &Decision| {
+            decision.question_ref.split('#').next() == Some(self.name.as_str())
+        };
+        let markers = self.questions();
+        for mut decision in from(DecisionSource::Clarify)?.into_iter().filter(own) {
+            // The file asks it in the same words now, so it is that marker's one answer.
+            let words = normalise(&decision.question);
+            if let Some(same) = markers.iter().find(|q| normalise(&q.text) == words) {
+                decision.source = DecisionSource::SpeckitMarker;
+                decision.question_ref = self.question_ref(same);
+                if decided
+                    .iter()
+                    .any(|d| d.question_ref == decision.question_ref)
+                {
+                    continue;
+                }
+            }
+            decided.push(decision);
+        }
+        decided.sort_by_key(|decision| decision.created_at);
+        Ok(decided)
     }
 
     /// Those of `decided` its `spec.md` holds, or held until the question was taken out of it, each
@@ -868,6 +1008,12 @@ impl Feature {
         decided
             .into_iter()
             .filter_map(|decision| {
+                if decision.source == DecisionSource::Clarify {
+                    // Its question is asked for as long as the file has the bullet that answers it.
+                    let unread = !read && decision.written_to_file_at.is_some();
+                    return (self.holds(&decision) || unread)
+                        .then_some((decision, read.then_some(true)));
+                }
                 let of = |q: &&&Question| self.question_ref(q) == decision.question_ref;
                 match questions.iter().find(of) {
                     Some(question) => {
@@ -1008,6 +1154,7 @@ impl Feature {
             spec,
             dir,
             read_at: tervin_core::now(),
+            asked: Vec::new(),
         })
     }
 

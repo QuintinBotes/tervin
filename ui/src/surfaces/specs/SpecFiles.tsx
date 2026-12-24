@@ -35,12 +35,14 @@ import type * as api from "../../lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ClarifyPanel } from "@/design/tervin/Clarify";
 import { Empty } from "@/design/tervin/Empty";
 import { MapHeader } from "@/design/tervin/UnknotMap";
 import { t } from "@/lib/strings";
 import { Picker } from "@/design/tervin/Picker";
 import { RoleTile } from "@/design/tervin/roles";
 import { IssuesSheet } from "./IssuesSheet";
+import { useClarify } from "./useClarify";
 import { SPEC_STATUS_WORD, TRACE_EMPTY, decidedLine, isDecided, traceLine, unsavedAnswer, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 function Campaign({ specs }: { specs: SpecsView }) {
@@ -214,7 +216,7 @@ export function SpecFiles({
       )}
 
       {specs.detail?.summary.speckit && (
-        <FeaturePanel specs={specs} detail={specs.detail} />
+        <FeaturePanel key={specs.detail.summary.id} specs={specs} detail={specs.detail} />
       )}
       {specs.detail && !specs.detail.summary.speckit && (
         <SpecDetailPanel specs={specs} detail={specs.detail} proposed={proposed} />
@@ -345,6 +347,7 @@ function TracePanel({ trace }: { trace: api.TraceRow[] }) {
  * question stays open until Save has written it into `spec.md`'s Clarifications (spec 032 US2).
  */
 function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
+  const clarify = useClarify(detail.summary.id, specs.revalidate);
   const unsaved = detail.questions.filter(unsavedAnswer).length;
   const open = detail.questions.filter((question) => !isDecided(question));
   return (
@@ -363,7 +366,7 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
               question={question}
               doubled={false}
               busy={specs.busy}
-              onResolve={(answer) => specs.resolve(question, answer)}
+              onResolve={(answer, option) => specs.resolve(question, answer, option)}
             />
           ))}
           {unsaved > 0 && (
@@ -389,6 +392,8 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
           )}
         </div>
       )}
+      <div className={LINE_INSET}><ClarifyPanel clarify={clarify} /></div>
+      <Grills specs={specs} />
       <Decided detail={detail} />
       {/* Spec 023 T014: FR lines are the requirements; a feature with none draws no panel. */}
       {detail.trace.length > 0 && <TracePanel trace={detail.trace} />}
@@ -722,7 +727,8 @@ function SpecDetailPanel({
 }
 
 /**
- * What the newest Grill of each Task answered for itself, and the rest of what it wrote.
+ * What the newest Grill of each Task answered for itself, and the rest of what it wrote; on a
+ * spec-kit feature, the rest of what its newest Clarify wrote.
  *
  * An agent's words, so every one is drawn as text and named as the Grill's. Overturn is the only
  * control: it asks a person, and decides nothing.
@@ -759,7 +765,7 @@ function Grills({ specs }: { specs: SpecsView }) {
                   aria-describedby={reasonId}
                   disabled={specs.busy}
                   title={t(specs.busy ? "grill.busy" : "grill.overturn.why")}
-                  onClick={() => specs.overturn(grill.task_id, item.id)}
+                  onClick={() => grill.task_id && specs.overturn(grill.task_id, item.id)}
                 >
                   {t("grill.overturn")}
                 </Button>
@@ -772,12 +778,12 @@ function Grills({ specs }: { specs: SpecsView }) {
         </div>
       )}
       {said.map((grill) => (
-        <div key={grill.task_id} data-testid="spec-grill-raw" className="flex min-w-0 flex-col gap-2">
+        <div key={grill.task_id ?? "clarify"} data-testid="spec-grill-raw" className="flex min-w-0 flex-col gap-2">
           <div className={`${LABEL} ${LINE_INSET}`}>{grill.task_key}</div>
           {grill.problem !== null && <span className={`${NOTE} ${LINE_INSET}`}>{grill.problem}</span>}
           {grill.raw.length > 0 && (
             <details className={LINE_INSET}>
-              <summary className={NOTE}>{t("grill.raw")}</summary>
+              <summary className={NOTE}>{t(grill.task_id === null ? "clarify.raw" : "grill.raw")}</summary>
               {grill.raw.map((row, i) => (
                 <div key={i} className="flex min-w-0 flex-col gap-1 pt-2">
                   <span className={LABEL}>{row.key || t("grill.whole")}</span>
@@ -793,14 +799,16 @@ function Grills({ specs }: { specs: SpecsView }) {
   );
 }
 
-/** What a Grill's agent wrote beside its question, and its options, each of which fills the box. */
-function Asked({ asked, onPick }: { asked: api.GrillAsk; onPick: (option: { label: string; description: string }) => void }) {
+/** What a Grill's or a Clarify's agent wrote beside its question, and its options, each of which fills the box. */
+function Asked({ asked, clarify, onPick }: { asked: api.GrillAsk; clarify: boolean; onPick: (option: { label: string; description: string }) => void }) {
   const { task_key: task, question } = asked;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
-        <Badge variant="outline">orbit</Badge>
-        <span className={NOTE}>{task === null ? t("grill.asked.gone") : t("grill.asked", { task })}</span>
+        <Badge variant="outline">{clarify ? "clarify" : "orbit"}</Badge>
+        <span className={NOTE}>
+          {clarify ? t("clarify.asked") : task === null ? t("grill.asked.gone") : t("grill.asked", { task })}
+        </span>
       </div>
       {question === null ? (
         <span className={NOTE}>{t("grill.unread")}</span>
@@ -879,9 +887,10 @@ function Question({
       className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}
     >
       <span className="max-w-[76ch] select-text [overflow-wrap:anywhere] [text-wrap:pretty]">{question.text}</span>
-      {question.asked && question.resolution === null && (
+      {question.asked && question.resolution === null && question.decision === null && (
         <Asked
           asked={question.asked}
+          clarify={question.source === "clarify"}
           onPick={({ label, description }) => {
             setAnswer(`${label}: ${description}`);
             setOption(label);

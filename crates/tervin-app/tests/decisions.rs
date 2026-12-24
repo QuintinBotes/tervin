@@ -87,6 +87,7 @@ impl Fixture {
                 chosen_option: None,
                 answer: answer.to_string(),
             },
+            &Default::default(),
         )
     }
 }
@@ -403,6 +404,7 @@ fn a_question_from_another_project_is_refused_and_records_nothing() {
             chosen_option: None,
             answer: "Amber".into(),
         },
+        &Default::default(),
     )
     .expect_err("another project's");
     assert_eq!(refused.code, "no_such_spec");
@@ -464,7 +466,7 @@ impl Fixture {
     }
 
     fn read_feature(&self) -> work::SpecDetail {
-        speckit::read(&self.board, self.root(), FEATURE).expect("the feature")
+        speckit::read(&self.board, self.root(), FEATURE, &Default::default()).expect("the feature")
     }
 
     fn settle(
@@ -484,6 +486,7 @@ impl Fixture {
                 chosen_option: None,
                 answer: answer.to_string(),
             },
+            &Default::default(),
         )
     }
 
@@ -530,7 +533,7 @@ fn two_markers_are_two_rows_and_reading_them_writes_nothing() {
     f.feature(&format!(
         "{SPEC_MD}- **FR-008**: As FR-006 [NEEDS CLARIFICATION: which method?].\n"
     ));
-    let listed = speckit::list(f.root());
+    let listed = speckit::list(f.root(), &Default::default());
     assert_eq!(listed[0].open_questions, 2);
     let read = f.read_feature();
     let texts: Vec<_> = read.questions.iter().map(|q| q.text.as_str()).collect();
@@ -866,7 +869,8 @@ fn an_answer_for_the_project_that_was_open_is_not_recorded_on_another() {
     };
     for expected in [request.expected_project.clone(), None] {
         request.expected_project = expected;
-        let refused = work::resolve_question(&f.board, f.root(), &request).unwrap_err();
+        let refused =
+            work::resolve_question(&f.board, f.root(), &request, &Default::default()).unwrap_err();
         assert_eq!(refused.code, "project_moved");
     }
     assert!(f.rows().is_empty());
