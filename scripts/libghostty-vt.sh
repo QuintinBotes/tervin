@@ -12,6 +12,9 @@ set -eu
 
 [ "$(uname -s)" = Darwin ] || exit 0
 
+# build.rs links the copy this names instead of the pinned one, so there is nothing to fetch.
+[ -z "${GHOSTTY_VT_LIB_DIR+set}" ] || exit 0
+
 version=1.1.0
 name="ghostty-vt-$version.xcframework"
 url="https://release.files.ghostty.org/libghostty-vt/$version/$name.zip"
