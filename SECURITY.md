@@ -224,7 +224,8 @@ else in a pane's environment is ever forwarded, and `docker exec`, `kubectl exec
 **Everything persists locally.** Blocks, events and raw runtime payloads live in SQLite under
 your data directory. Agent events, their payloads and the audit log are deleted once they are older
 than your history setting, 30 days by default; Blocks and the Ledger are not. An audit entry leaves a
-stub for 90 days more, with its ids, its date and its verdict and nothing of what was asked. Raw payloads are stored unredacted so an audit is faithful to what the
+stub, with its ids (the agent's own id for the call among them), its date and the answer given, and
+nothing of who asked, what for or why. Raw payloads are stored unredacted so an audit is faithful to what the
 runtime said; redaction happens at export, and an export states that it redacted rather than
 implying the original was clean.
 

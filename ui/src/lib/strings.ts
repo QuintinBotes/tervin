@@ -2636,7 +2636,7 @@ export const STRINGS = {
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
-    "Records what was requested, what was decided, by whom, and what ran. No entry is changed; entries older than the history setting are deleted.",
+    "Records what was requested, what was decided, by whom, and what ran. Entries older than the history setting are deleted.",
   "settings.policyRules.hint":
     "Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`.",
 

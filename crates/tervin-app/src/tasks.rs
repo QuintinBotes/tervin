@@ -300,7 +300,7 @@ pub fn prune_audit(tasks: &Tasks, store: &Store) -> std::result::Result<usize, S
             if n > 0 {
                 std::thread::sleep(AUDIT_PAUSE);
             }
-            erased += store.age_audit_rows(rows, RETENTION_KEY, stored_retention)?;
+            erased += store.erase_audit_rows(rows, RETENTION_KEY, stored_retention)?;
         }
         Ok(erased)
     };
@@ -459,8 +459,10 @@ mod tests {
                 )
                 .expect("could not append")
         };
-        row("old");
-        row("older");
+        // More than one batch.
+        for _ in 0..block_engine::AUDIT_BATCH + 1 {
+            row("old");
+        }
         rusqlite::Connection::open(&path)
             .unwrap()
             .execute("UPDATE audit SET ts = '2020-01-01T00:00:00.000Z'", [])
@@ -471,7 +473,8 @@ mod tests {
         store.kv_set(crate::state::RETENTION_KEY, "soon").unwrap();
         assert!(prune_audit(&tasks, &store).is_err());
         store.kv_set(crate::state::RETENTION_KEY, "7").unwrap();
-        assert_eq!(prune_audit(&tasks, &store).unwrap(), 2);
+        let old = block_engine::AUDIT_BATCH + 1;
+        assert_eq!(prune_audit(&tasks, &store).unwrap(), old);
         assert_eq!(prune_audit(&tasks, &store).unwrap(), 0);
         assert_eq!(store.recent_audit(10).unwrap().len(), 1);
 
@@ -482,7 +485,7 @@ mod tests {
         assert_eq!(made[0].state, TaskState::Succeeded);
         assert_eq!(
             made[0].progress,
-            Some(TaskProgress::new(2, "audit entries"))
+            Some(TaskProgress::new(old as u64, "audit entries"))
         );
     }
 

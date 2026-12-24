@@ -3421,7 +3421,7 @@ The gate on a command Run is read back out of the `audit` table rather than kept
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
 true for a command a person typed and the weakest thing that can be said about anything else. The
 audit ages on the history setting (#162) and a command can outlast it, so an old entry is erased to a
-stub, its ids, date and verdict, and the stub is deleted 90 days later. A
+stub, its ids, date and verdict, and the stub is never deleted (`Store::erase_audit_rows` says why). A
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 

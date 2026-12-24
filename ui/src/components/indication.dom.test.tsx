@@ -595,6 +595,22 @@ describe("agent history retention", () => {
     expect(text).toContain("the rest of the agent history, saved pane output and the audit log expire");
   });
 
+  it("a_change_that_was_saved_and_then_failed_to_prune_shows_the_setting_in_force", async () => {
+    vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
+    const read = vi.spyOn(api, "historyRetention").mockResolvedValue({ days: 0, default_days: 30 });
+    vi.spyOn(api, "historySetRetention").mockImplementation(async () => {
+      read.mockResolvedValue({ days: 7, default_days: 30 });
+      throw new Error("database is locked");
+    });
+
+    const view = render(<PromptHistory />);
+    const week = await view.findByRole("button", { name: "7d" });
+    expect(week.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(week);
+
+    await waitFor(() => expect(week.getAttribute("aria-pressed")).toBe("true"));
+  });
+
   it("an_unreadable_retention_setting_says_so_rather_than_removing_the_control", async () => {
     // The row is the only place the retention period can be seen or changed, and it
     // used to be conditional on a read whose failure was swallowed — so the control,

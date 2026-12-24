@@ -101,14 +101,16 @@ export function PromptHistory() {
       // kind of thing people discover much later and cannot undo.
       s.pushNotice(
         removed > 0
-          ? `Kept the last ${days} days of agent history and removed ${removed} older event(s). Older audit entries are being deleted. Blocks were not touched.`
+          ? `Kept the last ${days} days of agent history and removed ${removed} older event(s). Audit entries older than that are deleted in the background. Blocks were not touched.`
           : days === 0
             ? "Agent history and the audit log will be kept indefinitely."
-            : `Agent history is kept for ${days} days, and none was old enough to remove. Older audit entries are being deleted.`,
+            : `Agent history is kept for ${days} days, and none was old enough to remove. Audit entries older than that are deleted in the background.`,
       );
       search(query.trim());
     } catch (e) {
       s.pushNotice(describeError(e));
+      // The setting is saved before anything is deleted by it, so it may be in force.
+      void readRetention();
     }
   }
 
