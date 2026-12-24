@@ -300,9 +300,9 @@ describe("what the well's header says about its pane", () => {
       useWorkspace.getState().setPaneNoBlocks(paneId, sentence);
     });
 
-    await waitFor(() => expect(reads()).toContain("no prompt marks"));
+    await waitFor(() => expect(reads()).toContain("not recording commands"));
     expect(reads()).not.toContain("shell integration on");
-    expect(whereTitle()).toContain(`no prompt marks\n${sentence}`);
+    expect(whereTitle()).toContain(`not recording commands\n${sentence}`);
   });
 });
 

@@ -28,9 +28,9 @@ if [ -n "${TERVIN_MARK_KEY:-}" ]; then
 fi
 
 # Only participate inside Tervin, and only once per shell.
-[[ "$TERM_PROGRAM" == "Tervin" ]] || return 0
-[[ "$TERVIN_SHELL_INTEGRATION" == "0" ]] && return 0
-[[ -n "$__tervin_loaded" ]] && return 0
+[[ "${TERM_PROGRAM:-}" == "Tervin" ]] || return 0
+[[ "${TERVIN_SHELL_INTEGRATION:-}" == "0" ]] && return 0
+[[ -n "${__tervin_loaded:-}" ]] && return 0
 typeset -g __tervin_loaded=1
 # Hidden, so listing this shell's variables does not print them, and not exported even under
 # `setopt allexport`.
@@ -44,29 +44,29 @@ __tervin_osc() { printf '\033]%s\007' "$1"; }
 # over the count and the kind of mark. $1 is the kind's character code: 65 to 68 for A to D,
 # 77 for 7373, 55 for the directory. Arithmetic only, so it starts no process at a prompt. A
 # shell that was given no secret leaves its marks bare, and Tervin then says the pane's marks
-# are not signed.
+# are not signed. The names are long because a `readonly r` of yours would stop a short one.
 __tervin_sign() {
   emulate -L zsh
-  local v0 v1 v2 v3 m r a=0
+  local __tervin_v0 __tervin_v1 __tervin_v2 __tervin_v3 __tervin_m __tervin_r __tervin_a=0
   __tervin_sig=""
-  [[ -n "$__tervin_k0" ]] || return 0
-  (( __tervin_count += 1, m = __tervin_count * 256 + $1, v0 = __tervin_k0,
-     v1 = __tervin_k1 ^ 0xee, v2 = __tervin_k0 ^ 0x6c796765, v3 = __tervin_k1 ^ 0x74656462 ^ m ))
-  for r in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    (( v0 = (v0 + v1) & 0xffffffff, v1 = ((v1 << 5 | v1 >> 27) & 0xffffffff) ^ v0,
-       v0 = (v0 << 16 | v0 >> 16) & 0xffffffff,
-       v2 = (v2 + v3) & 0xffffffff, v3 = ((v3 << 8 | v3 >> 24) & 0xffffffff) ^ v2,
-       v0 = (v0 + v3) & 0xffffffff, v3 = ((v3 << 7 | v3 >> 25) & 0xffffffff) ^ v0,
-       v2 = (v2 + v1) & 0xffffffff, v1 = ((v1 << 13 | v1 >> 19) & 0xffffffff) ^ v2,
-       v2 = (v2 << 16 | v2 >> 16) & 0xffffffff ))
-    case $r in
-      2) (( v0 ^= m, m = 0x04000000, v3 ^= m )) ;;
-      4) (( v0 ^= m, v2 ^= 0xee )) ;;
-      8) (( a = v1 ^ v3, v1 ^= 0xdd )) ;;
+  [[ -n "${__tervin_k0:-}" ]] || return 0
+  (( __tervin_count += 1, __tervin_m = __tervin_count * 256 + $1, __tervin_v0 = __tervin_k0,
+     __tervin_v1 = __tervin_k1 ^ 0xee, __tervin_v2 = __tervin_k0 ^ 0x6c796765, __tervin_v3 = __tervin_k1 ^ 0x74656462 ^ __tervin_m ))
+  for __tervin_r in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    (( __tervin_v0 = (__tervin_v0 + __tervin_v1) & 0xffffffff, __tervin_v1 = ((__tervin_v1 << 5 | __tervin_v1 >> 27) & 0xffffffff) ^ __tervin_v0,
+       __tervin_v0 = (__tervin_v0 << 16 | __tervin_v0 >> 16) & 0xffffffff,
+       __tervin_v2 = (__tervin_v2 + __tervin_v3) & 0xffffffff, __tervin_v3 = ((__tervin_v3 << 8 | __tervin_v3 >> 24) & 0xffffffff) ^ __tervin_v2,
+       __tervin_v0 = (__tervin_v0 + __tervin_v3) & 0xffffffff, __tervin_v3 = ((__tervin_v3 << 7 | __tervin_v3 >> 25) & 0xffffffff) ^ __tervin_v0,
+       __tervin_v2 = (__tervin_v2 + __tervin_v1) & 0xffffffff, __tervin_v1 = ((__tervin_v1 << 13 | __tervin_v1 >> 19) & 0xffffffff) ^ __tervin_v2,
+       __tervin_v2 = (__tervin_v2 << 16 | __tervin_v2 >> 16) & 0xffffffff ))
+    case $__tervin_r in
+      2) (( __tervin_v0 ^= __tervin_m, __tervin_m = 0x04000000, __tervin_v3 ^= __tervin_m )) ;;
+      4) (( __tervin_v0 ^= __tervin_m, __tervin_v2 ^= 0xee )) ;;
+      8) (( __tervin_a = __tervin_v1 ^ __tervin_v3, __tervin_v1 ^= 0xdd )) ;;
     esac
   done
-  (( r = v1 ^ v3 ))
-  __tervin_sig=";sig=$__tervin_count.$a.$r"
+  (( __tervin_r = __tervin_v1 ^ __tervin_v3 ))
+  __tervin_sig=";sig=$__tervin_count.$__tervin_a.$__tervin_r"
 }
 __tervin_mark() {
   __tervin_sign "$2"
@@ -124,7 +124,7 @@ __tervin_report_cwd() {
 # off by default. Tervin resolves Git state itself, off the prompt path.
 #   export TERVIN_REPORT_GIT=1
 __tervin_report_git() {
-  [[ "$TERVIN_REPORT_GIT" == "1" ]] || return 0
+  [[ "${TERVIN_REPORT_GIT:-}" == "1" ]] || return 0
   local branch
   branch=$(command git rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77

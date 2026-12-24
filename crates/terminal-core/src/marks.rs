@@ -213,7 +213,7 @@ fn random_half() -> u32 {
 /// `<count>.<a>.<b>`, or `None` once the count has outgrown the word it is hashed in.
 ///
 // shortcut: 24 bits of count, which is a pane of two million commands. Past it no mark
-// counts and the pane says so; hash a second word when somebody gets there.
+// counts and the pane does not say why; hash a second word when somebody gets there.
 fn signature(key: [u32; 2], count: u64, kind: u8) -> Option<String> {
     let word = u32::try_from(count.checked_mul(256)?.checked_add(u64::from(kind))?).ok()?;
     let [a, b] = half_sip_hash(key, &[word], 4 << 24);

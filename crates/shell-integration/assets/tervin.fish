@@ -13,8 +13,8 @@
 # Tervin's percent-decoder records it as U+FFFD; before the encoding, such a byte
 # went out raw and the parser recorded no directory at all.
 #
-# Needs fish 3.0: fish's CHANGELOG.rst puts `string escape --style=url` in 2.7b1 and
-# `$hostname` in 3.0b1. Run against fish 4.10.0 (#161); older ones only by reading.
+# Needs fish 3.2, whose `math` is the first with `bitxor`. An older one writes unsigned marks,
+# and Tervin then says the pane's marks are not signed. Run against fish 4.10.0 (#161); older ones only by reading.
 #
 # Disable with: set -gx TERVIN_SHELL_INTEGRATION 0
 
@@ -26,6 +26,9 @@ if set -q TERVIN_MARK_KEY
     command rm -f $TERVIN_MARK_KEY
     set -e TERVIN_MARK_KEY
 end
+
+set -l __tervin_xor (math "bitxor(1, 2)" 2>/dev/null)
+test "$__tervin_xor" = 3; or set -e __tervin_k0
 
 status is-interactive; or exit 0
 test "$TERM_PROGRAM" = "Tervin"; or exit 0

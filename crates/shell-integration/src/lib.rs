@@ -276,10 +276,17 @@ pub fn write_script(shell: Shell, dir: &Path) -> Result<PathBuf> {
 pub fn refresh_installed(shell: Shell, dir: &Path) -> Result<()> {
     write_script(shell, dir)?;
     if shell.mechanism() == InstallMechanism::VendorAutoload {
-        let path = shell.rc_path()?;
-        if path.exists() {
-            fs::write(&path, shell.script()).map_err(io_err(&path))?;
-        }
+        refresh_file(shell, &shell.rc_path()?)?;
+    }
+    Ok(())
+}
+
+/// Rewrite `path` if it is a hook Tervin wrote. The directory is the user's, and a file of
+/// theirs under the same name is not ours to replace.
+fn refresh_file(shell: Shell, path: &Path) -> Result<()> {
+    let title = shell.script().lines().next().unwrap_or_default();
+    if fs::read_to_string(path).is_ok_and(|now| now.lines().next() == Some(title)) {
+        fs::write(path, shell.script()).map_err(io_err(path))?;
     }
     Ok(())
 }
@@ -497,6 +504,27 @@ mod tests {
                 shell.name()
             );
         }
+    }
+
+    #[test]
+    fn a_refresh_replaces_a_hook_tervin_wrote_and_no_file_of_the_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tervin.nu");
+
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert!(
+            !path.exists(),
+            "a refresh installed a hook nobody asked for"
+        );
+
+        let theirs = "$env.EDITOR = 'vi'\n";
+        fs::write(&path, theirs).unwrap();
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), theirs);
+
+        fs::write(&path, "# Tervin shell integration \u{2014} nushell\nold\n").unwrap();
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), Shell::Nushell.script());
     }
 
     #[test]

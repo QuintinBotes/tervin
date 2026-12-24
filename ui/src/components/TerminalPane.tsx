@@ -7034,7 +7034,7 @@ function PaneHead({
             why: "Tervin asked for a session here and has not been answered.",
           }
         : noBlocks
-          ? { text: "no prompt marks", why: noBlocks }
+          ? { text: "not recording commands", why: noBlocks }
           : unplaced
             ? { text: "some prompt marks", why: unplaced }
             : {

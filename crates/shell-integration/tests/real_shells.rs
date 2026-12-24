@@ -2439,3 +2439,97 @@ fn a_shell_that_prints_its_secret_is_no_longer_believed() {
         );
     }
 }
+
+#[test]
+fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
+    // The review of #161: under `set -u`, with `readonly r`, or in a bash whose functions
+    // inherit the DEBUG trap, the hook failed part way or marked its own work as a command,
+    // and the prompt was then left with a signature that no longer counted.
+    for probe in posix_and_fish_probes() {
+        let mut live = Live::open(&probe);
+        for setting in match probe.shell {
+            Shell::Zsh => &["setopt nounset", "readonly r=100 m=1 a=2"][..],
+            Shell::Bash => &["set -u", "readonly r=100 m=1 a=2", "set -T"][..],
+            _ => continue,
+        } {
+            live.run(setting);
+            for _ in 0..2 {
+                let from = live.raw.len();
+                let after = live.run("false").to_vec();
+                let printed = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+                let marks: Vec<_> = after.iter().filter(|s| counts(s)).collect();
+                assert!(
+                    matches!(
+                        marks[..],
+                        [
+                            ShellSignal::Meta { .. },
+                            ShellSignal::CommandExecuted,
+                            ShellSignal::CommandFinished { exit_code: Some(1) },
+                            ShellSignal::PromptStart,
+                            ShellSignal::PromptEnd,
+                        ]
+                    ),
+                    "{} after `{setting}`: {after:?}\n{printed:?}",
+                    probe.program.display()
+                );
+                for complaint in ["unbound", "not set", "readonly", "read-only"] {
+                    assert!(
+                        !printed.contains(complaint),
+                        "{} after `{setting}` printed {printed:?}",
+                        probe.program.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_nushell_indicator_is_still_worked_out_at_every_prompt() {
+    // The end of the prompt is written onto the indicator, which may be a closure of the
+    // person's own, or be set nowhere but in `$env.config.prompt` since nushell 0.118.
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+    let config = Scratch::new("nu-indicator");
+    std::fs::create_dir_all(config.0.join("nushell")).expect("could not create a config");
+    std::fs::write(
+        config.0.join("nushell").join("config.nu"),
+        "$env.config.show_banner = false\n$env.PROMPT_COMMAND = {|| 'nu' }\n\
+         $env.PROMPT_COMMAND_RIGHT = {|| '' }\n",
+    )
+    .expect("could not write config.nu");
+    let mut live = Live::open(&Probe {
+        shell: Shell::Nushell,
+        program: nu,
+        args: &[],
+        env: vec![
+            ("XDG_CONFIG_HOME", config.0.display().to_string()),
+            ("XDG_DATA_HOME", config.0.join("data").display().to_string()),
+        ],
+        _config: config,
+    });
+    let shown = |live: &mut Live, line: &str| {
+        let from = live.raw.len();
+        live.run(line);
+        String::from_utf8_lossy(&live.raw[from..]).into_owned()
+    };
+    assert!(
+        String::from_utf8_lossy(&live.raw).contains("> \x1b]133;B"),
+        "nushell's own indicator is gone: {:?}",
+        String::from_utf8_lossy(&live.raw)
+    );
+    shown(
+        &mut live,
+        "$env.PROMPT_INDICATOR = {|| if $env.LAST_EXIT_CODE == 0 { 'we' + 'll> ' } else { 'fa' + 'iled> ' } }",
+    );
+    for (line, indicator) in [
+        ("^false", "failed> \x1b]133;B"),
+        ("^true", "well> \x1b]133;B"),
+        ("^false", "failed> \x1b]133;B"),
+    ] {
+        let text = shown(&mut live, line);
+        assert!(text.contains(indicator), "after `{line}`: {text:?}");
+    }
+}

@@ -97,15 +97,28 @@ if $__tervin_file != '' and ($__tervin_file | path exists) {
                 __tervin_mark $key $"7;file://($host)($path)" 55
                 __tervin_mark $key '133;A' 65
 
-                # The end of the prompt goes on whichever indicator nushell draws last. The one
-                # put there for the prompt before is taken off first.
+                # The end of the prompt goes on whichever indicator nushell draws last.
                 let sig = (__tervin_sig $key (($env.TERVIN_NU_COUNT | into int) + 1) 66)
                 $env.TERVIN_NU_COUNT = ($env.TERVIN_NU_COUNT | into int) + 1
                 let end = $"\u{1b}]133;B($sig)\u{7}"
-                for name in [PROMPT_INDICATOR PROMPT_INDICATOR_VI_INSERT PROMPT_INDICATOR_VI_NORMAL] {
-                    let now = ($env | get --optional $name | default '')
-                    let text = if ($now | describe) == 'closure' { do $now } else { $now }
-                    load-env {$name: $"($text | str replace --regex '\x1b\]133;B[^\x07]*\x07' '')($end)"}
+                # What was there first is kept and asked at each drawing, because it can be a
+                # closure, or be unset for `$env.config.prompt` to decide.
+                # A variable each: nushell 0.118 gives a closure kept in one record a code of 0.
+                for row in [
+                    [name kept setting];
+                    [PROMPT_INDICATOR TERVIN_NU_INDICATOR indicator]
+                    [PROMPT_INDICATOR_VI_INSERT TERVIN_NU_VI_INSERT vi_insert]
+                    [PROMPT_INDICATOR_VI_NORMAL TERVIN_NU_VI_NORMAL vi_normal]
+                ] {
+                    let now = ($env | get --optional $row.name)
+                    let ours = ($now | describe) == 'closure' and (view source $now | str contains '__tervin_drawn')
+                    if not $ours {
+                        load-env {$row.kept: $now}
+                    }
+                    let own = ($env | get --optional $row.kept)
+                    let own = if $own == null { $env.config | get --optional prompt | get --optional $row.setting } else { $own }
+                    let __tervin_drawn = if ($own | describe) == 'closure' { $own } else { {|| $own | default '> ' } }
+                    load-env {$row.name: {|| (do $__tervin_drawn) + $end }}
                 }
             }
         )

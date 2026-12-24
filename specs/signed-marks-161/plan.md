@@ -102,9 +102,9 @@ In a pane that has no secret, OSC 7 works as today: no Block forms there.
 |---|---|
 | zsh | The `B` in `PS1` is rewritten at each `precmd`, because `PROMPT_SUBST` is off by default. The secret is `typeset -H`, so `set` does not print it. |
 | bash | `PS1` holds `${__tervin_b}`, which bash expands at each drawing. With `promptvars` off the `B` is unsigned and the pane says its prompt end is missing. |
-| fish | The marks fish 4 writes itself are unsigned and no longer count twice. |
+| fish | Needs 3.2, the first whose `math` has `bitxor`; an older one writes unsigned marks. The marks fish 4 writes itself are unsigned and no longer count twice. |
 | PowerShell | As today, a command and its result are reported together at the next prompt. |
-| nushell | Signed A to D and directory from hooks; the `B` goes on the prompt indicators. |
+| nushell | Signed A to D and directory from hooks; the `B` goes on the prompt indicators, whose own value is kept and asked at each drawing. |
 | subshell `( )` | Writes no marks. |
 | nested shell, `exec`, `sudo`, `su`, a container, `ssh`, tmux | No secret, so no Blocks. `exec zsh` in a pane whose `.zshrc` sources the hook is included: the first shell took the secret. |
 | a hook placed by hand on a remote host | Marks arrive and do not count. **This feature is lost.** |
@@ -145,6 +145,8 @@ Printing does not work any more. What is left needs a program running as the per
 - Output can still draw text that looks like anything. The status is what the shell reports, and Tervin has no second source.
 - What a program says about itself (OSC 777, 7501, 9;4, titles) is a claim and is not signed.
 
+- After about 2.8 million commands in one pane the count no longer fits and no mark counts. The pane does not say so.
+
 ## Tests, written first
 
 Real shells on a real PTY: `a_program_that_prints_a_pass_does_not_finish_a_command`,
@@ -159,3 +161,30 @@ that a mark not on the host's list does nothing.
 - Remote Blocks. `LC_TERVIN` could carry a secret over `ssh`, at the cost of sending one to
   another machine and leaving it in the first environment of the remote shell. That is the owner's to decide.
 - A way for an `exec`ed shell to get a new secret. Any program could ask the same way.
+
+## Review, round 1
+
+`review-round1.md` is the reviewer's text as it came: NO-GO, on the build before the fixes below. The reviewer
+says it **did not assess forgery or where the secret can go**, so those two rest on the tests above and on
+no second reader. There was no second round.
+
+Fixed, each seen failing first unless it says otherwise:
+
+- the hook refresh replaced any `tervin.nu` in nushell's autoload folder. It now replaces only a file that starts
+  with the hook's own title line (`a_refresh_replaces_a_hook_tervin_wrote_and_no_file_of_the_users`, written with the fix);
+- `set -u`, a `readonly r` of the person's, and `set -T` in bash broke the marks
+  (`strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks`);
+- nushell indicators were replaced by fixed text, and nushell 0.118's own `> ` was lost
+  (`a_nushell_indicator_is_still_worked_out_at_every_prompt`);
+- a fish older than 3.2 drops the secret and is said to be unsigned. Checked by hand with a stand-in `math`, not an old fish;
+- the pane header says "not recording commands" and no longer that there are no marks.
+
+Left, with the reason:
+
+- **bash names the wrong command** when a line is kept out of history (`HISTCONTROL=ignorespace` and a leading space):
+  the entry before it gets the result. It was so before this change, and is a fault of its own.
+- A mark cut in two by a reattach is lost in the window, because a line is written into the terminal between the
+  halves. It was so before; #903 takes that line out of the terminal.
+- After a reload, a pane whose shell printed its secret says it records until its next prompt, and then says its marks are not signed.
+- The first Block after a reattach can have the directory from before it. It was so before this change.
+- The count's limit, above.
