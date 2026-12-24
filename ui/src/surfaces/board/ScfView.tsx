@@ -166,10 +166,6 @@ export function ScfView() {
           )}
         </>
       )}
-      {/* Said where the controls would be; no control is drawn, dimmed or otherwise. */}
-      <div className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="scf-deferred">
-        <span>{t("scf.deferred.start")}</span>
-      </div>
     </section>
   );
 }

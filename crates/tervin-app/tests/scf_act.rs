@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use block_engine::run::{Actor, Gate as RunGate, Outcome};
 use serde_json::{json, Value};
 use tervin_app::scf::{self, Answer, Desk, Sent, SentState};
+use tervin_app::work;
 use tervin_core::binaries::LoginVar;
 
 const START: &str = "scfpat_start_fixture_value";
@@ -660,7 +661,7 @@ fn a_request_a_closed_window_left_is_recorded_as_not_seen() {
 /// The press is a person's, so what sends one is the window's own command and nothing else:
 /// not `tervin ctl`, `tervin mcp`, a rule, a trigger or an agent's launch.
 #[test]
-fn nothing_but_the_windows_command_answers_an_approval() {
+fn nothing_but_the_windows_commands_answers_an_approval_or_starts_a_run() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut dirs = vec![src];
     let mut named = Vec::new();
@@ -671,7 +672,14 @@ fn nothing_but_the_windows_command_answers_an_approval() {
                 dirs.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let text = std::fs::read_to_string(&path).unwrap();
-                let sends = ["scf_decide", "scf::decide", "scf::desk", "scf::request"];
+                let sends = [
+                    "scf_decide",
+                    "scf::decide",
+                    "scf_start",
+                    "scf::start",
+                    "scf::desk",
+                    "scf::request",
+                ];
                 if sends.iter().any(|name| text.contains(name)) {
                     named.push(path.file_name().unwrap().to_string_lossy().into_owned());
                 }
@@ -680,4 +688,190 @@ fn nothing_but_the_windows_command_answers_an_approval() {
     }
     named.sort();
     assert_eq!(named, ["lib.rs", "scf.rs"]);
+}
+
+// ------------------------------------------------------------------ starting
+
+const TASK: &str = "77777777-2222-4333-8444-555555555555";
+const RUN: &str = "88888888-2222-4333-8444-555555555555";
+const REMOTE: Option<&str> = Some("https://github.com/acme/widgets.git");
+
+fn a_card(body: &str) -> work::TaskCard {
+    let board = tervin_work::Store::open_in_memory().unwrap();
+    let draft = serde_json::from_value(json!({"title": "Port the gate", "body": body})).unwrap();
+    let criteria: Vec<work::CriterionDraft> = serde_json::from_value(
+        json!([{"text": "It ports all of it"}, {"text": "No test is lost"}]),
+    )
+    .unwrap();
+    work::file_task(&board, "/p", &draft, &criteria).unwrap()
+}
+
+impl Window {
+    fn sheet(&self, card: &work::TaskCard) -> Result<scf::StartSheet, String> {
+        scf::start_sheet(&self.store, &self.desk, &card.task, &card.criteria, REMOTE)
+    }
+
+    async fn start(&self, card: &work::TaskCard, shown: &str) -> Result<Sent, String> {
+        let (task, criteria) = (&card.task, &card.criteria);
+        scf::start(
+            &self.store,
+            &self.desk,
+            task,
+            criteria,
+            REMOTE,
+            TASK,
+            shown,
+            env,
+            no_login,
+        )
+        .await
+    }
+
+    fn link(&self, card: &work::TaskCard) -> Option<scf::Link> {
+        scf::links(&self.store).remove(card.task.id.as_str())
+    }
+}
+
+#[tokio::test]
+async fn what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is() {
+    let accepted =
+        json!({"run_id": RUN, "workflow_run_id": GATE, "task_id": TASK, "status": "pending"});
+    let server = serve(move |_, _| Act::Json(202, accepted.clone()));
+    let w = Window::on(&server);
+    let card = a_card("Every call goes through it.");
+    let sheet = w.sheet(&card).unwrap();
+    assert!(server.seen().is_empty(), "a sheet sends nothing");
+    assert_eq!(
+        sheet.body,
+        json!({
+            "objective": "Port the gate",
+            "description": "Every call goes through it.",
+            "acceptance_criteria": [
+                {"id": "AC-1", "text": "It ports all of it"},
+                {"id": "AC-2", "text": "No test is lost"},
+            ],
+            "repo_targets": [{"repo": "acme/widgets"}],
+        })
+    );
+
+    let (one, two) = tokio::join!(w.start(&card, &sheet.digest), w.start(&card, &sheet.digest));
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    let sent = one.or(two).unwrap();
+    assert_eq!(sent.state, SentState::Recorded);
+    assert!(sent
+        .words
+        .starts_with(&format!("SCF accepted this as run {RUN}.")));
+    assert!(sent.words.contains("gates come first"), "{}", sent.words);
+
+    let seen = server.seen();
+    assert_eq!(seen.len(), 1, "two presses are one request");
+    assert_eq!(seen[0].line, "POST /agent/runs HTTP/1.1");
+    assert!(
+        seen[0].head.contains(&format!("Bearer {START}")),
+        "never the deciding token"
+    );
+    let mut shown = sheet.body.clone();
+    shown["task_id"] = json!(TASK);
+    assert_eq!(serde_json::from_str::<Value>(&seen[0].body).unwrap(), shown);
+
+    let link = w.link(&card).unwrap();
+    assert_eq!(link.run_id.as_deref(), Some(RUN));
+    assert_eq!(link.workflow_run_id.as_deref(), Some(GATE));
+    let rows = w.rows();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]
+        .0
+        .starts_with(&format!("start SCF run for {} at ", card.task.key)));
+    assert!(
+        !rows[0].0.contains("Port the gate"),
+        "no text of the Task's"
+    );
+    scf::unlink(&w.store, &card.task.id);
+    assert_eq!(w.link(&card), None);
+}
+
+#[tokio::test]
+async fn a_task_edited_since_the_sheet_was_read_is_not_sent() {
+    let server = serve(|_, _| Act::Json(202, json!({"run_id": RUN})));
+    let w = Window::on(&server);
+    let mut card = a_card("");
+    let sheet = w.sheet(&card).unwrap();
+    assert_eq!(sheet.body.get("description"), None);
+    card.task.title = "Something else".into();
+    let why = w.start(&card, &sheet.digest).await.unwrap_err();
+    assert!(why.contains("changed after it was shown"), "{why}");
+    let bad = scf::start(
+        &w.store,
+        &w.desk,
+        &card.task,
+        &card.criteria,
+        REMOTE,
+        "../approvals",
+        "x",
+        env,
+        no_login,
+    )
+    .await;
+    assert!(bad.unwrap_err().contains("is not an SCF id"));
+    assert!(server.seen().is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_start_keeps_the_run_that_was_there_and_an_unseen_one_says_so() {
+    let answers = [
+        Act::Json(202, json!({"run_id": RUN, "workflow_run_id": null})),
+        Act::Json(409, json!({"detail": "governed_run_active"})),
+        Act::Raw(String::new()),
+    ];
+    let server = serve(move |_, before| answers[before].clone());
+    let w = Window::on(&server);
+    let card = a_card("");
+    let mut said = Vec::new();
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let sheet = w.sheet(&card).unwrap();
+        said.push(w.start(&card, &sheet.digest).await.unwrap());
+        runs.push(w.link(&card).unwrap().run_id);
+    }
+    assert_eq!(said[0].words, format!("SCF accepted this as run {RUN}."));
+    assert_eq!(
+        said[1].words,
+        "Refused. SCF answered HTTP 409: governed_run_active"
+    );
+    assert_eq!(said[2].state, SentState::Unseen);
+    assert_eq!(runs, [Some(RUN.to_string()), Some(RUN.to_string()), None]);
+}
+
+#[test]
+fn a_project_with_no_remote_scf_could_name_has_no_sheet_and_no_credential_leaves_one() {
+    let server = Server {
+        base: "https://scf.test".into(),
+        seen: Arc::default(),
+    };
+    let w = Window::on(&server);
+    let card = a_card("");
+    let named = |remote: Option<&str>| {
+        scf::start_sheet(&w.store, &w.desk, &card.task, &card.criteria, remote)
+            .map(|sheet| {
+                sheet.body["repo_targets"][0]["repo"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .ok()
+    };
+    assert_eq!(named(REMOTE).as_deref(), Some("acme/widgets"));
+    let with_a_login = format!("https://{START}@github.com/acme/widgets");
+    assert_eq!(named(Some(&with_a_login)).as_deref(), Some("acme/widgets"));
+    assert_eq!(
+        named(Some("https://gitlab.test:22/a/b/c/")).as_deref(),
+        Some("a/b/c")
+    );
+    for none in [
+        None,
+        Some("https://github.com/widgets"),
+        Some("https://h.test/a/b?token=x"),
+    ] {
+        assert_eq!(named(none), None, "{none:?}");
+    }
 }

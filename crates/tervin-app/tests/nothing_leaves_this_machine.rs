@@ -566,13 +566,16 @@ const OUTBOUND: &[Site] = &[
                   `GET <url>/agent/runs/<id>/events` while a person follows that run, \
                   reconnecting until it ends or they stop. Opening an approval \
                   reads it and its context, and a press on one of the answers SCF offers \
-                  reads it again and sends one `POST /approvals/<id>/decision`. Every other \
+                  reads it again and sends one `POST /approvals/<id>/decision`; a press on a Task's Start in \
+                  SCF sheet sends one `POST /agent/runs`. Every other \
                   request goes through one function that sends it once and reads a bounded answer. No redirect \
                   is followed and no proxy is used.",
         carries: "to the CLI, the read's name, a project or run id, the URL and the \
                   variable's name as arguments, and the token only as that one variable in \
                   an environment cleared down to `PATH` and `HOME`. On the stream, the run \
                   id in the path, `Last-Event-ID`, `Accept` and the token as a bearer. With \
+                  a start, the Task's title, text and criteria, the owner and name of the \
+                  project's origin remote and the SCF task's id, all on the sheet first. With \
                   an answer, the action, the person's note, a spec gate's fact ids and the \
                   pasted deciding token, which is held in memory for that one server and \
                   given to no child. No scrollback, file or environment. Neither token is \

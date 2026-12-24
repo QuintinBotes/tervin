@@ -1,6 +1,7 @@
 //! Swarm Code Factory, connected (spec 042): its board, specs, approvals and one run read
 //! through the person's own `scf-cli` (or `forge-cli`), and one run's event stream followed
-//! into a read-only Thread; and, on a person's press, one of SCF's approvals answered.
+//! into a read-only Thread; and, on a person's press, one of SCF's approvals answered, or a
+//! run started in SCF from the text of one Task.
 //!
 //! **Everything here is SCF's, drawn as SCF's.** A row read is never a Task, an event followed
 //! is never one of Tervin's gates, and an answer given here is recorded and enforced by SCF.
@@ -29,13 +30,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tervin_connect::Variable;
 use tervin_core::binaries::{Located, LoginVar};
 use tervin_core::events::{DecisionAuthority, EventPayload, RawRef};
 use tervin_core::thread::{AgentIdentity, Thread};
-use tervin_core::{RunId, TervinEvent, ThreadId, ThreadState, Tier};
+use tervin_core::{RunId, TaskId, TervinEvent, ThreadId, ThreadState, Tier};
+use tervin_work::{Criterion, Task};
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
 
@@ -68,6 +70,9 @@ const FOLLOWING_PREFIX: &str = "scf.following.";
 
 /// An acting request on its way, holding its Ledger intent until its row is written.
 const SENDING_PREFIX: &str = "scf.sending.";
+
+/// What SCF was last asked to run for a Task, by the Task's id ([`Link`]).
+const LINK_PREFIX: &str = "scf.run.";
 
 /// How long one read or one request may take before Tervin stops waiting.
 const READ_BOUND: Duration = Duration::from_secs(30);
@@ -865,6 +870,14 @@ fn ledger_row(
     }
 }
 
+/// SCF answers 404 for a run held at its gates as it does for one that is not there.
+fn no_run(run_id: &str) -> String {
+    format!(
+        "SCF has no events of a run {run_id} for this token. A run held at SCF's gates has none \
+         until they pass."
+    )
+}
+
 fn record(store: &block_engine::Store, row: &Run) -> bool {
     store
         .append_run(row)
@@ -1207,6 +1220,189 @@ fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
     }
 }
 
+// ------------------------------------------------------------------ one run started
+
+/// What a press of Start in SCF would send, whole but for the SCF task the person then names.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StartSheet {
+    pub server: String,
+    pub body: Value,
+    /// Of the server and the body, which the press hands back.
+    pub digest: String,
+}
+
+/// The run SCF was asked for from one Task: SCF's, kept beside the Task and never its state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Link {
+    pub server: String,
+    pub scf_task_id: String,
+    /// Both absent where the request was sent and SCF's answer was not seen.
+    pub run_id: Option<String>,
+    pub workflow_run_id: Option<String>,
+    pub at: tervin_core::Timestamp,
+}
+
+/// Every Task's link, by the Task's id.
+pub fn links(store: &block_engine::Store) -> HashMap<String, Link> {
+    let rows = store.kv_under(LINK_PREFIX).unwrap_or_default();
+    rows.into_iter()
+        .flatten()
+        .filter_map(|(key, value)| {
+            let id = key.strip_prefix(LINK_PREFIX)?.to_string();
+            Some((id, serde_json::from_str(&value).ok()?))
+        })
+        .collect()
+}
+
+/// Forget a deleted Task's link. The run in SCF is not touched.
+pub fn unlink(store: &block_engine::Store, task: &TaskId) {
+    let _ = store.kv_delete(&format!("{LINK_PREFIX}{}", task.as_str()));
+}
+
+/// `owner/name` out of a remote's web address, which is how SCF names a repository. The host
+/// goes with it, and any credential written into the address.
+fn repository_of(remote: &str) -> Option<String> {
+    let (_, rest) = remote.split_once("://")?;
+    let (_, path) = rest.split_once('/')?;
+    let path = path.trim_matches('/').trim_end_matches(".git");
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+    (path.contains('/') && path.chars().all(plain)).then(|| path.to_string())
+}
+
+fn compose(
+    server: String,
+    task: &Task,
+    criteria: &[Criterion],
+    remote: Option<&str>,
+) -> Result<StartSheet, String> {
+    let repo = remote.and_then(repository_of).ok_or(
+        "SCF starts a run on a repository it is connected to, and this project's origin remote \
+         names none Tervin can read.",
+    )?;
+    // Unset fields stay unset: SCF then takes the repository's own base branch.
+    let mut body = serde_json::json!({
+        "objective": task.title,
+        "acceptance_criteria": criteria
+            .iter()
+            .enumerate()
+            .map(|(i, c)| serde_json::json!({"id": format!("AC-{}", i + 1), "text": c.text}))
+            .collect::<Vec<_>>(),
+        "repo_targets": [{"repo": repo}],
+    });
+    if !task.body.trim().is_empty() {
+        body["description"] = task.body.clone().into();
+    }
+    let all = serde_json::json!([server, body]);
+    Ok(StartSheet {
+        digest: crate::handoff_snapshots::sha256_hex(&all.to_string()),
+        server,
+        body,
+    })
+}
+
+/// What a start from `task` would send, for a person to read. Nothing is sent.
+pub fn start_sheet(
+    store: &block_engine::Store,
+    desk: &Desk,
+    task: &Task,
+    criteria: &[Criterion],
+    remote: Option<&str>,
+) -> Result<StartSheet, String> {
+    let sheet = compose(connection(store)?.0, task, criteria, remote)?;
+    desk.show(format!("start:{}", task.id.as_str()), &sheet.digest);
+    Ok(sheet)
+}
+
+/// Start one run from `task`: one press, one request, and only of the text that was shown.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the press's own words, and the seams scf_act.rs swaps"
+)]
+pub async fn start(
+    store: &block_engine::Store,
+    desk: &Desk,
+    task: &Task,
+    criteria: &[Criterion],
+    remote: Option<&str>,
+    scf_task_id: &str,
+    shown: &str,
+    env: impl Fn(&str) -> Option<String>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+) -> Result<Sent, String> {
+    let scf_task_id = checked_id(scf_task_id)?;
+    let (url, name) = connection(store)?;
+    let sheet = compose(url.clone(), task, criteria, remote)?;
+    if sheet.digest != shown {
+        return Err(
+            "This Task or the server changed after it was shown. Nothing was sent. Open it again."
+                .into(),
+        );
+    }
+    let secret = token(&name, &env, &login)?;
+    desk.press(&format!("start:{}", task.id.as_str()), shown)?;
+    let mut body = sheet.body;
+    body["task_id"] = scf_task_id.into();
+
+    let mut link = Link {
+        server: url.clone(),
+        scf_task_id: scf_task_id.to_string(),
+        run_id: None,
+        workflow_run_id: None,
+        at: tervin_core::now(),
+    };
+    let key = format!("{LINK_PREFIX}{}", task.id.as_str());
+    let keep = |link: &Link| {
+        let link = serde_json::to_string(link).map_err(|e| e.to_string())?;
+        store.kv_set(&key, &link).map_err(|e| e.to_string())
+    };
+    let before = store.kv_get(&key).map_err(|e| e.to_string())?;
+    // Written first, so a window closed mid-request still says a run may have been started.
+    keep(&link)?;
+    let answer = act(
+        store,
+        Act {
+            intent: format!("start SCF run for {} at {}", task.key, host_of(&url)),
+            base: &url,
+            path: "/agent/runs".into(),
+            token: &secret,
+            body,
+            secrets: &[&secret],
+            proof: "run_id",
+        },
+    )
+    .await;
+    // Where SCF was given nothing or took nothing, what was there before stands.
+    if !matches!(&answer, Ok(Ok(_)))
+        && !matches!(&answer, Ok(Err(sent)) if sent.state == SentState::Unseen)
+    {
+        let _ = match &before {
+            Some(before) => store.kv_set(&key, before),
+            None => store.kv_delete(&key),
+        };
+    }
+    let said = match answer? {
+        Ok(said) => said,
+        Err(sent) => return Ok(sent),
+    };
+    link.run_id = said["run_id"].as_str().map(str::to_string);
+    link.workflow_run_id = said["workflow_run_id"].as_str().map(str::to_string);
+    let run = link.run_id.as_deref().unwrap_or_default();
+    let mut words = format!("SCF accepted this as run {run}.");
+    if link.workflow_run_id.is_some() {
+        words.push_str(
+            " SCF's gates come first: until they pass its agent has not started, and there are no \
+             events to follow.",
+        );
+    }
+    if let Err(why) = keep(&link) {
+        words.push_str(&format!(" Tervin could not keep the run's id: {why}"));
+    }
+    Ok(Sent {
+        state: SentState::Recorded,
+        words,
+    })
+}
+
 // ------------------------------------------------------------------ one read
 
 /// What one read drew, and which program answered.
@@ -1537,7 +1733,7 @@ pub async fn follow_with(
                 }
             }
             Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => {
-                return End::Refused(format!("SCF has no run {run_id} for this token."));
+                return End::Refused(no_run(run_id));
             }
             Ok(response) if !response.status().is_success() => {
                 return End::Refused(format!(
@@ -1943,6 +2139,62 @@ pub async fn scf_decide(
                 &id,
                 &action,
                 note,
+                &shown,
+                |name| std::env::var(name).ok(),
+                tervin_core::binaries::login_env_var,
+            ))
+            .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+/// A Task as the board has it now, with its project's origin remote.
+fn on_board(
+    state: &AppState,
+    task_id: String,
+) -> CommandResult<(Task, Vec<Criterion>, Option<String>)> {
+    let root = state.project_root();
+    let id = TaskId::from_external(task_id);
+    let task = crate::work::task_row(&state.work, &crate::work::project_key(&root), &id)?;
+    let criteria = state.work.criteria(&id);
+    let criteria = criteria.map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok((task, criteria, state.git.remote_web_url(&root)))
+}
+
+/// What Start in SCF would send for one Task. Reads this machine only.
+#[tauri::command]
+pub async fn scf_start_sheet(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+) -> CommandResult<StartSheet> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (task, criteria, remote) = on_board(&state, task_id)?;
+        start_sheet(&state.store, desk(), &task, &criteria, remote.as_deref())
+            .map_err(|e| CommandError::new("scf", e))
+    })
+    .await
+}
+
+/// One person's press on that sheet. The window is the only caller, as for [`scf_decide`].
+#[tauri::command]
+pub async fn scf_start(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    scf_task_id: String,
+    shown: String,
+) -> CommandResult<Sent> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (task, criteria, remote) = on_board(&state, task_id)?;
+        tokio::runtime::Handle::current()
+            .block_on(start(
+                &state.store,
+                desk(),
+                &task,
+                &criteria,
+                remote.as_deref(),
+                &scf_task_id,
                 &shown,
                 |name| std::env::var(name).ok(),
                 tervin_core::binaries::login_env_var,

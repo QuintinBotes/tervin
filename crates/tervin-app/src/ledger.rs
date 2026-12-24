@@ -57,7 +57,7 @@
 //!     Rules gave the press: Orbit's workers ran outside Tervin's hooks. A child whose end
 //!     a closed window missed is `Unobserved` at the next start.
 //! 12. **A person's press reads SCF or acts on it, or a follow of an SCF run ends** (`scf.rs`,
-//!     spec 042). One row per approval read and one per answer sent, with SCF's refusal as the
+//!     spec 042). One row per approval read and one per answer or start sent, with SCF's refusal as the
 //!     outcome and `Unobserved` where its answer was not seen, a closed window included; the
 //!     row has the ids and the host, never the note or a token. One row per `scf-cli` or `forge-cli` read once it answered, failed or ran out of
 //!     time, and one per follow once the run ended, SCF refused the stream or the person

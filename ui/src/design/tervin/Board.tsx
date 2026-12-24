@@ -183,6 +183,11 @@ function BoardCard({
             {card.partner.cutBy}. {card.partner.sentence}
           </span>
         )}
+        {card.scf && (
+          <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="board-card-scf">
+            {card.scf}
+          </span>
+        )}
         {card.questions && (
           <span
             className="text-xs text-muted-foreground [overflow-wrap:anywhere]"

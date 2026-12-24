@@ -918,6 +918,9 @@ pub struct TaskCard {
     /// The handoff its Role's rule asks for, once what the rule waits for was recorded (spec 012
     /// US4). Filled by `task_list` alone, which can read the Thread's record.
     pub handoff: Option<HandoffReady>,
+    /// The run SCF was asked for from it (spec 042 US4). Filled by `task_list` alone, whose
+    /// store has it. SCF's, so no state here follows it.
+    pub scf: Option<crate::scf::Link>,
 }
 
 /// A handoff a person may launch. Nothing launches one by itself.
@@ -2537,6 +2540,10 @@ pub async fn task_list(
         if let Err(e) = propose_handoffs(&mut cards, &board, &store, &project) {
             tracing::warn!("no handoff could be proposed: {}", e.message);
         }
+        let mut links = crate::scf::links(&store);
+        for card in &mut cards {
+            card.scf = links.remove(card.task.id.as_str());
+        }
         Ok(cards)
     })
     .await
@@ -2642,7 +2649,13 @@ pub async fn task_delete(
     // Thread that starts in the millisecond after is a race no lock here would settle.
     let live: HashSet<ThreadId> = state.threads.read().keys().cloned().collect();
     let records = state.containers.dir.clone();
-    blocking(move || delete_task(&board, &project, &id, &live, &records)).await
+    let store = state.store.clone();
+    blocking(move || {
+        let went = delete_task(&board, &project, &id, &live, &records)?;
+        crate::scf::unlink(&store, &id);
+        Ok(went)
+    })
+    .await
 }
 
 /// Replace a card's acceptance criteria with the list given.
@@ -6709,6 +6722,7 @@ fn read_card(
         grill_open,
         remote: crate::remote::card(board, &task)?,
         handoff: None,
+        scf: None,
         arena,
         issue,
         open_questions,

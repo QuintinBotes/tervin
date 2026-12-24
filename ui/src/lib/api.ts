@@ -2365,6 +2365,36 @@ export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", {
 export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
   invoke<ScfSent>("scf_decide", { id, action, note, shown });
 
+/** What Start in SCF would send for one Task, whole but for the SCF task the person names. */
+export interface ScfStartSheet {
+  server: string;
+  body: {
+    objective: string;
+    /** Absent where the Task has no text of its own. */
+    description?: string;
+    acceptance_criteria: Array<{ id: string; text: string }>;
+    repo_targets: Array<{ repo: string }>;
+  };
+  digest: string;
+}
+
+/** The run SCF was asked for from one Task. Both ids are null where its answer was not seen. */
+export interface ScfLink {
+  server: string;
+  scf_task_id: string;
+  run_id: string | null;
+  workflow_run_id: string | null;
+  at: string;
+}
+
+/** Reads this machine only. */
+export const scfStartSheet = (taskId: string) =>
+  invoke<ScfStartSheet>("scf_start_sheet", { taskId });
+
+/** One person's press: one request, and only of the sheet whose digest is handed back. */
+export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
+  invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
+
 /** Follow one run's events into a read-only Thread, drawn as SCF's. */
 export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
 
@@ -7990,6 +8020,8 @@ export interface TaskCard {
   arena?: Arena | null;
   /** The handoff its Role's rule asks for, once what it waits for was recorded (spec 012 US4). */
   handoff?: HandoffReady | null;
+  /** The run SCF was asked for from it (spec 042 US4). SCF's; no state here follows it. */
+  scf?: ScfLink | null;
 }
 
 /** A handoff a person may launch, and what was recorded that makes it due. */

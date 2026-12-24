@@ -1636,6 +1636,8 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_deciding_held,
             scf::scf_approval,
             scf::scf_decide,
+            scf::scf_start_sheet,
+            scf::scf_start,
             scf::scf_follow,
             scf::scf_unfollow,
             knowledge::memory_append,

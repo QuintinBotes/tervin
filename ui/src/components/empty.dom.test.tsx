@@ -1481,6 +1481,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One approval, opened from its row. A part SCF sent nothing for has no heading, and the raw disclosure has it.",
   },
+  "surfaces/board/StartScf.tsx": {
+    sites: false,
+    because: "A sheet over one Task. SCF's board with no rows is said in ScfView's own sentence, where the person asked for it.",
+  },
   "surfaces/board/SendBack.tsx": { sites: false, because: "A form over one check that did not pass." },
   "surfaces/board/NewTask.tsx": {
     sites: false,

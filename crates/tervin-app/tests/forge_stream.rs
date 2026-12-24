@@ -414,7 +414,10 @@ async fn a_run_scf_does_not_have_for_this_token_is_said() {
     let f = follow(&server, QUICK, None).await;
     assert_eq!(
         f.end,
-        End::Refused(format!("SCF has no run {RUN} for this token."))
+        End::Refused(format!(
+            "SCF has no events of a run {RUN} for this token. A run held at SCF's gates has none \
+             until they pass."
+        ))
     );
 }
 

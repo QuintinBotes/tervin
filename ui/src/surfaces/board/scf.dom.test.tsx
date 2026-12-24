@@ -12,6 +12,7 @@ import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { BoardSurface } from "./BoardSurface";
 import { ScfView } from "./ScfView";
+import { StartScf } from "./StartScf";
 
 function answer(kind: api.ScfCommand, rows: Array<Record<string, unknown>>): api.ScfRead {
   return {
@@ -187,14 +188,6 @@ describe("Board, SCF", () => {
     expect(screen.queryByTestId("scf-row")).toBeNull();
   });
 
-  it("starting_a_run_is_named_as_absent_and_no_control_is_dimmed", () => {
-    render(<ScfView />);
-    const deferred = screen.getByTestId("scf-deferred");
-    expect(deferred.textContent).toContain("Starting an SCF run from a Task waits for SCF's API.");
-    expect(within(deferred).queryByRole("button")).toBeNull();
-    for (const button of screen.getAllByRole("button")) expect(button.hasAttribute("disabled")).toBe(false);
-  });
-
   it("a_run_is_asked_for_by_id_and_there_is_no_list_of_runs", async () => {
     render(<ScfView />);
     fireEvent.click(screen.getByRole("tab", { name: "Run" }));
@@ -217,13 +210,81 @@ describe("Board, SCF", () => {
     expect(view.container.textContent).toContain("SCF-9");
   });
 
+  const card = (scf: api.ScfLink | null = null): api.TaskCard => ({
+    task: {
+      id: "tk-1", project_root: "/tmp/p", key: "TERVIN-1", spec_id: null, title: "Port the gate",
+      body: "Every call goes through it.", role_id: null, status: "ready_for_agent", thread_id: null,
+      branch: null, worktree: null, isolation: "worktree", port: null, archived_at: null, execution_mode: "single_agent",
+      created_at: "2026-09-02T00:00:00Z", updated_at: "2026-09-02T00:00:00Z",
+    },
+    criteria: [],
+    scf,
+  });
+  const SHEET: api.ScfStartSheet = {
+    server: "https://scf.test",
+    digest: "digest-2",
+    body: {
+      objective: "Port the gate", description: "Every call goes through it.",
+      acceptance_criteria: [{ id: "AC-1", text: "It ports all of it" }], repo_targets: [{ repo: "acme/widgets" }],
+    },
+  };
+
+  it("start_in_scf_shows_all_that_is_sent_and_sends_it_once_for_the_scf_task_picked", async () => {
+    vi.spyOn(api, "scfStartSheet").mockResolvedValue(SHEET);
+    vi.spyOn(api, "scfRead").mockResolvedValue(answer("board", [{ id: "scf-task-9", key: "SCF-9", status: "READY", title: "Nine" }]));
+    const start = vi.spyOn(api, "scfStart").mockResolvedValue({ state: "recorded", words: "SCF accepted this as run r-1." });
+    render(<StartScf card={card()} onClose={() => {}} />);
+    const body = await screen.findByTestId("scf-start-body");
+    for (const words of ["https://scf.test", "acme/widgets", "Port the gate", "Every call goes through it.", "AC-1 It ports all of it"]) {
+      expect(body.textContent).toContain(words);
+    }
+    // Nothing can be sent before a task on SCF's board is named, and why is said.
+    expect(screen.getByText(/a token that starts runs may not make one/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send and start in SCF" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Read SCF's board" }));
+    fireEvent.click(await screen.findByRole("button", { name: "SCF-9 · READY · Nine" }));
+    const press = screen.getByRole("button", { name: "Send and start in SCF" });
+    act(() => { press.click(); press.click(); });
+    await waitFor(() => expect(screen.getByTestId("scf-started").textContent).toBe("SCF accepted this as run r-1."));
+    expect(start.mock.calls).toEqual([["tk-1", "scf-task-9", "digest-2"]]);
+    expect(screen.queryByRole("button", { name: "Send and start in SCF" })).toBeNull();
+  });
+
+  it("a_card_says_the_run_is_scfs_and_an_unseen_start_is_not_a_run", async () => {
+    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "s", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z" };
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    const list = vi.spyOn(api, "taskList").mockResolvedValue([card(link)]);
+    const follow = vi.spyOn(api, "scfFollow").mockResolvedValue({} as never);
+    render(<BoardSurface />);
+    const line = await screen.findByTestId("board-card-scf");
+    expect(line.textContent).toContain("SCF run r-1, asked for");
+    expect(line.textContent).toContain("SCF's, not this Task's state.");
+    await screen.findByRole("tab", { name: "SCF" });
+    fireEvent.click(screen.getByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Follow its SCF run" }));
+    await waitFor(() => expect(follow).toHaveBeenCalledWith("r-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Task actions" }));
+    vi.spyOn(api, "scfStartSheet").mockRejectedValue("no remote");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Start in SCF" }));
+    expect((await screen.findByTestId("scf-start-before")).textContent).toContain("SCF was already asked for a run");
+    expect((await screen.findByRole("alert")).textContent).toContain("no remote");
+    cleanup();
+    list.mockResolvedValue([card({ ...link, run_id: null })]);
+    render(<BoardSurface />);
+    expect((await screen.findByTestId("board-card-scf")).textContent).toContain("its answer was not seen");
+  });
+
   it("the_scf_view_is_not_offered_until_a_server_is_named", async () => {
-    vi.spyOn(api, "taskList").mockResolvedValue([]);
+    vi.spyOn(api, "taskList").mockResolvedValue([card()]);
     vi.spyOn(api, "specList").mockResolvedValue([]);
     const asked = vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: null, token_env: null });
     render(<BoardSurface />);
     await waitFor(() => expect(asked).toHaveBeenCalled());
     expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Start in SCF" })).toBeNull();
   });
 
   it("follow_takes_the_run_that_was_read_and_not_what_the_field_says_now", async () => {
