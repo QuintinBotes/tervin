@@ -935,7 +935,10 @@ export function SpecsSurface() {
             // that nothing will read again, and *Save to the file* stays enabled over a
             // file that already matches.
             setFileText(planText);
-            setDraft(null);
+            // A draft typed during the save carries on over what the save wrote, not what it
+            // replaced, or the next save would be refused as stale (#872).
+            setDraftBase(planText);
+            setDraft((current) => (current === planText ? null : current));
             s.pushNotice(t("plan.save.done", { path: written }));
           })
           .catch((e) => s.pushNotice(describeError(e)))

@@ -678,6 +678,87 @@ describe("a plan the agent wrote as a document", () => {
     expect(save).toHaveBeenCalledWith("thr_doc", "# Mine\n", PLAN_MD);
   });
 
+  /** Edit the plan to `# Submitted` and press Save, with the host's answer held back. */
+  async function saveHeldOpen() {
+    let answer!: (path: string) => void;
+    let refuse!: (why: Error) => void;
+    const held = new Promise<string>((resolve, reject) => {
+      answer = resolve;
+      refuse = reject;
+    });
+    vi.spyOn(api, "planRead").mockResolvedValue(PLAN_MD);
+    const save = vi.spyOn(api, "planSave").mockReturnValue(held);
+    show(documentPlan(true));
+    const { container } = render(<SpecsSurface />);
+    await act(async () => {});
+
+    const box = () => container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]')!;
+    const button = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]')!;
+    const type = (value: string) => act(() => void fireEvent.change(box(), { target: { value } }));
+    const press = () => act(() => button().click());
+    type("# Submitted\n");
+    press();
+    return { container, save, box, button, type, press, answer, refuse };
+  }
+
+  it("keeps_what_is_typed_while_a_save_is_running_and_still_calls_it_unsaved", async () => {
+    const { container, save, box, button, type, answer } = await saveHeldOpen();
+    type("# Submitted\n\nTyped meanwhile.\n");
+    await act(async () => answer(PLAN_PATH));
+
+    expect(save).toHaveBeenCalledWith("thr_doc", "# Submitted\n", PLAN_MD);
+    expect(box().value, "the answer threw away what was typed").toBe(
+      "# Submitted\n\nTyped meanwhile.\n",
+    );
+    expect(container.textContent).toContain("This plan is not in the file yet.");
+    expect(button().disabled).toBe(false);
+  });
+
+  it("names_the_text_just_written_as_the_old_text_of_the_save_after_it", async () => {
+    // The host refuses a save whose old text is not what the file holds (#246), and after
+    // the first save the file holds what that save wrote.
+    const { save, type, press, answer } = await saveHeldOpen();
+    type("# Submitted\n\nTyped meanwhile.\n");
+    await act(async () => answer(PLAN_PATH));
+    press();
+    await act(async () => {});
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith(
+      "thr_doc",
+      "# Submitted\n\nTyped meanwhile.\n",
+      "# Submitted\n",
+    );
+  });
+
+  it("says_the_file_matches_after_a_save_nobody_typed_during", async () => {
+    const { container, box, button, answer } = await saveHeldOpen();
+    await act(async () => answer(PLAN_PATH));
+
+    expect(box().value).toBe("# Submitted\n");
+    expect(container.textContent).toContain("The file matches this plan.");
+    expect(button().disabled).toBe(true);
+  });
+
+  it("leaves_the_box_and_its_old_text_alone_when_a_save_is_refused", async () => {
+    const { container, save, box, type, press, refuse } = await saveHeldOpen();
+    type("# Submitted\n\nTyped meanwhile.\n");
+    await act(async () => refuse(new Error("the file changed")));
+
+    expect(box().value).toBe("# Submitted\n\nTyped meanwhile.\n");
+    expect(container.textContent).toContain("This plan is not in the file yet.");
+
+    // Nothing was written, so the next save still replaces what the edit began from.
+    press();
+    await act(async () => {});
+    expect(save).toHaveBeenLastCalledWith(
+      "thr_doc",
+      "# Submitted\n\nTyped meanwhile.\n",
+      PLAN_MD,
+    );
+  });
+
   it("survives_gaining_a_thread_after_rendering_without_one", () => {
     // The crash this file did not catch, and the transition that causes it: **no Thread
     // first, then a Thread.** React counts hooks by call order, so a `useEffect` placed
