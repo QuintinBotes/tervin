@@ -2441,6 +2441,39 @@ fn a_shell_that_prints_its_secret_is_no_longer_believed() {
 }
 
 #[test]
+fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
+    // #909: `history 1` was the previous line, so a hidden `true` read as `false` passing.
+    for probe in posix_and_fish_probes() {
+        if probe.shell != Shell::Bash {
+            continue;
+        }
+        let mut live = Live::open(&probe);
+        let mut ran = |line: &str, exit: i32, command: &str| {
+            let after = live.run(line).to_vec();
+            assert_eq!(
+                recorded(&after),
+                (vec![Some(exit)], vec![command.to_string()]),
+                "{} ran {line:?}: {after:?}",
+                probe.program.display()
+            );
+        };
+        // Nothing has been added yet, so the last entry is whatever a history file held.
+        ran(" HISTCONTROL=ignoreboth", 0, "HISTCONTROL=ignoreboth");
+        ran("false", 1, "false");
+        ran(" true", 0, "true");
+        // A repeat is dropped too, and is still named whole.
+        ran("false | cat", 0, "false | cat");
+        ran("false | cat", 0, "false | cat");
+        // One command's name beginning another's is not a repeat of it.
+        ran("true_and_more=1", 0, "true_and_more=1");
+        ran(" true", 0, "true");
+        ran("HISTIGNORE='tru*'", 0, "HISTIGNORE='tru*'");
+        ran("false", 1, "false");
+        ran("true", 0, "true");
+    }
+}
+
+#[test]
 fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
     // The review of #161: under `set -u`, with `readonly r`, or in a bash whose functions
     // inherit the DEBUG trap, the hook failed part way or marked its own work as a command,

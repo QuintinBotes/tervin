@@ -39,6 +39,11 @@ __tervin_count=0
 __tervin_sig=""
 __tervin_prompt_sig=""
 __tervin_executing=""
+# The last history entry when the prompt was drawn, number and all.
+#
+# shortcut: a `PROMPT_COMMAND` that rewrites the history after this is read (`history -c; history
+# -r`) can still hand a hidden line the entry before it. Read it last if somebody meets that.
+__tervin_history=""
 # Set while our own prompt hook runs, so the DEBUG trap can ignore it.
 __tervin_in_prompt=""
 
@@ -200,8 +205,18 @@ __tervin_preexec() {
   __tervin_executing=1
   # Prefer the history entry: BASH_COMMAND is only the current simple command,
   # so a pipeline would otherwise be reported as just its first stage.
-  local line
-  line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null | sed 's/^ *[0-9]* *//')
+  local line entry
+  entry=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+  line=$(printf '%s\n' "$entry" | sed 's/^ *[0-9]* *//')
+  # The same entry as at the prompt means this line was not added: a repeat `ignoredups`
+  # dropped, which the entry still names, or a line `ignorespace` or `HISTIGNORE` hid, which it
+  # does not (#909). Told apart by the command that is starting.
+  if [[ "$entry" == "$__tervin_history" ]]; then
+    case "$line" in
+      "$BASH_COMMAND"|"$BASH_COMMAND"[[:space:]\;\|\&]*) ;;
+      *) line="" ;;
+    esac
+  fi
   [[ -z "$line" ]] && line="$BASH_COMMAND"
   __tervin_mark "7373;cmd=$(__tervin_b64 "$line");shell=bash" 77
   __tervin_mark "133;C" 67
@@ -287,6 +302,7 @@ __tervin_precmd() {
   __tervin_mark "133;A" 65
   __tervin_sign 66
   __tervin_prompt_sig="$__tervin_sig"
+  __tervin_history=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
   __tervin_in_prompt=""
   return $exit_code
 }
