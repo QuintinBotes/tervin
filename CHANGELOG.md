@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Do an SCF run's work on this Mac
+
+- Board, SCF, Run: register Tervin as a runner of your SCF server, look at a run that has not started,
+  and lease it. It becomes a Task you launch like any other, from the commit SCF names. It needs a token
+  that may start runs and register runners, and SCF's admin must allow runners.
+- While the agent works, SCF is sent tool names, decisions and counts, and no text. When the work is
+  committed, the Task's menu shows the diff, and Send to SCF sends those commits. SCF checks and
+  delivers them.
+- SCF leases a run once. If Tervin closes before you send, the Task says the lease is lost, SCF ends the
+  run, and the work stays in its worktree. This has not been tried against a real SCF server yet.
+
 ### Answer an SCF approval, and start an SCF run from a Task
 
 - Board, SCF, Approvals: Open an approval to read what SCF says you must be shown, and answer it. SCF

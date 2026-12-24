@@ -15,6 +15,7 @@ import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { ScfApproval, ScfDeciding } from "./ScfApproval";
+import { ScfRunner } from "./ScfRunner";
 
 /** The columns each read draws; anything else in a row is raw. */
 const COLUMNS: Record<api.ScfCommand, string[]> = {
@@ -170,6 +171,7 @@ export function ScfView() {
           )}
         </>
       )}
+      {command === "runs" && <ScfRunner />}
     </section>
   );
 }

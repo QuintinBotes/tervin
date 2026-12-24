@@ -921,6 +921,8 @@ pub struct TaskCard {
     /// The run SCF was asked for from it (spec 042 US4). Filled by `task_list` alone, whose
     /// store has it. SCF's, so no state here follows it.
     pub scf: Option<crate::scf::Link>,
+    /// The SCF run this Task is the work of (#328), filled as `scf` is. No state here follows it.
+    pub lease: Option<crate::scf_runner::Lease>,
 }
 
 /// A handoff a person may launch. Nothing launches one by itself.
@@ -1050,7 +1052,7 @@ pub struct TaskQuery {
 /// Both were fields on the first draft of this struct and both are the same mistake: a
 /// caller that can choose either can put a card into `in_progress` under a Spec nobody
 /// approved, or give two cards on one board the same name.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskDraft {
     /// The Spec this Task is filed under, where it has one.
@@ -1104,7 +1106,7 @@ pub struct TaskPatch {
 /// [`Store::set_criteria`](tervin_work::Store::set_criteria) replaces the list wholesale,
 /// and a criterion whose id comes back keeps the moment it was met rather than being met
 /// again now.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CriterionDraft {
     #[serde(default)]
@@ -1898,8 +1900,10 @@ pub async fn orbit_launch(
     task_id: String,
     shown: orbit::Shown,
 ) -> Result<orbit::Launched> {
+    let id = TaskId::from_external(task_id);
+    not_leased(&state.store, &state.work, &id)?;
     let host = orbit_for(&state, app).await?;
-    orbit::launch(&host, &TaskId::from_external(task_id), &shown).await
+    orbit::launch(&host, &id, &shown).await
 }
 
 #[tauri::command]
@@ -2054,8 +2058,13 @@ pub async fn partner_launch(
             "A partner run starts from the sheet in Tervin's main window.",
         ));
     }
+    let id = TaskId::from_external(task_id);
+    // A review writes nothing, and its brief is on its own sheet.
+    if shown.draft.mode == crate::partner::Mode::Implement {
+        not_leased(&state.store, &state.work, &id)?;
+    }
     let host = partner_for(&state, app, true).await?;
-    crate::partner::launch(&host, &TaskId::from_external(task_id), &shown).await
+    crate::partner::launch(&host, &id, &shown).await
 }
 
 #[tauri::command]
@@ -2541,8 +2550,10 @@ pub async fn task_list(
             tracing::warn!("no handoff could be proposed: {}", e.message);
         }
         let mut links = crate::scf::links(&store);
+        let mut leases = crate::scf_runner::leases(&store);
         for card in &mut cards {
             card.scf = links.remove(card.task.id.as_str());
+            card.lease = leases.remove(card.task.id.as_str());
         }
         Ok(cards)
     })
@@ -2622,13 +2633,23 @@ pub async fn task_move(
     blocking(move || move_task(&board, &project, &id, status, note.as_deref())).await
 }
 
+/// Refuse what would take a Task's branch from under a leased SCF run, or give it to an agent
+/// SCF would not hear of (#328).
+pub(crate) fn not_leased(store: &block_engine::Store, board: &Board, task: &TaskId) -> Result<()> {
+    crate::scf_runner::reconcile(store, board);
+    crate::scf_runner::refusal(store, task)
+        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))
+}
+
 /// Take a card off the board, keeping everything it recorded.
 #[tauri::command]
 pub async fn task_archive(
     state: State<'_, Arc<AppState>>,
     task_id: String,
 ) -> Result<Answered<TaskCard>> {
-    archive_answer(verdict_host(&state), &TaskId::from_external(task_id)).await
+    let id = TaskId::from_external(task_id);
+    not_leased(&state.store, &state.work, &id)?;
+    archive_answer(verdict_host(&state), &id).await
 }
 
 /// Remove a card and everything that hangs off it.
@@ -2651,8 +2672,10 @@ pub async fn task_delete(
     let records = state.containers.dir.clone();
     let store = state.store.clone();
     blocking(move || {
+        not_leased(&store, &board, &id)?;
         let went = delete_task(&board, &project, &id, &live, &records)?;
         crate::scf::unlink(&store, &id);
+        crate::scf_runner::unlink(&store, &id);
         Ok(went)
     })
     .await
@@ -2951,9 +2974,13 @@ pub async fn task_verdict(
     shown: Option<Shown>,
 ) -> Result<Answered<Task>> {
     let approved = verdict == Verdict::Approve;
+    let id = TaskId::from_external(task_id);
+    if verdict != Verdict::SendBack {
+        not_leased(&state.store, &state.work, &id)?;
+    }
     let decided = decide_verdict(
         verdict_host(&state),
-        &TaskId::from_external(task_id),
+        &id,
         None,
         verdict,
         note.as_deref(),
@@ -2986,6 +3013,13 @@ pub async fn gate_answer(
     shown: Option<Shown>,
 ) -> Result<Answered<Task>> {
     let approved = outcome.verdict() == Some(Verdict::Approve);
+    if outcome.verdict() != Some(Verdict::SendBack) {
+        let gate = state.work.gate(&id);
+        let gate = gate.map_err(|e| CommandError::new("board_unreadable", e))?;
+        if let Some(task) = gate.and_then(|gate| gate.task_id) {
+            not_leased(&state.store, &state.work, &task)?;
+        }
+    }
     let decided = decide_gate(
         verdict_host(&state),
         &id,
@@ -6723,6 +6757,7 @@ fn read_card(
         remote: crate::remote::card(board, &task)?,
         handoff: None,
         scf: None,
+        lease: None,
         arena,
         issue,
         open_questions,
@@ -8337,6 +8372,8 @@ pub struct LaunchIsolation {
     /// What Clarifies asked about this project's spec-kit features (spec 032 US4): one left open
     /// refuses a launch of that feature's Tasks.
     pub clarify: crate::clarify::Asked,
+    /// The Tasks that are the work of a leased SCF run (#328), each with where it starts.
+    pub leased: Vec<crate::scf_runner::Leased>,
 }
 
 /// What a launch in `root` routes by (spec 002): a consented `.tervin/routing.toml`'s rules
@@ -8413,6 +8450,7 @@ impl Default for LaunchIsolation {
             unseen: Vec::new(),
             packet: None,
             clarify: Default::default(),
+            leased: Vec::new(),
         }
     }
 }
@@ -8428,6 +8466,7 @@ pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
     docker.skills_home = dirs::home_dir();
     docker.clarify = crate::clarify::asked(&state.work, &state.store, &project_key(root));
     docker.orbit = Some(tervin_core::paths::data_dir().join("orbit"));
+    docker.leased = crate::scf_runner::leased(&state.store, crate::scf_runner::runner());
     docker.live = state
         .threads
         .read()
@@ -8922,6 +8961,8 @@ pub struct PreparedLaunch {
     lane: Option<arena::Seat>,
     /// What a handoff hands on, and from which Thread; `None` for every other launch.
     handoff: Option<crate::commands::TaskPacket>,
+    /// The SCF lease the preview read, whose commit it starts from and whose text it sends.
+    leased: Option<crate::scf_runner::Leased>,
 }
 
 impl PreparedLaunch {
@@ -9192,40 +9233,67 @@ pub fn preview_launch(
             ));
         }
     }
-    let chosen_base = draft
-        .base_branch
-        .as_deref()
-        .filter(|s| !handing && !s.trim().is_empty())
-        .or_else(|| task.branch.as_deref().filter(|_| handing))
-        .or_else(|| {
-            ["main", "master"]
-                .into_iter()
-                .find(|name| branches.iter().any(|b| b.name == *name))
-        })
-        .ok_or_else(|| {
+    let leased = docker.leased.iter().find(|l| l.task == task.id).cloned();
+    // SCF chose the commit a leased run starts from, and refuses work that does not hold it. A
+    // handoff goes on from the maker's branch, which does.
+    let start = leased.as_ref().filter(|_| !handing);
+    let (base_name, reference, base_sha, fetch_note) = if let Some(run) = start {
+        let sha = git.resolve_commit(root, &run.base_commit).map_err(|_| {
             CommandError::new(
                 "base_required",
-                "No main or master base exists. Choose a base branch before launching.",
+                format!(
+                    "SCF starts this run from {}, and this project does not have that commit. \
+                     Fetch it, then launch.",
+                    run.base_commit
+                ),
             )
         })?;
-    let base = branches
-        .iter()
-        .find(|b| b.name == chosen_base)
-        .ok_or_else(|| {
-            CommandError::new("base_required", "Choose an existing local base branch.")
-        })?;
-    let reference = if handing {
-        // What the maker committed here, not what a remote of the same name was last seen at.
-        None
+        let note = format!(
+            "SCF run {} starts from this commit of {}, whatever that branch is at now.",
+            run.run_id, run.base_branch
+        );
+        (run.base_branch.clone(), run.base_commit.clone(), sha, note)
     } else {
-        git.upstream_ref(root, &base.name)?
-    }
-    .unwrap_or_else(|| format!("refs/heads/{}", base.name));
-    let base_sha = git.resolve_commit(root, &reference)?;
-    let fetch_note = if handing {
-        format!("Cut from the last commit on {}, this Task's own branch. Nothing is fetched. The launch stops if that branch has moved.", base.name)
-    } else {
-        format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.")
+        let chosen_base = draft
+            .base_branch
+            .as_deref()
+            .filter(|s| !handing && !s.trim().is_empty())
+            .or_else(|| task.branch.as_deref().filter(|_| handing))
+            .or_else(|| {
+                ["main", "master"]
+                    .into_iter()
+                    .find(|name| branches.iter().any(|b| b.name == *name))
+            })
+            .ok_or_else(|| {
+                CommandError::new(
+                    "base_required",
+                    "No main or master base exists. Choose a base branch before launching.",
+                )
+            })?;
+        let base = branches
+            .iter()
+            .find(|b| b.name == chosen_base)
+            .ok_or_else(|| {
+                CommandError::new("base_required", "Choose an existing local base branch.")
+            })?;
+        let reference = if handing {
+            // What the maker committed here, not what a remote of the same name was last seen at.
+            None
+        } else {
+            git.upstream_ref(root, &base.name)?
+        }
+        .unwrap_or_else(|| format!("refs/heads/{}", base.name));
+        let base_sha = git.resolve_commit(root, &reference)?;
+        let fetch_note = if handing {
+            format!("Cut from the last commit on {}, this Task's own branch. Nothing is fetched. The launch stops if that branch has moved.", base.name)
+        } else {
+            format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.")
+        };
+        (base.name.clone(), reference, base_sha, fetch_note)
+    };
+    let base_choices = match start {
+        Some(run) => vec![run.base_branch.clone()],
+        None => branches.iter().map(|b| b.name.clone()).collect(),
     };
     // Each id once, as its first profile in file order: every lookup by id, this one's
     // included, takes the first, so a second row sharing the id is a control that never
@@ -9519,6 +9587,18 @@ pub fn preview_launch(
         unmet = Some("This Task cannot move to In progress from its current status.".into());
     } else if let Some(said) = board.waits_on(&task.id)? {
         unmet = Some(said);
+    } else if leased.as_ref().is_some_and(|run| !run.here) {
+        unmet = Some(
+            "Another Tervin window holds this Task's SCF lease, and only a launch there is \
+             reported to SCF. Launch it in that window."
+                .into(),
+        );
+    } else if leased.is_some() && draft.host.is_some() {
+        unmet = Some(
+            "This Task is an SCF run leased to this Mac, and Tervin cannot report to SCF what an \
+             agent does on a host. Launch it on this machine."
+                .into(),
+        );
     } else if let Some(said) = feature_questions_open(board, &task, &docker.clarify)? {
         unmet = Some(said);
     } else if spec.as_ref().is_some_and(|s| {
@@ -9596,7 +9676,10 @@ pub fn preview_launch(
         .clone()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
-            let mut first = format!("task/{}", task.key.to_lowercase());
+            let mut first = match start {
+                Some(run) => run.branch.clone(),
+                None => format!("task/{}", task.key.to_lowercase()),
+            };
             if handing {
                 let slug = role
                     .as_ref()
@@ -9642,6 +9725,13 @@ pub fn preview_launch(
         // agent did with it.
         (Some(_), Some(dir)) if !handing => orbit::packet(board, dir, root, &task)?,
         _ => None,
+    };
+    // A leased run's own text is what SCF asked for, so this Task's body is sent: the sheet shows
+    // it, and only the person's own launch carries it.
+    let orbit_packet = match (&leased, orbit_packet) {
+        (Some(_), Some(report)) => Some(format!("{}\n\n{report}", task.body)),
+        (Some(_), None) => Some(task.body.clone()),
+        (None, report) => report,
     };
     let decisions = launch_decisions(board, &task)?;
     let prompt = match (&grill, &spec_path) {
@@ -9797,7 +9887,7 @@ pub fn preview_launch(
     Ok(PreparedLaunch { taken_branches: branch_names, view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
-        base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
+        base_branch:base_name, base_sha, base_choices, fetch_note,
         writes: if host.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { crate::knowledge::launch_writes(&notes_path, &notes) },
         mounts: if let Some(on) = &host {
             vec![format!("Worktree on {}: {}", on.alias, on.worktree), format!("Direct access on {}; no container.", on.alias)]
@@ -9832,7 +9922,7 @@ pub fn preview_launch(
         cost_basis:COST_BASIS.into(), isolation_options,
         tools, pattern, proofmesh: ProofmeshRow::default(), skills: if grill_spec.is_some() || draft.purpose == LaunchPurpose::Grill { Vec::new() } else { skills.0.clone() }, route: Some(route), purpose_note,
         prompt, launch_unmet:unmet, permission_note, limit_note, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, notes, review_note, orbit_packet, decisions, role, skills, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, offered_mcp: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan, launched_by: block_engine::run::Actor::Human, routine: None, routing_consented: docker.routing.consented.clone().map(|digest| (root.to_path_buf(), digest)), grill_spec, lane: None, handoff, leased })
 }
 
 /// Why no agent is started on a Task beside one that may still work on it, though the Task does not
@@ -10215,6 +10305,19 @@ pub fn attempt_launch<T>(
     }
     if let Some(reason) = &prepared.view.launch_unmet {
         return Err(CommandError::new("launch_unmet", reason));
+    }
+    if prepared.leased.is_some() && prepared.launched_by != Actor::Human {
+        return Err(CommandError::new(
+            "launch_unmet",
+            "This Task's text is SCF's, and nobody was shown it. Launch it from the board.",
+        ));
+    }
+    let leased = docker.leased.iter().find(|l| l.task == prepared.task.id);
+    if leased != prepared.leased.as_ref() {
+        return Err(CommandError::new(
+            "stale_preview",
+            "This Task's SCF lease changed since the preview. Preview again.",
+        ));
     }
     let view = &prepared.view;
     // A catalogue refreshed since the preview can withdraw what it showed. The retained
@@ -10697,6 +10800,10 @@ pub fn attempt_launch<T>(
         // differs from the digest rather than passing under an answer read before it.
         routing_still_consented(ledger, prepared)?;
         routine_still_stands(board, prepared)?;
+        if let Some(run) = &prepared.leased {
+            crate::scf_runner::still_held(ledger, run)
+                .map_err(|why| CommandError::new("stale_preview", why))?;
+        }
         let launched = start(config)?;
         Ok((worktree, port, launched))
     })();

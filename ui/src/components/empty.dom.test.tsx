@@ -1485,6 +1485,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "A sheet over one Task. SCF's board with no rows is said in ScfView's own sentence, where the person asked for it.",
   },
+  "surfaces/board/ScfRunner.tsx": {
+    sites: false,
+    because: "A form over one SCF run, named by its id. It lists nothing.",
+  },
+  "surfaces/board/ScfResult.tsx": {
+    sites: false,
+    because: "A sheet over one Task. With nothing committed the host's own sentence says so, where the diff would be.",
+  },
   "surfaces/board/SendBack.tsx": { sites: false, because: "A form over one check that did not pass." },
   "surfaces/board/NewTask.tsx": {
     sites: false,

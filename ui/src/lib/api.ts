@@ -2427,6 +2427,88 @@ export const scfStartSheet = (taskId: string) =>
 export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
   invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
 
+/** Tervin as a runner of the saved SCF server (#328), before anything is pressed. */
+export interface ScfRunnerState {
+  server: string;
+  registered: { id: string; observed_by: string; at: string } | null;
+  /** The run this window holds a lease of. */
+  holding: string | null;
+  digest: string;
+}
+
+/** One run and the one repository it is on, read before it is leased. */
+export interface ScfLeaseSheet {
+  server: string;
+  run_id: string;
+  title: string;
+  repo: string;
+  status: string;
+  summary: string | null;
+  digest: string;
+}
+
+/** A leased run beside its Task. `lost` is the lease, never the work. */
+export interface ScfLease {
+  server: string;
+  run_id: string;
+  repo: string;
+  base_branch: string;
+  base_commit: string;
+  branch: string;
+  at: string;
+  state: "held" | "sending" | "sent" | "given_back" | "unseen" | "lost";
+  words: string;
+}
+
+/** What Send to SCF would send: the commits as a diff, and the rest of the body whole. */
+export interface ScfResultSheet {
+  server: string;
+  run_id: string;
+  repo: string;
+  branch: string;
+  base: string;
+  head: string | null;
+  /** Every commit that would go, newest first, each with its own change. */
+  commits: Array<{ id: string; author: string; committer: string; message: string; files: FileDiff[] }>;
+  files: FileDiff[];
+  /** Files no commit holds, which stop the sending. */
+  uncommitted: string[];
+  body: {
+    status: string;
+    summary: string;
+    /** Only what Tervin observed: a field it did not see is absent. */
+    attestation: { model?: string; tool_calls: string[]; isolation?: string };
+  };
+  blocked: string | null;
+  digest: string;
+}
+
+/** Sends nothing. */
+export const scfRunnerState = () => invoke<ScfRunnerState>("scf_runner_state");
+
+export const scfRunnerRegister = (shown: string) => invoke<ScfSent>("scf_runner_register", { shown });
+
+/** Reads one run and its board task. Nothing is leased. */
+export const scfLeaseLook = (runId: string) => invoke<ScfLeaseSheet>("scf_lease_look", { runId });
+
+/** One person's press: the run that was shown is leased, and filed as a Task. */
+export const scfLeaseTake = (runId: string, shown: string) =>
+  invoke<{ sent: ScfSent; task_id: string | null; task_key: string | null }>("scf_lease_take", { runId, shown });
+
+/** Reads this machine only. */
+export const scfResultSheet = (taskId: string) => invoke<ScfResultSheet>("scf_result_sheet", { taskId });
+
+/** One person's press: the commits that were shown, once. */
+export const scfResultSend = (taskId: string, shown: string) =>
+  invoke<ScfSent>("scf_result_send", { taskId, shown });
+
+/** One person's press: the run ends in SCF as failed, with no work sent. */
+export const scfLeaseGiveBack = (taskId: string, shown: string) =>
+  invoke<ScfSent>("scf_lease_give_back", { taskId, shown });
+
+/** What SCF says of the run now. */
+export const scfLeaseAsk = (taskId: string) => invoke<ScfSent>("scf_lease_ask", { taskId });
+
 /** Follow one run's events into a read-only Thread, drawn as SCF's. */
 export const scfFollow = (runId: string) => invoke<StoredThread>("scf_follow", { runId });
 
@@ -8054,6 +8136,8 @@ export interface TaskCard {
   handoff?: HandoffReady | null;
   /** The run SCF was asked for from it (spec 042 US4). SCF's; no state here follows it. */
   scf?: ScfLink | null;
+  /** The SCF run this Task is the work of, leased to this machine (#328). */
+  lease?: ScfLease | null;
 }
 
 /** A handoff a person may launch, and what was recorded that makes it due. */

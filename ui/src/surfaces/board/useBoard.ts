@@ -265,6 +265,9 @@ export interface BoardView {
   cancelPartner: () => void;
   pendingScf: api.TaskCard | null;
   cancelScf: () => void;
+  /** The Task whose leased SCF run is open (#328). */
+  pendingLease: api.TaskCard | null;
+  cancelLease: () => void;
   orbitLaunched: () => void;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
@@ -511,6 +514,7 @@ export function useBoard(scf = false): BoardView {
   const [orbitRuns, setOrbitRuns] = useState(() => new Map<string, api.OrbitRunView>());
   const [partnerId, setPartnerId] = useState<string | null>(null);
   const [scfId, setScfId] = useState<string | null>(null);
+  const [leaseId, setLeaseId] = useState<string | null>(null);
   const [partnerRuns, setPartnerRuns] = useState(() => new Map<string, api.PartnerRun>());
   /**
    * The Send back somebody is writing, as it was when they pressed. Not read off the cards
@@ -571,6 +575,7 @@ export function useBoard(scf = false): BoardView {
     setLaunching(null);
     setOrbitId(null);
     setScfId(null);
+    setLeaseId(null);
     setOrbitRuns(new Map());
     setFocus(null);
     setRolesById(null);
@@ -652,7 +657,7 @@ export function useBoard(scf = false): BoardView {
   // launched, from the dialog or by `tervin ctl launch-task`, which has no dialog to read
   // again; Orbit moved a card by its own report; the merge queue finished one.
   useEffect(() => {
-    const listening = ["board://checks", "board://handoff", "thread://launched", "board://orbit", api.MERGE_EVENT].map((name) =>
+    const listening = ["board://checks", "board://handoff", "thread://launched", "board://orbit", "board://scf", api.MERGE_EVENT].map((name) =>
       api.on(name, () => void read()),
     );
     return () => listening.forEach((stop) => void stop.then((done) => done()));
@@ -899,7 +904,11 @@ export function useBoard(scf = false): BoardView {
       ...(task.branch === null && task.status !== "done" && task.status !== "cancelled"
         ? [{ label: t("partner.hand"), onSelect: () => { if (stillThisProject()) setPartnerId(task.id); } }]
         : []),
-      ...(scf
+      ...(entry.lease
+        ? [{ label: t("scf.result.row"), onSelect: () => { if (stillThisProject()) setLeaseId(task.id); } }]
+        : []),
+      // Not of a Task that is itself an SCF run's work.
+      ...(scf && !entry.lease
         ? [{ label: t("scf.start.row"), onSelect: () => { if (stillThisProject()) setScfId(task.id); } }]
         : []),
       ...(entry.scf?.run_id
@@ -1101,7 +1110,9 @@ export function useBoard(scf = false): BoardView {
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
-      scf: scfLine(entry.scf),
+      scf: entry.lease
+        ? t("scf.lease.card", { id: entry.lease.run_id, words: entry.lease.words })
+        : scfLine(entry.scf),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       handoff: entry.handoff
         ? {
@@ -1279,6 +1290,8 @@ export function useBoard(scf = false): BoardView {
     cancelPartner: () => { setPartnerId(null); void read(); },
     pendingScf: cards.find((entry) => entry.task.id === scfId) ?? null,
     cancelScf: () => { setScfId(null); void read(); },
+    pendingLease: cards.find((entry) => entry.task.id === leaseId) ?? null,
+    cancelLease: () => { setLeaseId(null); void read(); },
     orbitLaunched: () => {
       if (!sameProject() || !orbitId) return;
       setOrbitId(null);
