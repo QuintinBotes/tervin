@@ -639,8 +639,8 @@ impl ChunkAssembler {
             });
         }
         // Common and legitimate unsigned: a remote shell, an editor. Where this pane's shell
-        // signs its own, another's may say the pane has gone to a different machine, which
-        // only makes Tervin more careful, and never that it is on this one.
+        // signs its own, another's may say the pane has gone to a different machine and never
+        // that it is on this one. That can borrow a clipboard grant given to the named host.
         match signals::parse(payload) {
             Some(ShellSignal::Cwd { host, path }) if self.marks.signs() => {
                 host.map(|host| ShellSignal::Away { host, path })

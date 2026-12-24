@@ -526,8 +526,9 @@ outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `
 `the_nushell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd`);
 `no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it` reads the zsh, bash,
 fish and PowerShell scripts for the same. In a pane whose shell signs, an unsigned OSC 7 that names another host still
-says the pane has gone there, which only makes Tervin more careful, and one that names this machine is
-ignored. In a pane with no secret OSC 7 is believed as it always was, and no Block forms there. A path
+says the pane has gone there. Your project's rules and grants then stop applying to it, but a program can
+name a host you always allow to write the clipboard, and its write is then not asked about; that was so before
+signing too. One that names this machine is ignored. In a pane with no secret OSC 7 is believed as it always was, and no Block forms there. A path
 byte that is not part of valid UTF-8 is written as its `%XX` and recorded as U+FFFD
 (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`). A remote shell whose host name
 falls outside that set reports its directory as local. The nushell hook turns off nushell's own OSC 133,
