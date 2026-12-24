@@ -123,7 +123,7 @@ are its stories 5 to 8. One thing it found blocks them: `STACK_PARTNERS` lives i
 | SCF reads | Spawn `forge-cli … --json`, draw rows as SCF's and observed | 042 |
 | A SCF run as a Thread | Follow the event stream; `gated` is drawn "gated by SCF", never by Tervin. A new outbound row in `nothing_leaves_this_machine.rs` | 042 |
 | SCF's MCP server for agents | Not free, though SCF's bridge design says it is: `mcp.json` entries are stdio only and carry values, not variable names (`crates/agent-runtime/src/mcp.rs`), and SCF serves HTTP | 042 |
-| SCF approvals | Deferred: needs SCF's branch merged, and forwarding a decision is a gated action with its own argument | 042, later |
+| SCF approvals, and a run started from a Task | One person's press each, sent once, with SCF deciding and enforcing; decided by the owner on 2026-12-24 (`specs/scf-act-042/plan.md`) | 042 US4 |
 | Orbit runs | As 018 says; started by the person | 018 |
 | Partner runs | `stack-partner` as a gated process, its worktree a Task branch, `last.json` as self-reported findings | 026 |
 | Stack health | `stack-doctor` output and `graphify-out/` state in Settings | 026 |
@@ -165,6 +165,12 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
    seal, the SQLite schema, the IPC surface or the shell hooks change. The call was declined twice
    on 2026-11-14. Waves 1 to 8 touch one of those five in almost every spec, so this is the gate on
    the loop below.
+
+### Decided by the owner on 2026-12-24
+
+| Question | Answer |
+|---|---|
+| What Tervin may send to SCF | The person's approvals, a Task's text, and a run's events, code changes and results, to the SCF server set in Settings. It replaces "reads and the event stream only" below, and settles 042 T023 and 023 T035. Answering and starting are `specs/scf-act-042/plan.md`; running SCF's work on this machine is `specs/scf-runner-328/plan.md` |
 
 ### Decided by the owner on 2026-11-14
 

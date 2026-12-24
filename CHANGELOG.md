@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Answer an SCF approval, and start an SCF run from a Task
+
+- Board, SCF, Approvals: Open an approval to read what SCF says you must be shown, and answer it. SCF
+  records the answer and enforces it. It takes a deciding token you paste, which Tervin holds in memory
+  until it closes and writes nowhere.
+- A Task's menu has Start in SCF. It shows all of the text that will be sent and asks which task on
+  SCF's board the run is for. The card names the run as SCF's; the Task does not move with it.
+- One press sends one request. If SCF's answer does not come back, Tervin says so and does not send
+  again by itself. Neither has been tried against a real SCF server yet.
+
 ### A pane that has run many commands
 
 - A finished command appears sooner in a pane that already holds many: about half the wait on the
