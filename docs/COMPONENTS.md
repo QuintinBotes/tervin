@@ -148,6 +148,10 @@ the whole message and the profile it goes to, and each opinion under its author 
 was sent. The answer is drawn as text and nothing on it can be pressed. Its words are
 `useJudge()`'s; `surfaces/review/review.verdict.dom.test.tsx` holds it.
 
+**`Clarify.tsx`: Clarify on a spec-kit feature (spec 032 US4).** Below the feature's questions in
+Specs: the ask, and the sheet with the profile, how it is held and the whole message, before anything
+is sent. Its words are `useClarify()`'s; `surfaces/specs/specs.files.dom.test.tsx` holds it.
+
 **`DiffView.tsx`: one file's diff, unified, as git produced it.** Each line keeps git's old and new
 numbers, and a changed line carries its sign in a column of its own as well as its tint, so added
 and removed never differ by colour alone. The container is the terminal's surface. Lines do not

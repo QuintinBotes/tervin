@@ -50,7 +50,7 @@ Rules:
 |---|---|---|---|
 | `.tervin/specs` question | `tervin-spec` | `spec_questions.id` | US1 |
 | spec-kit marker | `speckit-marker` | `<feature dir>#<first 12 hex of spec_hash(marker text)>` | US2 |
-| Clarify Thread | `clarify` | `spec_questions.id` | US4 |
+| Clarify Thread | `clarify` | `<feature dir>#clarify:<first 12 hex of the digest of its words>`; the question is read from the Thread, not stored (`specs/clarify-849/plan.md`) | US4 |
 | Orbit | `orbit` | `<run_id>#<question id>`; a Grill row (no run) uses `spec_questions.id` | US3 |
 | Utopia | `utopia` | `<base id>:<entity>:<predicate>:<recorded_at>` | US5 |
 | Stint | `stint` | drawn only; no decision row (owner decision 1) | US5 |

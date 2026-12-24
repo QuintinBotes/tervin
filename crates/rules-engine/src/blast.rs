@@ -172,6 +172,11 @@ pub struct Ground {
     /// The repository a Thread's own worktree was cut from, which a project's rules speak for
     /// (spec 006 US3): the worktree is that project's work, wherever it is checked out.
     pub repository: Option<String>,
+    /// Where the asking agent keeps notes of its own, which [`crate::writes`] lets it write (#521):
+    /// a folder, whose links are followed, and the path under it, whose links are not. Only the
+    /// arbiter sets it, so it is not read from a stored or sent ground.
+    #[serde(skip)]
+    pub notes: Vec<(String, String)>,
 }
 
 /// What a command names, and what it does not say.
@@ -476,7 +481,7 @@ mod tests {
             worktree_root: Some("/Users/dev/proj/.tervin-worktrees/thr1".to_string()),
             project_root: Some("/Users/dev/proj".to_string()),
             home: Some("/Users/dev".to_string()),
-            repository: None,
+            ..Default::default()
         }
     }
 

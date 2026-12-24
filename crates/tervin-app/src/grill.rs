@@ -28,7 +28,7 @@ use crate::work::project_key;
 pub const ID_PREFIX: &str = "grill:";
 
 /// The most of one message that is read. Ten questions with six options each are a tenth of it.
-const MAX_MESSAGE: usize = 64 * 1024;
+pub(crate) const MAX_MESSAGE: usize = 64 * 1024;
 
 /// `questions.maxItems` of the vendored schema. The rest are drawn raw, never dropped unsaid.
 const MAX_QUESTIONS: usize = 10;
@@ -63,10 +63,12 @@ struct Reply {
     raw: Vec<RawRow>,
 }
 
-/// What a Task's newest Grill left beside the questions it raised.
+/// What a Task's newest Grill left beside the questions it raised, or a feature's newest Clarify.
 #[derive(Debug, Clone, Serialize)]
 pub struct GrillView {
-    pub task_id: TaskId,
+    /// `None` for a Clarify, which has no Task.
+    pub task_id: Option<TaskId>,
+    /// What it is drawn under: the Task's key, or `Clarify`.
     pub task_key: String,
     pub assumed: Vec<Assumed>,
     pub raw: Vec<RawRow>,
@@ -77,7 +79,7 @@ pub struct GrillView {
 }
 
 /// The one Markdown fence a model puts round a JSON answer it was asked to send bare.
-fn unfenced(text: &str) -> &str {
+pub(crate) fn unfenced(text: &str) -> &str {
     let text = text.trim();
     text.strip_prefix("```")
         .and_then(|rest| rest.strip_suffix("```"))
@@ -101,22 +103,59 @@ fn assumed(question: &InquisitorQuestion) -> Option<(String, String)> {
         .then(|| (meant, reason.to_string()))
 }
 
+/// The one row a message past [`MAX_MESSAGE`] is, cut and saying so.
+pub(crate) fn too_long(text: &str) -> Option<RawRow> {
+    if text.len() <= MAX_MESSAGE {
+        return None;
+    }
+    let mut end = MAX_MESSAGE;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(RawRow {
+        key: String::new(),
+        text: text[..end].to_string(),
+        note: Some(format!(
+            "This answer is longer than the {} KiB Tervin reads, so no question was taken \
+             from it. Its Thread holds all of it.",
+            MAX_MESSAGE / 1024
+        )),
+    })
+}
+
+/// What of `asked`'s answer is not its questions, a row a key. `text` is the whole answer.
+pub(crate) fn raw_rows(
+    mut raw: Vec<(String, serde_json::Value)>,
+    text: &str,
+    asked: &str,
+) -> Vec<RawRow> {
+    if raw.len() > MAX_RAW {
+        let rest: serde_json::Map<_, _> = raw.split_off(MAX_RAW).into_iter().collect();
+        raw.push(("the rest".to_string(), rest.into()));
+    }
+    raw.into_iter()
+        .map(|(key, value)| {
+            let text = match value {
+                // Prose is drawn as it was written, fence included.
+                serde_json::Value::String(_) if key.is_empty() => text.to_string(),
+                serde_json::Value::String(said) => said,
+                other => serde_json::to_string_pretty(&other).unwrap_or_default(),
+            };
+            let note = key.is_empty().then(|| {
+                format!(
+                    "This answer is not the JSON {asked} was asked for, so no question was taken \
+                     from it."
+                )
+            });
+            RawRow { key, text, note }
+        })
+        .collect()
+}
+
 fn sorted(task: &TaskId, text: &str) -> Reply {
     let mut out = Reply::default();
-    if text.len() > MAX_MESSAGE {
-        let mut end = MAX_MESSAGE;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        out.raw.push(RawRow {
-            key: String::new(),
-            text: text[..end].to_string(),
-            note: Some(format!(
-                "This answer is longer than the {} KiB Tervin reads, so no question was taken \
-                 from it. Its Thread holds all of it.",
-                MAX_MESSAGE / 1024
-            )),
-        });
+    if let Some(row) = too_long(text) {
+        out.raw.push(row);
         return out;
     }
     let reply = parse_grill_reply(unfenced(text));
@@ -155,24 +194,7 @@ fn sorted(task: &TaskId, text: &str) -> Reply {
             )),
         });
     }
-    let mut raw: Vec<_> = reply.raw.into_iter().collect();
-    if raw.len() > MAX_RAW {
-        let rest: serde_json::Map<_, _> = raw.split_off(MAX_RAW).into_iter().collect();
-        raw.push(("the rest".to_string(), rest.into()));
-    }
-    for (key, value) in raw {
-        let text = match value {
-            // Prose is drawn as it was written, fence included.
-            serde_json::Value::String(_) if key.is_empty() => text.to_string(),
-            serde_json::Value::String(said) => said,
-            other => serde_json::to_string_pretty(&other).unwrap_or_default(),
-        };
-        let note = key.is_empty().then(|| {
-            "This answer is not the JSON the Grill was asked for, so no question was taken from it."
-                .to_string()
-        });
-        out.raw.push(RawRow { key, text, note });
-    }
+    out.raw.extend(raw_rows(reply.raw, text, "the Grill"));
     out
 }
 
@@ -279,7 +301,7 @@ fn view(board: &Board, store: &block_engine::Store, task: &Task) -> Result<Optio
         }
     }
     Ok(Some(GrillView {
-        task_id: task.id.clone(),
+        task_id: Some(task.id.clone()),
         task_key: task.key.clone(),
         assumed,
         raw: reply.raw,
@@ -363,7 +385,8 @@ pub fn overturn(
     Ok(())
 }
 
-/// What the Grills of a Spec's Tasks assumed, and what of their answers is not a question.
+/// What the Grills of a Spec's Tasks assumed, and what of their answers is not a question. For a
+/// spec-kit feature, the same of its newest Clarify, which assumes nothing.
 #[tauri::command]
 pub async fn spec_grills(
     state: State<'_, Arc<AppState>>,
@@ -371,8 +394,11 @@ pub async fn spec_grills(
 ) -> Result<Vec<GrillView>> {
     let (board, store) = (state.work.clone(), state.store.clone());
     let project = project_key(&state.project_root());
-    let id = SpecId::from_external(spec_id);
-    blocking(move || of_spec(&board, &store, &project, &id)).await
+    blocking(move || match crate::speckit::feature_of(&spec_id) {
+        Some(feature) => crate::clarify::view(&store, &project, &feature),
+        None => of_spec(&board, &store, &project, &SpecId::from_external(spec_id)),
+    })
+    .await
 }
 
 /// Overturn one assumed item. The window reads the Spec again after it.

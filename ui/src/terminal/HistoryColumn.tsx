@@ -15,7 +15,7 @@
  * The list changes once per release and once per record (`subscribeHistory`), never per frame.
  */
 
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type Ref } from "react";
 import * as api from "../lib/api";
 import { writeClipboard } from "../lib/clipboard";
 import { findLinks, type LinkMatch } from "../lib/links";
@@ -157,10 +157,21 @@ export function HistoryColumn({
   // The name the pane's header gives the same Thread.
   const name = (thread: string | null) => (thread && threads[thread]?.runtimeId) || t("card.agent.someone");
   // The grid's own matcher, so a path or URL is the same link in a card as on screen.
-  const linkify = onLink
-    ? (text: string) =>
-        findLinks(text).map((m) => ({ start: m.start, end: m.end, title: m.hint, open: () => onLink(m) }))
-    : undefined;
+  // One function for the column's life, so a finished command does not draw every other card's
+  // lines again; it opens a link through the pane's latest `onLink`.
+  const openLink = useRef(onLink);
+  useEffect(() => {
+    openLink.current = onLink;
+  });
+  const links = onLink !== undefined;
+  const linkify = useMemo(
+    () =>
+      links
+        ? (text: string) =>
+            findLinks(text).map((m) => ({ start: m.start, end: m.end, title: m.hint, open: () => openLink.current?.(m) }))
+        : undefined,
+    [links],
+  );
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
   const outside = outsideAny([...records, ...pending], agents, bound);
 

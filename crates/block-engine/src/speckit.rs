@@ -184,7 +184,16 @@ impl SpeckitSpec {
         let question = normalise(question);
         self.clarified
             .iter()
-            .any(|(asked, said)| asked.contains(&question) && said == answer)
+            .any(|(asked, said)| mentions(asked, &question) && said == answer)
+    }
+
+    /// The answer of the bullet whose question is exactly `question`.
+    pub fn answer_to(&self, question: &str) -> Option<&str> {
+        let question = normalise(question);
+        self.clarified
+            .iter()
+            .find(|(asked, _)| *asked == question)
+            .map(|(_, said)| said.as_str())
     }
 
     pub fn story(&self, number: u32) -> Option<&Story> {
@@ -402,7 +411,7 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
                 .find(|(question, _)| question == own)
                 .or_else(|| {
                     answers.iter().find(|(question, _)| {
-                        question.contains(own.as_str())
+                        mentions(question, own)
                             && !wanted.iter().any(|other| {
                                 other != own && other.contains(own) && question.contains(other)
                             })
@@ -419,9 +428,23 @@ pub fn parse_spec(text: &str) -> SpeckitSpec {
     spec
 }
 
-/// Lowercase with every run of whitespace one space, for comparing a marker with the
-/// question a clarify session wrote about it.
-fn normalise(text: &str) -> String {
+/// Whether `asked` holds these words, and not only as part of longer ones: a question about
+/// storage says nothing of a marker that asks the age.
+fn mentions(asked: &str, words: &str) -> bool {
+    let joined = |a: Option<char>, b: Option<char>| {
+        let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+        part(a) && part(b)
+    };
+    asked.match_indices(words).any(|(at, _)| {
+        let (before, after) = (&asked[..at], &asked[at + words.len()..]);
+        !joined(before.chars().next_back(), words.chars().next())
+            && !joined(words.chars().next_back(), after.chars().next())
+    })
+}
+
+/// Lowercase with every run of whitespace one space, for comparing a question with the
+/// one a Clarifications bullet holds.
+pub fn normalise(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

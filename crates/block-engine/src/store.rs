@@ -3014,6 +3014,27 @@ impl Store {
             .collect())
     }
 
+    /// The Threads a person started to clarify a spec-kit feature of the project at `root`, each
+    /// with that feature, oldest first.
+    ///
+    /// By a person's sealed launch alone: the intent of any other row can be the text of a command
+    /// an agent ran, and one a Block ran is a command line too.
+    pub fn clarifies(&self, root: &str) -> Result<Vec<(String, ThreadId)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT json_extract(intent, '$.feature'), thread_id FROM runs
+              WHERE cwd = ?1 AND thread_id IS NOT NULL AND {CLARIFY_LAUNCH} ORDER BY seq"
+        ))?;
+        let rows = stmt.query_map(params![root], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|(feature, thread)| (feature, ThreadId::from_external(thread)))
+            .collect())
+    }
+
     /// The most recent runs, newest first.
     pub fn recent_runs(&self, limit: usize) -> Result<Vec<crate::run::SealedRun>> {
         let conn = self.conn.lock();
@@ -3807,6 +3828,11 @@ pub struct AuditRecord {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/// What a person's launch of a Clarify is in `runs` (spec 032 US4).
+const CLARIFY_LAUNCH: &str = "actor_kind = 'human' AND block_id IS NULL AND outcome = 'ok'
+    AND CASE WHEN json_valid(intent) THEN json_extract(intent, '$.kind') = 'clarify_launch'
+      AND json_type(intent, '$.feature') = 'text' END";
 
 /// The ledger's columns, in the order [`run_from_row`] reads them.
 ///

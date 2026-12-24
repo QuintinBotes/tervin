@@ -12,7 +12,7 @@
  * Rerun and no Insert. Copy output reads the Block's stored text, which is not a pane.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
@@ -79,7 +79,8 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
   return groups;
 }
 
-function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
+/** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
+const Line = memo(function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -122,7 +123,7 @@ function Line({ row, current = false, linkify }: { row: CardRow; current?: boole
       })}
     </div>
   );
-}
+});
 
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
 function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
