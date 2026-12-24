@@ -535,6 +535,13 @@ export function SpecsSurface() {
     revisions.set(thread.id, { at: proposed.at, draft, draftBase, steps, tookSteps });
   }, [thread, proposed, draft, draftBase, steps, tookSteps]);
 
+  // A save can be answered after the reader has moved to another plan, and the closure that
+  // hears the answer only knows the plan it was pressed on (#872).
+  const onScreen = useRef<{ id: string; at: string } | null>(null);
+  useEffect(() => {
+    onScreen.current = thread && proposed ? { id: thread.id, at: proposed.at } : null;
+  }, [thread, proposed]);
+
   /**
    * Whether this plan is a document rather than a list of steps.
    *
@@ -930,6 +937,17 @@ export function SpecsSurface() {
         void api
           .planSave(thread.id, planText, draftBase ?? baseText)
           .then((written) => {
+            s.pushNotice(t("plan.save.done", { path: written }));
+            // The kept revision moves too: it is what this plan is restored from if the
+            // reader left it while the save ran.
+            const kept = revisions.get(thread.id);
+            if (kept && kept.at === proposed.at) {
+              const draft = kept.draft === planText ? null : kept.draft;
+              const draftBase = draft === null ? null : planText;
+              revisions.set(thread.id, { ...kept, draft, draftBase });
+            }
+            // Another plan's box is not over the file this wrote.
+            if (onScreen.current?.id !== thread.id || onScreen.current.at !== proposed.at) return;
             // The file now holds what the draft did, so the draft stands down and the
             // base moves. Without this the surface stays "edited" against an original
             // that nothing will read again, and *Save to the file* stays enabled over a
@@ -939,7 +957,6 @@ export function SpecsSurface() {
             // replaced, or the next save would be refused as stale (#872).
             setDraftBase(planText);
             setDraft((current) => (current === planText ? null : current));
-            s.pushNotice(t("plan.save.done", { path: written }));
           })
           .catch((e) => s.pushNotice(describeError(e)))
           .finally(() => setSavingPlan(false));

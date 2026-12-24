@@ -759,6 +759,47 @@ describe("a plan the agent wrote as a document", () => {
     );
   });
 
+  /** Move to a second Thread's plan while the first one's save is still running. */
+  async function moveToAnotherPlan() {
+    const other = documentPlan(true);
+    other.id = "thr_other";
+    Object.assign(other.events[0]!, { thread_id: "thr_other", ts: "2026-08-24T13:00:00Z" });
+    (other.events[0]!.payload as Record<string, unknown>).raw_text = "# Other\n";
+    vi.mocked(api.planRead).mockResolvedValue("# Other\n");
+    await act(async () => show(other));
+  }
+
+  it("a_save_answered_after_moving_to_another_plan_leaves_that_plans_old_text_alone", async () => {
+    const { save, box, type, press, answer } = await saveHeldOpen();
+    await moveToAnotherPlan();
+    await act(async () => answer(PLAN_PATH));
+    expect(box().value).toBe("# Other\n");
+
+    type("# Other, edited\n");
+    press();
+    await act(async () => {});
+    expect(save).toHaveBeenLastCalledWith("thr_other", "# Other, edited\n", "# Other\n");
+  });
+
+  it("a_plan_left_during_its_save_comes_back_with_what_was_typed_over_what_was_written", async () => {
+    const { save, box, type, press, answer } = await saveHeldOpen();
+    type("# Submitted\n\nTyped meanwhile.\n");
+    await moveToAnotherPlan();
+    await act(async () => answer(PLAN_PATH));
+
+    vi.mocked(api.planRead).mockResolvedValue("# Submitted\n");
+    await act(async () => show(documentPlan(true)));
+    expect(box().value).toBe("# Submitted\n\nTyped meanwhile.\n");
+
+    press();
+    await act(async () => {});
+    expect(save).toHaveBeenLastCalledWith(
+      "thr_doc",
+      "# Submitted\n\nTyped meanwhile.\n",
+      "# Submitted\n",
+    );
+  });
+
   it("survives_gaining_a_thread_after_rendering_without_one", () => {
     // The crash this file did not catch, and the transition that causes it: **no Thread
     // first, then a Thread.** React counts hooks by call order, so a `useEffect` placed
