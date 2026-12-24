@@ -101,6 +101,8 @@ export interface BoardCardView {
   orbit: { pill: string; cost: string | null } | null;
   /** A branch stack-partner cut, and what Tervin observed on it (spec 026 US6). */
   partner: { cutBy: string; sentence: string } | null;
+  /** The run SCF was asked for from it, said as SCF's (spec 042 US4). */
+  scf: string | null;
   /** Done or Cancelled, for a card in the Done column. */
   ended: "done" | "cancelled" | null;
   /**
@@ -261,6 +263,8 @@ export interface BoardView {
   cancelOrbit: () => void;
   pendingPartner: { id: string } | null;
   cancelPartner: () => void;
+  pendingScf: api.TaskCard | null;
+  cancelScf: () => void;
   orbitLaunched: () => void;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
@@ -418,7 +422,18 @@ async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>
   return out;
 }
 
-export function useBoard(): BoardView {
+/** The last run SCF accepted from a Task, and a start since then whose answer was not seen. */
+function scfLine(link: api.ScfLink | null | undefined): string | null {
+  if (!link) return null;
+  const when = (at: string) => new Date(at).toLocaleString();
+  return [
+    link.run_id && t("scf.card", { id: link.run_id, server: link.server, at: when(link.at) }),
+    link.unseen_at && t("scf.card.unseen", { at: when(link.unseen_at) }),
+  ].filter(Boolean).join(" ");
+}
+
+/** `scf` is whether an SCF server is named, without which nothing about SCF is offered. */
+export function useBoard(scf = false): BoardView {
   const threads = useWorkspace((s) => s.threads);
   const pendingApprovals = useWorkspace((s) => s.pendingApprovals);
   const showWaiting = useWorkspace((s) => s.showWaiting);
@@ -495,6 +510,7 @@ export function useBoard(): BoardView {
   const [orbitId, setOrbitId] = useState<string | null>(null);
   const [orbitRuns, setOrbitRuns] = useState(() => new Map<string, api.OrbitRunView>());
   const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [scfId, setScfId] = useState<string | null>(null);
   const [partnerRuns, setPartnerRuns] = useState(() => new Map<string, api.PartnerRun>());
   /**
    * The Send back somebody is writing, as it was when they pressed. Not read off the cards
@@ -554,6 +570,7 @@ export function useBoard(): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setOrbitId(null);
+    setScfId(null);
     setOrbitRuns(new Map());
     setFocus(null);
     setRolesById(null);
@@ -681,6 +698,16 @@ export function useBoard(): BoardView {
   // from the sheet on a press, because doctor runs the providers that file names.
   function openOrbit(id: string) {
     if (stillThisProject()) setOrbitId(id);
+  }
+
+  async function followScf(run: string) {
+    if (!stillThisProject()) return;
+    try {
+      await api.scfFollow(run);
+      pushNotice(t("scf.following", { id: run }));
+    } catch (error) {
+      pushNotice(describeError(error));
+    }
   }
 
   async function resumeOrbit(id: string) {
@@ -871,6 +898,12 @@ export function useBoard(): BoardView {
       // A partner run cuts its own branch from HEAD, so a Task that has one is not offered it.
       ...(task.branch === null && task.status !== "done" && task.status !== "cancelled"
         ? [{ label: t("partner.hand"), onSelect: () => { if (stillThisProject()) setPartnerId(task.id); } }]
+        : []),
+      ...(scf
+        ? [{ label: t("scf.start.row"), onSelect: () => { if (stillThisProject()) setScfId(task.id); } }]
+        : []),
+      ...(entry.scf?.run_id
+        ? [{ label: t("scf.start.follow"), onSelect: () => void followScf(entry.scf!.run_id!) }]
         : []),
       ...(orbitRuns.get(task.id)?.resume_offered
         ? [{ label: t("orbit.resume"), onSelect: () => void resumeOrbit(task.id) }]
@@ -1068,6 +1101,7 @@ export function useBoard(): BoardView {
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
+      scf: scfLine(entry.scf),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       handoff: entry.handoff
         ? {
@@ -1243,6 +1277,8 @@ export function useBoard(): BoardView {
     cancelOrbit: () => setOrbitId(null),
     pendingPartner: partnerId && cards.some((entry) => entry.task.id === partnerId) ? { id: partnerId } : null,
     cancelPartner: () => { setPartnerId(null); void read(); },
+    pendingScf: cards.find((entry) => entry.task.id === scfId) ?? null,
+    cancelScf: () => { setScfId(null); void read(); },
     orbitLaunched: () => {
       if (!sameProject() || !orbitId) return;
       setOrbitId(null);

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `042-forge-connected`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft, written 2026-11-14 against `c1a352a`; no plan or tasks yet
+**Status**: US1 to US4 built; not observed against a real SCF server. Written 2026-11-14 against `c1a352a`
 **Input**: Owner, 2026-11-14: every unbuilt feature as a spec. `docs/superpowers/plans/2026-11-14-road-to-standard.md` gap row 27 and the "SCF and claude-stack" table. SCF's side: `../forge/docs/superpowers/specs/2026-11-07-tervin-bridge-design.md` and ADRs 0002, 0013 and 0015, read in the working tree on branch `roadmap/industry-standard` at `b178e7d`. Whether the same files are on SCF's `main` was not checked (unverified).
 
 
@@ -39,7 +39,7 @@ Tervin spawns `forge-cli <command> --json --token-env <NAME>` when the person op
 1. **Given** `FORGE_URL` and the token variable are set, **When** the SCF view opens, **Then** board rows show SCF's `key`, `status` and `title` verbatim under the provenance line, tagged `observed`.
 2. **Given** the envelope's `schema` is not `forge.cli/v1`, **Then** nothing in `data` is drawn and the view says "forge-cli answered in a format Tervin does not read: <schema>".
 3. **Given** the person opens a run, **Then** Tervin asks for its id or takes it from a row that carries one; it does not offer a list of runs, and says "forge-cli has no command that lists runs".
-4. **Given** SCF's pending approvals, **Then** each row shows `id`, `gate_type` and `status` and the sentence "Answer this in SCF"; there is no Approve control.
+4. **Given** SCF's pending approvals, **Then** each row shows `id`, `gate_type` and `status` and an Open button. The row itself has no Approve control; US4 says what opening it offers.
 5. **Given** a row in `data` holds fields Tervin has no column for, **Then** the row has a "raw" disclosure showing the JSON; nothing is dropped.
 
 ### User Story 2 - A SCF run followed as a Thread (Priority: P2)
@@ -68,21 +68,26 @@ SCF's bridge design says "One `mcp.json` entry; token from a named env var; no c
 2. **Given** the entry names the token variable instead of holding its value, **Then** the value is resolved at session start and appears in no file, panel or export.
 3. **Given** SCF ships no stdio bridge, **Then** Settings says "SCF's MCP server speaks HTTP and Tervin hands ACP agents stdio servers only" and names spec 033.
 
-### User Story 4 - Deferred, and said to be (Priority: not scheduled)
+### User Story 4 - An SCF approval answered, and a run started from a Task (Priority: P2)
 
-Two things are left out and each says so where its control would be:
+Deferred until 2026-12-24, when the owner decided that Tervin may send both. The decisions and why are in `specs/scf-act-042/plan.md`. SCF records each and enforces its own gates; neither is ever drawn as a decision of Tervin Rules.
 
-- **Answering a SCF approval from Tervin.** SCF's approval push exists only on unmerged branches (the plan's reading; not checked here). Forwarding a decision is an acting request to another system and needs its own argument: who the actor is, what Tervin Rules classify, and what the Ledger records when SCF refuses.
-- **Starting a SCF run from a Task.** It would send a Spec's text to a server, which is content leaving the machine, and it needs SCF's runner protocol, which is a draft.
+**Independent Test**: `crates/tervin-app/tests/scf_act.rs`, against a hand-written HTTP server; `ui/src/surfaces/board/scf.dom.test.tsx`.
 
-**Independent Test**: `forge.dom.test.tsx`: `the_two_deferred_actions_are_named_as_absent_and_no_control_is_dimmed`.
+**Acceptance Scenarios**:
+
+1. **Given** an approval opened with a deciding token held, **Then** the buttons are SCF's `available_actions` and no others, and none is Approve where SCF says the details are missing.
+2. **Given** the approval changed in SCF after it was shown, **When** an answer is pressed, **Then** nothing is sent and the person is told to read it again.
+3. **Given** two presses, **Then** one request is sent; **Given** no whole answer comes back, **Then** the words are "Sent, and SCF's answer was not seen", never approved or failed, and nothing is sent again by itself.
+4. **Given** the deciding token, **Then** it is in memory for one server and in no variable, child process, database, Ledger row, log or IPC answer.
+5. **Given** Start in SCF on a Task, **Then** the sheet's text is the body that is sent, with the SCF task the person picked, and the Task's state does not move.
 
 ### Edge Cases
 
 - `forge-cli` prints valid JSON and exits non-zero: the exit code wins and the output is shown as what it said.
 - `data` is larger than the bound in FR-004: the view says it stopped and how many rows it drew.
 - Two SCF servers: one `FORGE_URL` at a time; the provenance line always names which.
-- A run id from another workspace: SCF answers 404 for it, and Tervin says "SCF has no run <id> for this token".
+- A run id from another workspace: SCF answers 404 for it, as it does for a run held at its gates, and Tervin says there are no events of it for this token and that a held run has none yet.
 - The token variable is set in the login shell and not in the app's environment: resolved through the login shell at use, as `tervin_core::binaries` resolves PATH; if the shell does not answer, "Tervin could not check", not "not set".
 
 ## Requirements
@@ -131,4 +136,4 @@ Tervin locates `scf-cli` first and `forge-cli` second, through `tervin_core::bin
 - **The token.** Proposed: Tervin keeps the variable's name only. US1 needs no more than that, since `forge-cli` reads the variable itself. US2 needs the value inside Tervin's process for one connection. If you decline that, US2 waits for SCF to add a following command to `forge-cli`, and this spec's only outbound row is the spawn.
 - Whether SCF's rows sit beside Tervin's board or in a view of their own. Beside is more useful and makes the "not a Task" rule harder to hold by eye.
 - Whether a passthrough-by-name field in `mcp.json` is acceptable, given the file borrows a format other clients read and they will ignore the field.
-- When to take up the two deferred actions, after SCF merges approval push.
+- When to take up the two deferred actions: taken up on 2026-12-24, as US4.

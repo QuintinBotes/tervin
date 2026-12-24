@@ -32,6 +32,7 @@ import { PageHeader } from "../../design/tervin/PageHeader";
 import type { NewTaskFrom } from "../../lib/blocktask";
 import { NewTask } from "./NewTask";
 import { ScfView } from "./ScfView";
+import { StartScf } from "./StartScf";
 import { SendBack } from "./SendBack";
 import { useBoard } from "./useBoard";
 
@@ -112,6 +113,7 @@ export function BoardSurface() {
     >
       {view === "specs" ? <SpecsSurface /> : view === "scf" && scf ? <ScfView /> : (
         <BoardTasks
+          scf={scf}
           heading={heading}
           newTask={newTaskAt === here}
           newTaskFrom={from}
@@ -123,17 +125,19 @@ export function BoardSurface() {
 }
 
 function BoardTasks({
+  scf,
   heading,
   newTask,
   newTaskFrom,
   closeNewTask,
 }: {
+  scf: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   newTask: boolean;
   newTaskFrom: NewTaskFrom | null;
   closeNewTask: () => void;
 }) {
-  const board = useBoard();
+  const board = useBoard(scf);
   const root = useRef<HTMLDivElement>(null);
   /**
    * The control the confirm dialog gives the keyboard back to.
@@ -202,7 +206,7 @@ function BoardTasks({
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingLimit) return;
+    if (board.pendingDelete || board.pendingLaunch || board.pendingOrbit || board.pendingPartner || board.pendingScf || board.pendingLimit) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -282,6 +286,7 @@ function BoardTasks({
         <PartnerSheet key={board.pendingPartner.id} taskId={board.pendingPartner.id} mode="implement"
           returnFocusTo={null} onClose={board.cancelPartner} />
       )}
+      {board.pendingScf && <StartScf key={board.pendingScf.task.id} card={board.pendingScf} onClose={board.cancelScf} />}
       {board.pendingOrbit && (
         <OrbitSheet key={board.pendingOrbit.id} taskId={board.pendingOrbit.id}
           returnFocusTo={launchFrom} onClose={board.cancelOrbit} onLaunched={board.orbitLaunched} />

@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 107 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 111 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 105 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 107 expressions and 106 controls, all of them accounted for in
+the tree, and it is current: 111 expressions and 110 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-107 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 107 are below: 106 controls and, as in §1's `.catch` count, one comment
+111 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 111 are below: 110 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -407,6 +407,9 @@ settles it, and nobody has done that hover.
 | `OrbitSheet` · Check Orbit | doctor is already running for this sheet | the label beside it changes to "Checking Orbit…". One expression | added by `feat-orbit-018` (#113) |
 | `OrbitSheet` · Launch with Orbit | doctor, run from the sheet, answered a failing check or a problem for the file shown | the first fix is drawn beside the button and joined with `aria-describedby`. One expression | added by `feat-orbit-018` (#113) |
 | `ScfView` · Read | a read of SCF is returning | the label changes to "Asking scf-cli…". One expression | added by spec 042 (#143) |
+| `ScfApproval` · the answers SCF offers | the answer pressed is on its way to SCF | the pressed one's label changes to "Sending to SCF…", and all of them go once SCF answered or its answer was not seen. One expression | added by spec 042 US4 (#143) |
+| `StartScf` · Read SCF's board | a read of SCF is returning | the label changes to "Asking scf-cli…". One expression | added by spec 042 US4 (#143) |
+| `StartScf` · Send and start in SCF, Close | the one request is on its way to SCF | the label changes to "Sending to SCF…", and Close waits for SCF's answer so it is not missed. Two expressions | added by spec 042 US4 (#143) |
 | `settings/integrations.tsx` · SCF Save | the URL and variable name are being saved | the label changes to "Saving…". One expression | added by spec 042 (#143) |
 | `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | the button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
