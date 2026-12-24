@@ -2280,3 +2280,85 @@ arithmetic, linear in rows.
   takes.
 - **An idle machine.** The load average was 11, so the readings are an upper estimate.
 - **The window.** The time from a keystroke to rows on screen was not taken.
+
+## The orchestration graph, at 200 and 500 nodes
+
+Spec 010's question was whether the SVG graph holds up past `SVG_NODE_CEILING`. Measured on
+24 December 2026 in the real window, three runs, by `tests/e2e/fleet-scale.e2e.ts`:
+
+```sh
+TERVIN_E2E_FLEET=1 pnpm e2e:spec -- tests/e2e/fleet-scale.e2e.ts
+```
+
+The nodes are fifty finished Threads and their tool calls in the Trace view. The gap between
+animation frames was recorded over a five second drag, one pointer move a frame, and over playback
+at 4x. Apple M5 Max, macOS 27.3.1, the `dev` profile, a load average of 4.0 to 5.5 with the run itself in it.
+
+| | median | 95th percentile | worst |
+|---|---|---|---|
+| 200 nodes, drag | 17 ms | 18 ms | 18, 89 and 63 ms |
+| 200 nodes, playback | 17 ms | 18 ms | 20, 20 and 25 ms |
+| 500 nodes, drag | 20, 19 and 17 ms | 36, 33 and 18 ms | 47, 45 and 21 ms |
+| 500 nodes, playback | 17 ms | 18 ms | 25, 32 and 23 ms |
+
+17 ms is one frame at 60 Hz. **200 nodes keep up; at 500 a drag lost frames in two runs of three
+and playback did not.** Nothing switches renderer on this, and a canvas path is not justified by it.
+
+Not measured: a release build, a trackpad's own events, more than 500 nodes, and a graph of
+running Threads, whose glow and changing words these finished ones do not draw.
+
+## Finished Blocks as DOM
+
+Form C above is the prototype. This is the column that shipped (spec 049): 50, 500 and 2,000
+finished commands in one pane, the last being `MAX_PANE_CARDS`, past which the oldest cards leave.
+Measured on 24 December 2026 in the real window by `tests/e2e/cards-scale.e2e.ts`:
+
+```sh
+TERVIN_E2E_CARDS=1 pnpm e2e:spec -- tests/e2e/cards-scale.e2e.ts
+```
+
+A real shell ran every command, each printing sixty lines of styled `ls -lG` or `git log -p`, so
+each card is folded to ten. Apple M5 Max, macOS 27.3.1, the `dev` profile, a load average of 5 to 10
+with the run itself in it. Two runs, both shown. A third is left out: the screen locked during it.
+
+| | 50 cards | 500 cards | 2,000 cards |
+|---|---|---|---|
+| laying out the whole column from nothing | 10 and 10 ms | 93 and 89 ms | 364 and 355 ms |
+| scrolling it at 300 px a frame, median | 17 and 17 ms | 17 and 17 ms | 17 and 17 ms |
+| the same, 95th percentile | 18 and 18 ms | 19 and 18 ms | **74 and 74 ms** |
+| the same, worst | 18 and 18 ms | 58 and 34 ms | 140 and 136 ms |
+| frames while typing at the prompt, 95th percentile | 18 and 18 ms | 18 and 18 ms | 31 and 30 ms |
+| the same, worst | 21 and 22 ms | 20 and 32 ms | 247 and 35 ms |
+| the page's process, physical footprint | 286 and 287 MiB | 453 and 417 MiB | 533 and 547 MiB |
+| the page's process, resident | 343 and 427 MiB | 683 and 782 MiB | 2,184 and 2,253 MiB |
+
+**A pane of 500 commands is smooth. One of 2,000 is usable and drops frames while it scrolls.**
+
+### What a finished command cost the others
+
+The first run found a fault. Each command took 17 ms to arrive as a card up to 50, and 130 ms on
+the way from 500 to 2,000: the column made a new link matcher at every draw, so every visible line of
+every card was matched and drawn again when any command ended. Keeping the matcher and the lines
+that did not change brought it down. Shell, store and window together, for one command:
+
+| on the way to | before, one run | after, two runs |
+|---|---|---|
+| 50 cards | 17 ms | 17 and 19 ms |
+| 500 cards | 27 ms | 20 and 18 ms |
+| 2,000 cards | 130 ms | 68 and 68 ms |
+
+It still grows with the cards in the pane. What is left was not taken apart.
+
+### `content-visibility: auto`
+
+The spike found it harmful on folded cards in Chromium. In WebKit, at 2,000 cards, it took the
+scroll's 95th percentile from 74 to 18 ms in both runs, with a worst frame of 78 and 310 ms against
+140 and 136. It is not applied: two runs of one kind of output are not enough to change what every
+pane does, and the worst frame got worse in one of them.
+
+### What this does not cover
+
+- **Paint and composite time.** WKWebView gives a page neither.
+- **The time from a key to its glyph.** The frames while typing say whether the cards delay a
+  frame, and nothing about the echo.
+- **Opened cards, a release build, and output of another shape.**

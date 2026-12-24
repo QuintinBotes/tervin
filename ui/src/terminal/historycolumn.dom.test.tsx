@@ -10,6 +10,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { Terminal } from "@xterm/xterm";
 import * as api from "../lib/api";
+import * as links from "../lib/links";
 import { useWorkspace } from "../lib/store";
 import { attachHistory, listenForMarks, noteAgentBlocks, type PaneHistory } from "./history";
 import { HistoryColumn, followBottom } from "./HistoryColumn";
@@ -418,6 +419,28 @@ describe("spec 049: links in a card", () => {
 });
 
 describe("spec 049: thousands of commands", () => {
+  it("a_command_that_finishes_does_not_draw_the_other_cards_lines_again", async () => {
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    listenForMarks(term, attachHistory(paneId, term));
+    const opened: string[] = [];
+    // As the pane passes them: functions of its latest render.
+    const column = (as: string) => <HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} onLink={(m) => opened.push(`${as} ${m.text}`)} />;
+    const { rerender } = render(column("first"));
+    const run = (cmd: string, out: string) => act(() => new Promise<void>((resolve) => term.write(session([{ cmd, out: [out] }]), resolve)));
+    await run("echo one", "one https://example.com/1");
+    const read = vi.spyOn(links, "findLinks");
+    await run("echo two", "two https://example.com/2");
+    rerender(column("second"));
+    const lines = read.mock.calls.map(([text]) => text);
+    expect(lines).toContain("two https://example.com/2");
+    expect(lines).not.toContain("one https://example.com/1");
+    // Kept as drawn, and still opened by the pane as it is now.
+    screen.getAllByRole("link")[0]!.click();
+    expect(opened).toEqual(["second https://example.com/1"]);
+  });
+
   it(
     "past_the_ceiling_the_oldest_cards_become_one_row_that_opens_history",
     async () => {

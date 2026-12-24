@@ -480,9 +480,8 @@ describe("the graph", () => {
   });
 
   it("records_the_threshold_the_canvas_path_is_measured_against_in_phase_five", () => {
-    // Written down rather than switched on. Nobody has run this at 200 nodes, so a renderer
-    // that changed at the number would be a claim about performance nobody has measured;
-    // what phase 5 needs is the figure the design chose to measure against.
+    // Written down rather than switched on: at 500 nodes a drag loses some frames and playback
+    // none (`docs/PERFORMANCE.md`), which does not justify a second renderer.
     expect(SVG_NODE_CEILING).toBe(200);
   });
 });

@@ -12,6 +12,11 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A pane that has run many commands
+
+- A finished command appears sooner in a pane that already holds many: about half the wait on the
+  way from 500 to 2,000 commands. Every other card used to be drawn again each time.
+
 ### An agent's write outside the open project asks
 
 - An agent's command or file tool that writes outside the open project and its own worktree is now

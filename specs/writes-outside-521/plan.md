@@ -1,6 +1,6 @@
 # Writes outside the open project ask (#521, #676)
 
-**The decision this builds** (recommended to the owner, not yet confirmed): an agent's command or
+**The decision this builds** (confirmed by the owner on 2026-12-24): an agent's command or
 file request that writes to a file outside the open project asks first. Temporary folders are
 exempt. Nothing is refused that is not refused today, and no rating goes down.
 
