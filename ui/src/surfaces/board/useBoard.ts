@@ -422,6 +422,16 @@ async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>
   return out;
 }
 
+/** The last run SCF accepted from a Task, and a start since then whose answer was not seen. */
+function scfLine(link: api.ScfLink | null | undefined): string | null {
+  if (!link) return null;
+  const when = (at: string) => new Date(at).toLocaleString();
+  return [
+    link.run_id && t("scf.card", { id: link.run_id, server: link.server, at: when(link.at) }),
+    link.unseen_at && t("scf.card.unseen", { at: when(link.unseen_at) }),
+  ].filter(Boolean).join(" ");
+}
+
 /** `scf` is whether an SCF server is named, without which nothing about SCF is offered. */
 export function useBoard(scf = false): BoardView {
   const threads = useWorkspace((s) => s.threads);
@@ -560,6 +570,7 @@ export function useBoard(scf = false): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setOrbitId(null);
+    setScfId(null);
     setOrbitRuns(new Map());
     setFocus(null);
     setRolesById(null);
@@ -1090,11 +1101,7 @@ export function useBoard(scf = false): BoardView {
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
       tokens: limitLine(entry.tokens),
-      scf: entry.scf
-        ? entry.scf.run_id
-          ? t("scf.card", { id: entry.scf.run_id, at: new Date(entry.scf.at).toLocaleString() })
-          : t("scf.card.unseen", { at: new Date(entry.scf.at).toLocaleString() })
-        : null,
+      scf: scfLine(entry.scf),
       waitsOn: ended === null && task.status !== "in_review" ? (entry.waits_on ?? null) : null,
       handoff: entry.handoff
         ? {

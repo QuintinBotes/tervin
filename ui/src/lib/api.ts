@@ -2351,12 +2351,21 @@ export interface ScfSent {
   words: string;
 }
 
+/** Whether the host holds a deciding token, and for which server. Never the token. */
+export interface ScfDeciding {
+  server: string;
+  held: boolean;
+  /** Handed back with a paste: the host keeps nothing where the server is another now. */
+  digest: string;
+}
+
 /** Hold a pasted deciding token in the host's memory. No command gives it back. */
-export const scfDecidingHold = (token: string) => invoke<boolean>("scf_deciding_hold", { token });
+export const scfDecidingHold = (token: string, shown: string) =>
+  invoke<ScfDeciding>("scf_deciding_hold", { token, shown });
 
-export const scfDecidingForget = () => invoke<boolean>("scf_deciding_forget");
+export const scfDecidingForget = () => invoke<ScfDeciding>("scf_deciding_forget");
 
-export const scfDecidingHeld = () => invoke<boolean>("scf_deciding_held");
+export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
 
 /** One press, two or three reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
@@ -2378,13 +2387,16 @@ export interface ScfStartSheet {
   digest: string;
 }
 
-/** The run SCF was asked for from one Task. Both ids are null where its answer was not seen. */
+/** What SCF was last asked to run for one Task. */
 export interface ScfLink {
   server: string;
   scf_task_id: string;
+  /** The last run SCF said it accepted, and null where it has said so of none. */
   run_id: string | null;
   workflow_run_id: string | null;
   at: string;
+  /** When a start was sent whose answer was not seen, if none was seen since. */
+  unseen_at: string | null;
 }
 
 /** Reads this machine only. */

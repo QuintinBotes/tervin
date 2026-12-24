@@ -23,7 +23,7 @@
 //! **Nothing runs until a person presses.** Each read, each follow and each answer is one Ledger
 //! Run, `Actor::Human` and `ungated`: the press is the consent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -609,6 +609,34 @@ pub struct Desk(parking_lot::Mutex<OnDesk>);
 struct OnDesk {
     deciding: Option<(String, String)>,
     shown: HashMap<String, String>,
+    /// What is on its way to SCF now. Opening the same thing again does not make it sendable.
+    sending: HashSet<String>,
+}
+
+/// One thing on its way to SCF, until this is dropped.
+struct Sending<'a>(&'a Desk, String);
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        self.0 .0.lock().sending.remove(&self.1);
+    }
+}
+
+impl OnDesk {
+    /// The token goes, and with it what was read under it.
+    fn drop_deciding(&mut self) {
+        self.deciding = None;
+        self.shown.clear();
+    }
+}
+
+/// Whether a deciding token is held, and for which server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Deciding {
+    pub server: String,
+    pub held: bool,
+    /// Of the server, which a paste hands back.
+    pub digest: String,
 }
 
 /// The app's own. A test makes one of its own.
@@ -618,20 +646,42 @@ pub fn desk() -> &'static Desk {
 }
 
 impl Desk {
-    /// Hold `pasted` as the deciding token for the server saved now.
-    pub fn hold(&self, store: &block_engine::Store, pasted: &str) -> Result<(), String> {
+    /// Hold `pasted` as the deciding token for the server that was named beside the field, which
+    /// `shown` is the digest of. Refused where another was saved since: a token goes to no server
+    /// but the one it was pasted for.
+    pub fn hold(
+        &self,
+        store: &block_engine::Store,
+        pasted: &str,
+        shown: &str,
+    ) -> Result<(), String> {
         let (url, _) = connection(store)?;
+        if crate::handoff_snapshots::sha256_hex(&url) != shown {
+            return Err(format!(
+                "Settings now names {}. What was pasted was not kept.",
+                host_of(&url)
+            ));
+        }
         let value = tervin_core::binaries::usable_key(pasted.trim().as_bytes())
-            .map_err(|why| format!("Tervin holds no deciding token: what was pasted {why}."))?;
-        *self.0.lock() = OnDesk {
-            deciding: Some((url, value)),
-            shown: HashMap::new(),
-        };
+            .map_err(|why| format!("What was pasted was not kept: it {why}."))?;
+        let mut desk = self.0.lock();
+        desk.drop_deciding();
+        desk.deciding = Some((url, value));
         Ok(())
     }
 
+    /// What the window draws of it: never the token.
+    pub fn held(&self, store: &block_engine::Store) -> Result<Deciding, String> {
+        let (server, _) = connection(store)?;
+        Ok(Deciding {
+            held: self.deciding(&server).is_some(),
+            digest: crate::handoff_snapshots::sha256_hex(&server),
+            server,
+        })
+    }
+
     pub fn forget(&self) {
-        *self.0.lock() = OnDesk::default();
+        self.0.lock().drop_deciding();
     }
 
     /// Whether a deciding token is held for the server saved now. One held for another is
@@ -649,7 +699,7 @@ impl Desk {
     fn deciding(&self, url: &str) -> Option<String> {
         let mut desk = self.0.lock();
         if desk.deciding.as_ref().is_some_and(|(to, _)| to != url) {
-            *desk = OnDesk::default();
+            desk.drop_deciding();
         }
         desk.deciding.as_ref().map(|(_, value)| value.clone())
     }
@@ -658,12 +708,17 @@ impl Desk {
         self.0.lock().shown.insert(what, digest.to_string());
     }
 
-    /// Take what was shown for one press, so a second press of the same thing sends nothing.
-    fn press(&self, what: &str, digest: &str) -> Result<(), String> {
+    /// Take what was shown for one press, so a second press of the same thing sends nothing, nor
+    /// does one from a sheet opened again before the first was answered.
+    fn press(&self, what: &str, digest: &str) -> Result<Sending<'_>, String> {
         let mut desk = self.0.lock();
+        if desk.sending.contains(what) {
+            return Err("This is still being sent. Nothing more was sent.".into());
+        }
         if desk.shown.get(what).is_some_and(|shown| shown == digest) {
             desk.shown.remove(what);
-            return Ok(());
+            desk.sending.insert(what.to_string());
+            return Ok(Sending(self, what.to_string()));
         }
         Err(
             "This was already sent, or is not what Tervin last showed. Nothing was sent. Open it \
@@ -698,6 +753,21 @@ fn cleaned(value: Value, secrets: &[&str]) -> Value {
             .map(|(k, v)| (clean(k), cleaned(v, secrets)))
             .collect(),
         other => other,
+    }
+}
+
+/// [`without`] for text that may be JSON, where a copy can be written with an escape. Left as
+/// it came where there is none.
+fn without_escaped(text: &str, secret: &str) -> String {
+    let text = without(text, secret);
+    let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
+        return text;
+    };
+    let clean = cleaned(parsed.clone(), &[secret]);
+    if clean == parsed {
+        text
+    } else {
+        clean.to_string()
     }
 }
 
@@ -792,15 +862,7 @@ pub async fn request(
     };
     let status_code = status.as_u16();
     if let Some(why) = cut {
-        // A refusal is a refusal whatever was left unread of its reason.
-        return if status.is_client_error() {
-            Answer::Said {
-                status: status_code,
-                body: Value::Null,
-            }
-        } else {
-            Answer::Unseen(why)
-        };
+        return Answer::Unseen(format!("{why} It began HTTP {status_code}."));
     }
     let body = serde_json::from_slice(&bytes)
         .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).trim().to_string()));
@@ -889,6 +951,15 @@ fn record(store: &block_engine::Store, row: &Run) -> bool {
 
 /// The answers SCF takes, in its own words.
 pub const ACTIONS: [&str; 4] = ["approve", "reject", "request_changes", "escalate"];
+
+/// What SCF calls a gate's state (`GateStatus`).
+const STATUSES: [&str; 5] = [
+    "pending",
+    "approved",
+    "rejected",
+    "changes_requested",
+    "expired",
+];
 
 /// One SCF approval as it was read, whole, and what may be pressed on it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1057,18 +1128,20 @@ struct Act<'a> {
     token: &'a str,
     body: Value,
     secrets: &'a [&'a str],
-    /// A text field a success has to carry. Without it, what SCF did was not seen.
-    proof: &'static str,
+    /// Whether a success is about what was asked. One that is not says nothing of it.
+    ours: &'a dyn Fn(&Value) -> bool,
 }
 
 /// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
 async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, Sent>, String> {
     let started_at = tervin_core::now();
     // Kept until the row is written, so a window closed mid-request is recorded at the next start.
-    let marker = format!("{SENDING_PREFIX}{}", RunId::new().as_str());
+    // It is named by the row's own id, so a marker that outlived its row adds no second one.
+    let id = RunId::new();
+    let marker = format!("{SENDING_PREFIX}{}", id.as_str());
     store
         .kv_set(&marker, &act.intent)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Nothing was sent. {e}"))?;
     let sent = |state, words: String| Err(Sent { state, words });
     let unseen = |why: String| {
         let words = format!("Sent, and SCF's answer was not seen. {why} SCF may have recorded it.");
@@ -1087,16 +1160,19 @@ async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, 
     .await;
     let (outcome, said, result) = match answer {
         Answer::Said { status, body } if (200..300).contains(&status) => {
-            if body[act.proof].is_string() {
+            if (act.ours)(&body) {
                 (Outcome::Ok, String::new(), Ok(body))
             } else {
                 unseen(format!(
-                    "HTTP {status} came in a form Tervin does not read."
+                    "HTTP {status} came with nothing in it about this request."
                 ))
             }
         }
-        // A server's error can follow the write as well as precede it.
-        Answer::Said { status, body } if status >= 500 => unseen(said_no(status, &body)),
+        // A server's error can follow the write as well as precede it, and a redirect is not
+        // SCF's word on either.
+        Answer::Said { status, body } if !(400..500).contains(&status) => {
+            unseen(said_no(status, &body))
+        }
         Answer::Said { status, body } => {
             let words = format!("Refused. {}", said_no(status, &body));
             let said = format!(" (HTTP {status})");
@@ -1110,7 +1186,11 @@ async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, 
         }
     };
     let intent = format!("{}{said}", act.intent);
-    if record(store, &ledger_row(intent, started_at, outcome, None)) {
+    let row = Run {
+        id,
+        ..ledger_row(intent, started_at, outcome, None)
+    };
+    if record(store, &row) {
         let _ = store.kv_delete(&marker);
     }
     Ok(result)
@@ -1140,7 +1220,7 @@ pub async fn decide(
     let deciding = desk
         .deciding(&url)
         .ok_or("Tervin holds no deciding token for this server. Nothing was sent.")?;
-    desk.press(&format!("approval:{id}"), shown)?;
+    let _sending = desk.press(&format!("approval:{id}"), shown)?;
     let start = token(&name, &env, &login).unwrap_or_default();
     let secrets = [deciding.as_str(), start.as_str()];
     let intent = format!("{action} SCF approval {id} at {}", host_of(&url));
@@ -1154,6 +1234,10 @@ pub async fn decide(
         Ok(now) if !now.actions.iter().any(|a| a == action) => Err(format!(
             "SCF does not offer {action} on this approval. Nothing was sent."
         )),
+        // The reads take a while, and a person may have taken the token back meanwhile.
+        Ok(_) if desk.deciding(&url).as_ref() != Some(&deciding) => {
+            Err("The deciding token was forgotten or replaced. Nothing was sent.".into())
+        }
         Ok(now) => Ok(now),
         Err((_, why)) => Err(format!("Nothing was sent. {why}")),
     };
@@ -1190,7 +1274,12 @@ pub async fn decide(
             token: &deciding,
             body,
             secrets: &secrets,
-            proof: "status",
+            ours: &|said| {
+                let about = said["approval_id"].as_str();
+                let status = said["status"].as_str();
+                about.is_some_and(|about| about.eq_ignore_ascii_case(id))
+                    && status.is_some_and(|status| STATUSES.contains(&status))
+            },
         },
     )
     .await?;
@@ -1236,10 +1325,14 @@ pub struct StartSheet {
 pub struct Link {
     pub server: String,
     pub scf_task_id: String,
-    /// Both absent where the request was sent and SCF's answer was not seen.
+    /// The last run SCF said it accepted, absent where it has said so of none.
     pub run_id: Option<String>,
     pub workflow_run_id: Option<String>,
     pub at: tervin_core::Timestamp,
+    /// When a start was sent whose answer was not seen, if none was seen since. Beside the run
+    /// above and not in its place.
+    #[serde(default)]
+    pub unseen_at: Option<tervin_core::Timestamp>,
 }
 
 /// Every Task's link, by the Task's id.
@@ -1339,25 +1432,39 @@ pub async fn start(
         );
     }
     let secret = token(&name, &env, &login)?;
-    desk.press(&format!("start:{}", task.id.as_str()), shown)?;
+    let _sending = desk.press(&format!("start:{}", task.id.as_str()), shown)?;
     let mut body = sheet.body;
     body["task_id"] = scf_task_id.into();
 
-    let mut link = Link {
+    let link = Link {
         server: url.clone(),
         scf_task_id: scf_task_id.to_string(),
         run_id: None,
         workflow_run_id: None,
         at: tervin_core::now(),
+        unseen_at: None,
     };
     let key = format!("{LINK_PREFIX}{}", task.id.as_str());
-    let keep = |link: &Link| {
-        let link = serde_json::to_string(link).map_err(|e| e.to_string())?;
-        store.kv_set(&key, &link).map_err(|e| e.to_string())
-    };
+    let text = |link: &Link| serde_json::to_string(link).map_err(|e| e.to_string());
     let before = store.kv_get(&key).map_err(|e| e.to_string())?;
     // Written first, so a window closed mid-request still says a run may have been started.
-    keep(&link)?;
+    let asked = Link {
+        unseen_at: Some(tervin_core::now()),
+        ..before
+            .as_deref()
+            .and_then(|before| serde_json::from_str(before).ok())
+            .unwrap_or_else(|| link.clone())
+    };
+    store
+        .kv_set(&key, &text(&asked)?)
+        .map_err(|e| format!("Nothing was sent. {e}"))?;
+    let held = desk.deciding(&url).unwrap_or_default();
+    let is_id = |from: &Value, name: &str| {
+        from[name]
+            .as_str()
+            .and_then(|id| checked_id(id).ok())
+            .map(str::to_string)
+    };
     let answer = act(
         store,
         Act {
@@ -1366,26 +1473,45 @@ pub async fn start(
             path: "/agent/runs".into(),
             token: &secret,
             body,
-            secrets: &[&secret],
-            proof: "run_id",
+            secrets: &[&secret, &held],
+            ours: &|said| {
+                is_id(said, "run_id").is_some()
+                    && (said["task_id"].is_null()
+                        || is_id(said, "task_id")
+                            .is_some_and(|about| about.eq_ignore_ascii_case(scf_task_id)))
+            },
         },
     )
     .await;
-    // Where SCF was given nothing or took nothing, what was there before stands.
-    if !matches!(&answer, Ok(Ok(_)))
-        && !matches!(&answer, Ok(Err(sent)) if sent.state == SentState::Unseen)
-    {
-        let _ = match &before {
-            Some(before) => store.kv_set(&key, before),
-            None => store.kv_delete(&key),
-        };
-    }
-    let said = match answer? {
-        Ok(said) => said,
-        Err(sent) => return Ok(sent),
+    // Only where the key is still there: a Task deleted meanwhile gets no link back.
+    let keep = |link: String| {
+        let kept = store.kv_replace(&key, &link).map_err(|e| e.to_string());
+        kept.err()
+            .map(|why| format!(" Tervin could not keep this beside the Task: {why}"))
+            .unwrap_or_default()
     };
-    link.run_id = said["run_id"].as_str().map(str::to_string);
-    link.workflow_run_id = said["workflow_run_id"].as_str().map(str::to_string);
+    // Where SCF was given nothing or took nothing, what was there before stands.
+    let undo = || match &before {
+        Some(before) => keep(before.clone()),
+        None => {
+            unlink(store, &task.id);
+            String::new()
+        }
+    };
+    let said = match answer {
+        Ok(Ok(said)) => said,
+        Ok(Err(sent)) if sent.state == SentState::Unseen => return Ok(sent),
+        Ok(Err(mut sent)) => {
+            sent.words.push_str(&undo());
+            return Ok(sent);
+        }
+        Err(why) => return Err(format!("{why}{}", undo())),
+    };
+    let link = Link {
+        run_id: is_id(&said, "run_id"),
+        workflow_run_id: is_id(&said, "workflow_run_id"),
+        ..link
+    };
     let run = link.run_id.as_deref().unwrap_or_default();
     let mut words = format!("SCF accepted this as run {run}.");
     if link.workflow_run_id.is_some() {
@@ -1394,9 +1520,7 @@ pub async fn start(
              events to follow.",
         );
     }
-    if let Err(why) = keep(&link) {
-        words.push_str(&format!(" Tervin could not keep the run's id: {why}"));
-    }
+    words.push_str(&keep(text(&link)?));
     Ok(Sent {
         state: SentState::Recorded,
         words,
@@ -1496,7 +1620,7 @@ pub async fn read_with(
             match code {
                 // SCF may echo the token in what it answers; it is taken out before anything is read.
                 Some(0) => match read_envelope(
-                    without(&String::from_utf8_lossy(&stdout), &secret).as_bytes(),
+                    without_escaped(&String::from_utf8_lossy(&stdout), &secret).as_bytes(),
                 ) {
                     Ok(envelope) => (
                         Outcome::Ok,
@@ -1821,7 +1945,7 @@ pub async fn follow_with(
                         let message = Message {
                             id: message.id.map(|v| without(&v, &secret)),
                             event: without(&message.event, &secret),
-                            data: without(&message.data, &secret),
+                            data: without_escaped(&message.data, &secret),
                         };
                         let followed = to_event(&message, &id);
                         if let Some(n) = followed.seq {
@@ -1890,6 +2014,14 @@ pub fn follow(
         return Err(format!("{run_id:?} is not an SCF run id."));
     }
     let (base, name) = connection(&store)?;
+    let mut linked = links(&store).into_values();
+    if let Some(link) = linked.find(|l| l.run_id.as_ref() == Some(&run_id) && l.server != base) {
+        return Err(format!(
+            "Run {run_id} is on {}, and Settings now names {}.",
+            host_of(&link.server),
+            host_of(&base)
+        ));
+    }
     let mut map = following()
         .lock()
         .map_err(|_| "the follow list is poisoned")?;
@@ -1977,9 +2109,17 @@ pub fn follow(
 pub fn reconcile(store: &block_engine::Store) {
     let sending = store.kv_under(SENDING_PREFIX).unwrap_or_default();
     for (key, intent) in sending.into_iter().flatten() {
-        let intent = format!("{intent} (answer not seen)");
-        let row = ledger_row(intent, tervin_core::now(), Outcome::Unobserved, None);
-        if record(store, &row) {
+        let id = RunId::from_external(key.trim_start_matches(SENDING_PREFIX));
+        let row = Run {
+            id: id.clone(),
+            ..ledger_row(
+                format!("{intent} (answer not seen)"),
+                tervin_core::now(),
+                Outcome::Unobserved,
+                None,
+            )
+        };
+        if matches!(store.get_run(&id), Ok(Some(_))) || record(store, &row) {
             let _ = store.kv_delete(&key);
         }
     }
@@ -2082,25 +2222,31 @@ pub async fn scf_read(
 pub async fn scf_deciding_hold(
     state: State<'_, Arc<AppState>>,
     token: String,
-) -> CommandResult<bool> {
+    shown: String,
+) -> CommandResult<Deciding> {
     let store = state.store.clone();
     blocking(move || {
-        let held = desk().hold(&store, &token);
-        held.map(|()| true).map_err(|e| CommandError::new("scf", e))
+        let held = desk().hold(&store, &token, &shown);
+        held.and_then(|()| desk().held(&store))
+            .map_err(|e| CommandError::new("scf", e))
     })
     .await
 }
 
 #[tauri::command]
-pub async fn scf_deciding_forget() -> CommandResult<bool> {
+pub async fn scf_deciding_forget(state: State<'_, Arc<AppState>>) -> CommandResult<Deciding> {
     desk().forget();
-    Ok(false)
+    scf_deciding_held(state).await
 }
 
 #[tauri::command]
-pub async fn scf_deciding_held(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
+pub async fn scf_deciding_held(state: State<'_, Arc<AppState>>) -> CommandResult<Deciding> {
     let store = state.store.clone();
-    blocking(move || Ok(desk().holds(&store))).await
+    blocking(move || {
+        let held = desk().held(&store);
+        held.map_err(|e| CommandError::new("scf", e))
+    })
+    .await
 }
 
 #[tauri::command]

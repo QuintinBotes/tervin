@@ -54,8 +54,10 @@ function approval(over: Partial<api.ScfApproval>): api.ScfApproval {
   };
 }
 
+const HELD: api.ScfDeciding = { server: "https://scf.test", held: true, digest: "server-1" };
+
 async function openGate(press = true) {
-  vi.spyOn(api, "scfDecidingHeld").mockResolvedValue(true);
+  vi.spyOn(api, "scfDecidingHeld").mockResolvedValue(HELD);
   await readAs("approvals", [{ id: "ap-1", gate_type: "pr", status: "pending" }]);
   if (press) fireEvent.click(screen.getByRole("button", { name: "Open" }));
 }
@@ -158,22 +160,60 @@ describe("Board, SCF", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
 
+  it("an_approval_closed_before_its_answer_still_says_what_came_of_it", async () => {
+    vi.spyOn(api, "scfApproval").mockResolvedValue(approval({}));
+    let answer: (sent: api.ScfSent) => void = () => {};
+    vi.spyOn(api, "scfDecide").mockReturnValue(new Promise((done) => { answer = done; }));
+    const notice = vi.fn();
+    const before = useWorkspace.getState().pushNotice;
+    useWorkspace.setState({ pushNotice: notice });
+    await openGate();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve in SCF" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await act(async () => answer({ state: "recorded", words: "Approved in SCF." }));
+    expect(notice).toHaveBeenCalledWith("SCF approval ap-1: Approved in SCF.");
+    useWorkspace.setState({ pushNotice: before });
+  });
+
+  it("a_press_the_host_did_not_answer_is_quoted_and_leaves_nothing_to_press_again", async () => {
+    vi.spyOn(api, "scfApproval").mockResolvedValue(approval({}));
+    vi.spyOn(api, "scfDecide").mockRejectedValue("the host went away");
+    const view = (await openGate(), screen.getByTestId("scf-approval"));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve in SCF" }));
+    expect((await within(view).findByRole("alert")).textContent).toBe("the host went away");
+    expect(view.querySelector('[data-state="not_sent"]')).toBeNull();
+    expect(answers()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Read it again" })).toBeTruthy();
+  });
+
+  it("a_read_that_lands_after_the_tab_changed_is_not_drawn_under_the_other", async () => {
+    let land: (read: api.ScfRead) => void = () => {};
+    vi.spyOn(api, "scfDecidingHeld").mockResolvedValue(HELD);
+    vi.spyOn(api, "scfRead").mockReturnValue(new Promise((done) => { land = done; }));
+    render(<ScfView />);
+    fireEvent.click(screen.getByTestId("scf-read"));
+    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    await act(async () => land(answer("board", [{ id: "task-1", key: "SCF-1", status: "READY", title: "One" }])));
+    expect(screen.queryByTestId("scf-row")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
   it("the_deciding_token_leaves_the_window_once_and_the_field_is_emptied", async () => {
-    vi.spyOn(api, "scfDecidingHeld").mockResolvedValue(false);
-    const hold = vi.spyOn(api, "scfDecidingHold").mockResolvedValue(true);
-    vi.spyOn(api, "scfDecidingForget").mockResolvedValue(false);
+    vi.spyOn(api, "scfDecidingHeld").mockResolvedValue({ ...HELD, held: false });
+    const hold = vi.spyOn(api, "scfDecidingHold").mockResolvedValue(HELD);
+    vi.spyOn(api, "scfDecidingForget").mockResolvedValue({ ...HELD, held: false });
     const view = render(<ScfView />);
     fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
-    const field = (await screen.findByLabelText("Deciding token")) as HTMLInputElement;
+    const field = (await screen.findByLabelText("Deciding token for https://scf.test")) as HTMLInputElement;
     expect(field.type).toBe("password");
     fireEvent.change(field, { target: { value: "scfpat_pasted" } });
     fireEvent.click(screen.getByRole("button", { name: "Hold until Tervin closes" }));
     expect(field.value).toBe("");
-    await screen.findByText("Tervin holds a deciding token for this server until it closes.");
-    expect(hold.mock.calls).toEqual([["scfpat_pasted"]]);
+    await screen.findByText("Tervin holds a deciding token for https://scf.test until it closes.");
+    expect(hold.mock.calls).toEqual([["scfpat_pasted", "server-1"]]);
     expect(view.container.innerHTML).not.toContain("scfpat_pasted");
     fireEvent.click(screen.getByRole("button", { name: "Forget it" }));
-    expect(await screen.findByLabelText("Deciding token")).toBeTruthy();
+    expect(await screen.findByLabelText("Deciding token for https://scf.test")).toBeTruthy();
   });
 
   it("a_refused_schema_is_quoted", async () => {
@@ -251,14 +291,14 @@ describe("Board, SCF", () => {
   });
 
   it("a_card_says_the_run_is_scfs_and_an_unseen_start_is_not_a_run", async () => {
-    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "s", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z" };
+    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "s", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z", unseen_at: null };
     vi.spyOn(api, "specList").mockResolvedValue([]);
     vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
     const list = vi.spyOn(api, "taskList").mockResolvedValue([card(link)]);
     const follow = vi.spyOn(api, "scfFollow").mockResolvedValue({} as never);
     render(<BoardSurface />);
     const line = await screen.findByTestId("board-card-scf");
-    expect(line.textContent).toContain("SCF run r-1, asked for");
+    expect(line.textContent).toContain("SCF run r-1 on https://scf.test, asked for");
     expect(line.textContent).toContain("SCF's, not this Task's state.");
     await screen.findByRole("tab", { name: "SCF" });
     fireEvent.click(screen.getByRole("button", { name: "Task actions" }));
@@ -270,9 +310,24 @@ describe("Board, SCF", () => {
     expect((await screen.findByTestId("scf-start-before")).textContent).toContain("SCF was already asked for a run");
     expect((await screen.findByRole("alert")).textContent).toContain("no remote");
     cleanup();
-    list.mockResolvedValue([card({ ...link, run_id: null })]);
+    list.mockResolvedValue([card({ ...link, run_id: null, unseen_at: "2026-12-24T10:00:00Z" })]);
     render(<BoardSurface />);
     expect((await screen.findByTestId("board-card-scf")).textContent).toContain("its answer was not seen");
+  });
+
+  it("a_start_sheet_goes_with_the_project_it_was_opened_in", async () => {
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    vi.spyOn(api, "taskList").mockResolvedValue([card()]);
+    vi.spyOn(api, "scfStartSheet").mockResolvedValue(SHEET);
+    render(<BoardSurface />);
+    await screen.findByRole("tab", { name: "SCF" });
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Start in SCF" }));
+    await screen.findByTestId("scf-start-body");
+    act(() => useWorkspace.setState((s) => ({ projectSwitches: s.projectSwitches + 1 })));
+    await screen.findByRole("button", { name: "Task actions" });
+    expect(screen.queryByTestId("scf-start-body")).toBeNull();
   });
 
   it("the_scf_view_is_not_offered_until_a_server_is_named", async () => {

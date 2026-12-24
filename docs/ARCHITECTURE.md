@@ -566,7 +566,9 @@ A person's press also answers one SCF approval or starts one run from a Task. Ev
 through `scf::request`, which sends it once: a success read in part, a server error or a cut
 connection is `Unseen` and never repeated, because the request may have been carried out. What was on
 the screen is named by a digest; the host reads the gate, or composes the Task's text, again at the
-press and sends nothing where the digest differs, and a digest is good for one press. The deciding
+press and sends nothing where the digest differs. A digest is good for one press, and nothing is sent
+for a gate or a Task that has a request on its way already. A success counts only where it names the
+approval, or carries a run's id. The deciding
 token is the one credential Tervin takes from a paste. It is in `Desk`, in memory, for one server: a
 variable would hand it to every agent in a pane, and an agent could then approve its own gate. The
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since

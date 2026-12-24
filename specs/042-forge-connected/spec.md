@@ -87,7 +87,7 @@ Deferred until 2026-12-24, when the owner decided that Tervin may send both. The
 - `forge-cli` prints valid JSON and exits non-zero: the exit code wins and the output is shown as what it said.
 - `data` is larger than the bound in FR-004: the view says it stopped and how many rows it drew.
 - Two SCF servers: one `FORGE_URL` at a time; the provenance line always names which.
-- A run id from another workspace: SCF answers 404 for it, and Tervin says "SCF has no run <id> for this token".
+- A run id from another workspace: SCF answers 404 for it, as it does for a run held at its gates, and Tervin says there are no events of it for this token and that a held run has none yet.
 - The token variable is set in the login shell and not in the app's environment: resolved through the login shell at use, as `tervin_core::binaries` resolves PATH; if the shell does not answer, "Tervin could not check", not "not set".
 
 ## Requirements

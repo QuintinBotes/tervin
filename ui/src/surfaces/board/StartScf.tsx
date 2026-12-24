@@ -61,6 +61,8 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
     try {
       setSent(await api.scfStart(card.task.id, scfTask.trim(), sheet.digest));
     } catch (e) {
+      // A call that failed here does not say whether the host sent it, so none is offered again.
+      setSheet(null);
       setProblem(describeError(e));
     } finally {
       busy.current = false;
@@ -82,7 +84,10 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
         </DialogHeader>
         {card.scf && !sent && (
           <p className="text-sm" data-testid="scf-start-before">
-            {card.scf.run_id ? t("scf.start.before", { id: card.scf.run_id }) : t("scf.start.beforeUnseen")}
+            {[
+              card.scf.run_id && t("scf.start.before", { id: card.scf.run_id }),
+              card.scf.unseen_at && t("scf.start.beforeUnseen"),
+            ].filter(Boolean).join(" ")}
           </p>
         )}
         {sheet && body && (

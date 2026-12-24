@@ -6,7 +6,7 @@
  * field Tervin has no column for is kept behind a "raw" disclosure rather than dropped. A run is
  * opened by its id because `forge-cli` has no command that lists runs.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,6 +68,8 @@ export function ScfView() {
   const [readRun, setReadRun] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The tab now, for a read that lands after it changed. */
+  const shown = useRef(command);
   const [following, setFollowing] = useState<string | null>(null);
   /** Counts the times a deciding token was held or forgotten, which closes what was read before. */
   const [token, setToken] = useState(0);
@@ -80,7 +82,9 @@ export function ScfView() {
     setRead(null);
     const asked = needs ? argument.trim() || null : null;
     try {
-      setRead(await api.scfRead(command, asked));
+      const answer = await api.scfRead(command, asked);
+      if (shown.current !== command) return;
+      setRead(answer);
       setReadRun(command === "runs" ? asked : null);
     } catch (e) {
       setProblem(describeError(e));
@@ -113,7 +117,7 @@ export function ScfView() {
           void ask();
         }}
       >
-        <Tabs value={command} onValueChange={(next) => { setCommand(next as api.ScfCommand); setRead(null); }}>
+        <Tabs value={command} onValueChange={(next) => { shown.current = next as api.ScfCommand; setCommand(shown.current); setRead(null); }}>
           <TabsList aria-label={t("scf.read.label")}>
             {(["board", "approvals", "specs", "runs"] as const).map((c) => (
               <TabsTrigger key={c} value={c}>{t(`scf.read.${c}`)}</TabsTrigger>

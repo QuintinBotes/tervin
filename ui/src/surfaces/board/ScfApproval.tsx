@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "../../lib/api";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 
 const NOTE = "text-xs text-muted-foreground";
@@ -64,6 +64,7 @@ export function ScfApproval({ id }: { id: string }) {
   /** State is a render late, and a second click can come before it. */
   const busy = useRef(false);
   const asked = useRef(0);
+  const here = useRef(true);
 
   async function open() {
     const mine = ++asked.current;
@@ -79,8 +80,9 @@ export function ScfApproval({ id }: { id: string }) {
   }
 
   useEffect(() => {
+    here.current = true;
     void open();
-    return () => { asked.current += 1; };
+    return () => { asked.current += 1; here.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one read for one opening
   }, [id]);
 
@@ -89,13 +91,23 @@ export function ScfApproval({ id }: { id: string }) {
     busy.current = true;
     setSending(action);
     try {
-      setSent(await api.scfDecide(id, action, note.trim() || null, read.digest));
+      const answer = await api.scfDecide(id, action, note.trim() || null, read.digest);
+      setSent(answer);
+      tell(answer.words);
     } catch (e) {
-      setSent({ state: "not_sent", words: describeError(e) });
+      // Quoted and no more: a call that failed here does not say whether the host sent it.
+      setRead(null);
+      setProblem(describeError(e));
+      tell(describeError(e));
     } finally {
       busy.current = false;
       setSending(null);
     }
+  }
+
+  /** What came of a press reaches the person who closed this before SCF answered. */
+  function tell(words: string) {
+    if (!here.current) useWorkspace.getState().pushNotice(t("scf.approval.closed", { id, words }));
   }
 
   const context = read?.context ?? {};
@@ -177,7 +189,7 @@ export function ScfApproval({ id }: { id: string }) {
  * emptied, so it is in no React state, and the host answers only that it holds one.
  */
 export function ScfDeciding({ onChange }: { onChange: () => void }) {
-  const [held, setHeld] = useState<boolean | null>(null);
+  const [held, setHeld] = useState<api.ScfDeciding | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -189,7 +201,7 @@ export function ScfDeciding({ onChange }: { onChange: () => void }) {
     return () => { live = false; };
   }, []);
 
-  async function tell(asked: Promise<boolean>) {
+  async function tell(asked: Promise<api.ScfDeciding>) {
     setProblem(null);
     try {
       setHeld(await asked);
@@ -201,14 +213,14 @@ export function ScfDeciding({ onChange }: { onChange: () => void }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="scf-deciding">
-      {held ? (
+      {held?.held ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          {t("scf.deciding.held")}
+          {t("scf.deciding.held", { server: held.server })}
           <Button size="sm" variant="ghost" onClick={() => void tell(api.scfDecidingForget())}>
             {t("scf.deciding.forget")}
           </Button>
         </div>
-      ) : held === false ? (
+      ) : held ? (
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
@@ -216,11 +228,11 @@ export function ScfDeciding({ onChange }: { onChange: () => void }) {
             const form = event.currentTarget;
             const token = String(new FormData(form).get("deciding") ?? "");
             form.reset();
-            if (token.trim()) void tell(api.scfDecidingHold(token));
+            if (token.trim()) void tell(api.scfDecidingHold(token, held.digest));
           }}
         >
           <label className={`flex flex-col gap-1 ${NOTE}`}>
-            {t("scf.deciding.label")}
+            {t("scf.deciding.label", { server: held.server })}
             <Input type="password" name="deciding" autoComplete="off" spellCheck={false} />
           </label>
           <Button type="submit" size="sm" variant="outline">{t("scf.deciding.hold")}</Button>

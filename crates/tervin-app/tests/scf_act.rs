@@ -293,7 +293,8 @@ impl Window {
         let store = block_engine::Store::open(&dir.path().join("tervin.sqlite3")).unwrap();
         scf::save_settings(&store, &server.base, "SCF_FIXTURE_TOKEN").unwrap();
         let desk = Desk::default();
-        desk.hold(&store, &format!("  {DECIDE}\n")).unwrap();
+        let shown = desk.held(&store).unwrap().digest;
+        desk.hold(&store, &format!("  {DECIDE}\n"), &shown).unwrap();
         Self { dir, store, desk }
     }
 
@@ -466,7 +467,12 @@ async fn a_changed_server_drops_the_deciding_token_for_good() {
     };
     save(&server.base);
     assert!(w.desk.holds(&w.store), "the same server keeps it");
+    let shown = w.desk.held(&w.store).unwrap().digest;
     save("https://elsewhere.test");
+    assert!(!w.desk.holds(&w.store));
+    // A paste beside the first server's name is not kept for the second.
+    let why = w.desk.hold(&w.store, DECIDE, &shown).unwrap_err();
+    assert!(why.contains("elsewhere.test"), "{why}");
     assert!(!w.desk.holds(&w.store));
     save(&server.base);
     assert!(!w.desk.holds(&w.store), "going back does not bring it back");
@@ -525,13 +531,20 @@ async fn only_a_spec_gates_approval_carries_the_facts_that_were_on_the_screen() 
         context["gate_type"] = json!("spec");
         context["knowledge_refs"] = json!([{"fact_id": FACT, "statement": "The API is v2"}]);
     }
-    for (action, carried) in [("approve", json!([FACT])), ("reject", Value::Null)] {
-        let server = spec.serve();
+    let mut pr = gate();
+    pr.context = Arc::new(Mutex::new(spec.context.lock().unwrap().clone()));
+    pr.context.lock().unwrap()["gate_type"] = json!("pr");
+    for (gate, action, carried) in [
+        (&spec, "approve", Some(json!([FACT]))),
+        (&spec, "reject", None),
+        (&pr, "approve", None),
+    ] {
+        let server = gate.serve();
         let w = Window::on(&server);
         let read = w.open().await.unwrap();
         w.press(action, Some("  "), &read.digest).await.unwrap();
         let body: Value = serde_json::from_str(&decisions(&server)[0].body).unwrap();
-        assert_eq!(body["fact_ids"], carried);
+        assert_eq!(body.get("fact_ids"), carried.as_ref());
         assert_eq!(body["note"], Value::Null, "a blank note is none");
     }
 }
@@ -580,7 +593,7 @@ async fn the_words_say_what_scf_did_and_not_more() {
 }
 
 #[tokio::test]
-async fn neither_token_nor_the_note_is_kept_written_or_sent_to_the_window() {
+async fn neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept() {
     let gate = gate();
     gate.context.lock().unwrap()["goal"] = json!(format!("echo {DECIDE} and {START}"));
     let decision = Act::Json(409, json!({"detail": format!("{DECIDE} {START}")}));
@@ -593,9 +606,10 @@ async fn neither_token_nor_the_note_is_kept_written_or_sent_to_the_window() {
     said.push_str(&format!("{sent:?}"));
     said.push_str(&w.press("approve", None, "x").await.unwrap_err());
     assert!(said.contains("echo <token> and <token>"));
+    let shown = w.desk.held(&w.store).unwrap().digest;
     let pasted = w
         .desk
-        .hold(&w.store, &format!("{DECIDE}\nsecond line"))
+        .hold(&w.store, &format!("{DECIDE}\nsecond line"), &shown)
         .unwrap_err();
     said.push_str(&pasted);
     // Every byte of the database: `kv`, the Ledger and anything else.
@@ -614,13 +628,14 @@ async fn neither_token_nor_the_note_is_kept_written_or_sent_to_the_window() {
 
 /// The app's own desk is one for the process, so this is the one test that holds in it.
 #[tokio::test]
-async fn the_deciding_token_is_in_no_childs_environment_and_out_of_what_a_child_says() {
+async fn the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let store = block_engine::Store::open_in_memory().unwrap();
     scf::save_settings(&store, "https://scf.test", "SCF_FIXTURE_TOKEN").unwrap();
     let held = "scfpat_held_by_the_app_itself";
-    scf::desk().hold(&store, held).unwrap();
+    let shown = scf::desk().held(&store).unwrap().digest;
+    scf::desk().hold(&store, held, &shown).unwrap();
     let cli = dir.path().join("scf-cli");
     let seen = dir.path().join("env");
     std::fs::write(
@@ -839,7 +854,12 @@ async fn a_refused_start_keeps_the_run_that_was_there_and_an_unseen_one_says_so(
         "Refused. SCF answered HTTP 409: governed_run_active"
     );
     assert_eq!(said[2].state, SentState::Unseen);
-    assert_eq!(runs, [Some(RUN.to_string()), Some(RUN.to_string()), None]);
+    assert_eq!(
+        runs,
+        vec![Some(RUN.to_string()); 3],
+        "the run SCF named stays"
+    );
+    assert!(w.link(&card).unwrap().unseen_at.is_some());
 }
 
 #[test]
@@ -874,4 +894,162 @@ fn a_project_with_no_remote_scf_could_name_has_no_sheet_and_no_credential_leaves
     ] {
         assert_eq!(named(none), None, "{none:?}");
     }
+}
+
+// ------------------------------------------------------------------ what a review found
+
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(400);
+
+async fn soon() {
+    tokio::time::sleep(PAUSE / 4).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sheet_opened_again_while_one_is_being_sent_sends_no_second() {
+    let server = serve(|_, _| {
+        std::thread::sleep(PAUSE);
+        Act::Json(202, json!({"run_id": RUN}))
+    });
+    let w = Window::on(&server);
+    let card = a_card("");
+    let sheet = w.sheet(&card).unwrap();
+    let again = async {
+        soon().await;
+        let sheet = w.sheet(&card).unwrap();
+        w.start(&card, &sheet.digest).await
+    };
+    let (one, two) = tokio::join!(w.start(&card, &sheet.digest), again);
+    assert_eq!(one.unwrap().state, SentState::Recorded);
+    assert!(two.unwrap_err().contains("still being sent"));
+    assert_eq!(server.seen().len(), 1);
+    // And once it is answered, a sheet opened again may send.
+    let sheet = w.sheet(&card).unwrap();
+    assert!(w.start(&card, &sheet.digest).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deciding_token_forgotten_before_the_answer_is_sent_sends_none() {
+    let inner = gate();
+    let server = {
+        let gate = inner.serve();
+        // The gate's own server, behind one that waits: the re-read is the slow part.
+        let to = gate.base.clone();
+        serve(move |line, before| {
+            if before > 2 {
+                std::thread::sleep(PAUSE / 2);
+            }
+            let path = line.split(' ').nth(1).unwrap().to_string();
+            let mut parts = line.split(' ');
+            let method = parts.next().unwrap().to_string();
+            Act::Json(200, pass_on(&to, &method, &path))
+        })
+    };
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let forget = async {
+        soon().await;
+        w.desk.forget();
+    };
+    let (sent, ()) = tokio::join!(w.press("approve", None, &read.digest), forget);
+    let why = sent.unwrap_err();
+    assert!(why.contains("Nothing was sent"), "{why}");
+    assert!(decisions(&server).is_empty());
+}
+
+/// One request made again on another server, with no body, for a server standing in front.
+fn pass_on(base: &str, method: &str, path: &str) -> Value {
+    let mut stream = TcpStream::connect(base.trim_start_matches("http://")).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nhost: x\r\n\r\n").unwrap();
+    let mut all = String::new();
+    let _ = stream.read_to_string(&mut all);
+    serde_json::from_str(all.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+#[tokio::test]
+async fn a_success_about_something_else_is_not_this_ones_answer() {
+    let mut other = resolved("approved");
+    other["approval_id"] = json!(FACT);
+    for said in [other, json!({"status": "ok"}), resolved("merged_maybe")] {
+        let decision = Act::Json(200, said.clone());
+        let server = Gate { decision, ..gate() }.serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        let sent = w.press("approve", None, &read.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Unseen, "{said}");
+        assert_eq!(w.rows().pop().unwrap().1, Outcome::Unobserved);
+    }
+    for said in [
+        json!({"run_id": ""}),
+        json!({"run_id": "queued"}),
+        json!({"run_id": RUN, "task_id": GATE}),
+    ] {
+        let shown = said.clone();
+        let server = serve(move |_, _| Act::Json(202, said.clone()));
+        let w = Window::on(&server);
+        let card = a_card("");
+        let sheet = w.sheet(&card).unwrap();
+        let sent = w.start(&card, &sheet.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Unseen, "{shown}");
+        assert_eq!(w.link(&card).unwrap().run_id, None);
+    }
+}
+
+#[tokio::test]
+async fn a_redirect_or_a_refusal_cut_short_is_not_scfs_no() {
+    for raw in [
+        "HTTP/1.1 303 X\r\nlocation: /elsewhere\r\ncontent-length: 0\r\n\r\n",
+        "HTTP/1.1 409 X\r\ncontent-length: 90\r\n\r\n{\"det",
+    ] {
+        let decision = Act::Raw(raw.into());
+        let server = Gate { decision, ..gate() }.serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        let sent = w.press("approve", None, &read.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Unseen, "{raw}: {sent:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_on_its_way_keeps_the_run_before_it_and_brings_back_no_deleted_tasks_link() {
+    let server = serve(|_, before| {
+        if before > 0 {
+            std::thread::sleep(PAUSE);
+        }
+        Act::Json(202, json!({"run_id": RUN}))
+    });
+    let w = Window::on(&server);
+    let card = a_card("");
+    let sheet = w.sheet(&card).unwrap();
+    w.start(&card, &sheet.digest).await.unwrap();
+    let sheet = w.sheet(&card).unwrap();
+    let meanwhile = async {
+        soon().await;
+        let link = w.link(&card).unwrap();
+        scf::unlink(&w.store, &card.task.id);
+        link
+    };
+    let (sent, link) = tokio::join!(w.start(&card, &sheet.digest), meanwhile);
+    assert_eq!(
+        link.run_id.as_deref(),
+        Some(RUN),
+        "a window closed now loses no run"
+    );
+    assert!(link.unseen_at.is_some(), "and says one was asked for");
+    sent.unwrap();
+    assert_eq!(w.link(&card), None, "the Task was deleted");
+}
+
+#[tokio::test]
+async fn a_marker_left_beside_its_own_row_adds_no_second_row() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    w.press("approve", None, &read.digest).await.unwrap();
+    let row = w.store.all_runs().unwrap().pop().unwrap().run;
+    assert!(row.intent.starts_with("approve"), "{}", row.intent);
+    let key = format!("scf.sending.{}", row.id.as_str());
+    w.store.kv_set(&key, &row.intent).unwrap();
+    scf::reconcile(&w.store);
+    assert_eq!(w.store.all_runs().unwrap().len(), 2);
+    assert_eq!(w.store.kv_get(&key).unwrap(), None);
 }

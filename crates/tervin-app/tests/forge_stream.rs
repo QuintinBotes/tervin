@@ -745,3 +745,41 @@ async fn a_follow_the_window_closed_on_is_recorded_unobserved_at_the_next_start(
     assert_eq!(next.all_runs().unwrap().len(), 1, "reconciled once");
     scf::unfollow(run);
 }
+
+#[tokio::test]
+async fn a_token_echoed_with_an_escape_is_taken_out_of_an_event_too() {
+    let escaped = TOKEN.replacen('s', "\\u0073", 1);
+    let Act::Send(echo) = event(1, "agent.message", "observed", "ECHO") else {
+        unreachable!()
+    };
+    let echo = Act::Send(echo.replace("ECHO", &escaped));
+    let server = serve(vec![vec![echo, done(2)]]);
+    let f = follow(&server, QUICK, None).await;
+    for drawn in &f.drawn {
+        assert!(!drawn.contains(TOKEN), "IPC payload: {drawn}");
+    }
+    assert!(f.drawn.iter().any(|drawn| drawn.contains("<token>")));
+}
+
+#[tokio::test]
+async fn a_tasks_run_is_not_asked_for_on_another_server_than_its_own() {
+    let server = serve(vec![vec![done(1)]]);
+    let store = Arc::new(block_engine::Store::open_in_memory().unwrap());
+    scf::save_settings(&store, &server.base, "SCF_STREAM_TOKEN").unwrap();
+    let link = serde_json::json!({
+        "server": "https://first.test", "scf_task_id": "t", "run_id": "run-of-the-first",
+        "workflow_run_id": null, "at": "2026-12-24T09:00:00Z",
+    });
+    store.kv_set("scf.run.tk-1", &link.to_string()).unwrap();
+    let refused = scf::follow(
+        store.clone(),
+        "run-of-the-first",
+        QUICK,
+        |_| Some(TOKEN.into()),
+        |_| Ok(tervin_core::binaries::LoginVar::Unset),
+        Arc::new(|_: Drawn| {}),
+    );
+    let why = refused.unwrap_err();
+    assert!(why.contains("first.test"), "{why}");
+    assert!(server.requests.lock().unwrap().is_empty());
+}
