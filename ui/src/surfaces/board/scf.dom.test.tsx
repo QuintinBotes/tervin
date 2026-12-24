@@ -12,6 +12,8 @@ import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { BoardSurface } from "./BoardSurface";
 import { ScfView } from "./ScfView";
+import { ScfResult } from "./ScfResult";
+import { ScfRunner } from "./ScfRunner";
 import { StartScf } from "./StartScf";
 
 function answer(kind: api.ScfCommand, rows: Array<Record<string, unknown>>): api.ScfRead {
@@ -353,5 +355,103 @@ describe("Board, SCF", () => {
     fireEvent.change(screen.getByTestId("scf-argument"), { target: { value: "r-2" } });
     fireEvent.click(screen.getByTestId("scf-follow"));
     await waitFor(() => expect(follow).toHaveBeenCalledWith("r-1"));
+  });
+
+  // ------------------------------------------------------------------ the local runner (#328)
+
+  const RUNNER: api.ScfRunnerState = {
+    server: "https://scf.test", registered: { id: "rn-1", observed_by: "runner:rn-1", at: "2026-12-24T09:00:00Z" },
+    holding: null, digest: "server-1",
+  };
+  const LEASE: api.ScfLease = {
+    server: "https://scf.test", run_id: "r-7", repo: "acme/widgets", base_branch: "main", base_commit: "a".repeat(40),
+    branch: "scf/r-7", at: "2026-12-24T09:00:00Z", state: "held", words: "Leased from SCF.",
+  };
+  const RESULT: api.ScfResultSheet = {
+    server: "https://scf.test", run_id: "r-7", repo: "acme/widgets", branch: "scf/r-7", base: "a".repeat(40),
+    head: "b".repeat(40), commits: 2, files: [], uncommitted: [], blocked: null, digest: "digest-7",
+    body: { status: "succeeded", summary: "2 commits made with Tervin.", attestation: { tool_calls: ["Bash", "Edit"], isolation: "git worktree" } },
+  };
+
+  it("tervin_registers_only_on_a_press_and_offers_no_run_before_it", async () => {
+    const state = vi.spyOn(api, "scfRunnerState").mockResolvedValue({ ...RUNNER, registered: null });
+    const register = vi.spyOn(api, "scfRunnerRegister").mockResolvedValue({ state: "recorded", words: "SCF registered this runner as rn-1." });
+    render(<ScfRunner />);
+    const press = await screen.findByRole("button", { name: "Register with https://scf.test" });
+    expect(screen.queryByRole("button", { name: "Look at this run" })).toBeNull();
+    expect(register).not.toHaveBeenCalled();
+    state.mockResolvedValue(RUNNER);
+    act(() => { press.click(); press.click(); });
+    expect(await screen.findByRole("button", { name: "Look at this run" })).toBeTruthy();
+    expect(register.mock.calls).toEqual([["server-1"]]);
+    expect(screen.getByRole("status").textContent).toBe("SCF registered this runner as rn-1.");
+  });
+
+  it("a_run_is_leased_only_after_it_was_shown_and_once", async () => {
+    vi.spyOn(api, "scfRunnerState").mockResolvedValue(RUNNER);
+    vi.spyOn(api, "scfLeaseLook").mockResolvedValue({
+      server: "https://scf.test", run_id: "r-7", title: "Retry the charge", repo: "acme/widgets", status: "pending", summary: null, digest: "digest-6",
+    });
+    const take = vi.spyOn(api, "scfLeaseTake").mockResolvedValue({
+      sent: { state: "recorded", words: "SCF leased this run to Tervin as TERVIN-9." }, task_id: "tk-9", task_key: "TERVIN-9",
+    });
+    render(<ScfRunner />);
+    const field = await screen.findByLabelText("Id of the SCF run to take");
+    fireEvent.change(field, { target: { value: " r-7 " } });
+    expect(screen.queryByRole("button", { name: "Lease it and file a Task" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Look at this run" }));
+    const sheet = await screen.findByTestId("scf-lease-sheet");
+    for (const words of ["acme/widgets", "Retry the charge", "SCF leases a run once"]) expect(sheet.textContent).toContain(words);
+    // Another id typed is another run, which nobody has been shown.
+    fireEvent.change(field, { target: { value: "r-8" } });
+    expect(screen.queryByTestId("scf-lease-sheet")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Look at this run" }));
+    const press = await screen.findByRole("button", { name: "Lease it and file a Task" });
+    act(() => { press.click(); press.click(); });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("TERVIN-9"));
+    expect(take.mock.calls).toEqual([["r-7", "digest-6"]]);
+    expect(screen.queryByRole("button", { name: "Lease it and file a Task" })).toBeNull();
+  });
+
+  it("the_result_sheet_shows_what_is_claimed_and_sends_it_once", async () => {
+    vi.spyOn(api, "scfResultSheet").mockResolvedValue(RESULT);
+    const send = vi.spyOn(api, "scfResultSend").mockResolvedValue({ state: "recorded", words: "Sent to SCF." });
+    render(<ScfResult card={{ ...card(), lease: LEASE }} onClose={() => {}} />);
+    const sheet = await screen.findByTestId("scf-result-sheet");
+    for (const words of ["2 since aaaaaaaaaaaa, sent as scf/r-7", "Bash, Edit", "git worktree", "Not observed, so not claimed"]) {
+      expect(sheet.textContent).toContain(words);
+    }
+    const press = screen.getByRole("button", { name: "Send to SCF" });
+    act(() => { press.click(); press.click(); });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Sent to SCF."));
+    expect(send.mock.calls).toEqual([["tk-1", "digest-7"]]);
+    expect(screen.queryByRole("button", { name: "Send to SCF" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/delivered/);
+  });
+
+  it("uncommitted_files_are_named_and_there_is_no_send", async () => {
+    vi.spyOn(api, "scfResultSheet").mockResolvedValue({ ...RESULT, uncommitted: ["left.txt"], blocked: "These files are not committed." });
+    render(<ScfResult card={{ ...card(), lease: LEASE }} onClose={() => {}} />);
+    expect((await screen.findByTestId("scf-result-blocked")).textContent).toContain("left.txt");
+    expect(screen.queryByRole("button", { name: "Send to SCF" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Give it back" })).toBeTruthy();
+  });
+
+  it("a_lost_lease_is_said_on_its_card_and_leaves_only_ask", async () => {
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    const words = "Lease lost. Tervin closed while it held it. The work is still in the Task's worktree.";
+    vi.spyOn(api, "taskList").mockResolvedValue([{ ...card(), lease: { ...LEASE, state: "lost", words } }]);
+    const sheet = vi.spyOn(api, "scfResultSheet");
+    render(<BoardSurface />);
+    expect((await screen.findByTestId("board-card-scf")).textContent).toBe(`SCF run r-7: ${words}`);
+    await screen.findByRole("tab", { name: "SCF" });
+    fireEvent.click(screen.getByRole("button", { name: "Task actions" }));
+    const row = await screen.findByRole("menuitem", { name: "SCF run and result" });
+    expect(screen.queryByRole("menuitem", { name: "Start in SCF" })).toBeNull();
+    fireEvent.click(row);
+    expect(await screen.findByRole("button", { name: "Ask SCF" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Give it back" })).toBeNull();
+    expect(sheet).not.toHaveBeenCalled();
   });
 });

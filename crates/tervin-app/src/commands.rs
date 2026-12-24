@@ -8428,6 +8428,7 @@ pub(crate) async fn register_launched_thread(
                     raw.pointer = format!("{}@{nonce}", raw.pointer);
                 }
                 let _ = app.emit("thread://event", &event);
+                crate::scf_runner::observe(&app_state, &thread_id, &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your

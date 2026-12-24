@@ -481,7 +481,7 @@ pub fn settings(store: &block_engine::Store) -> Result<Settings, String> {
 
 /// The saved connection, checked again at use: whatever wrote it, a read or a follow reaches
 /// only an HTTPS server, or HTTP on loopback, with a variable's name.
-fn connection(store: &block_engine::Store) -> Result<(String, String), String> {
+pub(crate) fn connection(store: &block_engine::Store) -> Result<(String, String), String> {
     let saved = settings(store)?;
     let url = saved
         .url
@@ -556,7 +556,7 @@ fn checked_url(url: &str) -> Result<reqwest::Url, String> {
     }
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     reqwest::Url::parse(url)
         .ok()
         .and_then(|u| {
@@ -567,7 +567,7 @@ fn host_of(url: &str) -> String {
 }
 
 /// The token's value, read for one use, or the sentence saying why there is none.
-fn token(
+pub(crate) fn token(
     name: &str,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
@@ -614,7 +614,7 @@ struct OnDesk {
 }
 
 /// One thing on its way to SCF, until this is dropped.
-struct Sending<'a>(&'a Desk, String);
+pub(crate) struct Sending<'a>(&'a Desk, String);
 
 impl Drop for Sending<'_> {
     fn drop(&mut self) {
@@ -704,13 +704,13 @@ impl Desk {
         desk.deciding.as_ref().map(|(_, value)| value.clone())
     }
 
-    fn show(&self, what: String, digest: &str) {
+    pub(crate) fn show(&self, what: String, digest: &str) {
         self.0.lock().shown.insert(what, digest.to_string());
     }
 
     /// Take what was shown for one press, so a second press of the same thing sends nothing, nor
     /// does one from a sheet opened again before the first was answered.
-    fn press(&self, what: &str, digest: &str) -> Result<Sending<'_>, String> {
+    pub(crate) fn press(&self, what: &str, digest: &str) -> Result<Sending<'_>, String> {
         let mut desk = self.0.lock();
         if desk.sending.contains(what) {
             return Err("This is still being sent. Nothing more was sent.".into());
@@ -743,7 +743,7 @@ pub fn save_connection(
 
 /// [`without`] for a whole answer: every string and every key, after it is parsed, so an
 /// escaped copy is found too.
-fn cleaned(value: Value, secrets: &[&str]) -> Value {
+pub(crate) fn cleaned(value: Value, secrets: &[&str]) -> Value {
     let clean = |text: String| secrets.iter().fold(text, |text, s| without(&text, s));
     match value {
         Value::String(text) => Value::String(clean(text)),
@@ -808,6 +808,10 @@ pub async fn request(
     if let Err(why) = checked_url(base) {
         return Answer::NotSent(why);
     }
+    let body = body.map(Value::to_string);
+    // A second for each 100 KB, so a runner's result is not cut off on a slow line (#328).
+    let extra = body.as_ref().map_or(0, |body| body.len() as u64 / 100_000);
+    let bound = READ_BOUND + Duration::from_secs(extra);
     let Ok(mut auth) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) else {
         return Answer::NotSent("the token cannot be sent as a header".into());
     };
@@ -817,7 +821,7 @@ pub async fn request(
     let client = match client()
         .retry(reqwest::retry::never())
         .connect_timeout(READ_BOUND / 3)
-        .timeout(READ_BOUND)
+        .timeout(bound)
         .build()
     {
         Ok(client) => client,
@@ -830,7 +834,7 @@ pub async fn request(
     if let Some(body) = body {
         request = request
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.to_string());
+            .body(body);
     }
     let mut response = match request.send().await {
         Ok(response) => response,
@@ -840,7 +844,7 @@ pub async fn request(
         Err(e) if e.is_timeout() => {
             return Answer::Unseen(format!(
                 "{host} gave no answer in {} seconds.",
-                READ_BOUND.as_secs()
+                bound.as_secs()
             ))
         }
         Err(_) => return Answer::Unseen(format!("The connection to {host} ended with no answer.")),
@@ -902,7 +906,7 @@ pub fn said_no(status: u16, body: &Value) -> String {
     }
 }
 
-fn ledger_row(
+pub(crate) fn ledger_row(
     intent: String,
     started_at: tervin_core::Timestamp,
     outcome: Outcome,
@@ -940,7 +944,7 @@ fn no_run(run_id: &str) -> String {
     )
 }
 
-fn record(store: &block_engine::Store, row: &Run) -> bool {
+pub(crate) fn record(store: &block_engine::Store, row: &Run) -> bool {
     store
         .append_run(row)
         .map_err(|e| tracing::warn!("a request to SCF could not be recorded in the ledger: {e}"))
@@ -982,7 +986,7 @@ pub struct Approval {
 }
 
 /// SCF's ids are UUIDs; anything else is kept out of a path.
-fn checked_id(id: &str) -> Result<&str, String> {
+pub(crate) fn checked_id(id: &str) -> Result<&str, String> {
     let id = id.trim();
     match uuid::Uuid::try_parse(id) {
         Ok(_) if id.len() == 36 => Ok(id),
@@ -991,7 +995,7 @@ fn checked_id(id: &str) -> Result<&str, String> {
 }
 
 /// Read one thing, or the sentence saying why it could not be.
-async fn get(
+pub(crate) async fn get(
     base: &str,
     path: &str,
     token: &str,
@@ -1105,6 +1109,19 @@ pub async fn approval(
 pub struct Sent {
     pub state: SentState,
     pub words: String,
+    /// SCF's status where it refused, for the caller that acts on which refusal it was.
+    #[serde(skip)]
+    pub refused: Option<u16>,
+}
+
+impl Sent {
+    pub(crate) fn new(state: SentState, words: impl Into<String>) -> Self {
+        Self {
+            state,
+            words: words.into(),
+            refused: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1120,20 +1137,23 @@ pub enum SentState {
 }
 
 /// One acting request, and where it goes.
-struct Act<'a> {
+pub(crate) struct Act<'a> {
     /// The Ledger's words: ids and the host, never the text sent.
-    intent: String,
-    base: &'a str,
-    path: String,
-    token: &'a str,
-    body: Value,
-    secrets: &'a [&'a str],
+    pub intent: String,
+    pub base: &'a str,
+    pub path: String,
+    pub token: &'a str,
+    pub body: Value,
+    pub secrets: &'a [&'a str],
     /// Whether a success is about what was asked. One that is not says nothing of it.
-    ours: &'a dyn Fn(&Value) -> bool,
+    pub ours: &'a dyn Fn(&Value) -> bool,
 }
 
 /// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
-async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, Sent>, String> {
+pub(crate) async fn act(
+    store: &block_engine::Store,
+    act: Act<'_>,
+) -> Result<Result<Value, Sent>, String> {
     let started_at = tervin_core::now();
     // Kept until the row is written, so a window closed mid-request is recorded at the next start.
     // It is named by the row's own id, so a marker that outlived its row adds no second one.
@@ -1142,7 +1162,7 @@ async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, 
     store
         .kv_set(&marker, &act.intent)
         .map_err(|e| format!("Nothing was sent. {e}"))?;
-    let sent = |state, words: String| Err(Sent { state, words });
+    let sent = |state, words: String| Err(Sent::new(state, words));
     let unseen = |why: String| {
         let words = format!("Sent, and SCF's answer was not seen. {why} SCF may have recorded it.");
         let said = " (answer not seen)".to_string();
@@ -1176,7 +1196,11 @@ async fn act(store: &block_engine::Store, act: Act<'_>) -> Result<Result<Value, 
         Answer::Said { status, body } => {
             let words = format!("Refused. {}", said_no(status, &body));
             let said = format!(" (HTTP {status})");
-            (Outcome::Failed, said, sent(SentState::Refused, words))
+            let refused = Sent {
+                refused: Some(status),
+                ..Sent::new(SentState::Refused, words)
+            };
+            (Outcome::Failed, said, Err(refused))
         }
         Answer::Unseen(why) => unseen(why),
         Answer::NotSent(why) => {
@@ -1303,10 +1327,7 @@ fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
     for reason in reasons.into_iter().flatten().filter_map(Value::as_str) {
         words.push_str(&format!(" SCF says: {reason}"));
     }
-    Sent {
-        state: SentState::Recorded,
-        words,
-    }
+    Sent::new(SentState::Recorded, words)
 }
 
 // ------------------------------------------------------------------ one run started
@@ -1354,7 +1375,7 @@ pub fn unlink(store: &block_engine::Store, task: &TaskId) {
 
 /// `owner/name` out of a remote's web address, which is how SCF names a repository. The host
 /// goes with it, and any credential written into the address.
-fn repository_of(remote: &str) -> Option<String> {
+pub(crate) fn repository_of(remote: &str) -> Option<String> {
     let (_, rest) = remote.split_once("://")?;
     let (_, path) = rest.split_once('/')?;
     let path = path.trim_matches('/').trim_end_matches(".git");
@@ -1521,10 +1542,7 @@ pub async fn start(
         );
     }
     words.push_str(&keep(text(&link)?));
-    Ok(Sent {
-        state: SentState::Recorded,
-        words,
-    })
+    Ok(Sent::new(SentState::Recorded, words))
 }
 
 // ------------------------------------------------------------------ one read
@@ -2111,7 +2129,7 @@ pub fn reconcile(store: &block_engine::Store) {
     for (key, intent) in sending.into_iter().flatten() {
         let id = RunId::from_external(key.trim_start_matches(SENDING_PREFIX));
         let row = Run {
-            id: id.clone(),
+            id,
             ..ledger_row(
                 format!("{intent} (answer not seen)"),
                 tervin_core::now(),
@@ -2119,7 +2137,7 @@ pub fn reconcile(store: &block_engine::Store) {
                 None,
             )
         };
-        if matches!(store.get_run(&id), Ok(Some(_))) || record(store, &row) {
+        if matches!(store.get_run(&row.marked_id()), Ok(Some(_))) || record(store, &row) {
             let _ = store.kv_delete(&key);
         }
     }

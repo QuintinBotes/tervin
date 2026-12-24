@@ -277,8 +277,34 @@ task there. The card then names the run as SCF's; the Task's state does not move
 pass the run has no events to follow. The token in the variable needs to be one that may start runs
 (`{"name": "tervin", "surface": "tervin", "start_runs": true}`), which also reads.
 
-Tervin has no `tervin ctl` verb, `tervin mcp` tool, rule or trigger that answers or starts anything in
-SCF. An agent in a pane does inherit the variable, so it can reach SCF with that token by itself, as
+**Running an SCF run on this Mac.** Tervin can be a runner for SCF: SCF queues the run, an agent you
+launch here does the work, and SCF checks and delivers it. In SCF, a workspace admin first allows
+runners for the workspace. The token in the variable must be one that may also register runners:
+`{"name": "tervin runner", "surface": "tervin", "start_runs": true, "register_runners": true}`. Then,
+under Board, SCF, Run:
+
+1. Press **Register** once for each server.
+2. Paste the id of a run that has not started and press **Look at this run**. Tervin offers it only
+   where SCF says it is on one repository and the open project has that repository as a remote.
+3. Press **Lease it and file a Task**. SCF leases a run once, and Tervin holds one at a time.
+4. Launch the Task as any other. Its text is SCF's and the launch sheet shows it whole. The worktree
+   starts at the commit SCF names. A routine, a trigger or `tervin ctl` cannot launch it.
+5. When the work is committed, open **SCF run and result** in the Task's menu, read the diff, and press
+   **Send to SCF**. Files that are not committed are named and stop the sending. **Give it back** ends
+   the run in SCF as failed and sends no work.
+6. **Ask SCF** repeats what SCF says of the run. Tervin does not say it was delivered.
+
+While the agent works, SCF is sent each tool's name and kind, each decision, how many commits and
+uncommitted files there are, and token counts and cost where the agent reports them. Messages, prompts,
+commands, output and file contents are not. The commits, with their messages and authors, go only on
+your press. Tervin marks an
+event as gated only where Tervin Rules or you decided it.
+
+If Tervin closes, SCF refuses to renew the lease, or you save another server, the Task says "Lease lost".
+The work stays in its worktree, and SCF ends the run. SCF does not lease the same run again.
+
+Tervin has no `tervin ctl` verb, `tervin mcp` tool, rule or trigger that answers, starts, leases or
+sends anything in SCF. An agent in a pane does inherit the variable, so it can reach SCF with that token by itself, as
 far as SCF lets a token that starts runs go; it cannot decide a gate with it.
 Neither has been observed against a real SCF server, only against one written in the tests.
 

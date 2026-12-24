@@ -574,6 +574,20 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
+`tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
+leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
+the run that was shown, and only where SCF's board task for it names one repository that a remote of the
+open project is. The lease becomes a Task: SCF's text is its body, the launch sheet shows it, the
+worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
+in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
+window and tells a lease whose window closed from one that is held. What is kept is a `scf.lease.` row
+in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
+lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
+kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the
+audit says Rules or a person decided. The result is a press on a sheet with the whole diff; the bundle
+is made in a scratch repository so that it names the one branch and nothing else of the project's, and
+only commits are in it. Tervin says "sent"; "delivered" is SCF's to say.
+
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
 (`rules_engine::publishes_or_commits`): its `Publishing` findings (`git push`, `gh` writes, a GitHub
@@ -3295,8 +3309,8 @@ as described above, a pull request being opened or merged from Review, a project
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
 agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
-resume child (spec 018), an SCF read, an answer or a start sent to SCF,
-or a followed SCF run ending (spec 042), a circuit-breaker
+resume child (spec 018), an SCF read, an answer, a start, a registration, a lease or a result sent to
+SCF, a lease ending (#328), or a followed SCF run ending (spec 042), a circuit-breaker
 command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
 ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected
