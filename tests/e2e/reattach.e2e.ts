@@ -43,16 +43,22 @@
  * next one.
  */
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { Key } from "webdriverio";
-import { appPid, daemonCommand, profileHome, relaunchApp } from "./app";
+import { appPid, daemonCommand, profileHome, relaunchApp, screenshotDir } from "./app";
 import { fixtureRepo } from "./fixture";
 import { ipc, waitForWorkspace } from "./ipc";
 import {
   blocksMatching,
   keepOnlyOnePane,
+  openScratchPane,
   openTerminalSurface,
   paneCount,
+  paneIds,
+  runInNamedPane,
   runInPane,
+  typeInNamedPane,
   waitForBlock,
 } from "./pane";
 
@@ -429,5 +435,64 @@ describe("A pane in a daemon", () => {
 
     const stillThere = (await savedPanes()).find((pane) => pane.backendId === session);
     expect(stillThere).toBeDefined();
+  });
+
+  it("gives_a_pane_back_on_the_screen_of_the_editor_that_was_open_in_it", async () => {
+    // Before #336 the daemon kept bytes and not a screen, so this pane came back blank and
+    // off the alternate screen while vim went on drawing to it.
+    if (!fs.existsSync("/usr/bin/vim")) {
+      console.log("[e2e] vim is not installed; the full-screen reattach did not run");
+      return;
+    }
+    /** Whether the pane's head says a program has the alternate screen. */
+    const covered = (paneId: string) =>
+      browser.execute(
+        (id: string) =>
+          document
+            .querySelector(`[data-pane="${id}"] [data-testid="pane-head-where"]`)
+            ?.getAttribute("title")
+            ?.includes("alternate screen") ?? false,
+        paneId,
+      );
+    const before = await openScratchPane();
+    const opened = `echo ${RUN}-before-vim`;
+    await runInNamedPane(before, opened);
+    const editor = (await waitForBlock(opened)).pane_id;
+    await runInNamedPane(before, "/usr/bin/vim -u NONE -N");
+    await browser.waitUntil(() => covered(before), {
+      timeout: 30_000,
+      timeoutMsg: "vim never took the alternate screen",
+    });
+    await browser.waitUntil(
+      async () => (await savedPanes()).some((pane) => pane.backendId === editor),
+      { timeout: 40_000, timeoutMsg: "no save carried the editor's session" },
+    );
+
+    await relaunchApp("SIGKILL");
+    await waitForWorkspace();
+    await openTerminalSurface();
+    let after = "";
+    await browser.waitUntil(
+      async () => {
+        const drawn = await paneIds();
+        after =
+          (await savedPanes()).find((p) => p.backendId === editor && drawn.includes(p.id))?.id ?? "";
+        return after !== "" && (await covered(after));
+      },
+      { timeout: 60_000, timeoutMsg: "the pane did not come back on the editor's screen" },
+    );
+    // Read by nobody but a person: the claims here are that vim is there and answers, and
+    // what its screen looks like is held to the live one in `daemon/screen/tests.rs`.
+    await browser.saveScreenshot(path.join(screenshotDir, "reattached-editor.png"));
+
+    // The keys reach the vim that was there, and leaving it leaves a shell that works.
+    await typeInNamedPane(after, `${Key.Escape}:q!\n`);
+    await browser.waitUntil(async () => !(await covered(after)), {
+      timeout: 20_000,
+      timeoutMsg: "vim did not give the screen back",
+    });
+    const quit = `echo ${RUN}-after-vim`;
+    await runInNamedPane(after, quit);
+    expect((await waitForBlock(quit)).pane_id).toBe(editor);
   });
 });
