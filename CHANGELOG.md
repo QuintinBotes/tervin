@@ -14,10 +14,11 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### Reading a GitHub release no longer asks
 
-- `gh release view` and `gh release list` run without a question, as `gh pr view` does, also with
-  `2>&1` or piped into `head`, `grep`, `jq` and a few others. Every other `gh release` command still
-  asks, and so does either of the two with `--web`, a variable, a file to write to, a setting in
-  front such as `GH_HOST=`, or anything else on the line Tervin does not read (#522).
+- `gh release view` and `gh release list` run without a question, as `gh pr view` does, unless a
+  rule or a Role of yours says otherwise. So do they with `2>&1`, or piped into `head`, `grep`, `jq`
+  and a few others. Every other `gh release` command still asks, and so does either of the two with
+  `--web`, a variable, a file to write to, a setting in front such as `GH_HOST=`, or anything else
+  on the line Tervin does not read (#522).
 
 ### Old audit entries are deleted
 

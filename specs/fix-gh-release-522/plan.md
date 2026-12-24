@@ -1,7 +1,7 @@
 # fix-gh-release-522: `gh release view` and `gh release list` stop asking (#522)
 
 **Decided by the owner on 2026-12-24**: a floor exception for exactly these two reads. Every other
-`gh release` command keeps its level, and a High command still asks in every mode.
+`gh release` command keeps its level, and what a High level leads to is not changed.
 
 ## Why it asks today
 
@@ -14,8 +14,9 @@ to change what they read, or nothing is lowered.
 One function in `classify.rs`, `release_reads`, in the way of FR-034's rewrite: on a line it
 recognises it replaces the word `release` with `pr`, so every reading, the floor's included, reads
 `gh pr view` or `gh pr list`. The level is therefore the one those get (Low) by construction and not
-by a second rule. On every other line it is the identity. `classify_line` and `inspect_with` call
-it; `inspect` still shows the words as typed. `legacy/` is not edited.
+by a second rule. On every other line it is the identity. `classify_line` calls
+it. `inspect` shows the words as typed and rates each row as that command is rated alone; on a line
+the exception does not take, the reason it asks is given to the line and not to a row. `legacy/` is not edited.
 
 A line is recognised only when all of it is read:
 
@@ -53,9 +54,10 @@ A line is recognised only when all of it is read:
 
 - `the_two_release_reads_the_owner_allowed_are_rated_as_a_pull_request_read_is`
 - `a_release_line_that_is_not_exactly_one_of_the_two_reads_still_asks`
-- `no_line_is_rated_below_the_reading_at_c1a352a` holds the allowed differences: the lines rated
-  below the frozen reading of the line as typed are exactly the listed release reads.
-- `inspect` shows the words typed and the same level.
+- `no_line_is_rated_below_the_reading_at_c1a352a` holds the allowed differences: of the
+  corpus and the lines added to it, those rated below the frozen reading of the line as typed are
+  exactly the listed release reads.
+- `a_release_read_is_shown_as_typed_and_rated_as_it_is_alone_on_any_line`
 
 Documents: spec 054 beside FR-022 and FR-034, `docs/ARCHITECTURE.md` where it states the floor, and
 the CHANGELOG.

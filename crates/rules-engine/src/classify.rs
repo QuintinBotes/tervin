@@ -175,6 +175,11 @@ fn release_reads(text: &str) -> Cow<'_, str> {
     rewritten().map_or(Cow::Borrowed(text), Cow::Owned)
 }
 
+/// Whether [`release_reads`] recognises `text`.
+fn is_release_read(text: &str) -> bool {
+    matches!(release_reads(text), Cow::Owned(_))
+}
+
 /// What may stand on a line with one of the two reads. None can change what a later `gh` is, as
 /// `alias`, `export` and `source` can, and none runs what it is piped, as `sh` and `xargs` do.
 /// Each is still rated itself.
@@ -210,8 +215,9 @@ fn plain_commands(text: &str) -> Option<Vec<Vec<PlainWord>>> {
             continue;
         }
         let writes_no_file = ["2>&1", "2>/dev/null"].iter().find(|r| {
-            rest.strip_prefix(**r)
-                .is_some_and(|after| after.is_empty() || after.starts_with([' ', ';', '|']))
+            rest.strip_prefix(**r).is_some_and(|after| {
+                after.is_empty() || after.starts_with([' ', ';', '|']) || after.starts_with("&&")
+            })
         });
         if let Some(redirection) = writes_no_file {
             at += redirection.len();
@@ -3925,10 +3931,6 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
 }
 
 fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
-    // Shown as typed and rated as `classify` reads it. #522's rewrite puts one plain word where
-    // one stood, so the two splits have the same commands.
-    let typed = split_segments(command);
-    let command = &*release_reads(command);
     let rewritten = message_bodies(command);
     let marks = matches!(rewritten, Cow::Owned(_));
     let line = LineText {
@@ -3947,13 +3949,12 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         .cloned()
         .collect();
 
-    let commands = typed
+    let commands: Vec<ParsedCommand> = segments
         .iter()
-        .zip(&segments)
-        .map(|(shown, seg)| {
-            let first_argument = shown.subcommand().map(|s| s.to_string());
+        .map(|seg| {
+            let first_argument = seg.subcommand().map(|s| s.to_string());
             let mut first_seen = false;
-            let arguments = shown
+            let arguments = seg
                 .args
                 .iter()
                 .map(|a| {
@@ -3972,41 +3973,46 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                 })
                 .collect();
             ParsedCommand {
-                raw: shown.raw.clone(),
-                program: shown.program.clone(),
-                env: shown.env.clone(),
+                raw: seg.raw.clone(),
+                program: seg.program.clone(),
+                env: seg.env.clone(),
                 arguments,
                 first_argument,
-                unparsed: shown.unparsed,
+                unparsed: seg.unparsed,
                 // One segment, through the same aggregation the whole line goes
                 // through. `classify(&seg.raw, cwd)` would agree today and is not
                 // the same thing: it would re-split text that has already been
                 // split, which is the second parse this type exists to avoid.
-                risk: assess(
-                    std::slice::from_ref(seg),
-                    &LineText {
-                        typed: &seg.raw,
-                        rewritten: &seg.raw,
-                        marks,
-                        shell_argv: false,
-                        bash: false,
-                        fed: false,
-                        off: &[],
-                    },
-                    cwd,
-                    if read_segments.first() == Some(seg) {
-                        lookup
-                    } else {
-                        &Lookup::NotAsked
-                    },
-                ),
+                // #522: a row is rated as its command is alone, whatever stands beside it.
+                risk: if is_release_read(&seg.raw) {
+                    classify(&seg.raw, cwd)
+                } else {
+                    assess(
+                        std::slice::from_ref(seg),
+                        &LineText {
+                            typed: &seg.raw,
+                            rewritten: &seg.raw,
+                            marks,
+                            shell_argv: false,
+                            bash: false,
+                            fed: false,
+                            off: &[],
+                        },
+                        cwd,
+                        if read_segments.first() == Some(seg) {
+                            lookup
+                        } else {
+                            &Lookup::NotAsked
+                        },
+                    )
+                },
             }
         })
         .collect();
 
     let mut parse = LineParse {
         commands,
-        line: assess(&read_segments, &line, cwd, lookup),
+        line: classify_with(command, cwd, lookup),
         // The same function `assess` just used, so the attribution cannot drift from
         // the verdict: anything named here is in `line.reasons` because it was found
         // by this call and by that one.
@@ -4018,6 +4024,16 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         .collect(),
         explanation: None,
     };
+    // #522: a read rated Low alone may stand on a line the exception does not take, and then the
+    // reason that line asks is on no row.
+    if !is_release_read(command) && parse.commands.iter().any(|c| is_release_read(&c.raw)) {
+        let reasons = parse.line.reasons.iter().filter(|r| {
+            !parse.cross_command_reasons.contains(r)
+                && !parse.commands.iter().any(|c| c.risk.reasons.contains(r))
+        });
+        let reasons: Vec<String> = reasons.cloned().collect();
+        parse.cross_command_reasons.extend(reasons);
+    }
     // Filled from the finished parse rather than alongside it, so the sentence is a
     // reading of exactly what a surface will draw. Everything it needs — the rows, the
     // joins, and the line's own verdict — is only complete here.
@@ -7420,15 +7436,31 @@ mod tests {
             assert_eq!(rated.level, as_read, "`{line}`: {:?}", rated.reasons);
             assert!(rated.reasons.is_empty(), "`{line}`: {:?}", rated.reasons);
         }
-        // What is shown is what was typed, and each row is rated as its line is.
+        // Review: a redirection written against the join that follows it.
+        assert_eq!(
+            assess("gh release list 2>/dev/null&&echo done").level,
+            as_read
+        );
+    }
+
+    #[test]
+    fn a_release_read_is_shown_as_typed_and_rated_as_it_is_alone_on_any_line() {
         let parse = inspect("gh release view v1 2>&1 | head", "/tmp");
         let gh = parse.commands.iter().find(|c| c.program == "gh");
         let gh = gh.expect("the gh command is shown");
         assert_eq!(gh.raw, "gh release view v1 2>&1");
         assert_eq!(gh.first_argument.as_deref(), Some("release"));
-        for command in &parse.commands {
-            assert_eq!(command.risk.level, as_read, "{}", command.raw);
-        }
+        assert_eq!(gh.risk.level, RiskLevel::Low);
+        assert_eq!(parse.line.level, RiskLevel::Low);
+        assert!(parse.cross_command_reasons.is_empty());
+
+        // Review: `git` is not a neighbour the exception takes, so the line asks, and no row
+        // says why, so the line does.
+        let parse = inspect("gh release view && git status", "/tmp");
+        let rows: Vec<RiskLevel> = parse.commands.iter().map(|c| c.risk.level).collect();
+        assert_eq!(rows, [RiskLevel::Low, RiskLevel::Low]);
+        assert_eq!(parse.line.level, RiskLevel::High);
+        assert_eq!(parse.cross_command_reasons, parse.line.reasons);
     }
 
     #[test]
