@@ -559,8 +559,20 @@ SCF ships later is added beside it with its fixture. The token is a variable's n
 read at use for one spawn or one connection, and never in an argument, row, Ledger entry or IPC
 payload. A follow reconnects from one second, doubling to a minute, sends `Last-Event-ID`, drops
 a repeated `seq`, says a gap and never fills it, calls 45 seconds without a keepalive silent, and
-never reconnects after the run's end. Each read and each follow is one Ledger Run by the person,
-`ungated`. Nothing there answers, starts or steers anything in SCF.
+never reconnects after the run's end. Each read, follow, answer and start is one Ledger Run by the
+person, `ungated`, with ids and the host in it and none of the text sent.
+
+A person's press also answers one SCF approval or starts one run from a Task. Every such request goes
+through `scf::request`, which sends it once: a success read in part, a server error or a cut
+connection is `Unseen` and never repeated, because the request may have been carried out. What was on
+the screen is named by a digest; the host reads the gate, or composes the Task's text, again at the
+press and sends nothing where the digest differs. A digest is good for one press, and nothing is sent
+for a gate or a Task that has a request on its way already. A success counts only where it names the
+approval, or carries a run's id. The deciding
+token is the one credential Tervin takes from a paste. It is in `Desk`, in memory, for one server: a
+variable would hand it to every agent in a pane, and an agent could then approve its own gate. The
+Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
+nothing on the board reads it.
 
 `tervin-app/src/publish_guard.rs` (spec 026 US1) runs publish-guard's scan before the rules decide
 a line that publishes or commits, in any of the classifier's readings
@@ -3313,7 +3325,8 @@ as described above, a pull request being opened or merged from Review, a project
 ending or being refused, a notes file written by a person's press, a Proofmesh verification
 recipe approved and run by a person's press, a handoff packet a person's press handed to an
 agent (spec 028), a connector test a person pressed (spec 015), the end of an Orbit run or
-resume child (spec 018), an SCF read or a followed SCF run ending (spec 042), a circuit-breaker
+resume child (spec 018), an SCF read, an answer or a start sent to SCF,
+or a followed SCF run ending (spec 042), a circuit-breaker
 command a person pressed (spec 022), a review-voice review ending (spec 020), and a merge queue step
 ending (spec 013). A refused, failed, possibly sent or only queued handoff has no row.
 The header said "two moments, and no others" after the last two had landed, and was corrected

@@ -99,7 +99,7 @@ export function threadStatus(
     note: enforceable
       ? null
       : thread.runtimeId === "scf"
-        ? "SCF's gates decide this run. Tervin only reads it; answer and steer it in SCF."
+        ? "SCF's gates decide this run. Answer one in SCF, or from Board, SCF, Approvals; steer it in SCF."
         : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
   };
 }

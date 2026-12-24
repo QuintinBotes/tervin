@@ -20,11 +20,21 @@ marked superseded. Each entry below says what a person who used one of them does
 - **A shell Tervin did not start records nothing**, and the pane says so: a second shell inside the first,
   `exec zsh`, `sudo -s`, a container. **This includes a remote machine where you installed Tervin's hook by
   hand**: its commands made Blocks before, and no longer do.
-- A pane open in the background service from before the update stays with the old service. Restart the service
-  to open panes in the new one. If you keep a copy of Tervin's hook of your own, use the one Tervin writes.
+- If you use the background service (`tervin daemon`), the updated window cannot talk to one from before the
+  update. `tervin daemon stop` ends it **and the shells it holds**; then start it again. If you keep a copy of Tervin's hook of your own, use the one Tervin writes.
 - If `set` prints your shell's variables, bash and fish print the secret too. Tervin then records nothing more
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
+
+### Answer an SCF approval, and start an SCF run from a Task
+
+- Board, SCF, Approvals: Open an approval to read what SCF says you must be shown, and answer it. SCF
+  records the answer and enforces it. It takes a deciding token you paste, which Tervin holds in memory
+  until it closes and writes nowhere.
+- A Task's menu has Start in SCF. It shows all of the text that will be sent and asks which task on
+  SCF's board the run is for. The card names the run as SCF's; the Task does not move with it.
+- One press sends one request. If SCF's answer does not come back, Tervin says so and does not send
+  again by itself. Neither has been tried against a real SCF server yet.
 
 ### Old audit entries are deleted
 
