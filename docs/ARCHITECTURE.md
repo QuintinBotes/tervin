@@ -2610,7 +2610,7 @@ nobody having read them.
 token, an internal hostname and somebody's home directory. A run is recorded as a `tervin-run` fence
 holding a Block id, a time, an exit code, a status and the command, and the output resolves through
 the Blocks store, which keeps a Block for as long as this machine's database exists. The retention
-window (`history_set_retention`) prunes agent transcripts and saved pane output and never a Block,
+window (`history_set_retention`) prunes agent transcripts, saved pane output and the audit log and never a Block,
 for the reason `Store::prune_events` gives: a command and its output are small and are what people
 search for years later. So the store grows with every command, by policy. A reference the store
 cannot resolve is reported as unresolved and never as "aged out": no window ages a Block, and what
@@ -3419,7 +3419,9 @@ it did then, blind spot included; taking the mark off a newer one changes its id
 
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
-true for a command a person typed and the weakest thing that can be said about anything else. A
+true for a command a person typed and the weakest thing that can be said about anything else. The
+audit ages on the history setting (#162) and a command can outlast it, so an old entry is erased to a
+stub, its ids, date and verdict, and the stub is never deleted (`Store::erase_audit_rows` says why). A
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 
@@ -3456,7 +3458,7 @@ had two answers where there are four actors. `tervin-app/src/origin.rs` is the m
 join, a sibling of `trigger_capture.rs`: a bounded in-memory queue written by the thing that
 dispatched and drained by the thread that writes the ledger row. **It is not a second copy of the
 audit trail.** The actor is in the `audit` table and cannot come from there, because a claim has to
-be consumed and that table is append-only by contract, and because what it stores is a rendered
+be consumed and nothing in that table changes but by age, and because what it stores is a rendered
 sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed* back out of.
 
 **The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person typing it a

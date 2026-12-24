@@ -279,6 +279,54 @@ pub fn prune_history(
     }
 }
 
+/// Between two batches of [`prune_audit`]. SQLite asks again every 100 ms for a lock it is
+/// waiting on, so a gap longer than that gives another Tervin's write a turn at each one.
+const AUDIT_PAUSE: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Erase audit entries past the retention window, as a task (#162).
+///
+/// No task where nothing was old enough, which is most launches, unless even that could not be
+/// read.
+pub fn prune_audit(tasks: &Tasks, store: &Store) -> std::result::Result<usize, StoreError> {
+    use crate::state::{stored_retention, RETENTION_KEY};
+    let aged = store.aged_audit(RETENTION_KEY, stored_retention);
+    if matches!(&aged, Ok(rows) if rows.is_empty()) {
+        return Ok(0);
+    }
+    let id = tasks.start(TaskKind::HistoryRetention, "Delete old audit entries");
+    let erase = || {
+        let mut erased = 0;
+        for (n, rows) in aged?.chunks(block_engine::AUDIT_BATCH).enumerate() {
+            if n > 0 {
+                std::thread::sleep(AUDIT_PAUSE);
+            }
+            erased += store.erase_audit_rows(rows, RETENTION_KEY, stored_retention)?;
+        }
+        Ok(erased)
+    };
+    match erase() {
+        Ok(erased) => {
+            let progress = TaskProgress::new(erased as u64, "audit entries");
+            tasks.succeeded(&id, Some(progress), None);
+            Ok(erased)
+        }
+        Err(e) => {
+            tasks.failed(&id, &e);
+            Err(e)
+        }
+    }
+}
+
+/// [`prune_audit`] on a thread of its own: a first run can have years of entries to go through.
+pub fn prune_audit_in_background(state: &Arc<crate::state::AppState>) {
+    let state = Arc::clone(state);
+    std::thread::spawn(move || {
+        if let Err(e) = prune_audit(&state.tasks, &state.store) {
+            tracing::warn!("could not delete old audit entries: {e}");
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     //! Real directories walked by the real index, and a real SQLite database pruned
@@ -389,6 +437,56 @@ mod tests {
         // No number: nothing was counted, and `0 files` would read as a measurement of
         // an empty project rather than the absence of one.
         assert_eq!(task.progress, None);
+    }
+
+    #[test]
+    fn old_audit_entries_go_as_a_task_and_a_launch_with_none_makes_no_task() {
+        let dir = scratch();
+        let path = dir.path().join("workspace.db");
+        let store = Store::open(&path).expect("could not open a store");
+        let row = |action| {
+            store
+                .append_audit(
+                    None,
+                    "user",
+                    action,
+                    "requested",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .expect("could not append")
+        };
+        // More than one batch.
+        for _ in 0..block_engine::AUDIT_BATCH + 1 {
+            row("old");
+        }
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE audit SET ts = '2020-01-01T00:00:00.000Z'", [])
+            .unwrap();
+        row("new");
+
+        let tasks = Tasks::new();
+        store.kv_set(crate::state::RETENTION_KEY, "soon").unwrap();
+        assert!(prune_audit(&tasks, &store).is_err());
+        store.kv_set(crate::state::RETENTION_KEY, "7").unwrap();
+        let old = block_engine::AUDIT_BATCH + 1;
+        assert_eq!(prune_audit(&tasks, &store).unwrap(), old);
+        assert_eq!(prune_audit(&tasks, &store).unwrap(), 0);
+        assert_eq!(store.recent_audit(10).unwrap().len(), 1);
+
+        let made = tasks.list();
+        assert_eq!(made.len(), 2);
+        // Newest first.
+        assert_eq!(made[1].state, TaskState::Failed);
+        assert_eq!(made[0].state, TaskState::Succeeded);
+        assert_eq!(
+            made[0].progress,
+            Some(TaskProgress::new(old as u64, "audit entries"))
+        );
     }
 
     #[test]

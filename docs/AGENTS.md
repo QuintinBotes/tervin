@@ -206,7 +206,8 @@ before its own rules, for every agent that asks Tervin.
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
 - **circuit-breaker's refusal says it was its own.** The row in History, Decisions has its words under
-  the action, from the audit log. A row whose reason was not recorded has none.
+  the action, from the audit log. A row whose reason was not recorded has none, and neither has one
+  whose audit entry is older than your history setting.
 - **An agent's file write to the session's own directory always comes to you**, whatever a rule allows.
 
 ## Muse Code
@@ -393,9 +394,7 @@ pressing Run there is consent given in advance over the whole of it — which is
 that is the one place in Tervin allowed to press Return for you. So the approval sheet at
 step three says you asked, because you did, and the ledger files the commands under your
 name. The one caller that has nobody behind it is a trigger, and it is the one that names
-itself. What that costs is a smaller claim than the truth in one column: a step's Run says
-`Ungated` where Tervin genuinely held the command and let it through, because the audit
-rows that would carry the verdict are written only for an actor that is not you.
+itself. A step's Run still says which decision let its command through.
 
 ## Multiple accounts
 
