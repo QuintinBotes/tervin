@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Tervin Rules: provider-neutral risk classification, approval scopes, and an append-only audit log."
+description = "Tervin Rules: provider-neutral risk classification, approval scopes, and an audit log."
 
 [dependencies]
 tervin-core.workspace = true

@@ -15,8 +15,11 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Old audit entries are deleted
 
 - The audit log now follows the history setting, 30 days unless you changed it: entries older than
-  that are deleted when Tervin starts, and when you shorten the setting. **This cannot be undone.**
+  that are deleted when Tervin starts, and when you change the setting. **This cannot be undone.**
   Choose *forever* at the foot of History, Prompts before you update if you want to keep them all.
+- What an entry said goes at once: who asked, what for, the risk and the reason. A blank stub with its
+  ids, date and *allowed* or *denied* stays 90 days more, unlisted, so that a command still running is
+  recorded with the decision that let it run.
 - Your commands, their output and the Ledger are kept for ever, as before. An old refusal in
   History, Decisions stays and loses the reason beside it, which was the audit log's.
 

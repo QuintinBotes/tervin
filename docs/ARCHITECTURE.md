@@ -3419,7 +3419,9 @@ it did then, blind spot included; taking the mark off a newer one changes its id
 
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
-true for a command a person typed and the weakest thing that can be said about anything else. A
+true for a command a person typed and the weakest thing that can be said about anything else. The
+audit ages on the history setting (#162) and a command can outlast it, so an old entry is erased to a
+stub, its ids, date and verdict, and the stub is deleted 90 days later. A
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 
@@ -3456,7 +3458,7 @@ had two answers where there are four actors. `tervin-app/src/origin.rs` is the m
 join, a sibling of `trigger_capture.rs`: a bounded in-memory queue written by the thing that
 dispatched and drained by the thread that writes the ledger row. **It is not a second copy of the
 audit trail.** The actor is in the `audit` table and cannot come from there, because a claim has to
-be consumed and nothing in that table is changed, only deleted by age, and because what it stores is a rendered
+be consumed and nothing in that table changes but by age, and because what it stores is a rendered
 sentence (`trigger “Rust error”`) a structured `Actor` could only be *parsed* back out of.
 
 **The hazard is the join, not the queue.** A trigger dispatching `pnpm build` and a person typing it a

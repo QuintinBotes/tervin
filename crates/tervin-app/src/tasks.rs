@@ -279,36 +279,52 @@ pub fn prune_history(
     }
 }
 
-/// Delete audit entries past the retention window, as a task (#162).
+/// Between two batches of [`prune_audit`]. SQLite asks again every 100 ms for a lock it is
+/// waiting on, so a gap longer than that gives another Tervin's write a turn at each one.
+const AUDIT_PAUSE: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Erase audit entries past the retention window, as a task (#162).
 ///
-/// The window is read again with each batch, under the lock that deletes, so one lengthened
-/// meanwhile stops this. No task where nothing was old enough, which is most launches.
+/// No task where nothing was old enough, which is most launches, unless even that could not be
+/// read.
 pub fn prune_audit(tasks: &Tasks, store: &Store) -> std::result::Result<usize, StoreError> {
-    let batch =
-        || store.prune_audit_batch(crate::state::RETENTION_KEY, crate::state::stored_retention);
-    let mut removed = batch()?;
-    if removed == 0 {
+    use crate::state::{stored_retention, RETENTION_KEY};
+    let aged = store.aged_audit(RETENTION_KEY, stored_retention);
+    if matches!(&aged, Ok(rows) if rows.is_empty()) {
         return Ok(0);
     }
-    let id = tasks.start(TaskKind::HistoryRetention, "Prune old audit entries");
-    loop {
-        // SQLite's busy wait is a poll, so back-to-back writes could starve another Tervin's.
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        match batch() {
-            Ok(0) => break,
-            Ok(n) => removed += n,
-            Err(e) => {
-                tasks.failed(&id, &e);
-                return Err(e);
+    let id = tasks.start(TaskKind::HistoryRetention, "Delete old audit entries");
+    let erase = || {
+        let mut erased = 0;
+        for (n, rows) in aged?.chunks(block_engine::AUDIT_BATCH).enumerate() {
+            if n > 0 {
+                std::thread::sleep(AUDIT_PAUSE);
             }
+            erased += store.age_audit_rows(rows, RETENTION_KEY, stored_retention)?;
+        }
+        Ok(erased)
+    };
+    match erase() {
+        Ok(erased) => {
+            let progress = TaskProgress::new(erased as u64, "audit entries");
+            tasks.succeeded(&id, Some(progress), None);
+            Ok(erased)
+        }
+        Err(e) => {
+            tasks.failed(&id, &e);
+            Err(e)
         }
     }
-    tasks.succeeded(
-        &id,
-        Some(TaskProgress::new(removed as u64, "audit entries")),
-        None,
-    );
-    Ok(removed)
+}
+
+/// [`prune_audit`] on a thread of its own: a first run can have years of entries to go through.
+pub fn prune_audit_in_background(state: &Arc<crate::state::AppState>) {
+    let state = Arc::clone(state);
+    std::thread::spawn(move || {
+        if let Err(e) = prune_audit(&state.tasks, &state.store) {
+            tracing::warn!("could not delete old audit entries: {e}");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -460,7 +476,9 @@ mod tests {
         assert_eq!(store.recent_audit(10).unwrap().len(), 1);
 
         let made = tasks.list();
-        assert_eq!(made.len(), 1);
+        assert_eq!(made.len(), 2);
+        // Newest first.
+        assert_eq!(made[1].state, TaskState::Failed);
         assert_eq!(made[0].state, TaskState::Succeeded);
         assert_eq!(
             made[0].progress,

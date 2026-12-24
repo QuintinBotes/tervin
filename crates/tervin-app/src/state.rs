@@ -1688,16 +1688,7 @@ impl AppState {
             });
         }
 
-        // Off this thread, which the window waits on: the first launch to age the audit can have
-        // years of it to delete (#162).
-        {
-            let pruning = Arc::clone(&state);
-            std::thread::spawn(move || {
-                if let Err(e) = crate::tasks::prune_audit(&pruning.tasks, &pruning.store) {
-                    tracing::warn!("could not prune old audit entries: {e}");
-                }
-            });
-        }
+        crate::tasks::prune_audit_in_background(&state);
 
         // Wire Tervin Rules in as the permission arbiter. This only takes effect
         // for runtimes that actually ask; for the rest the UI reports approvals

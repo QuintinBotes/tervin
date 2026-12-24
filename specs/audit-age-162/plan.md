@@ -1,37 +1,41 @@
-# #162: the audit table ages on the history setting; Blocks never do
+# #162: the audit log ages on the history setting; Blocks never do
 
 Owner, 2026-12-24: keep command records (Blocks, their spill files, the Ledger) for ever, and delete
 audit entries older than the history setting (`history.retention_days`, 30 by default, 0 = never).
 
-## Why the two earlier designs failed, and what changed
+## The problem every earlier design had
 
-Both tried to prove, across processes, that no command still running would read a decision being
-deleted. The lookup by Thread and command text that made a deleted row able to *flip* a verdict is
-gone (#226, #313). Two lookups are left, both by exact id, and neither needs the row any more:
+A command's Run is sealed when it ends, with the decision that let it run, read from its audit row.
+A command can run for longer than the window (a day at the shortest), and another Tervin on the same
+file can be the one that deletes. The designs of 2026-11 and 2026-12-09 tried to prove no process still
+needed a row. Round 1 of this branch kept a second copy of the decisions in memory; the review found
+the copy losing, reordering or outliving what it copied (`review-round1.md`, findings 1 to 5 and 7).
 
-1. **A dispatch** (`gate_of_decision`, by the audit row's id). An origin is filed only after the rules
-   allowed the command or a person approved it, and carries an id only if the row was written. So a
-   *missing* row under a held id is an allow that aged out: `EnforcedAllow`, and only for a command
-   that started at least 23 hours ago (the shortest window is a day). A row missing sooner, or one
-   that is there and unreadable, is still `Ungated`.
-2. **An agent's call** (`gate_of_call`, by Thread and the host's call id). The `Store` that writes the
-   rows keeps them in memory until the turn ends, which is when an open call is abandoned without a
-   Run. The read is the memory, newest first, then the table's rows the memory does not hold. That is
-   the list the table alone would have given, so a deletion by any process changes no answer.
+## What is built: erase at the window, delete the stub later
 
-So no lock file, floor, probe or registry, and no order of deletion to get right.
+- **At the window** an entry is erased in place: actor, action, authority, risk and detail go, and a
+  scope becomes an empty one. It leaves the audit list. What stays is a stub: its random id, the date,
+  the Thread's and the call's ids, `requested` or `decided`, and the verdict's one word.
+- **`AUDIT_STUB_DAYS` (90) after that** the stub is deleted.
 
-## Deletion
+So both lookups that seal a Run (`gate_of_decision`, `gate_of_call`) read the same rows in the same
+order as before and are not changed, whichever process erases, whatever build the other one is, and
+across a replay. There is no second copy, no inference from a missing row, and no lock file.
 
-- `Store::prune_audit_batch(key, window)`: one `BEGIN IMMEDIATE`; the window is read under that lock,
-  so a setting another process saved is the one used; an unreadable one deletes nothing. At most
-  1,000 rows, found by `audit_ts`. Zero days deletes nothing.
-- Batches repeat, with a pause between them so another process's write gets in.
-- At launch on a thread of its own, after `prune_history`; a row in the task list only if something was
-  old enough. Again when the setting is changed.
-- No schema change.
+**The limit left:** a command that runs for 90 days past the window is sealed `Ungated` or `Observed`,
+which claims less than happened and never more.
+
+## How
+
+- `Store::aged_audit`: the rowids to work on, read with no write lock held.
+- `Store::age_audit_rows`: one `BEGIN IMMEDIATE` for at most `AUDIT_BATCH` of them. The window is read
+  again under that lock and each row's `ts` checked against it, so a setting another process saved
+  meanwhile is the one used, an unreadable one changes nothing, and a reused rowid is not touched.
+- `tasks::prune_audit` waits 120 ms between batches: longer than the 100 ms at which SQLite's busy
+  handler asks again, so a write another Tervin has waiting gets a turn at each gap.
+- On a thread of its own, at launch and after the setting is saved. A row in the task list when there is
+  something to do, or when it failed. No schema change.
 
 ## What a person loses, and is told
 
-The audit list, and the reason beside an old refusal in History, Decisions. The Ledger's row stays.
-Settings, the history control and its notice, the empty state, and the docs say the audit log ages.
+The entry, and the reason beside an old refusal in History, Decisions. The Ledger's row stays.
