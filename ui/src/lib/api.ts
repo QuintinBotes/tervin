@@ -1590,15 +1590,21 @@ export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places"
 export interface ReplayBoundary {
   kind: "replayed";
   pane_id: string;
-  /** Output bytes the daemon replayed, all delivered before this arrived. */
+  /** Bytes the daemon replayed, all delivered before this arrived. */
   bytes: number;
   /**
    * Why the replay is less than everything the pane wrote, if it is.
    *
    * The daemon's own sentence, shown as it was written. `null` is a claim — the
-   * daemon still held all of it — and the UI has nothing of its own to add either way.
+   * daemon left nothing out — and the UI has nothing of its own to add either way.
    */
   missing: string | null;
+  /**
+   * Whether the replay ended on the alternate screen, with a program drawing it.
+   *
+   * A line written into the terminal then lands in the middle of the program's screen.
+   */
+  alternate_screen: boolean;
 }
 
 export interface AttachResponse {
@@ -1616,7 +1622,10 @@ export interface AttachResponse {
 /**
  * Take over a pane a previous Tervin process opened.
  *
- * `onOutput` receives what the daemon buffered, then the boundary, then whatever the
+ * `size` is the grid this window draws the pane at. The daemon resizes the pane to it
+ * and sends a screen laid out for it, so it has to be the terminal's own at the time.
+ *
+ * `onOutput` receives the pane as the daemon has it, then the boundary, then whatever the
  * pane says next — one channel, in that order. The two shapes are told apart by what
  * arrives: terminal output is bytes and a boundary is an object, so a message that is
  * neither an `ArrayBuffer` nor an array of numbers is the statement about the stream.
@@ -1627,6 +1636,7 @@ export interface AttachResponse {
 export async function ptyAttach(
   paneId: string,
   cwd: string | null,
+  size: { cols: number; rows: number },
   onOutput: (bytes: Uint8Array) => void,
   onReplayed: (boundary: ReplayBoundary) => void,
 ): Promise<AttachResponse> {
@@ -1640,7 +1650,12 @@ export async function ptyAttach(
       onReplayed(message);
     }
   };
-  return invoke<AttachResponse>("pty_attach", { paneId, cwd, onOutput: channel });
+  return invoke<AttachResponse>("pty_attach", {
+    paneId,
+    cwd,
+    size: [size.cols, size.rows],
+    onOutput: channel,
+  });
 }
 
 /**

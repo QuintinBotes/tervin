@@ -709,14 +709,17 @@ pub struct ReplayBoundary {
     /// about the stream rather than more of it.
     pub kind: &'static str,
     pub pane_id: String,
-    /// Output bytes the daemon replayed, all of which were sent before this.
+    /// Bytes the daemon replayed, all of which were sent before this.
     pub bytes: u64,
     /// Why the replay is less than everything the pane has written, if it is.
     ///
-    /// The daemon's own words, carried across whole. `None` is a claim — it held all
-    /// of it — and this process observed none of the loss, so it has nothing of its
+    /// The daemon's own words, carried across whole. `None` is a claim — it left nothing
+    /// out — and this process observed none of the loss, so it has nothing of its
     /// own to add.
     pub missing: Option<String>,
+    /// Whether the replay ended on the alternate screen, where a line written under it
+    /// would be drawn over a program's own screen.
+    pub alternate_screen: bool,
 }
 
 /// What an attach found.
@@ -734,9 +737,10 @@ pub struct AttachResponse {
 /// Take over a pane a previous Tervin process opened, and stream it from where it is.
 ///
 /// The pane keeps the id the supervisor knows it by — that id is what a saved session
-/// carries, and asking for it is the whole of the request. What comes back on
-/// `on_output` is what the daemon buffered, then a [`ReplayBoundary`], then the pane
-/// speaking now.
+/// carries. `size` is the columns and rows this window draws it at, which the pane is
+/// resized to before its screen is sent; without it the pane keeps the size it has. What
+/// comes back on `on_output` is the pane as the daemon has it, then a [`ReplayBoundary`],
+/// then the pane speaking now.
 ///
 /// No shell integration is claimed here, and none can be: whether the hook is loaded is
 /// a fact about a shell that has been running since before this process started, and
@@ -749,6 +753,7 @@ pub async fn pty_attach(
     webview: tauri::Webview,
     pane_id: String,
     cwd: Option<String>,
+    size: Option<(u16, u16)>,
     on_output: Channel<InvokeResponseBody>,
 ) -> Result<AttachResponse> {
     let id = PaneId::from_external(pane_id);
@@ -806,13 +811,14 @@ pub async fn pty_attach(
             pane_id: replay.pane_id.to_string(),
             bytes: replay.bytes,
             missing: replay.missing,
+            alternate_screen: replay.alternate_screen,
         });
         // Announced before the gate opens, so the two cannot be reordered even in
         // principle: the line the user reads sits under the replay and above whatever
         // the pane says next.
         //
         // A boundary that could not be serialised — which nothing here can produce,
-        // since every field is a string or a number — leaves the gate shut rather than
+        // since every field is a string, a number or a flag — leaves the gate shut rather than
         // opening it silently. A pane that is drawing and not recording is a pane the
         // rail can still be honest about; one recording from an unknown point is not.
         match announced {
@@ -824,7 +830,7 @@ pub async fn pty_attach(
         }
     });
 
-    let status = match state.terminals.attach(&id, sink, boundary) {
+    let status = match state.terminals.attach(&id, size, sink, boundary) {
         Ok(status) => status,
         Err(e) => {
             // Nothing will ever be delivered to it. Left behind, the builder would sit

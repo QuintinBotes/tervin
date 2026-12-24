@@ -2410,6 +2410,38 @@ export function reattachedBanner(boundary: api.ReplayBoundary): string {
 }
 
 /**
+ * What {@link reattachedBanner} says, for a pane that came back with a full-screen program
+ * on it. A notice rather than lines in the terminal, where they would be drawn over the
+ * program's own screen and stay until it repainted those rows.
+ */
+export function reattachedOverProgram(boundary: api.ReplayBoundary): string {
+  return (
+    "A pane was reattached with its full-screen program still running." +
+    (boundary.missing ? ` Not everything came back: ${boundary.missing}.` : "") +
+    " Blocks resume at the shell's next prompt."
+  );
+}
+
+/**
+ * Clear the screen for a replay into a terminal that is already showing something.
+ *
+ * A replay is drawn from the top left of a terminal in its starting state, and this one has
+ * the pane's last screen on it and whatever modes its program had set. So: off the
+ * alternate screen, every mode a replay may set back to where it starts, and the screen
+ * that is there scrolled up into the history rather than drawn over.
+ *
+ * `lines` go between the two, for a pane that was on the alternate screen: what was said
+ * there went with it.
+ */
+function makeRoomForReplay(rows: number, lines: string): string {
+  return (
+    "\x1b[?1049l\x1b[!p\x1b[4l\x1b[20l\x1b>\x1b[=0u\x1b[>4m" +
+    "\x1b[?1;9;45;66;1000;1002;1003;1004;1005;1006;1015;1016;2004;2026;2031l\x1b[?7h" +
+    `\x1b[${rows};1H${lines}${"\r\n".repeat(rows)}`
+  );
+}
+
+/**
  * The lines under output whose supervisor this window has stopped being able to reach.
  *
  * The third claim about a screen, and it shares wording with neither of the other two on
@@ -4563,12 +4595,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // A replay's marks were read the first time round and have no events coming, so none
       // of them releases a card; the replay becomes one card at the next real prompt.
       handles.history.suspend();
+      // Nothing is cleared until something has arrived to put there: a supervisor that
+      // refuses leaves the last screen where it is.
+      let ready = !wasLost;
+      const readyForReplay = () => {
+        if (ready) return;
+        ready = true;
+        const covered = term.buffer.active.type === "alternate";
+        handles.images.writeAfter(
+          makeRoomForReplay(term.rows, covered ? lookingAgainBanner() : ""),
+        );
+      };
       try {
         const response = await api.ptyAttach(
           sessionId,
           pane?.cwd ?? cwd ?? null,
+          { cols: term.cols, rows: term.rows },
           (bytes) => {
             if (handles.disposed) return;
+            readyForReplay();
             handles.images.write(bytes);
             noteOutput();
           },
@@ -4578,6 +4623,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // stopped rather than wherever this promise happened to resolve.
           (boundary) => {
             if (handles.disposed) return;
+            readyForReplay();
             // Everything above this line is output the supervisor is repeating, and the
             // backend read it the first time round: a `133;C` inside it has no
             // `block://started` coming, and one of those rows left counted would be
@@ -4602,7 +4648,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               forgetBlockStarts();
               handles.history.resume("replay");
             });
-            handles.images.writeAfter(reattachedBanner(boundary));
+            if (boundary.alternate_screen) {
+              useWorkspace.getState().pushNotice(reattachedOverProgram(boundary));
+            } else {
+              handles.images.writeAfter(reattachedBanner(boundary));
+            }
           },
         );
         if (handles.disposed) return false;
@@ -4621,23 +4671,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // is writable exactly when this window has a connection carrying it, which is
         // what an attach that answered proves.
         handles.supervisorLost = null;
-        // The size this window is drawing the pane at, which the child has never been
-        // told. `pty_spawn` carries `cols` and `rows`; an attach carries neither, because
-        // the pane already exists and the supervisor has been holding it at whatever the
-        // *previous* window set. Nothing else closes that gap: `term.onResize` is the
-        // only other caller of `ptyResize`, it is gated on a backend id this line has
-        // just produced, and the fit that would have fired it ran before the attach was
-        // even sent. So a session handed back into a narrower window, a different
-        // display, or a changed font size keeps redrawing at a width that is not there —
-        // long lines wrap in the wrong column and `vim` paints a screen of the wrong
-        // shape until the user drags the window. Sent unconditionally: this side does
-        // not know what the last window asked for, and a resize to the size it already
-        // has costs one `ioctl` and no redraw.
+        // The attach carried a size, and the window may have been dragged since it was
+        // sent. Nothing else would say so: `term.onResize` is the only other caller of
+        // `ptyResize`, and it is gated on a backend id this line has just produced. Sent
+        // unconditionally, because a resize to the size it already has costs one `ioctl`
+        // and no redraw.
         void api.ptyResize(response.pane_id, term.cols, term.rows);
-        // The cursor `supervisorLostBanner` hid. The shell about to redraw would put
-        // one back on its own in most cases, but "most" is not a claim to leave a
-        // reattached pane resting on.
-        term.write("\x1b[?25h");
         setPaneBackend(paneId, response.pane_id);
         // The shell a command was held in for want of an answer is what came back, so the
         // command is held again rather than taken for what runs here (#489).

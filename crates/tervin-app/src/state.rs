@@ -981,7 +981,8 @@ impl Terminals {
     /// in force. Nothing here starts a daemon to make the refusal go away — see
     /// [`Terminals::connect`].
     ///
-    /// `boundary` is told where the replay stopped and the live stream started. It runs
+    /// `size` is the columns and rows this window draws the pane at, which the replay is
+    /// laid out for. `boundary` is told where the replay stopped and the live stream started. It runs
     /// on the client's reader thread between two chunks, which is the only position the
     /// distinction is exact from; see `terminal_core::daemon::client`.
     ///
@@ -993,6 +994,7 @@ impl Terminals {
     pub fn attach(
         &self,
         pane_id: &PaneId,
+        size: Option<(u16, u16)>,
         sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
         boundary: Box<dyn FnOnce(Replay) + Send>,
     ) -> Result<PaneStatus, TerminalError> {
@@ -1000,7 +1002,9 @@ impl Terminals {
             Self::InProcess { reason, .. } => Err(TerminalError::NothingToAttachTo(format!(
                 "pane {pane_id} was not opened by a process that is still running. {reason}"
             ))),
-            Self::Daemon(daemon) => Ok(daemon.reconnected()?.attach(pane_id, sink, boundary)?),
+            Self::Daemon(daemon) => Ok(daemon
+                .reconnected()?
+                .attach(pane_id, size, sink, boundary)?),
         }
     }
 

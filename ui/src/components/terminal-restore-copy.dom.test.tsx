@@ -145,12 +145,18 @@ beforeEach(() => {
   // The supervisor's own answers. A session it still holds is replayed and then declared
   // live; one it watched finish is answered `alive: false` with nothing replayed, which
   // is what `daemon/server.rs` sends for a pane it remembers ending.
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, _size, onOutput, onReplayed) => {
     attaches.push(paneId);
     if (paneId !== LIVE_SESSION) return { pane_id: paneId, alive: false };
     const replayed = `${DAEMON_REPLAY}\r\n`;
     onOutput(new TextEncoder().encode(replayed));
-    onReplayed({ kind: "replayed", pane_id: paneId, bytes: replayed.length, missing: null });
+    onReplayed({
+      kind: "replayed",
+      pane_id: paneId,
+      bytes: replayed.length,
+      missing: null,
+      alternate_screen: false,
+    });
     return { pane_id: paneId, alive: true };
   });
 

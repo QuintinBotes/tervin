@@ -12,6 +12,19 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A reattached pane comes back whole
+
+- With the pane daemon running, a pane you come back to has its screen, its colours and at least its
+  last 1,000 lines, and `vim`, `htop` or any other full-screen program is there as you left it, with
+  the shell under it. It used to be given its last 256 KiB of output, and nothing at all while a
+  full-screen program was open. What could not be kept is still named: older lines, pictures, and
+  colours a program changed.
+- A long log of short lines can come back shorter than it did: 256 KiB held about 2,800 lines of a
+  build log.
+- **A daemon from an earlier build is refused**, as after every change to how the two talk. Run
+  `tervin daemon stop` when you are ready to lose the panes it holds, then `tervin daemon start`.
+- Building from source downloads one more file the first time, the terminal library the daemon links.
+
 ### A pane that has run many commands
 
 - A finished command appears sooner in a pane that already holds many: about half the wait on the

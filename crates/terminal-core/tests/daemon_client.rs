@@ -681,6 +681,7 @@ fn a_second_client_attaching_is_shown_the_output_it_missed_before_anything_live(
     let status = second
         .attach(
             &pane_id,
+            None,
             Arc::new(move |event: PtyEvent| {
                 if let PtyEvent::Chunk(chunk) = event {
                     sink_received.lock().extend_from_slice(&chunk.bytes);
@@ -776,6 +777,7 @@ fn an_attach_to_a_pane_whose_child_has_finished_reports_it_finished_and_owes_no_
     let status = second
         .attach(
             &pane_id,
+            None,
             Arc::new(|_: PtyEvent| {}),
             Box::new(move |_| boundary_fired.store(true, Ordering::SeqCst)),
         )
@@ -821,6 +823,7 @@ fn an_attach_sent_the_moment_a_pane_is_said_to_have_exited_owes_no_boundary() {
                         let fired = Arc::clone(&boundary);
                         let status = asker.attach(
                             &id,
+                            None,
                             Arc::new(|_: PtyEvent| {}),
                             Box::new(move |_| fired.store(true, Ordering::SeqCst)),
                         );
@@ -854,6 +857,7 @@ fn an_attach_to_a_pane_no_daemon_ever_had_is_refused_with_a_reason_naming_it() {
 
     match daemon.client().attach(
         &pane_id,
+        None,
         Arc::new(|_: PtyEvent| {}),
         Box::new(|_| panic!("a pane that does not exist was given a replay boundary")),
     ) {

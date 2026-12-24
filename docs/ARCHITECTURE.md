@@ -807,7 +807,9 @@ user's name that the user did not take. An actor kind this build cannot classify
 Tervin *observes* escape sequences (OSC 7 cwd, OSC 133 prompt marks, OSC 8 hyperlinks, DEC private
 modes) while passing the byte stream through to xterm.js untouched. A VT parser crate would consume
 the stream and hand back a screen model: the wrong shape, and a second source of truth about what
-the terminal shows.
+the terminal shows. The pane supervisor does keep a model, for a window that was not there to see
+the stream, and nothing live is drawn from it
+([below](#a-reattached-pane-is-given-its-screen-and-its-bytes-when-there-is-none)).
 
 The scanner handles CSI, DCS, APC and PM specifically so that `]` (0x5D, a legal CSI final byte) is
 not mistaken for the start of an OSC sequence. Getting that wrong corrupts output in a way that only
@@ -896,20 +898,61 @@ pane and its status before reaping, so a client attaching afterwards is told the
 rather than refused. A subscriber's queue is bounded, and a full one is not drained quietly: the
 backlog is discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
 
-### The replay is bytes, and there is no screen model behind it
+### A reattached pane is given its screen, and its bytes when there is none
 
-The supervisor keeps each live pane's most recent 256 KiB of output and replays it before any live
-frame, closing it with a control message that is the boundary. Without it, a pane that is live and
-blank cannot be told from a build that has said nothing.
+On macOS the supervisor keeps a terminal for each live pane, `daemon/screen.rs` over
+`daemon/vt.rs`, and an attach is sent that pane's screen and history out of it before any live
+frame, closed by a control message that is the boundary. Until #336 it was sent the pane's most
+recent 256 KiB of output, and a pane showing a full-screen program was sent nothing.
 
-Three constraints make that safe, and they are one constraint three times. The buffer holds *whole
-chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is from the
-front, because a suffix is the only shape that cannot paint a screen that never existed. And a chunk
-that changes the alternate screen is dropped whole and takes the buffer with it, because `1049h` and
-`1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh terminal
-a sequence with nothing to take it out. `Replay.missing` is `Option<String>`: `None` claims the
-daemon held all of it, and anything else names the bytes and the cause as observed when each loss
-happened.
+The terminal is libghostty-vt 1.1.0, linked from upstream's prebuilt static library. It is beside
+the stream and not in it: what the pane writes is broadcast first and exactly as written, and read
+into the model afterwards, so the window's own xterm is still what decides what a live pane shows
+and the scanner above is still what finds every signal. Five things follow from that:
+
+- **It is written back as escape sequences**, so a replay travels as ordinary output frames and the
+  window has no second decoder. The shell's screen comes first and the program's over it, so quitting
+  `vim` uncovers the shell (`vim_and_the_shell_under_it_both_come_back_while_another_pane_is_busy`).
+- **It is laid out for one size.** `Attach` carries the grid the window draws at and the pane is
+  resized to it first, because the cursor is placed by row and column.
+- **It never answers a program.** The library replies to a query only through a callback, and none is
+  installed (`a_program_that_asks_the_terminal_a_question_is_never_answered_by_the_daemon`).
+- **A sequence the attach cuts is finished.** The half already written is sent as the first live
+  bytes, after the boundary, so a line the window draws there cannot land inside it.
+- **It is bounded.** At least the last 1,000 lines are kept, which is about 1.6 MiB for a full pane
+  120 columns wide, and one replay is at most 3 MiB: past that the screen is sent without its history.
+
+What it cannot give back, `Replay.missing` says: history past the bound, pictures, and terminal
+colours a program changed. `None` claims that nothing known was left out. Two losses are not in it.
+The shell's saved cursor (`ESC 7`) is not kept, and the first sixteen colours come back in their short
+form whichever way they were written, so bold `38;5;4` is drawn bright
+(`a_colour_under_sixteen_is_sent_short_so_bold_text_stays_bright`).
+
+**The bytes are still kept, for when the model fails.** The library can refuse a call, a pane over
+1,000 cells on a side is not modelled, and off macOS there is no library. Such a pane is replayed from
+its most recent 256 KiB, and where something failed the boundary says what. A crash inside the library
+is not such a failure: it is in the daemon's process and would end it.
+
+Three constraints make the byte replay safe, and they are one constraint three times. The buffer
+holds *whole chunks*, because every offset a `PtyChunk` carries indexes its own bytes. Eviction is
+from the front, because a suffix is the only shape that cannot paint a screen that never existed. And
+a chunk that changes the alternate screen is dropped whole and takes the buffer with it, because
+`1049h` and `1049l` are only meaningful as a pair and a ring that evicted the enter would hand a fresh
+terminal a sequence with nothing to take it out.
+
+The tests are `crates/terminal-core/src/daemon/screen/tests.rs`: inside the crate, because what they
+compare is two of `vt.rs`'s terminals, one fed what a window that never left was sent and one fed what
+a window attaching was.
+
+**The window says where the replay ended, and not over a program.** A replay that ends on the
+alternate screen sets `alternate_screen` on the boundary, and the pane raises a notice instead of
+writing lines into the program's screen. A pane reattached after it lost its supervisor first scrolls
+what it was showing up into its history, because a screen is drawn from the top left.
+
+**The library is fetched, not built.** `scripts/libghostty-vt.sh` downloads the pinned release and
+checks it by sha256, `pnpm app` and the other scripts that compile Rust run it, and `build.rs` only
+links what is there: a build reaches no network, and a missing library is an error that names the
+script. Its licences are in `THIRD-PARTY-NOTICES.md`.
 
 ### The daemon is the same binary
 
@@ -958,6 +1001,11 @@ build and not the panes. Its consumer is spec 040's access mode (Part A): `tervi
 walks a control-socket caller's parent chain to one of these, asking the daemon on a connection of
 its own so a slow answer cannot end the one carrying the panes' bytes. `an_app_from_the_release_before_pane_child_pids_is_refused_not_half_understood`
 holds the refusal at the handshake.
+
+**A replay is a screen, and both halves have to know it.** Version 7 was taken for the size on
+`Attach` and the `alternate_screen` on `Replayed` (#336). A version 6 app would write its lines over a
+full-screen program, and would be sent a screen for whatever size the pane was last given.
+`an_app_from_the_release_before_screen_replays_is_refused_not_half_understood` holds the refusal.
 
 ### A lost connection is not an exit
 

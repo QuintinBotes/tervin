@@ -39,13 +39,13 @@ const REPLAYED_FROM_DISK = "line-from-the-database";
 
 /** What the stubbed supervisor answers an attach with. */
 type Outcome =
-  | { kind: "live"; missing: string | null }
+  | { kind: "live"; missing: string | null; program?: string }
   | { kind: "finished" }
   | { kind: "refused"; reason: string };
 
 let outcome: Outcome;
 /** Every attach the pane asked for, in order. */
-let attaches: Array<{ paneId: string; cwd: string | null }>;
+let attaches: Array<{ paneId: string; cwd: string | null; size: { cols: number; rows: number } }>;
 /** Every spawn the pane asked for, in order. */
 let spawns: api.SpawnRequest[];
 /** Every scrollback the pane asked the database for, in order. */
@@ -124,19 +124,20 @@ beforeEach(() => {
       integration_note: null,
     } as Awaited<ReturnType<typeof api.ptySpawn>>;
   });
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, cwd, onOutput, onReplayed) => {
-    attaches.push({ paneId, cwd });
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, cwd, size, onOutput, onReplayed) => {
+    attaches.push({ paneId, cwd, size });
     if (outcome.kind === "refused") throw new Error(outcome.reason);
     // A pane the supervisor watched finish is replayed nothing: there is no live
     // stream for a boundary to separate a replay from.
     if (outcome.kind === "finished") return { pane_id: paneId, alive: false };
-    const replayed = `${REPLAYED_BY_DAEMON}\r\n`;
+    const replayed = `${REPLAYED_BY_DAEMON}\r\n${outcome.program ?? ""}`;
     onOutput(new TextEncoder().encode(replayed));
     onReplayed({
       kind: "replayed",
       pane_id: paneId,
       bytes: replayed.length,
       missing: outcome.missing,
+      alternate_screen: outcome.program !== undefined,
     });
     return { pane_id: paneId, alive: true };
   });
@@ -200,6 +201,27 @@ describe("A pane that took its session back", () => {
     expect(screen).toContain("4096 earlier bytes are past");
   });
 
+  it("says_it_in_a_notice_when_a_program_has_the_screen_and_draws_nothing_over_it", async () => {
+    outcome = {
+      kind: "live",
+      missing: "pictures drawn in this pane were not kept",
+      program: "\x1b[?1049h\x1b[Heditor row one\x1b[2;1Heditor row two\x1b[1;1H",
+    };
+    useWorkspace.setState({ notices: [], dismissedNotices: [] });
+
+    const screen = await screenOnce("editor row two");
+
+    const said = () => JSON.stringify(useWorkspace.getState().notices);
+    await waitFor(() => expect(said()).toContain("full-screen program still running"));
+    const notice = said();
+    expect(notice).toContain("pictures drawn in this pane were not kept");
+    expect(notice).toContain("Blocks resume");
+    // The program's rows are the screen. A line written here would sit in the middle of
+    // them until the program happened to repaint.
+    expect(screen).toContain("editor row one");
+    expect(document.body.textContent).not.toContain("Blocks resume");
+  });
+
   it("does_not_replay_the_databases_copy_on_top_of_the_supervisors", async () => {
     await screenOnce("reattached");
 
@@ -217,16 +239,17 @@ describe("A pane that took its session back", () => {
     // Asking with it would be asking a daemon about a pane it has never heard of.
     await screenOnce("reattached");
 
-    expect(attaches).toEqual([{ paneId: BACKEND, cwd: "/fixture" }]);
+    expect(attaches).toMatchObject([{ paneId: BACKEND, cwd: "/fixture" }]);
   });
 
   it("tells_the_supervisor_the_size_this_window_is_drawing_the_pane_at", async () => {
     // The winsize is the one thing a reattach cannot inherit. The supervisor has been
-    // holding this pane at whatever the *previous* window set, and the attach message
-    // carries no dimensions — so without this the shell keeps computing its line wraps
-    // and full-screen redraws for a terminal that is not on the screen any more.
+    // holding this pane at whatever the *previous* window set, so the attach says what
+    // this one draws at: a screen laid out for another size would put the cursor on the
+    // wrong row. And it is said again once the attach has answered, because a window
+    // dragged in between would otherwise leave the shell at the size it had.
     //
-    // Nothing else covers it. `term.onResize` is the only other caller of `ptyResize`,
+    // Nothing else covers that. `term.onResize` is the only other caller of `ptyResize`,
     // and it is gated on a backend id the attach has not produced yet: at mount the fit
     // runs first and fires into a pane with no session, then the attach resolves and the
     // element never changes size again.
@@ -242,6 +265,7 @@ describe("A pane that took its session back", () => {
     expect(term).not.toBeNull();
     expect(resizes[0]?.cols).toBeGreaterThan(0);
     expect(resizes[0]?.rows).toBeGreaterThan(0);
+    expect(attaches[0]?.size).toEqual({ cols: resizes[0]?.cols, rows: resizes[0]?.rows });
   });
 });
 

@@ -143,6 +143,17 @@ fn every_control_message_survives_the_socket_unchanged() {
         },
         ControlMessage::Attach {
             pane_id: pane.clone(),
+            size: Some((213, 57)),
+        },
+        ControlMessage::Attach {
+            pane_id: pane.clone(),
+            size: None,
+        },
+        ControlMessage::Replayed {
+            pane_id: pane.clone(),
+            bytes: 4096,
+            missing: Some("pictures drawn in this pane were not kept".to_string()),
+            alternate_screen: true,
         },
         ControlMessage::Resize {
             pane_id: pane.clone(),

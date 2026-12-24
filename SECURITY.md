@@ -326,9 +326,12 @@ behind is *narrowed* rather than left at its old width, because a mode passed to
 only on create (`a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited`). On a protocol
 disagreement **both halves refuse and name both versions, and the incumbent is left running**.
 
-**What it holds, and for how long.** Each live pane keeps its most recent 256 KiB of output in
-memory, replayed with a stated boundary between replayed and live, dropped when the pane exits and
-never written to disk. A pane's unechoed-read state crosses the socket too, so a window attaching
+**What it holds, and for how long.** Each live pane keeps its screen, at least its last 1,000 lines
+and its most recent 256 KiB of output in memory, replayed with a stated boundary between replayed and
+live, dropped when the pane exits and never written to disk. The screen is kept by libghostty-vt, a
+prebuilt library pinned by sha256 that reads everything a pane prints, inside the daemon's process.
+None of its callbacks is installed, so it answers no program and types into no pane. A fault in it
+would end the daemon and the panes it holds. A pane's unechoed-read state crosses the socket too, so a window attaching
 mid-`sudo` is told the pane is holding one. A daemon nothing has attached to for seven days exits
 and writes down what it ended; an idle one, no client and no live pane, exits after five minutes.
 

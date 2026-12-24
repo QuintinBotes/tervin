@@ -73,7 +73,11 @@ use tervin_core::PaneId;
 /// Part B). An app at 6 reading a 5 daemon's panes would see no child in any of them,
 /// which is a fact about the daemon's build and not about the panes, so the skew is
 /// refused at hello instead.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// 7 makes a replay a screen rather than a suffix of bytes (#336). [`ControlMessage::Attach`]
+/// says what size it will be drawn at, and [`ControlMessage::Replayed`] says when it
+/// leaves the window on the alternate screen. An app at 6 would draw its own lines over
+/// the program there, and would be sent a screen laid out for whatever size the pane had.
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -154,7 +158,16 @@ pub enum ControlMessage {
     /// Open a pane. The daemon owns the PTY; the client never sees the fd.
     Spawn { config: SpawnConfig },
     /// Subscribe to a pane that already exists, after a reload or a crash.
-    Attach { pane_id: PaneId },
+    ///
+    /// `size` is the columns and rows the replay will be drawn at, and the pane is resized
+    /// to it first. In the request rather than in a [`ControlMessage::Resize`] after it,
+    /// because a screen is laid out for one size: sent for another, the cursor lands on
+    /// the wrong row and the pane's next output is drawn over its history. `None` leaves
+    /// the pane at the size it has.
+    Attach {
+        pane_id: PaneId,
+        size: Option<(u16, u16)>,
+    },
     /// The window changed size. Carried as a control message rather than in-band,
     /// because it is an ioctl on the master and not part of the byte stream.
     Resize {
@@ -188,7 +201,12 @@ pub enum ControlMessage {
     /// whether that client may persist the pane's screen or fan its keystrokes out.
     SecureInput { pane_id: PaneId, active: bool },
     /// Where a pane's replay ends: everything sent for that pane before this is
-    /// output the daemon buffered, and everything after it is live.
+    /// the pane as it was, and everything after it is live.
+    ///
+    /// The first bytes after it can be the start of an escape sequence, or of a character,
+    /// that the pane had half written at the attach. They were written before it, and are
+    /// sent after it because the rest of them is still to come: a line a window draws at
+    /// the boundary would otherwise land in the middle.
     ///
     /// Sent once per [`ControlMessage::Attach`] that subscribes to a live pane,
     /// after the answer and before any live frame, so a client never has to guess
@@ -203,15 +221,20 @@ pub enum ControlMessage {
     /// every frame either side of it.
     Replayed {
         pane_id: PaneId,
-        /// Output bytes replayed before this message.
+        /// Bytes sent for the replay before this message.
         bytes: u64,
         /// Why the replay is less than everything the pane has written, if it is.
         ///
-        /// `None` is a claim and not a default: it says the daemon still held all
-        /// of it. Anything shorter has to say what is missing and why, because
+        /// `None` is a claim and not a default: it says the daemon knows of nothing it
+        /// left out. Anything shorter has to say what is missing and why, because
         /// "some output is gone" with no reason leaves a reader unable to tell a
         /// bounded buffer from a defect.
         missing: Option<String>,
+        /// Whether the replay leaves the terminal on the alternate screen.
+        ///
+        /// True only where a full-screen program's screen was sent, so a window knows not
+        /// to write a line of its own over it.
+        alternate_screen: bool,
     },
     /// The daemon declined, and this is why.
     ///
@@ -256,7 +279,7 @@ impl Request {
             ControlMessage::Spawn { config } => Some(Self::Spawn {
                 pane_id: config.pane_id.clone(),
             }),
-            ControlMessage::Attach { pane_id } => Some(Self::Attach {
+            ControlMessage::Attach { pane_id, .. } => Some(Self::Attach {
                 pane_id: pane_id.clone(),
             }),
             ControlMessage::Resize { pane_id, .. } => Some(Self::Resize {

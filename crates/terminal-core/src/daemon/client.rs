@@ -38,7 +38,7 @@
 //! ### The replay boundary is a callback, not a return value
 //!
 //! [`DaemonClient::attach`] takes a second closure, and the reason is ordering. The
-//! daemon answers an attach, then replays what it buffered, then sends
+//! daemon answers an attach, then replays the pane as it was, then sends
 //! [`ControlMessage::Replayed`] — so the boundary lands *between* two chunks, and
 //! whoever consumes those chunks has to learn about it in that position. The reader
 //! thread delivers every chunk and the boundary, in order, so a boundary closure
@@ -225,10 +225,13 @@ pub struct Replay {
     pub bytes: u64,
     /// Why the replay is less than everything the pane has written, if it is.
     ///
-    /// `None` is a claim rather than a default: the daemon still held all of it. It
+    /// `None` is a claim rather than a default: the daemon left nothing out. It
     /// is carried across verbatim, because it is the daemon's own account of what it
     /// lost and this side observed none of it.
     pub missing: Option<String>,
+    /// Whether the replay left the terminal on the alternate screen, with a program
+    /// drawing it.
+    pub alternate_screen: bool,
 }
 
 /// Where a pane's events go. Spelled out in [`DaemonClient::spawn`]'s signature
@@ -365,8 +368,9 @@ impl DaemonClient {
     ///
     /// The pane keeps its id: it is the daemon's name for the pseudo-terminal, and a
     /// process attaching to it is asking for that one and not for a new one. `sink`
-    /// receives what the daemon buffered and then what the pane says next, in that
-    /// order, and `boundary` is told where the first stops — see the module docs for
+    /// receives the pane as the daemon has it and then what the pane says next, in that
+    /// order. `size` is the columns and rows it will be drawn at, which the pane is resized
+    /// to first. And `boundary` is told where the first stops — see the module docs for
     /// why it is a closure rather than part of the answer.
     ///
     /// What comes back is the daemon's own [`PaneStatus`]. A pane whose child has
@@ -378,6 +382,7 @@ impl DaemonClient {
     pub fn attach(
         &self,
         pane_id: &PaneId,
+        size: Option<(u16, u16)>,
         sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
         boundary: Boundary,
     ) -> Result<PaneStatus, ClientError> {
@@ -391,6 +396,7 @@ impl DaemonClient {
 
         let request = ControlMessage::Attach {
             pane_id: pane_id.clone(),
+            size,
         };
         let status = match self.request(&request, "an attach", ATTACH_PATIENCE) {
             Ok(ControlMessage::Panes { panes }) => panes
@@ -698,6 +704,7 @@ impl DaemonClient {
                 pane_id,
                 bytes,
                 missing,
+                alternate_screen,
             }) => {
                 // Taken out rather than read: one attach, one boundary. Run outside
                 // the lock for the reason a sink is — it is the caller's code, and it
@@ -708,6 +715,7 @@ impl DaemonClient {
                         pane_id,
                         bytes,
                         missing,
+                        alternate_screen,
                     }),
                     // Kept rather than dropped. A boundary nobody asked for means this
                     // side's account of which panes it attached disagrees with the

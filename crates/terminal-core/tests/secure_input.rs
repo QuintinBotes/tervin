@@ -391,6 +391,7 @@ mod secure_input_on_attach {
         let status = second
             .attach(
                 &pane_id,
+                None,
                 Arc::new(move |event: PtyEvent| {
                     if let PtyEvent::SecureInput { active, .. } = event {
                         sink_secure.lock().push(active);
@@ -434,6 +435,7 @@ mod secure_input_on_attach {
         watching
             .attach(
                 &pane_id,
+                None,
                 Arc::new(move |event: PtyEvent| {
                     if let PtyEvent::Chunk(chunk) = event {
                         after_sink

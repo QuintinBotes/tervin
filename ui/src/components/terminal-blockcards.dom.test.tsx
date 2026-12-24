@@ -142,7 +142,7 @@ beforeEach(() => {
   // `terminal-reattach.dom.test.tsx` established: the replayed bytes and then the
   // boundary, both in one task, which is the order the Tauri channel numbers them in.
   // Only reached by a pane the store gave an `attachId` to.
-  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, _size, onOutput, onReplayed) => {
     feed = onOutput;
     const bytes = new TextEncoder().encode(replayed);
     onOutput(bytes);
@@ -151,6 +151,7 @@ beforeEach(() => {
       pane_id: paneId,
       bytes: bytes.length,
       missing: null,
+      alternate_screen: false,
     });
     return { pane_id: BACKEND_PANE, alive: true };
   });

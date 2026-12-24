@@ -45,16 +45,20 @@
 //!
 //! ### A reattaching pane is shown what it missed, bounded and marked
 //!
-//! Each live pane keeps a [`Backlog`]: its most recent [`MAX_REPLAY_BYTES`] of
-//! output, as whole chunks. [`ControlMessage::Attach`] replays it ahead of any live
-//! frame and then sends [`ControlMessage::Replayed`], which is the boundary — before
-//! it, buffered; after it, live. Without this, a reattached pane would be live and
-//! blank, which is its own kind of dishonesty: the user cannot tell it apart from a
-//! pane that has said nothing.
+//! Each live pane has a terminal of its own in here, [`Screen`], fed what the pane
+//! writes. [`ControlMessage::Attach`] sends the pane's screen and history out of it, as
+//! escape sequences, ahead of any live frame, and then [`ControlMessage::Replayed`],
+//! which is the boundary — before it, what was already there; after it, live. Without
+//! this, a reattached pane would be live and blank, which is its own kind of
+//! dishonesty: the user cannot tell it apart from a pane that has said nothing.
 //!
-//! What the replay does not carry, it says. A pane showing a full-screen program
-//! replays nothing at all, because the daemon keeps bytes and not a screen — see
-//! [`Backlog`] for why replaying them would be worse than replaying none.
+//! Beside it each pane keeps its most recent [`MAX_REPLAY_BYTES`] of output as whole
+//! chunks, and that is what is replayed when there is no screen to send: the model
+//! failed, the pane is larger than one is kept for, or this is not macOS.
+//!
+//! What either replay does not carry, it says. From bytes alone, a pane showing a
+//! full-screen program replays nothing at all — see [`Backlog`] for why replaying them
+//! would be worse than replaying none.
 //!
 //! ### Several clients may hold one pane, and none of them owns it
 //!
@@ -85,8 +89,9 @@ use crate::daemon::protocol::{
     control_name, encode_chunk, encode_control, ControlMessage, Decoder, Message, PaneStatus,
     Request, SpawnConfig, PROTOCOL_VERSION,
 };
-use crate::osc::PrivateMode;
-use crate::pty::{PtyChunk, PtyEvent};
+use crate::daemon::screen::{Screen, ScreenReplay};
+use crate::osc::{PendingMarker, PrivateMode};
+use crate::pty::{PtyChunk, PtyError, PtyEvent};
 use crate::registry::TerminalRegistry;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -116,10 +121,10 @@ const MAX_CLIENT_BACKLOG_BYTES: usize = 8 * 1024 * 1024;
 const CLIENT_READ_BUF: usize = 64 * 1024;
 
 /// Most output bytes the daemon keeps per pane, to replay to a client that
-/// attaches later.
+/// attaches later when the pane's [`Screen`] cannot be sent.
 ///
 /// Sized against a screen, not against a session. This exists so a reattached pane
-/// is not blank while being live; scrollback is the app's own, kept in SQLite and
+/// is not blank while being live; older scrollback is the app's own, kept in SQLite and
 /// restored from there. 256 KiB is roughly two thousand lines of 120-column output —
 /// more than any window shows at once, and about what a build prints in the seconds
 /// an app takes to restart. It is also eight of the pump's 32 KiB flushes, so fifty
@@ -128,6 +133,13 @@ const CLIENT_READ_BUF: usize = 64 * 1024;
 /// Public because a client that has to say how much of a gap it is showing cannot
 /// name the size of the buffer unless the daemon states it.
 pub const MAX_REPLAY_BYTES: usize = 256 * 1024;
+
+/// How much of a pane's screen goes in one frame.
+///
+/// A sixteenth of [`MAX_FRAME_BYTES`](crate::daemon::MAX_FRAME_BYTES), so a frame's
+/// JSON header cannot push one over it, and the size a whole replay from bytes has
+/// always been, so no consumer meets a larger piece than it did before.
+const SCREEN_PIECE_BYTES: usize = 256 * 1024;
 
 /// How many finished panes the daemon remembers.
 ///
@@ -175,7 +187,7 @@ pub struct Supervisor {
     /// not a dead pane. A pane's exit is handled under it too, so it never interleaves
     /// with the spawn that opened that pane.
     spawn_gate: Mutex<()>,
-    /// Recent output per live pane, for a client that attaches later.
+    /// The screen and recent output of each live pane, for a client that attaches later.
     ///
     /// A lock per pane inside a lock over the table, rather than one lock over
     /// everything: the inner one is taken on every flush of that pane and held
@@ -407,8 +419,8 @@ impl Supervisor {
                 self.spawn_pane(client, config);
                 true
             }
-            Message::Control(ControlMessage::Attach { pane_id }) => {
-                self.attach(client, pane_id);
+            Message::Control(ControlMessage::Attach { pane_id, size }) => {
+                self.attach(client, pane_id, size);
                 true
             }
             Message::Control(ControlMessage::Resize {
@@ -416,7 +428,7 @@ impl Supervisor {
                 cols,
                 rows,
             }) => {
-                if let Err(err) = self.registry.resize(&pane_id, cols, rows) {
+                if let Err(err) = self.resize(&pane_id, cols, rows) {
                     client.send_control(&ControlMessage::Refused {
                         reason: format!("could not resize pane {pane_id}: {err}"),
                         about: Some(Request::Resize { pane_id }),
@@ -496,9 +508,10 @@ impl Supervisor {
         // The buffer is in place before the pane can produce a byte, for the same
         // reason. A backlog created after the spawn returned would begin at the
         // second thing the shell said.
-        self.backlogs
-            .lock()
-            .insert(pane_id.clone(), Arc::new(Mutex::new(Backlog::default())));
+        self.backlogs.lock().insert(
+            pane_id.clone(),
+            Arc::new(Mutex::new(Backlog::new(config.cols, config.rows))),
+        );
 
         // `Weak`, because the sink is owned by the session, which is owned by the
         // registry, which is owned by the supervisor: an `Arc` here would be a
@@ -534,15 +547,39 @@ impl Supervisor {
         }
     }
 
+    /// Tell a pane its size, and its model with it.
+    ///
+    /// Under the pane's own lock, so no output is read into the model between the two.
+    fn resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> Result<(), PtyError> {
+        let backlog = self.backlogs.lock().get(pane_id).cloned();
+        let mut held = backlog.as_deref().map(|backlog| backlog.lock());
+        self.registry.resize(pane_id, cols, rows)?;
+        // Only once the pane has it: a model at a size its program was never told would
+        // wrap every line in the wrong place.
+        if let Some(backlog) = held.as_deref_mut() {
+            backlog.screen.resize(cols, rows);
+        }
+        Ok(())
+    }
+
     /// Subscribe a client to a pane it did not open, and show it what it missed.
     ///
     /// The order on the wire is the answer, then the replay, then the boundary, then
     /// whatever the pane says next. A client therefore never has to infer which side
     /// of the boundary a frame was on.
-    fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
+    ///
+    /// `size` is what the client will draw at, applied first so the screen is laid out
+    /// for it. With several clients on one pane that is the last one to ask, which is
+    /// what a [`ControlMessage::Resize`] from any of them already does.
+    fn attach(&self, client: &Arc<Client>, pane_id: PaneId, size: Option<(u16, u16)>) {
         if let Some(session) = self.registry.get(&pane_id) {
             let alive = session.is_alive();
             let child = session.child_process();
+            if let Some((cols, rows)) = size {
+                // A pane that will not take a size is one whose terminal has gone, and
+                // its exit is on the way. Its replay is still owed, at the size it had.
+                let _ = self.resize(&pane_id, cols, rows);
+            }
             let backlog = self.backlogs.lock().get(&pane_id).cloned();
             // The subscription, the replay and the boundary happen under the pane's
             // own backlog lock — the same one its pump holds while it broadcasts.
@@ -559,23 +596,30 @@ impl Supervisor {
                 }],
             });
 
-            let (bytes, missing) = match held.as_deref() {
-                Some(backlog) => replay(client, backlog),
+            let sent = match held.as_deref() {
+                Some(backlog) => replay(client, &pane_id, backlog),
                 // Unreachable: a live session always has a backlog, because one is
                 // put in place before its PTY is opened. Said rather than assumed,
                 // because a client that received no replay and no explanation would
                 // read an empty one as "the pane has printed nothing".
-                None => (
-                    0,
-                    Some("the daemon holds no buffered output for this pane".to_string()),
-                ),
+                None => Sent {
+                    missing: Some("the daemon holds no buffered output for this pane".to_string()),
+                    ..Sent::default()
+                },
             };
             let secure = self.secure_input.lock().contains(&pane_id);
             client.send_control(&ControlMessage::Replayed {
                 pane_id: pane_id.clone(),
-                bytes,
-                missing,
+                bytes: sent.bytes,
+                missing: sent.missing,
+                alternate_screen: sent.alternate_screen,
             });
+            // The first live bytes, though they were written before the attach: the rest
+            // of the sequence they open is still to come, and whatever a window draws at
+            // the boundary would otherwise land inside it.
+            if let Some(chunk) = sent.unfinished {
+                push_chunk(client, &chunk);
+            }
             // After the boundary, because it is a statement about the pane *now*
             // rather than about anything in the replay. Sent only when it is true: a
             // pane not holding one is the default every client already starts from,
@@ -644,13 +688,14 @@ impl Supervisor {
                 let chunk = Arc::new(chunk);
                 let backlog = self.backlogs.lock().get(&chunk.pane_id).cloned();
                 match backlog {
-                    // Held across the broadcast, not merely across the record: an
-                    // `Attach` that slotted its replay between the two would send
-                    // this chunk before output older than it.
+                    // Held across both, not merely across the record: an `Attach` that
+                    // slotted its replay between the two would send this chunk twice.
+                    // Sent before it is recorded, so nobody watching waits for the
+                    // model to read it.
                     Some(backlog) => {
                         let mut held = backlog.lock();
-                        held.record(&chunk);
                         self.broadcast(&chunk);
+                        held.record(&chunk);
                     }
                     // A pane with no buffer is one already reaped. Still broadcast:
                     // a subscriber that has not yet been told about the exit is owed
@@ -690,8 +735,8 @@ impl Supervisor {
                 // its own: dropping another can wait on that pane's child.
                 self.registry.reap_pane(&pane_id);
                 // The fact of the exit outlives the session, but the output does
-                // not: a replay of a finished pane would hold 256 KiB per remembered
-                // exit, which is a quarter of a gigabyte for a daemon at its cap.
+                // not: a finished pane's screen and bytes would hold well over a MiB per
+                // remembered exit, hundreds of them for a daemon at its cap.
                 self.backlogs.lock().remove(&pane_id);
                 for client in self.subscribers(&pane_id) {
                     client.send_control(&ControlMessage::Exited {
@@ -793,6 +838,12 @@ impl Supervisor {
             .iter()
             .find(|(known, _)| known == pane_id)
             .map(|(_, exit_code)| *exit_code)
+    }
+
+    /// What a pane holds, watched without holding it.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn backlog(&self, pane_id: &PaneId) -> Option<Weak<Mutex<Backlog>>> {
+        self.backlogs.lock().get(pane_id).map(Arc::downgrade)
     }
 
     /// Drop the record for a pane id that has been opened again.
@@ -921,22 +972,27 @@ fn unlock(file: &File) -> std::io::Result<()> {
 
 // -------------------------------------------------------- what a pane can replay
 
-/// What a client attaching to a pane in the alternate screen is told.
+/// What a client attaching to a pane in the alternate screen is told when there is no
+/// [`Screen`] to send it.
 ///
 /// Refusing to replay is the honest answer rather than a limitation being made the
 /// best of. The bytes that drew a full-screen program's window are cursor moves and
-/// partial repaints against a screen the daemon does not model, and replaying an
-/// arbitrary suffix of them paints something the program never drew. Worse, the
-/// `1049h` that entered the alternate screen can be evicted while the `1049l` that
-/// leaves it has not happened yet, which leaves a freshly opened terminal stuck in
-/// a screen nothing will take it out of.
+/// partial repaints against a screen that is not there, and replaying an arbitrary
+/// suffix of them paints something the program never drew. Worse, the `1049h` that
+/// entered the alternate screen can be evicted while the `1049l` that leaves it has
+/// not happened yet, which leaves a freshly opened terminal stuck in a screen nothing
+/// will take it out of.
 const ALTERNATE_SCREEN_REPLAY: &str =
-    "a full-screen program is drawing this pane, and the daemon keeps its bytes rather than \
+    "a full-screen program is drawing this pane, and the daemon has its bytes rather than \
      its screen; nothing was replayed, because a screen cannot be rebuilt from an arbitrary \
      part of the output that drew it";
 
-/// One pane's recent output, kept so a client attaching later is not shown a pane
-/// that is live and blank.
+/// One pane's screen and recent output, kept so a client attaching later is not shown a
+/// pane that is live and blank.
+///
+/// The screen is what a client is sent. The output is what it is sent when there is no
+/// screen, and is kept for every pane whether or not it will be needed: a model that
+/// fails does it at the attach, too late to start keeping anything.
 ///
 /// Whole chunks, never a cut one. Every offset a [`PtyChunk`] carries indexes its
 /// own bytes, so trimming one to fit the cap would leave a signal pointing past the
@@ -944,11 +1000,12 @@ const ALTERNATE_SCREEN_REPLAY: &str =
 /// layer down. Dropping the oldest chunk entire also keeps the replay a *suffix* of
 /// what the pane wrote, and a suffix is the only shape that is safe: a gap in the
 /// middle would paint a screen that never existed.
-///
-/// There is no VT parser here and no screen model — `ARCHITECTURE.md` refuses one on
-/// purpose — so this is bytes in and the same bytes back out.
-#[derive(Default)]
-struct Backlog {
+pub(super) struct Backlog {
+    screen: Screen,
+    /// Whether the program had asked for colour-scheme reports at the last chunk.
+    color_scheme_updates: bool,
+    /// Whether the last chunk ended inside a marker.
+    in_marker: bool,
     chunks: VecDeque<Arc<PtyChunk>>,
     /// Output bytes across `chunks`, tracked rather than summed: this is checked
     /// once per flush, on the pane's own pump thread.
@@ -962,8 +1019,24 @@ struct Backlog {
 }
 
 impl Backlog {
+    fn new(cols: u16, rows: u16) -> Self {
+        Self {
+            screen: Screen::new(cols, rows),
+            color_scheme_updates: false,
+            in_marker: false,
+            chunks: VecDeque::new(),
+            bytes: 0,
+            alternate_screen: false,
+            evicted: 0,
+            full_screen: 0,
+        }
+    }
+
     /// Take one chunk, on the pane's pump thread.
     fn record(&mut self, chunk: &Arc<PtyChunk>) {
+        self.screen.feed(&chunk.bytes);
+        self.color_scheme_updates = chunk.color_scheme_updates;
+        self.in_marker = chunk.pending_marker != PendingMarker::None;
         let bytes = chunk.bytes.len();
         // Read from the mode changes rather than inferred from the end state,
         // because a chunk that enters *and* leaves the alternate screen ends where
@@ -1049,18 +1122,71 @@ impl Backlog {
     }
 }
 
-/// Queue a pane's buffered output for one client, and say what it did not carry.
+/// What one attach was sent ahead of its boundary, and what it is owed after it.
+#[derive(Default)]
+struct Sent {
+    bytes: u64,
+    missing: Option<String>,
+    alternate_screen: bool,
+    unfinished: Option<PtyChunk>,
+}
+
+/// Queue a pane as it stands for one client, and say what that did not carry.
 ///
 /// Called with the pane's backlog lock held, so nothing the pane produces can slip
 /// in between two replayed chunks.
-fn replay(client: &Arc<Client>, backlog: &Backlog) -> (u64, Option<String>) {
-    let mut sent = 0u64;
+fn replay(client: &Arc<Client>, pane_id: &PaneId, backlog: &Backlog) -> Sent {
+    match backlog.screen.replay() {
+        Ok(screen) => replay_screen(client, pane_id, backlog, screen),
+        Err(why) => replay_bytes(client, backlog, why),
+    }
+}
+
+/// Queue the pane's screen, in pieces a frame can hold.
+///
+/// No piece carries a signal or a mode change. Those are statements about what a program
+/// did, already made once to whoever was watching, and these bytes are the daemon's.
+fn replay_screen(
+    client: &Arc<Client>,
+    pane_id: &PaneId,
+    backlog: &Backlog,
+    screen: ScreenReplay,
+) -> Sent {
+    let chunk = |bytes: &[u8]| PtyChunk {
+        alternate_screen: screen.alternate,
+        color_scheme_updates: backlog.color_scheme_updates,
+        ..PtyChunk::plain(pane_id.clone(), bytes.to_vec())
+    };
+    for piece in screen.bytes.chunks(SCREEN_PIECE_BYTES) {
+        push_chunk(client, &chunk(piece));
+    }
+    let unfinished = (!screen.unfinished.is_empty()).then(|| {
+        let mut chunk = chunk(&screen.unfinished);
+        if backlog.in_marker {
+            // The marker's end is in the next chunk, which will say it began in an
+            // earlier one. This is that one, and it holds nothing else.
+            chunk.pending_marker = PendingMarker::StartedAt(0);
+        }
+        chunk
+    });
+    Sent {
+        bytes: screen.bytes.len() as u64,
+        missing: screen.missing,
+        alternate_screen: screen.alternate,
+        unfinished,
+    }
+}
+
+/// Queue the pane's recent bytes, for want of its screen. `why` is what became of the
+/// screen, where something did.
+fn replay_bytes(client: &Arc<Client>, backlog: &Backlog, why: Option<String>) -> Sent {
+    let mut bytes = 0u64;
     let mut unframed = 0u64;
     for chunk in backlog.replayable() {
         let mut wire = Vec::new();
         match encode_chunk(chunk, &mut wire) {
             Ok(()) => {
-                sent += chunk.bytes.len() as u64;
+                bytes += chunk.bytes.len() as u64;
                 client.push(Arc::new(wire));
             }
             // Unreachable while `MAX_REPLAY_BYTES` stays two orders of magnitude
@@ -1071,15 +1197,36 @@ fn replay(client: &Arc<Client>, backlog: &Backlog) -> (u64, Option<String>) {
         }
     }
 
-    let mut missing = backlog.missing();
-    if unframed > 0 {
-        let note = format!("{unframed} buffered bytes could not be framed and were not sent");
-        missing = Some(match missing {
-            Some(existing) => format!("{existing}; {note}"),
-            None => note,
-        });
+    let reasons = [
+        why.map(|why| {
+            format!(
+                "the daemon could not rebuild this pane's screen ({why}), so its most recent \
+                 output was replayed instead"
+            )
+        }),
+        backlog.missing(),
+        (unframed > 0)
+            .then(|| format!("{unframed} buffered bytes could not be framed and were not sent")),
+    ];
+    let reasons: Vec<String> = reasons.into_iter().flatten().collect();
+    Sent {
+        bytes,
+        missing: (!reasons.is_empty()).then(|| reasons.join("; ")),
+        ..Sent::default()
     }
-    (sent, missing)
+}
+
+/// Queue one chunk the daemon made itself. One that will not frame hangs up, as
+/// [`Supervisor::broadcast`] does, because the rest would be drawn without it.
+fn push_chunk(client: &Arc<Client>, chunk: &PtyChunk) {
+    let mut wire = Vec::new();
+    match encode_chunk(chunk, &mut wire) {
+        Ok(()) => client.push(Arc::new(wire)),
+        Err(err) => client.refuse_and_close(format!(
+            "part of pane {}'s screen does not fit a frame: {err}",
+            chunk.pane_id
+        )),
+    }
 }
 
 // ------------------------------------------------------------------- one client
