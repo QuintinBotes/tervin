@@ -1900,8 +1900,10 @@ pub async fn orbit_launch(
     task_id: String,
     shown: orbit::Shown,
 ) -> Result<orbit::Launched> {
+    let id = TaskId::from_external(task_id);
+    not_leased(&state.store, &state.work, &id)?;
     let host = orbit_for(&state, app).await?;
-    orbit::launch(&host, &TaskId::from_external(task_id), &shown).await
+    orbit::launch(&host, &id, &shown).await
 }
 
 #[tauri::command]
@@ -2056,8 +2058,13 @@ pub async fn partner_launch(
             "A partner run starts from the sheet in Tervin's main window.",
         ));
     }
+    let id = TaskId::from_external(task_id);
+    // A review writes nothing, and its brief is on its own sheet.
+    if shown.draft.mode == crate::partner::Mode::Implement {
+        not_leased(&state.store, &state.work, &id)?;
+    }
     let host = partner_for(&state, app, true).await?;
-    crate::partner::launch(&host, &TaskId::from_external(task_id), &shown).await
+    crate::partner::launch(&host, &id, &shown).await
 }
 
 #[tauri::command]
@@ -2626,13 +2633,23 @@ pub async fn task_move(
     blocking(move || move_task(&board, &project, &id, status, note.as_deref())).await
 }
 
+/// Refuse what would take a Task's branch from under a leased SCF run, or give it to an agent
+/// SCF would not hear of (#328).
+pub(crate) fn not_leased(store: &block_engine::Store, board: &Board, task: &TaskId) -> Result<()> {
+    crate::scf_runner::reconcile(store, board);
+    crate::scf_runner::refusal(store, task)
+        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))
+}
+
 /// Take a card off the board, keeping everything it recorded.
 #[tauri::command]
 pub async fn task_archive(
     state: State<'_, Arc<AppState>>,
     task_id: String,
 ) -> Result<Answered<TaskCard>> {
-    archive_answer(verdict_host(&state), &TaskId::from_external(task_id)).await
+    let id = TaskId::from_external(task_id);
+    not_leased(&state.store, &state.work, &id)?;
+    archive_answer(verdict_host(&state), &id).await
 }
 
 /// Remove a card and everything that hangs off it.
@@ -2655,10 +2672,7 @@ pub async fn task_delete(
     let records = state.containers.dir.clone();
     let store = state.store.clone();
     blocking(move || {
-        crate::scf_runner::reconcile(&store, &board);
-        if let Some(why) = crate::scf_runner::refuse_delete(&store, &id) {
-            return Err(CommandError::new("scf_lease", why));
-        }
+        not_leased(&store, &board, &id)?;
         let went = delete_task(&board, &project, &id, &live, &records)?;
         crate::scf::unlink(&store, &id);
         crate::scf_runner::unlink(&store, &id);
@@ -2960,9 +2974,13 @@ pub async fn task_verdict(
     shown: Option<Shown>,
 ) -> Result<Answered<Task>> {
     let approved = verdict == Verdict::Approve;
+    let id = TaskId::from_external(task_id);
+    if verdict != Verdict::SendBack {
+        not_leased(&state.store, &state.work, &id)?;
+    }
     let decided = decide_verdict(
         verdict_host(&state),
-        &TaskId::from_external(task_id),
+        &id,
         None,
         verdict,
         note.as_deref(),
@@ -2995,6 +3013,13 @@ pub async fn gate_answer(
     shown: Option<Shown>,
 ) -> Result<Answered<Task>> {
     let approved = outcome.verdict() == Some(Verdict::Approve);
+    if outcome.verdict() != Some(Verdict::SendBack) {
+        let gate = state.work.gate(&id);
+        let gate = gate.map_err(|e| CommandError::new("board_unreadable", e))?;
+        if let Some(task) = gate.and_then(|gate| gate.task_id) {
+            not_leased(&state.store, &state.work, &task)?;
+        }
+    }
     let decided = decide_gate(
         verdict_host(&state),
         &id,
@@ -10775,6 +10800,10 @@ pub fn attempt_launch<T>(
         // differs from the digest rather than passing under an answer read before it.
         routing_still_consented(ledger, prepared)?;
         routine_still_stands(board, prepared)?;
+        if let Some(run) = &prepared.leased {
+            crate::scf_runner::still_held(ledger, run)
+                .map_err(|why| CommandError::new("stale_preview", why))?;
+        }
         let launched = start(config)?;
         Ok((worktree, port, launched))
     })();

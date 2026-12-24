@@ -369,7 +369,13 @@ describe("Board, SCF", () => {
   };
   const RESULT: api.ScfResultSheet = {
     server: "https://scf.test", run_id: "r-7", repo: "acme/widgets", branch: "scf/r-7", base: "a".repeat(40),
-    head: "b".repeat(40), commits: 2, files: [], uncommitted: [], blocked: null, digest: "digest-7",
+    head: "b".repeat(40), files: [],
+    commits: [
+      { id: "b".repeat(40), author: "A <a@localhost>", committer: "A <a@localhost>", message: "Take the key out", files: [] },
+      { id: "c".repeat(40), author: "A <a@localhost>", committer: "B <b@localhost>", message: "Retry", files: [
+        { path: "key.txt", old_path: null, kind: "added", binary: true, hunks: [], added_lines: 0, removed_lines: 0, raw_header: [] },
+      ] },
+    ], uncommitted: [], blocked: null, digest: "digest-7",
     body: { status: "succeeded", summary: "2 commits made with Tervin.", attestation: { tool_calls: ["Bash", "Edit"], isolation: "git worktree" } },
   };
 
@@ -389,9 +395,11 @@ describe("Board, SCF", () => {
 
   it("a_run_is_leased_only_after_it_was_shown_and_once", async () => {
     vi.spyOn(api, "scfRunnerState").mockResolvedValue(RUNNER);
-    vi.spyOn(api, "scfLeaseLook").mockResolvedValue({
-      server: "https://scf.test", run_id: "r-7", title: "Retry the charge", repo: "acme/widgets", status: "pending", summary: null, digest: "digest-6",
+    let answer = (_: api.ScfLeaseSheet) => {};
+    const of = (run_id: string): api.ScfLeaseSheet => ({
+      server: "https://scf.test", run_id, title: "Retry the charge", repo: "acme/widgets", status: "pending", summary: null, digest: `digest-${run_id}`,
     });
+    const look = vi.spyOn(api, "scfLeaseLook").mockImplementation(async (id) => of(id));
     const take = vi.spyOn(api, "scfLeaseTake").mockResolvedValue({
       sent: { state: "recorded", words: "SCF leased this run to Tervin as TERVIN-9." }, task_id: "tk-9", task_key: "TERVIN-9",
     });
@@ -401,15 +409,22 @@ describe("Board, SCF", () => {
     expect(screen.queryByRole("button", { name: "Lease it and file a Task" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Look at this run" }));
     const sheet = await screen.findByTestId("scf-lease-sheet");
-    for (const words of ["acme/widgets", "Retry the charge", "SCF leases a run once"]) expect(sheet.textContent).toContain(words);
+    for (const words of ["acme/widgets", "Retry the charge", "SCF leases a run once", "r-7"]) expect(sheet.textContent).toContain(words);
     // Another id typed is another run, which nobody has been shown.
     fireEvent.change(field, { target: { value: "r-8" } });
     expect(screen.queryByTestId("scf-lease-sheet")).toBeNull();
+    // An answer about the first, come after the field names another, is not offered.
+    look.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    fireEvent.change(field, { target: { value: "r-7" } });
     fireEvent.click(screen.getByRole("button", { name: "Look at this run" }));
+    fireEvent.change(field, { target: { value: "r-8" } });
+    await act(async () => answer(of("r-7")));
+    expect(screen.queryByRole("button", { name: "Lease it and file a Task" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Look at this run" }));
     const press = await screen.findByRole("button", { name: "Lease it and file a Task" });
     act(() => { press.click(); press.click(); });
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("TERVIN-9"));
-    expect(take.mock.calls).toEqual([["r-7", "digest-6"]]);
+    expect(take.mock.calls).toEqual([["r-8", "digest-r-8"]]);
     expect(screen.queryByRole("button", { name: "Lease it and file a Task" })).toBeNull();
   });
 
@@ -420,6 +435,11 @@ describe("Board, SCF", () => {
     const sheet = await screen.findByTestId("scf-result-sheet");
     for (const words of ["2 since aaaaaaaaaaaa, sent as scf/r-7", "Bash, Edit", "git worktree", "Not observed, so not claimed"]) {
       expect(sheet.textContent).toContain(words);
+    }
+    // What a later commit took away goes too, so it is on the sheet.
+    const commits = screen.getByTestId("scf-result-commits").textContent;
+    for (const words of ["Take the key out", "cccccccccccc by A <a@localhost>, committed by B <b@localhost>", "key.txt"]) {
+      expect(commits).toContain(words);
     }
     const press = screen.getByRole("button", { name: "Send to SCF" });
     act(() => { press.click(); press.click(); });

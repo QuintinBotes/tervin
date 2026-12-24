@@ -2448,7 +2448,8 @@ export interface ScfResultSheet {
   branch: string;
   base: string;
   head: string | null;
-  commits: number;
+  /** Every commit that would go, newest first, each with its own change. */
+  commits: Array<{ id: string; author: string; committer: string; message: string; files: FileDiff[] }>;
   files: FileDiff[];
   /** Files no commit holds, which stop the sending. */
   uncommitted: string[];

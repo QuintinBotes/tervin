@@ -59,7 +59,7 @@ const QUEUE: usize = 1_000;
 const BATCH: usize = 100;
 const TOOL_NAMES: usize = 1_000;
 const NAME: usize = 200;
-const COMMITS: u64 = 200;
+const COMMITS: usize = 200;
 
 /// The most of SCF's text put in a Task. A launch sheet a person is to read is not longer, and
 /// 64 KiB is what a card's body holds comfortably.
@@ -67,7 +67,7 @@ const TEXT: usize = 64 * 1024;
 
 /// The largest bundle built in memory: four times SCF's own default of 16 MiB, which SCF says
 /// itself where a server's is lower.
-const BUNDLE: usize = 64 * 1024 * 1024;
+const BUNDLE: u64 = 64 * 1024 * 1024;
 
 /// The waits a held lease keeps. Production is [`Timing::SCF`]; a test shortens them.
 #[derive(Debug, Clone, Copy)]
@@ -145,13 +145,14 @@ fn lease_of(store: &block_engine::Store, task: &TaskId) -> Option<Lease> {
     leases(store).remove(task.as_str())
 }
 
-/// Forget a deleted Task's lease. A held one's Task is refused its deletion ([`refuse_delete`]).
+/// Forget a deleted Task's lease. A held one's Task is refused its deletion ([`refusal`]).
 pub fn unlink(store: &block_engine::Store, task: &TaskId) {
     let _ = store.kv_delete(&format!("{LEASE_PREFIX}{}", task.as_str()));
 }
 
-/// Why this Task cannot be deleted now, if SCF still waits for it.
-pub fn refuse_delete(store: &block_engine::Store, task: &TaskId) -> Option<String> {
+/// Why this Task cannot be deleted, archived, merged or given to another agent now, if SCF still
+/// waits for it.
+pub fn refusal(store: &block_engine::Store, task: &TaskId) -> Option<String> {
     lease_of(store, task)
         .filter(|l| matches!(l.state, LeaseState::Held | LeaseState::Sending))
         .map(|l| {
@@ -160,6 +161,15 @@ pub fn refuse_delete(store: &block_engine::Store, task: &TaskId) -> Option<Strin
                 l.run_id
             )
         })
+}
+
+/// Whether the lease a launch was shown is still held and waits for no result, read again just
+/// before the agent starts: a fetch and a checkout take time.
+pub fn still_held(store: &block_engine::Store, run: &Leased) -> Result<(), String> {
+    match lease_of(store, &run.task) {
+        Some(lease) if lease.run_id == run.run_id && lease.state == LeaseState::Held => Ok(()),
+        _ => Err("This Task's SCF lease ended or its result is on its way. Preview again.".into()),
+    }
 }
 
 /// Write what is said of a lease now. Only where the row still is: a Task deleted meanwhile gets
@@ -211,6 +221,12 @@ struct Live {
     sending: bool,
     /// A result's answer was not seen, and no renewal has settled it yet.
     unseen: bool,
+    /// Why the lease ended, learnt while a result was out: its answer is heard first.
+    over: Option<String>,
+    /// The lease is being ended, so no result starts now.
+    closed: bool,
+    /// How many of the queue's first were sent and not answered, so a repeat is the same batch.
+    batch: usize,
     queue: VecDeque<Queued>,
     sent: u64,
     dropped: u64,
@@ -287,9 +303,9 @@ pub fn leased(store: &block_engine::Store, runner: &Runner) -> Vec<Leased> {
 }
 
 /// A tool's name as it may leave: a plain word. Some hosts put a title there, which can name a
-/// file or quote a command.
+/// file, so no dot, or quote a command.
 fn plain(name: &str) -> &str {
-    let word = |c: char| c.is_ascii_alphanumeric() || "_-.:".contains(c);
+    let word = |c: char| c.is_ascii_alphanumeric() || "_-:".contains(c);
     if !name.is_empty() && name.len() <= NAME && name.chars().all(word) {
         name
     } else {
@@ -399,9 +415,12 @@ impl Live {
                 self.push(id, "permission.denied", summary, payload, gated);
             }
             EventPayload::CostUpdated { snapshot } => {
-                if let Some(model) = &snapshot.model {
-                    self.model = Some(model.chars().take(NAME).collect());
-                }
+                // The last observed, or none: a host that stops naming one may have changed it.
+                let word = |c: char| c.is_ascii_alphanumeric() || "_-.:/[]@".contains(c);
+                self.model = snapshot
+                    .model
+                    .clone()
+                    .filter(|m| m.len() <= NAME && m.chars().all(word));
                 let payload = json!({
                     "input_tokens": snapshot.input_tokens,
                     "output_tokens": snapshot.output_tokens,
@@ -524,7 +543,7 @@ fn clock() -> String {
     jiff::ZonedDateTime::now().strftime("%H:%M").to_string()
 }
 
-const IN_WORKTREE: &str = "The work is still in the Task's worktree.";
+const IN_WORKTREE: &str = "Any work stays in the Task's worktree.";
 
 impl Runner {
     pub fn new(timing: Timing) -> Self {
@@ -553,6 +572,21 @@ impl Runner {
         };
         held.live.lock().take(&event.agent.runtime_id, event);
         held.wake.notify_one();
+    }
+
+    /// The lease is over, as a renewal or Settings says. Decided under the lock that sending takes:
+    /// while a result is out, its own answer says what became of it, and [`Host::finish`] reads
+    /// this after.
+    fn over(&self, store: &block_engine::Store, held: &Held, why: &str) {
+        {
+            let mut live = held.live.lock();
+            if live.sending {
+                live.over = Some(why.to_string());
+                return;
+            }
+            live.closed = true;
+        }
+        self.lose(store, held, why);
     }
 
     /// End a lease: the token and the lock go, the card and the Ledger say why. The first end is
@@ -611,7 +645,8 @@ impl Runner {
                 return;
             };
             if let Some(why) = held.moved(&store) {
-                return self.lose(&store, &held, &why);
+                self.over(&store, &held, &why);
+                continue;
             }
             let post = reqwest::Method::POST;
             let path = held.path("renew");
@@ -630,10 +665,7 @@ impl Runner {
                 Answer::Said { status, body }
                     if (400..500).contains(&status) && !matches!(status, 408 | 429) =>
                 {
-                    // The result's own answer says what became of it.
-                    if !held.live.lock().sending {
-                        return self.lose(&store, &held, &said_no(status, &body));
-                    }
+                    self.over(&store, &held, &said_no(status, &body));
                     continue;
                 }
                 Answer::Said { status, body } => said_no(status, &body),
@@ -801,10 +833,14 @@ async fn flush(window: &Kept, held: &Held) -> bool {
             let Some(token) = live.token.clone() else {
                 return true;
             };
+            if live.batch == 0 {
+                live.batch = live.queue.len().min(BATCH);
+            }
+            let size = live.batch;
             let batch: Vec<Value> = live
                 .queue
                 .iter_mut()
-                .take(BATCH)
+                .take(size)
                 .map(|queued| {
                     // Asked once, late enough that the audit has the decision, and kept, so a
                     // repeat of the batch says the same.
@@ -836,19 +872,23 @@ async fn flush(window: &Kept, held: &Held) -> bool {
         if live.token.is_none() {
             return true;
         }
+        // 204 is SCF's one answer that it stored them, and a repeat of one it did store is harmless.
         match status {
-            200..=299 => {
+            204 => {
+                live.batch = 0;
                 live.queue.drain(..count);
                 live.sent += count as u64;
             }
             // SCF holds all the events it will of this run.
             409 => {
+                live.batch = 0;
                 live.full = true;
                 live.dropped += live.queue.len() as u64;
                 live.queue.clear();
             }
             // Sent again, the same batch would be refused again.
             413 | 422 => {
+                live.batch = 0;
                 live.queue.drain(..count);
                 live.dropped += count as u64;
             }
@@ -1030,7 +1070,7 @@ impl Host<'_> {
                 token: &secret,
                 body: json!({ "name": RUNNER_NAME }),
                 secrets: &[&secret],
-                ours: &|said| id(said).is_some(),
+                ours: &|_, said| id(said).is_some(),
             },
         )
         .await?;
@@ -1103,7 +1143,7 @@ impl Host<'_> {
         }
         let summary = run["summary"].as_str().map(tamed);
         let title = tamed(about["title"].as_str().unwrap_or_default());
-        let all = json!([url, run_id, task, title, repo, status, summary]);
+        let all = json!([url, self.root, run_id, task, title, repo, status, summary]);
         Ok(LeaseSheet {
             server: url.to_string(),
             run_id: run_id.to_string(),
@@ -1113,6 +1153,12 @@ impl Host<'_> {
             summary,
             digest: sha256_hex(&all.to_string()),
         })
+    }
+
+    /// What a look is shown under, so a press after the server or the project changed is refused
+    /// before anything is asked of the other one.
+    fn lease_key(&self, url: &str) -> String {
+        format!("lease:{url}:{}", self.root.display())
     }
 
     /// Read one run for a person to look at. Nothing is leased.
@@ -1128,7 +1174,7 @@ impl Host<'_> {
         let intent = format!("read SCF run {run_id} at {}", host_of(&url));
         record(self.store, &ledger_row(intent, started_at, outcome, None));
         let sheet = read.map_err(|(_, why)| format!("{why} Nothing was leased."))?;
-        self.desk.show("lease".into(), &sheet.digest);
+        self.desk.show(self.lease_key(&url), &sheet.digest);
         Ok(sheet)
     }
 
@@ -1139,7 +1185,7 @@ impl Host<'_> {
         let runner = registration(self.store, &url)
             .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
         let secret = token(&name, self.env, self.login)?;
-        let _sending = self.desk.press("lease", shown)?;
+        let _sending = self.desk.press(&self.lease_key(&url), shown)?;
         // Over every window, and for as long as the lease is held.
         let lock = TaskId::from_external(LOCK.to_string());
         let hold = hold_task_alone(self.board, &lock, "holding an SCF lease").map_err(|_| {
@@ -1162,7 +1208,6 @@ impl Host<'_> {
                 .as_str()
                 .is_some_and(|said| said.eq_ignore_ascii_case(what))
         };
-        let nothing = |said: &Value| said.as_str() == Some("");
         let answer = act(
             self.store,
             Act {
@@ -1172,9 +1217,9 @@ impl Host<'_> {
                 token: &secret,
                 body: json!({ "runner_id": runner.id, "run_id": run_id }),
                 secrets: &[&secret],
-                ours: &|said| {
+                ours: &|status, said| {
                     let token = said["token"].as_str().is_some_and(|t| !t.is_empty());
-                    nothing(said) || (is(said, "run_id", run_id) && token)
+                    status == 204 || (is(said, "run_id", run_id) && token)
                 },
             },
         )
@@ -1203,7 +1248,7 @@ impl Host<'_> {
                 return Ok(none(sent));
             }
         };
-        if nothing(&said) {
+        if said["token"].is_null() {
             let words = "SCF had nothing to lease. Nothing was taken.";
             return Ok(none(Sent::new(SentState::Refused, words)));
         }
@@ -1226,9 +1271,14 @@ impl Host<'_> {
         if !is(&said, "repo", &now.repo) {
             return Ok(unusable(format!("it is on {:?}.", word("repo"))));
         }
-        if !git_service::is_object_id(&base_commit) || branch.is_empty() {
+        // The branch goes into the prompt too, so it is a plain name or it is not used.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/_-.".contains(c);
+        if !git_service::is_object_id(&base_commit)
+            || branch.is_empty()
+            || !branch.chars().all(plain)
+        {
             return Ok(unusable(
-                "it names no commit to start from, or no branch.".into(),
+                "it names no commit to start from, or no branch Tervin can use.".into(),
             ));
         }
         let project = crate::work::project_key(self.root);
@@ -1278,6 +1328,9 @@ impl Host<'_> {
                 silent_since: None,
                 sending: false,
                 unseen: false,
+                over: None,
+                closed: false,
+                batch: 0,
                 queue: VecDeque::new(),
                 sent: 0,
                 dropped: 0,
@@ -1334,6 +1387,21 @@ const NO_REPOSITORY: &str = "SCF does not say which one repository this run is o
 
 // ------------------------------------------------------------------ the result
 
+/// The files a checkout holds that no commit does, its submodules' own included at any depth.
+fn uncommitted_in(
+    git: &git_service::GitService,
+    at: &Path,
+) -> Result<Vec<String>, git_service::GitError> {
+    let files = git.status(at)?.files;
+    let mut all: Vec<String> = files.into_iter().map(|file| file.path).collect();
+    for submodule in git.submodules(at)? {
+        for path in uncommitted_in(git, &submodule)? {
+            all.push(submodule.join(path).display().to_string());
+        }
+    }
+    Ok(all)
+}
+
 /// What a press of Send to SCF would send, whole, and what stops it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ResultSheet {
@@ -1343,7 +1411,9 @@ pub struct ResultSheet {
     pub branch: String,
     pub base: String,
     pub head: Option<String>,
-    pub commits: u64,
+    /// Every commit that would go, newest first, with its message and its own change: what one
+    /// added and a later one took away goes too, and the diff of the whole does not show it.
+    pub commits: Vec<Commit>,
     pub files: Vec<git_service::FileDiff>,
     /// Files in the worktree that no commit holds. Any stops the sending.
     pub uncommitted: Vec<String>,
@@ -1354,16 +1424,56 @@ pub struct ResultSheet {
     pub digest: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Commit {
+    #[serde(flatten)]
+    pub commit: git_service::Outgoing,
+    pub files: Vec<git_service::FileDiff>,
+}
+
 const STILL_UNSEEN: &str =
     "The answer to what was sent before was not seen. The next renewal says \
                             whether SCF still holds this lease.";
 
 impl Host<'_> {
+    /// Every commit of `base..head` with its own change, and the change they come to.
+    fn outgoing(
+        &self,
+        repo: &Path,
+        base: &str,
+        head: &str,
+    ) -> Result<(Vec<Commit>, Vec<git_service::FileDiff>), String> {
+        let read = || {
+            let diff = |base: &str, candidate: &str| {
+                let range = git_service::DiffMode::Range {
+                    base: base.into(),
+                    candidate: candidate.into(),
+                };
+                self.git.diff(repo, range, "")
+            };
+            let commits = self.git.outgoing(repo, base, head, COMMITS)?;
+            if commits.len() > COMMITS {
+                return Ok(None);
+            }
+            let files = diff(base, head)?;
+            let commits = commits
+                .into_iter()
+                .map(|commit| {
+                    let files = diff(&commit.parent, &commit.id)?;
+                    Ok(Commit { commit, files })
+                })
+                .collect::<Result<_, git_service::GitError>>()?;
+            Ok(Some((commits, files)))
+        };
+        read()
+            .map_err(|e: git_service::GitError| e.to_string())?
+            .ok_or_else(|| format!("SCF takes at most {COMMITS} commits, and the branch has more."))
+    }
+
     /// Read the Task's branch and worktree as they are now. Sends nothing.
     fn compose(&self, held: &Held) -> Result<ResultSheet, String> {
         let task =
             crate::work::task_row(self.board, &held.project, &held.task).map_err(|e| e.message)?;
-        let git = |e: git_service::GitError| e.to_string();
         let repo = Path::new(&task.project_root);
         let base = &held.base_commit;
         let mut blocked = None;
@@ -1374,15 +1484,14 @@ impl Host<'_> {
             let name = format!("refs/heads/{branch}");
             self.git.resolve_commit(repo, &name).ok()
         });
-        let mut uncommitted = Vec::new();
+        let (mut uncommitted, mut commits, mut files) = (Vec::new(), Vec::new(), Vec::new());
         let worktree = task.worktree.as_deref().map(Path::new);
         if let Some(at) = worktree.filter(|at| at.exists()) {
-            let status = self.git.status(at).map_err(git)?;
-            uncommitted = status.files.into_iter().map(|file| file.path).collect();
-            for submodule in self.git.submodules(at).map_err(git)? {
-                if !self.git.status(&submodule).map_err(git)?.files.is_empty() {
-                    uncommitted.push(submodule.display().to_string());
-                }
+            match uncommitted_in(self.git, at) {
+                Ok(paths) => uncommitted = paths,
+                // Said and not returned: a run whose worktree git cannot read can still be given
+                // back.
+                Err(e) => stop(format!("The worktree could not be read: {e}")),
             }
             if !uncommitted.is_empty() {
                 stop("These files are not committed, and SCF gets only commits. Commit or discard them.".into());
@@ -1391,39 +1500,30 @@ impl Host<'_> {
                 stop("The worktree is not on the Task's branch, so what it holds is not what would be sent.".into());
             }
         }
-        let (mut commits, mut files) = (0, Vec::new());
         match &head {
             None => {
                 stop("This Task has no branch now. Launch it first, or give the run back.".into())
             }
-            Some(head) if !self.git.contains(repo, head, base) => {
-                stop(format!(
-                    "The branch no longer holds {base}, the commit SCF started this run from."
-                ));
+            Some(head) if head == base => {
+                stop("Nothing is committed on this Task's branch yet.".into());
             }
-            Some(head) => {
-                commits = self.git.commits_between(repo, base, head).map_err(git)?;
-                let range = git_service::DiffMode::Range {
-                    base: base.clone(),
-                    candidate: head.clone(),
-                };
-                files = self.git.diff(repo, range, "").map_err(git)?;
-                if commits == 0 {
-                    stop("Nothing is committed on this Task's branch yet.".into());
-                } else if commits > COMMITS {
-                    stop(format!(
-                        "SCF takes at most {COMMITS} commits, and the branch has {commits}."
-                    ));
-                }
-            }
+            Some(head) => match self.outgoing(repo, base, head) {
+                Ok((all, whole)) => (commits, files) = (all, whole),
+                Err(why) => stop(why),
+            },
         }
         let live = held.live.lock();
         if live.unseen {
             stop(STILL_UNSEEN.into());
         }
         let mut summary = format!(
-            "{commits} {} made with Tervin on a person's machine.",
-            if commits == 1 { "commit" } else { "commits" }
+            "{} {} made with Tervin on a person's machine.",
+            commits.len(),
+            if commits.len() == 1 {
+                "commit"
+            } else {
+                "commits"
+            }
         );
         if live.dropped > 0 {
             summary.push_str(&format!(
@@ -1437,7 +1537,7 @@ impl Host<'_> {
         }
         if head.is_some() {
             attestation["isolation"] = match task.isolation {
-                Isolation::Worktree => "git worktree on a person's machine, no sandbox",
+                Isolation::Worktree => "git worktree on a person's machine, no container",
                 Isolation::Container => "Docker container on a person's machine",
                 Isolation::Gvisor => "gVisor container on a person's machine",
             }
@@ -1489,7 +1589,13 @@ impl Host<'_> {
             git: self.git.clone(),
         };
         // What the run did comes before its end, after which SCF takes no event of it.
-        flush(&window, &held).await;
+        if !flush(&window, &held).await {
+            return Err(
+                "SCF has not taken this run's last events yet, and takes none after the result. \
+                 Nothing was sent. Try again in a moment."
+                    .into(),
+            );
+        }
         let now = self.compose(&held)?;
         if let Some(why) = now.blocked {
             return Err(format!("{why} Nothing was sent."));
@@ -1516,19 +1622,16 @@ impl Host<'_> {
         let made = std::fs::DirBuilder::new().mode(0o700).create(&scratch);
         made.map_err(|e| format!("Nothing was sent. {e}"))?;
         let root = Path::new(&held.project);
-        let bundle = self
-            .git
-            .bundle(root, &scratch, &held.base_commit, head, &held.branch);
+        let bundle = self.git.bundle(
+            root,
+            &scratch,
+            &held.base_commit,
+            head,
+            &held.branch,
+            BUNDLE,
+        );
         let _ = std::fs::remove_dir_all(&scratch);
-        let bundle = bundle.map_err(|e| format!("Nothing was sent. {e}"))?;
-        if bundle.len() > BUNDLE {
-            return Err(format!(
-                "Nothing was sent. The commits come to {} MiB, and Tervin sends at most {} MiB.",
-                bundle.len() / (1024 * 1024),
-                BUNDLE / (1024 * 1024)
-            ));
-        }
-        Ok(bundle)
+        bundle.map_err(|e| format!("Nothing was sent. {e}"))
     }
 
     /// End the run in SCF with nothing sent: SCF has no other way to take a leased run back.
@@ -1549,10 +1652,15 @@ impl Host<'_> {
             self.runner.lose(self.store, held, &why);
             return Err(format!("Lease lost. {why} Nothing was sent."));
         }
+        // A batch still out is answered first, or it would be counted as not sent.
+        let _quiet = held.flushing.lock().await;
         let mut token = None;
         // Written first, so a window closed mid-request does not say afterwards that it was lost.
         let words = "On its way to SCF.";
         held.say(self.store, LeaseState::Sending, words, |live| {
+            if live.closed {
+                return false;
+            }
             live.sending = true;
             token.clone_from(&live.token);
             true
@@ -1578,7 +1686,7 @@ impl Host<'_> {
                 body,
                 secrets: &[&token],
                 // SCF answers 204; a page from something in front of it is not that.
-                ours: &|said| said.is_null() || said.as_str() == Some(""),
+                ours: &|status, _| status == 204,
             },
         )
         .await;
@@ -1610,10 +1718,15 @@ impl Host<'_> {
             }
             Err(why) => {
                 held.say(self.store, LeaseState::Held, &why, |_| true);
-                return Err(why);
+                Sent::new(SentState::NotSent, why)
             }
         };
         drop(in_flight);
+        // Learnt while the result was out, and its answer did not end the lease itself.
+        let over = held.live.lock().over.take();
+        if let Some(why) = over {
+            self.runner.lose(self.store, held, &why);
+        }
         Ok(sent)
     }
 
@@ -1632,7 +1745,11 @@ impl Host<'_> {
         let secret = token(&name, self.env, self.login)?;
         let started_at = tervin_core::now();
         let path = format!("/agent/runs/{}", lease.run_id);
-        let read = get(&url, &path, &secret, &[&secret]).await;
+        // SCF is not expected to repeat the lease's token, and it is kept out of the words if it does.
+        let held = self.runner.holding(task).ok().and_then(|held| held.token());
+        let secrets = [Some(secret.as_str()), held.as_deref()];
+        let secrets: Vec<&str> = secrets.into_iter().flatten().collect();
+        let read = get(&url, &path, &secret, &secrets).await;
         let read = read.and_then(|said| {
             let ours = said["run_id"].as_str();
             if ours.is_some_and(|id| id.eq_ignore_ascii_case(&lease.run_id)) {

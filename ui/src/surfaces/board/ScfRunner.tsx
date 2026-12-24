@@ -54,10 +54,12 @@ export function ScfRunner() {
     setSheet(null);
     setSheet(await api.scfLeaseLook(runId.trim()));
   });
-  const take = (shown: api.ScfLeaseSheet) => press(async () => {
+  /** An answer that comes after the id was edited is about a run the field no longer names. */
+  const shown = sheet?.run_id.toLowerCase() === runId.trim().toLowerCase() ? sheet : null;
+  const take = (run: api.ScfLeaseSheet) => press(async () => {
     // What was shown is spent by the press, whatever comes of it.
     setSheet(null);
-    setSaid((await api.scfLeaseTake(shown.run_id, shown.digest)).sent);
+    setSaid((await api.scfLeaseTake(run.run_id, run.digest)).sent);
   });
 
   return (
@@ -94,16 +96,17 @@ export function ScfRunner() {
           </Button>
         </form>
       )}
-      {sheet && (
+      {shown && (
         <div className="flex min-w-0 flex-col gap-2" data-testid="scf-lease-sheet">
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 select-text [&_dt]:text-muted-foreground">
-            <dt>{t("scf.start.server")}</dt><dd className={TEXT}>{sheet.server}</dd>
-            <dt>{t("scf.start.repo")}</dt><dd className={TEXT}>{sheet.repo}</dd>
-            <dt>{t("scf.start.objective")}</dt><dd className={TEXT}>{sheet.title}</dd>
-            <dt>{t("scf.runner.says")}</dt><dd className={TEXT}>{[sheet.status, sheet.summary].filter(Boolean).join(". ")}</dd>
+            <dt>{t("scf.start.server")}</dt><dd className={TEXT}>{shown.server}</dd>
+            <dt>{t("scf.runId")}</dt><dd className={TEXT}>{shown.run_id}</dd>
+            <dt>{t("scf.start.repo")}</dt><dd className={TEXT}>{shown.repo}</dd>
+            <dt>{t("scf.start.objective")}</dt><dd className={TEXT}>{shown.title}</dd>
+            <dt>{t("scf.runner.says")}</dt><dd className={TEXT}>{[shown.status, shown.summary].filter(Boolean).join(". ")}</dd>
           </dl>
           <p className="text-xs text-muted-foreground">{t("scf.runner.once")}</p>
-          <Button size="sm" className="self-start" onClick={() => void take(sheet)}>{t("scf.runner.lease")}</Button>
+          <Button size="sm" className="self-start" onClick={() => void take(shown)}>{t("scf.runner.lease")}</Button>
         </div>
       )}
       {problem && <p role="alert" className="text-destructive select-text">{problem}</p>}

@@ -1211,12 +1211,7 @@ impl GitService {
 
     /// How many commits HEAD at `root` has that `commit` does not.
     pub fn commits_since(&self, root: &Path, commit: &str) -> Result<u64> {
-        self.commits_between(root, commit, "HEAD")
-    }
-
-    /// How many commits `to` has that `from` does not.
-    pub fn commits_between(&self, root: &Path, from: &str, to: &str) -> Result<u64> {
-        let range = format!("{from}..{to}");
+        let range = format!("{commit}..HEAD");
         let count = self.run(root, &["rev-list", "--count", "--end-of-options", &range])?;
         count
             .trim()
@@ -2111,6 +2106,60 @@ impl GitService {
             .collect()
     }
 
+    /// Every commit [`Self::bundle`] sends of `base..head`, newest first and as stored: one more
+    /// than `most` at the most. Refused unless they are one straight line down to `base`, because
+    /// a merge brings in work that no commit's own diff shows (#328).
+    pub fn outgoing(
+        &self,
+        root: &Path,
+        base: &str,
+        head: &str,
+        most: usize,
+    ) -> Result<Vec<Outgoing>> {
+        if !is_object_id(base) || !is_object_id(head) {
+            return Err(GitError::Refused(
+                "A range needs two full commit ids.".into(),
+            ));
+        }
+        let raw = self.run_exact(
+            root,
+            &[
+                "log",
+                "-z",
+                "--topo-order",
+                "--no-show-signature",
+                &format!("-{}", most + 1),
+                "--format=%H%x1f%P%x1f%an <%ae>%x1f%cn <%ce>%x1f%B",
+                "--end-of-options",
+                &format!("{base}..{head}"),
+                "--",
+            ],
+        )?;
+        let raw = String::from_utf8_lossy(&raw);
+        let mut all = Vec::new();
+        let mut next = head.to_string();
+        for record in raw.split('\0').filter(|record| !record.trim().is_empty()) {
+            let mut fields = record.trim_start().splitn(5, '\u{1f}');
+            let mut field = || fields.next().unwrap_or_default().trim().to_string();
+            let (id, parent) = (field(), field());
+            if id != next || !is_object_id(&parent) {
+                return Err(not_straight(base));
+            }
+            next.clone_from(&parent);
+            all.push(Outgoing {
+                id,
+                parent,
+                author: field(),
+                committer: field(),
+                message: field(),
+            });
+        }
+        if next != base && all.len() <= most {
+            return Err(not_straight(base));
+        }
+        Ok(all)
+    }
+
     /// `git bundle create` of `base..head` under the one name `refs/heads/<branch>` (#328),
     /// whatever the branch is called here, because a bundle carries the names its repository has.
     ///
@@ -2123,6 +2172,7 @@ impl GitService {
         base: &str,
         head: &str,
         branch: &str,
+        most: u64,
     ) -> Result<Vec<u8>> {
         if !is_object_id(base) || !is_object_id(head) {
             return Err(GitError::Refused(
@@ -2169,7 +2219,16 @@ impl GitService {
                 &format!("{base}..{name}"),
             ],
         )?;
-        Ok(std::fs::read(scratch.join("out.bundle"))?)
+        let made = scratch.join("out.bundle");
+        let long = std::fs::metadata(&made)?.len();
+        if long > most {
+            return Err(GitError::Refused(format!(
+                "The commits come to {} MiB, and Tervin sends at most {} MiB.",
+                long / (1024 * 1024),
+                most / (1024 * 1024)
+            )));
+        }
+        Ok(std::fs::read(made)?)
     }
 
     /// `origin`'s URL as git's configuration spells it. A read of local configuration:
@@ -2178,6 +2237,23 @@ impl GitService {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
         none_if_empty(&raw)
     }
+}
+
+/// One commit as [`GitService::outgoing`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Outgoing {
+    pub id: String,
+    pub parent: String,
+    pub author: String,
+    pub committer: String,
+    pub message: String,
+}
+
+fn not_straight(base: &str) -> GitError {
+    GitError::Refused(format!(
+        "The branch has a merge, or no longer holds {base}, so what it would send cannot be \
+         shown commit by commit. Rebase it onto that commit."
+    ))
 }
 
 fn check_write(args: &[&str], output: Output) -> Result<()> {
@@ -3893,7 +3969,14 @@ mod tests {
         let refs = repo.read_git(&["for-each-ref"]);
         let scratch = tempfile::tempdir().unwrap();
         let bundle = svc()
-            .bundle(repo.path(), scratch.path(), &base, &head, "scf/run-1")
+            .bundle(
+                repo.path(),
+                scratch.path(),
+                &base,
+                &head,
+                "scf/run-1",
+                1 << 20,
+            )
             .unwrap();
         assert_eq!(repo.read_git(&["for-each-ref"]), refs, "no ref was written");
 
@@ -3913,9 +3996,42 @@ mod tests {
 
         for bad in ["../x", "a..b", "a b"] {
             let scratch = tempfile::tempdir().unwrap();
-            let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, bad);
+            let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, bad, 1 << 20);
             assert!(refused.is_err(), "{bad:?} is no branch's name");
         }
+        let scratch = tempfile::tempdir().unwrap();
+        let refused = svc().bundle(repo.path(), scratch.path(), &base, &head, "x", 10);
+        assert!(refused.unwrap_err().to_string().contains("at most"));
+    }
+
+    #[test]
+    fn what_a_bundle_sends_is_a_straight_line_of_named_commits_or_refused() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "base");
+        let base = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.commit_file("key.txt", "added by mistake\n", "one");
+        repo.git(&["rm", "-q", "key.txt"]);
+        repo.git(&["commit", "-qm", "two\n\nA body."]);
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let out = |head: &str, most| svc().outgoing(repo.path(), &base, head, most);
+        let all = out(&head, 9).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].message, "two\n\nA body.");
+        assert_eq!((&all[1].message[..], &all[1].parent), ("one", &base));
+        assert_eq!(out(&head, 1).unwrap().len(), 2, "one more than was asked");
+        assert_eq!(out(&base, 9).unwrap(), []);
+
+        repo.git(&["switch", "-q", "-c", "side", &base]);
+        repo.commit_file("b.txt", "side\n", "side");
+        repo.git(&["merge", "-q", "--no-edit", &head]);
+        let merged = repo.read_git(&["rev-parse", "HEAD"]);
+        assert!(out(&merged, 9).is_err());
+        repo.git(&["switch", "-q", "--orphan", "other"]);
+        repo.commit_file("c.txt", "c\n", "unrelated");
+        assert!(out(&repo.read_git(&["rev-parse", "HEAD"]), 9).is_err());
     }
 
     #[test]

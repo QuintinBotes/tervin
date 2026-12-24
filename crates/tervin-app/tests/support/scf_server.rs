@@ -19,6 +19,9 @@ pub struct Seen {
 #[derive(Clone)]
 pub enum Act {
     Json(u16, Value),
+    /// The answer, this long after it was decided. Other requests are answered meanwhile.
+    #[allow(dead_code, reason = "one of the two files that include this uses it")]
+    Slow(std::time::Duration, Box<Act>),
     /// These bytes and nothing else, then the connection closes.
     Raw(String),
 }
@@ -40,9 +43,10 @@ pub fn serve(script: impl Fn(&str, usize) -> Act + Send + 'static) -> Server {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let kept = seen.clone();
+    let script = Arc::new(Mutex::new(script));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
+            let Ok(stream) = stream else { return };
             let request = read_request(&stream);
             let line = request.line.clone();
             let before = {
@@ -50,21 +54,30 @@ pub fn serve(script: impl Fn(&str, usize) -> Act + Send + 'static) -> Server {
                 kept.push(request);
                 kept.len() - 1
             };
-            let _ = match script(&line, before) {
-                Act::Raw(bytes) => stream.write_all(bytes.as_bytes()),
-                Act::Json(status, body) => {
-                    let body = body.to_string();
-                    write!(
+            let answer = script.lock().unwrap()(&line, before);
+            std::thread::spawn(move || answer_with(stream, answer));
+        }
+    });
+    Server { base, seen }
+}
+
+fn answer_with(mut stream: TcpStream, answer: Act) {
+    let _ = match answer {
+        Act::Slow(wait, answer) => {
+            std::thread::sleep(wait);
+            return answer_with(stream, *answer);
+        }
+        Act::Raw(bytes) => stream.write_all(bytes.as_bytes()),
+        Act::Json(status, body) => {
+            let body = body.to_string();
+            write!(
                         stream,
                         "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()
                     )
-                }
-            };
-            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
-    });
-    Server { base, seen }
+    };
+    let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
 fn read_request(stream: &TcpStream) -> Seen {

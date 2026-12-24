@@ -1145,8 +1145,9 @@ pub(crate) struct Act<'a> {
     pub token: &'a str,
     pub body: Value,
     pub secrets: &'a [&'a str],
-    /// Whether a success is about what was asked. One that is not says nothing of it.
-    pub ours: &'a dyn Fn(&Value) -> bool,
+    /// Whether a success, its status and body, is about what was asked. One that is not says
+    /// nothing of it.
+    pub ours: &'a dyn Fn(u16, &Value) -> bool,
 }
 
 /// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
@@ -1180,7 +1181,7 @@ pub(crate) async fn act(
     .await;
     let (outcome, said, result) = match answer {
         Answer::Said { status, body } if (200..300).contains(&status) => {
-            if (act.ours)(&body) {
+            if (act.ours)(status, &body) {
                 (Outcome::Ok, String::new(), Ok(body))
             } else {
                 unseen(format!(
@@ -1298,7 +1299,7 @@ pub async fn decide(
             token: &deciding,
             body,
             secrets: &secrets,
-            ours: &|said| {
+            ours: &|_, said| {
                 let about = said["approval_id"].as_str();
                 let status = said["status"].as_str();
                 about.is_some_and(|about| about.eq_ignore_ascii_case(id))
@@ -1495,7 +1496,7 @@ pub async fn start(
             token: &secret,
             body,
             secrets: &[&secret, &held],
-            ours: &|said| {
+            ours: &|_, said| {
                 is_id(said, "run_id").is_some()
                     && (said["task_id"].is_null()
                         || is_id(said, "task_id")

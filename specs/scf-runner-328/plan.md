@@ -32,15 +32,15 @@ of `scf-act-042` is.
 |---|---|
 | `scf_runner.rs` (new) | register, look, lease, renew, events, result, give back, ask, reconcile, IPC |
 | `scf.rs` | the shared helpers become `pub(crate)`; a request's bound grows with its body |
-| `git-service/src/lib.rs` | `remote_web_urls` (every remote), `commit_count`, `bundle` |
+| `git-service/src/lib.rs` | `remote_web_urls` (every remote), `outgoing` (each commit a bundle sends), `bundle` |
 | `work.rs` | a leased Task's preview starts at `base_commit` on `branch` and carries the Task's own text; only a person launches it; a Task whose lease is held is not deleted; the card carries the lease |
 | `commands.rs`, `lib.rs` | the event pump hands each event to `observe`; commands; reconcile at start |
 | `ui/src/surfaces/board/ScfRunner.tsx` (new) | Register, look at a run, take it |
 | `ui/src/surfaces/board/ScfResult.tsx` (new) | the diff, Send to SCF, Give it back, Ask SCF |
 
 **Stored keys** (`kv`, all under `scf.`, which `settings_set` already refuses):
-`scf.runner.<sha256 of the URL>`: the runner's id, name and `observed_by`. `scf.lease.<task id>`:
-server, run, repository, base, branch, state, the last words, counts. Never the lease token.
+`scf.runner.<sha256 of the URL>`: the runner's id and `observed_by`. `scf.lease.<task id>`:
+server, run, repository, base, branch, state and the last words. Never the lease token.
 
 **IPC**: `scf_runner_state`, `scf_runner_register`, `scf_lease_look`, `scf_lease_take`,
 `scf_result_sheet`, `scf_result_send`, `scf_lease_give_back`, `scf_lease_ask`. The window is their
@@ -73,7 +73,8 @@ Every way it ends, each dropping the token and freeing the lock:
 | `unseen` | the result's answer was not seen, and the next renewal is refused, or Tervin closed | "Sent, and SCF's answer was not seen." |
 | `lost` | a renewal or the result is refused as over; Tervin closed; Settings names another server | "Lease lost", why, and that the work is in the worktree |
 
-A renewal that is refused while a result is in flight decides nothing: the result's own answer does.
+A renewal that is refused, or a server changed, while a result is in flight waits for the result's own
+answer, and ends the lease after it where that answer did not.
 No answer, a redirect, 408, 429 and 5xx are not SCF's no: the renewal is tried again and the Task
 says since when SCF has not answered. A renewal that succeeds after an unseen result says the result
 did not arrive, and it can be sent again.

@@ -290,8 +290,10 @@ under Board, SCF, Run:
 4. Launch the Task as any other. Its text is SCF's and the launch sheet shows it whole. The worktree
    starts at the commit SCF names. A routine, a trigger or `tervin ctl` cannot launch it.
 5. When the work is committed, open **SCF run and result** in the Task's menu, read the diff, and press
-   **Send to SCF**. Files that are not committed are named and stop the sending. **Give it back** ends
-   the run in SCF as failed and sends no work.
+   **Send to SCF**. Every commit since SCF's goes, so each is shown with its own change, and a branch
+   with a merge in it is not sent. Files that are not committed are named and stop the sending. **Give
+   it back** ends the run in SCF as failed and sends no work. Until one of the two, the Task cannot be
+   archived, deleted, approved, rejected, or given to an arena, a partner or Orbit.
 6. **Ask SCF** repeats what SCF says of the run. Tervin does not say it was delivered.
 
 While the agent works, SCF is sent each tool's name and kind, each decision, how many commits and

@@ -20,6 +20,17 @@ import { t } from "../../lib/strings";
 
 const TEXT = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 
+function Files({ files }: { files: api.FileDiff[] }) {
+  return files.map((file) => (
+    <details key={file.path} open className="min-w-0 text-sm">
+      <summary className={`cursor-pointer font-mono text-xs ${TEXT}`}>
+        {file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path}
+      </summary>
+      {file.binary ? <p className="text-muted-foreground">{t("scf.result.notText")}</p> : <DiffView hunks={file.hunks} />}
+    </details>
+  ));
+}
+
 export function ScfResult({ card, onClose }: { card: api.TaskCard; onClose: () => void }) {
   const taskId = card.task.id;
   const held = card.lease?.state === "held" || card.lease?.state === "sending";
@@ -84,7 +95,7 @@ export function ScfResult({ card, onClose }: { card: api.TaskCard; onClose: () =
               <dt>{t("scf.start.server")}</dt><dd className={TEXT}>{sheet.server}</dd>
               <dt>{t("scf.start.repo")}</dt><dd className={TEXT}>{sheet.repo}</dd>
               <dt>{t("scf.result.commits")}</dt>
-              <dd className={TEXT}>{t("scf.result.range", { n: sheet.commits, base: sheet.base.slice(0, 12), branch: sheet.branch })}</dd>
+              <dd className={TEXT}>{t("scf.result.range", { n: sheet.commits.length, base: sheet.base.slice(0, 12), branch: sheet.branch })}</dd>
               <dt>{t("scf.result.summary")}</dt><dd className={TEXT}>{sheet.body.summary}</dd>
               <dt>{t("scf.result.model")}</dt><dd className={TEXT}>{claims.model ?? t("scf.result.notObserved")}</dd>
               <dt>{t("scf.result.isolation")}</dt><dd className={TEXT}>{claims.isolation ?? t("scf.result.notObserved")}</dd>
@@ -101,12 +112,25 @@ export function ScfResult({ card, onClose }: { card: api.TaskCard; onClose: () =
                 )}
               </div>
             )}
-            {sheet.files.map((file) => (
-              <details key={file.path} open className="min-w-0 text-sm">
-                <summary className={`cursor-pointer font-mono text-xs ${TEXT}`}>{file.path}</summary>
-                {file.binary ? <p className="text-muted-foreground">{t("scf.result.notText")}</p> : <DiffView hunks={file.hunks} />}
-              </details>
-            ))}
+            <Files files={sheet.files} />
+            {sheet.commits.length > 0 && (
+              <section className="flex min-w-0 flex-col gap-2 text-sm" data-testid="scf-result-commits">
+                <h3 className="text-xs text-muted-foreground">{t("scf.result.each")}</h3>
+                {sheet.commits.map((commit) => (
+                  <details key={commit.id} className="min-w-0">
+                    <summary className={`cursor-pointer ${TEXT}`}>
+                      <span className="font-mono text-xs">
+                        {t(commit.committer === commit.author ? "scf.result.commit" : "scf.result.committed", {
+                          id: commit.id.slice(0, 12), author: commit.author, committer: commit.committer,
+                        })}
+                      </span>
+                      {" "}{commit.message}
+                    </summary>
+                    <Files files={commit.files} />
+                  </details>
+                ))}
+              </section>
+            )}
           </>
         )}
         {problem && <p role="alert" className="text-sm text-destructive select-text">{problem}</p>}

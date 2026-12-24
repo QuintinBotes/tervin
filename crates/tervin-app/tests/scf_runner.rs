@@ -512,7 +512,7 @@ async fn a_lease_names_the_run_that_was_shown_and_becomes_a_task_whose_text_is_s
     assert_eq!(criteria[0].text, "AC-1: A charge is retried once");
     assert_eq!(window.lease(&task).state, LeaseState::Held);
 
-    let refused = scf_runner::refuse_delete(&window.store, &task).unwrap();
+    let refused = scf_runner::refusal(&window.store, &task).unwrap();
     assert!(refused.contains("give it back"), "{refused}");
 }
 
@@ -522,6 +522,7 @@ async fn a_lease_tervin_cannot_work_on_keeps_no_token_and_says_what_scf_will_do(
         ("repo", json!("acme/other")),
         ("base_commit", json!("main")),
         ("branch", Value::Null),
+        ("branch", json!("scf/@secret")),
     ] {
         let window = Window::new();
         window.register().await;
@@ -636,7 +637,7 @@ async fn a_refused_renewal_is_a_lost_lease_and_never_a_failed_task() {
     tokio::time::sleep(QUICK.longest * 3).await;
     assert_eq!(window.asked("/renew").len(), asked, "nothing more is asked");
     assert!(window.host().result_sheet(&task).is_err());
-    assert_eq!(scf_runner::refuse_delete(&window.store, &task), None);
+    assert_eq!(scf_runner::refusal(&window.store, &task), None);
     // And another run can be taken.
     window
         .until("free", |w| w.host().state().unwrap().holding.is_none())
@@ -770,8 +771,14 @@ async fn the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer() {
         .unwrap();
     assert_eq!(sent.state, SentState::Refused, "{}", sent.words);
 
+    // Asked while the lease is held, of a server that repeats its token.
+    window.scf.lock().unwrap().run["summary"] = format!("leased as {LEASE}").into();
+    let asked = window.host().ask(&task).await.unwrap();
+    assert!(asked.words.contains("leased as"), "{}", asked.words);
+
     let mut all = vec![
         given,
+        asked.words,
         serde_json::to_string(&(&taken, &sheet, &sent)).unwrap(),
         serde_json::to_string(&window.host().state().unwrap()).unwrap(),
         format!("{:?}", window.intents()),
@@ -977,6 +984,7 @@ async fn an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wro
         codex,
         by_person,
         requested("t2", secret),
+        requested("t3", "notes.md"),
         EventPayload::ToolCompleted {
             tool_use_id: "t1".into(),
             tool_name: "Bash".into(),
@@ -995,7 +1003,7 @@ async fn an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wro
         // Another Task's agent is not this run's.
         window.runner.observe(&TaskId::new(), one);
     }
-    window.until("sent", |w| reported(w).len() >= 7).await;
+    window.until("sent", |w| reported(w).len() >= 8).await;
     let sent = reported(&window);
     let text = format!("{:?}", window.asked("/events"));
     assert!(!text.contains("ssh") && !text.contains("secret"), "{text}");
@@ -1009,6 +1017,7 @@ async fn an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wro
         [
             json!(["tool.requested", false, tool("Bash", "shell")]),
             json!(["tool.requested", false, tool("shell", "shell")]),
+            json!(["tool.requested", false, tool("other", "unknown")]),
             json!(["tool.requested", false, tool("other", "unknown")]),
             json!(["tool.completed", false,
                 {"tool": "Bash", "kind": "shell", "error": true, "duration_ms": 7}]),
@@ -1028,7 +1037,10 @@ async fn an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wro
     let sheet = window.host().result_sheet(&task).unwrap();
     let claims = &sheet.body["attestation"];
     assert_eq!(claims["model"], "a-model");
-    assert_eq!(claims["tool_calls"], json!(["Bash", "shell", "other"]));
+    assert_eq!(
+        claims["tool_calls"],
+        json!(["Bash", "shell", "other", "other"])
+    );
     assert_eq!(
         claims.get("isolation"),
         None,
@@ -1197,7 +1209,7 @@ for line in sys.stdin:
 
     let sheet = window.host().result_sheet(&task).unwrap();
     assert_eq!(sheet.blocked, None);
-    assert_eq!((sheet.commits, sheet.files.len()), (1, 1));
+    assert_eq!((sheet.commits.len(), sheet.files.len()), (1, 1));
     let sent = window
         .host()
         .send_result(&task, &sheet.digest)
@@ -1216,7 +1228,7 @@ for line in sys.stdin:
     assert_eq!(said["attestation"]["tool_calls"], json!(["edit"]));
     assert_eq!(said["attestation"].get("model"), None, "none was observed");
     let isolation = said["attestation"]["isolation"].as_str().unwrap();
-    assert!(isolation.contains("no sandbox"), "{isolation}");
+    assert!(isolation.contains("no container"), "{isolation}");
 
     use base64::Engine as _;
     let bundle = base64::engine::general_purpose::STANDARD.decode(bundle.as_str().unwrap());
@@ -1400,6 +1412,230 @@ async fn a_run_given_back_sends_no_work_and_leaves_it_here() {
     );
     assert!(at.join("work.txt").exists());
     assert_eq!(window.lease(&task).state, LeaseState::GivenBack);
+}
+
+/// A Task taken, launched and committed on, and the digest of the sheet that shows it.
+async fn finished(window: &Window) -> (TaskId, String) {
+    let task = window.take().await;
+    commit(&window.checkout(&task), "work.txt", "one\n");
+    let shown = window.host().result_sheet(&task).unwrap().digest;
+    (task, shown)
+}
+
+fn slowly(answer: Act) -> Act {
+    Act::Slow(QUICK.longest * 6, Box::new(answer))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent() {
+    let window = Window::new();
+    let task = window.take().await;
+    let at = window.checkout(&task);
+    commit(&at, "key.txt", "added by mistake\n");
+    git(&at, &["rm", "-q", "key.txt"]);
+    commit(&at, "work.txt", "one\n");
+    let sheet = window.host().result_sheet(&task).unwrap();
+    assert_eq!(sheet.blocked, None);
+    let paths = |files: &[git_service::FileDiff]| -> Vec<String> {
+        files.iter().map(|file| file.path.clone()).collect()
+    };
+    assert_eq!(paths(&sheet.files), ["work.txt"]);
+    let first = &sheet.commits[1];
+    assert_eq!(paths(&first.files), ["key.txt"], "it goes, so it is shown");
+    assert_eq!(first.commit.message, "key.txt");
+    assert_eq!(first.commit.author, "Fixture <fixture@localhost>");
+
+    git(&at, &["merge", "-q", "--no-edit", "main"]);
+    let sheet = window.host().result_sheet(&task).unwrap();
+    assert!(sheet.blocked.unwrap().contains("has a merge"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_whose_worktree_git_cannot_read_can_still_be_given_back() {
+    let window = Window::new();
+    let task = window.take().await;
+    let at = window.checkout(&task);
+    std::fs::write(at.join(".git"), "gitdir: /nowhere/at/all\n").unwrap();
+    let sheet = window.host().result_sheet(&task).unwrap();
+    assert!(sheet.blocked.unwrap().contains("could not be read"));
+    let sent = window.host().give_back(&task, &sheet.digest).await.unwrap();
+    assert_eq!(sent.state, SentState::Recorded, "{}", sent.words);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_ends_a_lease_while_its_result_is_out_waits_for_the_results_answer() {
+    // SCF took it: a refused renewal, or another server saved meanwhile, does not say otherwise.
+    for saved in [false, true] {
+        let window = Window::new();
+        let (task, shown) = finished(&window).await;
+        window.scf.lock().unwrap().result = slowly(nothing());
+        let host = window.host();
+        let meanwhile = async {
+            window.until("out", |w| w.asked("/result").len() == 1).await;
+            window.scf.lock().unwrap().renew = detail(409, "over");
+            if saved {
+                scf::save_settings(&window.store, "https://other.test", "OTHER").unwrap();
+            }
+            tokio::time::sleep(QUICK.longest * 3).await;
+            assert_eq!(window.lease(&task).state, LeaseState::Sending);
+        };
+        let (sent, ()) = tokio::join!(host.send_result(&task, &shown), meanwhile);
+        assert_eq!(sent.unwrap().state, SentState::Recorded);
+        assert_eq!(window.lease(&task).state, LeaseState::Sent);
+    }
+
+    // SCF refused it: what the renewal said meanwhile is not forgotten.
+    let window = Window::new();
+    let (task, shown) = finished(&window).await;
+    window.scf.lock().unwrap().result = slowly(detail(413, "too large"));
+    let host = window.host();
+    let meanwhile = async {
+        window.until("out", |w| w.asked("/result").len() == 1).await;
+        let renewed = window.asked("/renew").len();
+        window.scf.lock().unwrap().renew = detail(409, "this lease is over");
+        window
+            .until("refused", |w| w.asked("/renew").len() > renewed + 1)
+            .await;
+        window.scf.lock().unwrap().renew = detail(503, "away");
+    };
+    let (sent, ()) = tokio::join!(host.send_result(&task, &shown), meanwhile);
+    assert_eq!(sent.unwrap().state, SentState::Refused);
+    let lease = window.lease(&task);
+    assert_eq!(lease.state, LeaseState::Lost, "{}", lease.words);
+    assert!(
+        lease.words.contains("this lease is over"),
+        "{}",
+        lease.words
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_scfs_own_answer_says_a_result_or_a_batch_arrived() {
+    let window = Window::new();
+    let (task, shown) = finished(&window).await;
+    let page = Act::Raw("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into());
+    window.scf.lock().unwrap().renew = detail(503, "away");
+    window.scf.lock().unwrap().result = page.clone();
+    let sent = window.host().send_result(&task, &shown).await.unwrap();
+    assert_eq!(sent.state, SentState::Unseen, "{}", sent.words);
+    assert_eq!(window.lease(&task).state, LeaseState::Sending);
+
+    let window = Window::new();
+    window.scf.lock().unwrap().events = page;
+    let task = window.take().await;
+    window.runner.observe(&task, &asked(1));
+    window
+        .until("asked again", |w| w.asked("/events").len() > 1)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_waits_for_the_events_before_it() {
+    let window = Window::new();
+    let (task, shown) = finished(&window).await;
+    window.scf.lock().unwrap().events = detail(503, "away");
+    window.runner.observe(&task, &asked(1));
+    let refused = window.host().send_result(&task, &shown).await.unwrap_err();
+    assert!(refused.contains("last events"), "{refused}");
+    assert!(window.asked("/result").is_empty());
+    assert_eq!(window.lease(&task).state, LeaseState::Held);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_repeated_is_the_same_batch_whatever_came_since() {
+    let window = Window::new();
+    window.scf.lock().unwrap().events = detail(503, "away");
+    let task = window.take().await;
+    window.runner.observe(&task, &asked(1));
+    window
+        .until("sent", |w| w.asked("/events").len() == 1)
+        .await;
+    window.runner.observe(&task, &asked(2));
+    let tried = window.asked("/events").len();
+    window
+        .until("again", |w| w.asked("/events").len() > tried + 1)
+        .await;
+    let all = window.asked("/events");
+    assert_eq!(all[0].body, all.last().unwrap().body);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_that_ends_while_a_launch_is_prepared_starts_no_agent() {
+    let window = Window::new();
+    let task = window.take().await;
+    let runtime = agent("/bin/sh", vec![]);
+    let prepared = window.preview(&task, &runtime);
+    // As the launch read it before its fetch and its checkout.
+    let before = window.isolation();
+    window.scf.lock().unwrap().renew = detail(401, "over");
+    window
+        .until("lost", |w| w.lease(&task).state == LeaseState::Lost)
+        .await;
+    let mut started = false;
+    let refused = work::attempt_launch(
+        &window.board,
+        &window.store,
+        &window.git,
+        &prepared,
+        &runtime.launch_options(),
+        &before,
+        |_| {
+            started = true;
+            Ok(())
+        },
+    );
+    let refused = refused.err().unwrap();
+    assert!(
+        refused.message.contains("lease ended"),
+        "{}",
+        refused.message
+    );
+    assert!(!started);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_shown_on_one_server_is_asked_of_no_other() {
+    let window = Window::new();
+    window.register().await;
+    let sheet = window.host().look(RUN).await.unwrap();
+    let other = serve(|line, _| match line.contains("registrations") {
+        true => Act::Json(201, json!({"id": RUNNER})),
+        false => detail(404, "no"),
+    });
+    scf::save_settings(&window.store, &other.base, "SCF_FIXTURE_TOKEN").unwrap();
+    window.register().await;
+    assert!(window.host().lease(RUN, &sheet.digest).await.is_err());
+    assert_eq!(other.seen().len(), 1, "its registration and nothing else");
+}
+
+/// What would take the branch from under the run, or work on it unreported, is refused in the
+/// command that does it, which needs a running app: the refusal is asked here and the callers are
+/// read.
+#[test]
+fn every_command_that_ends_or_hands_on_a_task_asks_whether_it_is_leased() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for (file, commands) in [
+        (
+            "work.rs",
+            &[
+                "task_archive",
+                "task_delete",
+                "task_verdict",
+                "gate_answer",
+                "orbit_launch",
+                "partner_launch",
+            ][..],
+        ),
+        ("work/arena.rs", &["compose"]),
+    ] {
+        let text = std::fs::read_to_string(src.join(file)).unwrap();
+        for name in commands {
+            let from = text.find(&format!("fn {name}(")).unwrap();
+            let body = &text[from..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.contains("not_leased("), "{name}");
+        }
+    }
 }
 
 /// The commands in `scf_runner.rs` are the window's. Nothing an agent or a rule reaches names one.
