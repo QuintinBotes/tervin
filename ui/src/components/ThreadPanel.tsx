@@ -2831,6 +2831,9 @@ function HandoffModal({
   const edited = text !== handoff.prompt;
   const askBlank = !edited && ask.trim() === "";
   const needsRebuild = !edited && (ask !== builtWith.ask || leftOut !== builtWith.leftOut);
+  // Nothing is running after a failure, and nothing asks again until a press or a changed field.
+  const rebuildFailed = needsRebuild && problem?.rebuild === true;
+  const packetBox = useRef<HTMLTextAreaElement>(null);
 
   // Every write goes to the window it came from and no other: an answer that arrives after
   // this window was replaced by a newer packet must not touch the newer one.
@@ -2843,7 +2846,10 @@ function HandoffModal({
   );
 
   useEffect(() => {
-    if (!open || sending || askBlank || !needsRebuild) return;
+    if (!open || sending || askBlank || !needsRebuild || rebuildFailed) return;
+    // Fields changed away and back match an older request too, and its failure must not be
+    // said of the newer one still running.
+    let superseded = false;
     const handle = setTimeout(() => {
       const lines = leftOut.split("\n").map((line) => line.trim()).filter(Boolean);
       // An answer is this request's only while nothing moved since it left: the fields are
@@ -2875,11 +2881,34 @@ function HandoffModal({
           });
         })
         .catch((e: unknown) => {
-          if (stillAsked()) update({ problem: { message: describeError(e), packetGone: false } });
+          if (superseded || !stillAsked()) return;
+          update({ problem: { message: describeError(e), packetGone: false, rebuild: true } });
         });
     }, 300);
-    return () => clearTimeout(handle);
-  }, [open, sending, askBlank, needsRebuild, from.id, ask, askOwn, leftOut, snapshot, update]);
+    return () => {
+      superseded = true;
+      clearTimeout(handle);
+    };
+  }, [
+    open,
+    sending,
+    askBlank,
+    needsRebuild,
+    rebuildFailed,
+    from.id,
+    ask,
+    askOwn,
+    leftOut,
+    snapshot,
+    update,
+  ]);
+
+  const prepareAgain = () => {
+    // The press takes its own button away, and the keyboard must stay in the window. The box
+    // is where the answer lands, and a second Return there does nothing while it is locked.
+    packetBox.current?.focus();
+    update({ problem: null });
+  };
 
   // Whether this is still the open window: false once it has been closed, or replaced by a
   // newer packet, including during the closing animation, when it is still drawn.
@@ -2953,7 +2982,7 @@ function HandoffModal({
       : askBlank
         ? t("handoff.askBlank")
         : needsRebuild
-          ? t("handoff.preparing")
+          ? t(rebuildFailed ? "handoff.rebuildFailed" : "handoff.preparing")
           : problem?.packetGone
             ? t("handoff.usedUp")
             : chosenGone
@@ -3091,7 +3120,13 @@ function HandoffModal({
               value={ask}
               maxLength={400}
               readOnly={sending || edited}
-              onChange={(e) => update({ ask: e.target.value, askOwn: true })}
+              onChange={(e) =>
+                update({
+                  ask: e.target.value,
+                  askOwn: true,
+                  ...(problem?.rebuild && { problem: null }),
+                })
+              }
             />
           </label>
           <label className={cn(META, "flex flex-col gap-1")}>
@@ -3102,11 +3137,14 @@ function HandoffModal({
               rows={3}
               value={leftOut}
               readOnly={sending || edited}
-              onChange={(e) => update({ leftOut: e.target.value })}
+              onChange={(e) =>
+                update({ leftOut: e.target.value, ...(problem?.rebuild && { problem: null }) })
+              }
             />
           </label>
           {edited && <p className={META}>{t("handoff.lockedByEdit")}</p>}
           <textarea
+            ref={packetBox}
             data-testid="handoff-text"
             className={cn(HANDOFF_FIELD, "resize-y")}
             aria-label={t("handoff.text")}
@@ -3151,6 +3189,11 @@ function HandoffModal({
           <Button variant="ghost" onClick={close}>
             {sending ? t("handoff.close") : t("handoff.cancel")}
           </Button>
+          {rebuildFailed && (
+            <Button variant="outline" onClick={prepareAgain}>
+              {t("handoff.prepareAgain")}
+            </Button>
+          )}
           <Button onClick={send} disabled={unmet !== null} aria-describedby={unmet !== null ? unmetId : undefined}>
             {primary}
           </Button>
