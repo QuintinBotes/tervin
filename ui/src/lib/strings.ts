@@ -3661,10 +3661,10 @@ export const STRINGS = {
   "usage.cost.all": "{usd} reported by {agents, plural, one {the one agent} other {all # agents}} in this window.",
   "usage.work": "By Task, branch and pull request",
   "usage.work.about":
-    "What agents reported in this project, from the agent history kept on this Mac. A conversation is counted once however often it was resumed: a running total by its largest report, and only reports of a single turn are added up. A pull request is the one GitHub last reported for a Task's branch.",
+    "What agents reported in this project, from the agent history kept on this Mac. A conversation is counted once however often it was resumed: a running total by its largest report, and only reports of a single turn are added up. A pull request is the one GitHub last reported for a Task's branch, and is left out where the Task ran on more than one.",
   "usage.work.reading": "Reading what agents reported…",
   "usage.work.unread": "What agents reported could not be read: {problem}",
-  "usage.work.none": "No agent has worked in this project, in the history kept on this Mac.",
+  "usage.work.none": "No conversation in the history kept on this Mac could be counted for this project.",
   "usage.work.tasks": "Task",
   "usage.work.branches": "Branch",
   "usage.work.pullRequests": "Pull request",
@@ -3679,7 +3679,11 @@ export const STRINGS = {
     "incomplete: {reported} of {n} conversations reported, and {partial} of those may have used more",
   "usage.work.unplaced":
     "{n, plural, one {# Thread is} other {# Threads are}} not counted here, because {n, plural, one {its} other {their}} project was not recorded.",
+  "usage.work.shared":
+    "{n, plural, one {# conversation} other {# conversations}} also ran outside this project, or where the project was not recorded, and {n, plural, one {is} other {are}} not counted here: what was reported cannot be divided.",
   "usage.work.unreadable": "{n, plural, one {# stored Thread} other {# stored Threads}} could not be read.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# Task or pull request record} other {# Task or pull request records}} could not be read, so nothing is linked to {n, plural, one {it} other {them}} here.",
   "usage.gates": "Gate results",
   "usage.gates.all":
     "{n, plural, one {The one run} other {All # runs}} in this machine's ledger, by what stood between each and running.",

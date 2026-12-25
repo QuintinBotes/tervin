@@ -1653,7 +1653,7 @@ test inputs exercise both shapes, including an app-server example where `last` a
 differ. The checked-in captures do not establish the billing totals of a live multi-turn
 session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
 
-Claude Code marks its counts a running total (`modelUsage`, on #194's recorded two-turn session),
+Claude Code marks its counts a running total where `modelUsage` states them (#194's recorded session),
 the app-server marks a running total and a model endpoint marks one turn's. `codex exec` and Muse
 mark none. Money is always the conversation's so far.
 
@@ -1661,7 +1661,8 @@ mark none. Money is always the conversation's so far.
 open project (#914). Its unit is the conversation: Threads under one session id, or that record in
 `launch.continues` or `lineage.parent` the Thread they went on from. A running total counts by its
 largest report and only counts marked as a turn's are summed; reports with no scope count by the
-largest and are marked incomplete where there are several. A link is a record, the launch's Run,
+largest and are always marked incomplete. A conversation that also ran outside the project is in no
+total, because what it reported cannot be divided. A link is a record, the launch's Run,
 the branch Tervin cut, the pull request noted for a Task's branch, and never a matching name. A
 conversation with no such link, or with two, is "not linked".
 

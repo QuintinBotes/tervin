@@ -135,7 +135,8 @@ fn reports_with_no_scope_are_never_added_up_and_say_they_are_incomplete() {
     w.started(&codex, Some(S1));
     w.report(&codex, json!({"input_tokens": 30, "output_tokens": 1}));
     let one = w.read().tasks.not_linked.unwrap().tokens;
-    assert_eq!((one.total, one.partial), (Some(31), 0));
+    // One report of what may have been several turns.
+    assert_eq!((one.total, one.partial), (Some(31), 1));
     w.report(&codex, json!({"input_tokens": 50, "output_tokens": 1}));
     let two = w.read().tasks.not_linked.unwrap().tokens;
     assert_eq!((two.total, two.partial), (Some(51), 1));
@@ -259,40 +260,158 @@ fn a_forked_conversation_is_counted_once_and_says_it_may_be_incomplete() {
     let row = w.read().tasks.not_linked.unwrap();
     assert_eq!(row.conversations, 1);
     assert_eq!((row.tokens.total, row.tokens.partial), (Some(130), 1));
+
+    // Both forks carry what the first reached, also once the first is deleted.
+    let other = w.thread("codex", "other", |t| t.lineage.parent = Some(first.clone()));
+    w.started(&other, Some("0d5b7a10-93a5-4f0e-8c57-2f6a1b0c9d8e"));
+    w.report(&other, total(140, None));
+    w.store.forget_thread(&first).unwrap();
+    let row = w.read().tasks.not_linked.unwrap();
+    assert_eq!(row.conversations, 1);
+    assert_eq!((row.tokens.total, row.tokens.partial), (Some(140), 1));
 }
 
 #[test]
-fn a_pull_request_holds_only_what_ran_on_its_tasks_branch() {
+fn a_total_followed_by_use_nobody_reported_is_incomplete() {
+    let w = World::new();
+    let muse = w.thread("muse", "money left out", |_| {});
+    w.started(&muse, Some(S1));
+    w.report(&muse, json!({"output_tokens": 4, "total_cost_usd": 0.25}));
+    // How full the context is says nothing about use.
+    w.report(&muse, json!({"context_used": 9, "context_window": 10}));
+    let row = w.read().tasks.not_linked.unwrap();
+    assert_eq!((row.cost_usd.total, row.cost_usd.partial), (Some(0.25), 0));
+    // The adapter leaves money out where Muse says it is only part.
+    w.report(&muse, json!({"output_tokens": 9}));
+    let row = w.read().tasks.not_linked.unwrap();
+    assert_eq!((row.cost_usd.total, row.cost_usd.partial), (Some(0.25), 1));
+
+    let w = World::new();
+    let claude = w.thread("claude-code", "failed since", |_| {});
+    w.started(&claude, Some(S1));
+    w.report(&claude, total(10, Some(0.1)));
+    let failed = EventPayload::ThreadFailed {
+        reason: "Interrupted from Tervin.".into(),
+        recoverable: Some(true),
+    };
+    w.event(&claude, failed);
+    let row = w.read().tasks.not_linked.unwrap();
+    assert_eq!((row.tokens.partial, row.cost_usd.partial), (1, 1));
+    // The next report is of the whole conversation again.
+    w.report(&claude, total(30, Some(0.3)));
+    let row = w.read().tasks.not_linked.unwrap();
+    assert_eq!((row.tokens.total, row.tokens.partial), (Some(30), 0));
+    assert_eq!((row.cost_usd.total, row.cost_usd.partial), (Some(0.3), 0));
+}
+
+#[test]
+fn a_conversation_that_also_ran_elsewhere_is_in_no_total_and_shows_no_title() {
+    let w = World::new();
+    let elsewhere = w.dir.path().join("other");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let here = w.thread("claude-code", "here", |_| {});
+    let there = w.thread("claude-code", "the other project's prompt", |t| {
+        t.cwd = elsewhere.display().to_string();
+    });
+    for (thread, count) in [(&here, 100), (&there, 150)] {
+        w.started(thread, Some(S1));
+        w.report(thread, total(count, Some(1.0)));
+    }
+    let usage = w.read();
+    assert_eq!((&usage.tasks, usage.shared), (&Grouping::default(), 1));
+    // A Task here holds its own Thread, and not the one in the other project.
+    w.task("TERV-1", |t| t.thread_id = Some(here.clone()));
+    let usage = w.read();
+    assert_eq!((&usage.tasks, usage.shared), (&Grouping::default(), 1));
+}
+
+#[test]
+fn a_link_out_of_the_project_leads_where_it_leads_also_when_the_folder_is_gone() {
+    let w = World::new();
+    let other = w.dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, w.root().join("link")).unwrap();
+    for inside in ["link", "link/gone"] {
+        w.thread("claude-code", "elsewhere", |t| {
+            t.cwd = w.root().join(inside).display().to_string();
+        });
+    }
+    assert_eq!(w.read().tasks, Grouping::default());
+    w.thread("claude-code", "here once", |t| {
+        t.cwd = w.root().join("gone").display().to_string();
+    });
+    assert_eq!(unlinked(&w.read().tasks).conversations, 1);
+}
+
+#[test]
+fn an_unreadable_pull_request_links_nothing_hides_nothing_and_is_not_quoted() {
+    let w = World::new();
+    let thread = w.thread("claude-code", "healthy", |_| {});
+    w.report(&thread, total(100, None));
+    w.task("TERV-1", |t| t.thread_id = Some(thread.clone()));
+    let bad = w.task("TERV-2", |_| {});
+    w.board.note_pull_request(&bad, Some(&pr_7())).unwrap();
+    let file = w.dir.path().join("board.sqlite3");
+    let sql = "UPDATE pull_requests SET state = 'PRIVATE_SENTINEL'";
+    rusqlite::Connection::open(file)
+        .unwrap()
+        .execute(sql, [])
+        .unwrap();
+    let usage = w.read();
+    assert_eq!(usage.tasks.linked[0].tokens.total, Some(100));
+    assert_eq!(usage.unreadable_links, 1);
+
+    // A history that cannot be read at all fails with a fixed sentence.
+    let file = w.dir.path().join("t.sqlite3");
+    rusqlite::Connection::open(file)
+        .unwrap()
+        .execute_batch("ALTER TABLE threads RENAME TO private_sentinel")
+        .unwrap();
+    let failed = read(&w.store, &w.board, &w.root(), None).unwrap_err();
+    assert_eq!(failed.message, "The agent history could not be read.");
+}
+
+fn pr_7() -> TaskPullRequest {
+    TaskPullRequest {
+        number: 7,
+        url: "https://example.com/pull/7".into(),
+        state: PullRequestState::Open,
+    }
+}
+
+#[test]
+fn a_pull_request_holds_its_tasks_branch_and_nothing_once_the_task_ran_on_two() {
     let w = World::new();
     let on = |branch: &str| {
         let branch = branch.to_string();
         move |t: &mut Thread| t.git_branch = Some(branch)
     };
     let held = w.thread("claude-code", "kept", on("tervin/b"));
-    let earlier = w.thread("claude-code", "earlier", on("tervin/a"));
     let task = w.task("TERV-1", |t| {
         t.thread_id = Some(held.clone());
         t.branch = Some("tervin/b".into());
     });
+    w.board.note_pull_request(&task, Some(&pr_7())).unwrap();
+    w.report(&held, total(10, None));
+    let usage = w.read();
+    let pull = &usage.pull_requests.linked[0];
+    assert_eq!((pull.name.as_str(), pull.tokens.total), ("#7", Some(10)));
+    assert!(pull.titles.is_empty(), "a linked row has a name");
+    assert!(usage.pull_requests.not_linked.is_none());
+
+    // The board does not say which of the two branches #7 was noted for.
+    let earlier = w.thread("claude-code", "earlier", on("tervin/a"));
     let mut thread = w.store.get_thread(&earlier).unwrap().unwrap();
     thread.launch =
         Some(serde_json::from_value(json!({"profile_id": "p", "task_id": task.as_str()})).unwrap());
     w.store.upsert_thread(&thread).unwrap();
-    let pr = TaskPullRequest {
-        number: 7,
-        url: "https://example.com/pull/7".into(),
-        state: PullRequestState::Open,
-    };
-    w.board.note_pull_request(&task, Some(&pr)).unwrap();
-    w.report(&held, total(10, None));
     w.report(&earlier, total(5, None));
 
     let usage = w.read();
     assert_eq!(usage.tasks.linked[0].tokens.total, Some(15));
     assert_eq!(usage.branches.linked.len(), 2);
-    let pull = &usage.pull_requests.linked[0];
-    assert_eq!((pull.name.as_str(), pull.tokens.total), ("#7", Some(10)));
-    assert_eq!(unlinked(&usage.pull_requests).tokens.total, Some(5));
+    assert!(usage.pull_requests.linked.is_empty());
+    assert_eq!(unlinked(&usage.pull_requests).tokens.total, Some(15));
 }
 
 #[test]

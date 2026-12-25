@@ -2413,8 +2413,15 @@ impl Store {
 
     /// Every stored Thread with what its agent reported using, oldest event first, and how many
     /// Thread rows could not be read (#914).
+    ///
+    /// Read through a connection of its own: this is the whole history, and an approval's audit
+    /// write waits on `conn` against a deadline.
     pub fn usage_records(&self) -> Result<(Vec<ThreadUsage>, usize)> {
-        let mut conn = self.conn.lock();
+        let path = self.conn.lock().path().map(std::path::PathBuf::from);
+        let path = path.unwrap_or_default();
+        let mut conn =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         // One snapshot: a Thread written between two statements would be half here.
         let tx = conn.transaction()?;
         let mut threads: Vec<ThreadUsage> = Vec::new();

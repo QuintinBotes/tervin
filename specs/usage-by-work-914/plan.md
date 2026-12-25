@@ -21,18 +21,26 @@ that record which Thread they went on from, are one.
 
 - `token_scope: running_total`: the largest report of the conversation, never a sum.
 - `token_scope: turn`: the reports are added up.
-- no scope: the adapter did not establish it. The largest report, marked incomplete where there is
-  more than one.
+- no scope: the adapter did not establish it. The largest report, always marked incomplete, since
+  what it covers is not known.
 - Money (`total_cost_usd`) is a running total from both runtimes that report it.
-- A total that went down, a fork, a report without its input or output count, a turn that reported
-  none and events deleted by retention each mark the figure incomplete.
+- A total that went down, a fork, a Thread it went on from that is no longer stored, a report
+  without its input or output count, a turn that failed or reported none after the last total, and
+  events deleted by retention under a sum each mark the figure incomplete.
+- Two forks of one Thread are one conversation also when that Thread was deleted.
+- A conversation that also ran outside the project is in no total, because its report cannot be
+  divided. How many there are is said.
+- A pull request holds a conversation only where its Task ran on one branch: `pull_requests` does
+  not record the branch it was noted for.
 - A conversation that reported nothing is counted as one that did not report, never as zero.
 - A conversation linked to two Tasks, or two branches, cannot be split and is "not linked".
 
 ## What changes outside the command
 
-- `claude/normalize.rs` marks its counts `running_total`, which `modelUsage` is (#194's recorded
-  session, and the vendor's cost-tracking page, which also says a resume restores the total).
+- `claude/normalize.rs` marks its counts `running_total` where the result's `modelUsage` states
+  them all (#194's recorded session, and the vendor's cost-tracking page, which also says a resume
+  restores the total). The fallback without `modelUsage` stays unmarked, and a result that states
+  no money no longer repeats the last one's.
 - `local/mod.rs` marks its counts `turn` and forgets the last turn's before the next, which a
   server that reported none would otherwise have repeated.
 - A session continued under a new Thread records that Thread in `lineage.parent`, a field that

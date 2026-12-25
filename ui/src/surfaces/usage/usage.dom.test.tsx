@@ -19,7 +19,7 @@ let board: (since: string) => Promise<unknown>;
 let work: () => Promise<unknown>;
 
 const NONE: api.WorkGrouping = { linked: [], not_linked: null };
-const NO_WORK: api.UsageByWork = { tasks: NONE, branches: NONE, pull_requests: NONE, unplaced: 0, unreadable: 0 };
+const NO_WORK: api.UsageByWork = { tasks: NONE, branches: NONE, pull_requests: NONE, unplaced: 0, shared: 0, unreadable: 0, unreadable_links: 0 };
 
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
@@ -165,6 +165,8 @@ describe("Usage", () => {
         not_linked: row({ conversations: 7, titles: ["A loose Thread", "Another"], tokens: figure(5, 6, 2) }),
       },
       unplaced: 2,
+      shared: 1,
+      unreadable_links: 1,
     });
     render(<UsageSurface />);
     const table = within(await screen.findByRole("table", { name: "Task" }));
@@ -179,6 +181,8 @@ describe("Usage", () => {
     expect(loose).toContain("incomplete: 6 of 7 conversations reported, and 2 of those may have used more");
     const section = screen.getByTestId("usage-work").textContent;
     expect(section).toContain("2 Threads are not counted here, because their project was not recorded.");
+    expect(section).toContain("1 conversation also ran outside this project");
+    expect(section).toContain("1 Task or pull request record could not be read, so nothing is linked to it here.");
     expect(screen.queryByRole("table", { name: "Branch" })).toBeNull();
   });
 

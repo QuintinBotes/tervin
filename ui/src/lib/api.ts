@@ -7697,7 +7697,7 @@ export interface WorkUsage {
   conversations: number;
   tokens: WorkFigure;
   cost_usd: WorkFigure;
-  /** Of a few of its newest Threads. */
+  /** Of a few of its newest Threads, on `not_linked` alone. */
   titles: string[];
 }
 
@@ -7712,7 +7712,11 @@ export interface UsageByWork {
   pull_requests: WorkGrouping;
   /** Threads whose project was not recorded. */
   unplaced: number;
+  /** Conversations that also ran outside the project, so they are in no total. */
+  shared: number;
   unreadable: number;
+  /** Tasks and pull request records that could not be read. */
+  unreadable_links: number;
 }
 
 /** What the open project's agents reported, each conversation counted once, by recorded links only. */

@@ -294,7 +294,12 @@ export function workUsage(usage: api.UsageByWork) {
         rows: [...linked.map((row) => workRow(row, true)), ...(not_linked ? [workRow(not_linked, false)] : [])],
       };
     }).filter((group) => group.rows.length > 0),
-    notes: [...said(usage.unplaced, "usage.work.unplaced"), ...said(usage.unreadable, "usage.work.unreadable")],
+    notes: [
+      ...said(usage.unplaced, "usage.work.unplaced"),
+      ...said(usage.shared, "usage.work.shared"),
+      ...said(usage.unreadable, "usage.work.unreadable"),
+      ...said(usage.unreadable_links, "usage.work.unreadableLinks"),
+    ],
   };
 }
 
