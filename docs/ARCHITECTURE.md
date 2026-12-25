@@ -1659,7 +1659,7 @@ mark none. Money is always the conversation's so far.
 
 `tervin-app/src/usage_by_work.rs` adds stored reports up by Task, branch and pull request for the
 open project (#914). Its unit is the conversation: Threads under one session id, or that record in
-`launch.continues` or `lineage.parent` the Thread they went on from. A running total counts by its
+`launch.continues`, `lineage.parent` or `lineage.continued_from` the Thread they went on from. A running total counts by its
 largest report and only counts marked as a turn's are summed; reports with no scope count by the
 largest and are always marked incomplete. A conversation that also ran outside the project is in no
 total, because what it reported cannot be divided. A link is a record, the launch's Run,

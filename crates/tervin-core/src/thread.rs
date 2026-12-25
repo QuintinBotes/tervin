@@ -140,6 +140,11 @@ pub struct ThreadLineage {
     pub parent: Option<ThreadId>,
     #[serde(default)]
     pub children: Vec<ThreadId>,
+    /// The Thread whose session this one was started to go on with, which is not a fork of it. A
+    /// runtime may give the session a new id then, and nothing else says that its totals can
+    /// include that Thread's (#914). `None` on a row written before the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued_from: Option<ThreadId>,
 }
 
 /// A Thread's durable record. Field-for-field what a Thread must store, kept
@@ -269,6 +274,7 @@ impl Thread {
             lineage: ThreadLineage {
                 parent: None,
                 children: Vec::new(),
+                continued_from: None,
             },
             pane_id: None,
             resume_id: None,

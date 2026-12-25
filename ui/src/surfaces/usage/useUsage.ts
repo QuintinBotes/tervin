@@ -297,6 +297,7 @@ export function workUsage(usage: api.UsageByWork) {
     notes: [
       ...said(usage.unplaced, "usage.work.unplaced"),
       ...said(usage.shared, "usage.work.shared"),
+      ...said(usage.forked, "usage.work.forked"),
       ...said(usage.unreadable, "usage.work.unreadable"),
       ...said(usage.unreadable_links, "usage.work.unreadableLinks"),
     ],

@@ -260,6 +260,29 @@ fn a_forked_conversation_is_counted_once_and_says_it_may_be_incomplete() {
     let row = w.read().tasks.not_linked.unwrap();
     assert_eq!(row.conversations, 1);
     assert_eq!((row.tokens.total, row.tokens.partial), (Some(130), 1));
+    assert_eq!(w.read().forked, 1);
+
+    // One that started from zero is not known to have, so the two are still not added up.
+    let w0 = World::new();
+    let parent = w0.thread("codex", "parent", |_| {});
+    w0.report(&parent, total(100, None));
+    let fork = w0.thread("codex", "fork", |t| t.lineage.parent = Some(parent.clone()));
+    w0.report(&fork, total(30, None));
+    let row = w0.read().tasks.not_linked.unwrap();
+    assert_eq!((row.tokens.total, row.tokens.partial), (Some(100), 1));
+
+    // So is a session gone on with, which Codex may give a new id.
+    let w1 = World::new();
+    let before = w1.thread("codex", "before", |_| {});
+    w1.started(&before, Some(S1));
+    w1.report(&before, total(100, None));
+    let after = w1.thread("codex", "after", |t| {
+        t.lineage.continued_from = Some(before.clone());
+    });
+    w1.started(&after, Some(S2));
+    w1.report(&after, total(120, None));
+    let row = w1.read().tasks.not_linked.unwrap();
+    assert_eq!((row.tokens.total, row.tokens.partial), (Some(120), 1));
 
     // Both forks carry what the first reached, also once the first is deleted.
     let other = w.thread("codex", "other", |t| t.lineage.parent = Some(first.clone()));

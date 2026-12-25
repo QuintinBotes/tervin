@@ -7714,6 +7714,8 @@ export interface UsageByWork {
   unplaced: number;
   /** Conversations that also ran outside the project, so they are in no total. */
   shared: number;
+  /** Conversations counted whose later totals may or may not include the earlier ones. */
+  forked: number;
   unreadable: number;
   /** Tasks and pull request records that could not be read. */
   unreadable_links: number;

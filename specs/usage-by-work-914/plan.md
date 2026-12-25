@@ -43,8 +43,11 @@ that record which Thread they went on from, are one.
   no money no longer repeats the last one's.
 - `local/mod.rs` marks its counts `turn` and forgets the last turn's before the next, which a
   server that reported none would otherwise have repeated.
-- A session continued under a new Thread records that Thread in `lineage.parent`, a field that
-  existed and was never written. Codex forks under a new session id, and nothing else says so.
+- A session continued under a new Thread records that Thread in `lineage.continued_from`, a new
+  field in the Thread's JSON. Codex may give the session a new id, and nothing else says so.
+  `lineage.parent` is a fork's (#915) and is only read here. Whether a fork's running total starts
+  at zero or goes on from its parent's has not been observed, so the two are never added, the
+  figure is incomplete, and a sentence under the tables says why.
 
 ## What it does not do
 

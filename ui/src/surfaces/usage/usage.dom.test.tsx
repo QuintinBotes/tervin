@@ -19,7 +19,7 @@ let board: (since: string) => Promise<unknown>;
 let work: () => Promise<unknown>;
 
 const NONE: api.WorkGrouping = { linked: [], not_linked: null };
-const NO_WORK: api.UsageByWork = { tasks: NONE, branches: NONE, pull_requests: NONE, unplaced: 0, shared: 0, unreadable: 0, unreadable_links: 0 };
+const NO_WORK: api.UsageByWork = { tasks: NONE, branches: NONE, pull_requests: NONE, unplaced: 0, shared: 0, forked: 0, unreadable: 0, unreadable_links: 0 };
 
 const ANSWER: api.InsightsSeries = {
   verdicts: { ok: { approve: 16, send_back: 7, reject: 2, unreadable: 0, unscoped: 0 } },
@@ -166,6 +166,7 @@ describe("Usage", () => {
       },
       unplaced: 2,
       shared: 1,
+      forked: 1,
       unreadable_links: 1,
     });
     render(<UsageSurface />);
@@ -182,6 +183,8 @@ describe("Usage", () => {
     const section = screen.getByTestId("usage-work").textContent;
     expect(section).toContain("2 Threads are not counted here, because their project was not recorded.");
     expect(section).toContain("1 conversation also ran outside this project");
+    expect(section).toContain("1 conversation counted here was forked");
+    expect(section).toContain("Whether the later running total includes the earlier one is not known, so the two are not added");
     expect(section).toContain("1 Task or pull request record could not be read, so nothing is linked to it here.");
     expect(screen.queryByRole("table", { name: "Branch" })).toBeNull();
   });

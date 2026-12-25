@@ -73,6 +73,9 @@ pub struct UsageByWork {
     /// Conversations that ran here and also somewhere else, or somewhere not recorded. What they
     /// reported covers both and cannot be divided, so it is in no total.
     pub shared: usize,
+    /// Conversations counted here whose later totals may or may not include the earlier ones: see
+    /// [`moved`].
+    pub forked: usize,
     /// Stored Threads this build could not read.
     pub unreadable: usize,
     /// Tasks and pull request records it could not read, which link nothing here.
@@ -126,7 +129,7 @@ pub fn read(
     }
 
     let place = Place::new(root, repo);
-    let (mut unplaced, mut shared) = (0, 0);
+    let (mut unplaced, mut shared, mut forked) = (0, 0, 0);
     let mut ran_on: HashMap<&str, BTreeSet<String>> = HashMap::new();
     let mut found: Vec<Linked<'_>> = Vec::new();
     for conversation in conversations(&threads) {
@@ -148,6 +151,8 @@ pub fn read(
             })
             .collect();
         if held.iter().all(|h| *h == Some(true)) {
+            let reported = linked.tokens.is_some() || linked.cost.is_some();
+            forked += usize::from(reported && moved(&conversation));
             found.push(linked);
         } else if held.contains(&Some(true)) {
             shared += 1;
@@ -193,6 +198,7 @@ pub fn read(
         ),
         unplaced,
         shared,
+        forked,
         unreadable,
         unreadable_links,
     })
@@ -303,7 +309,9 @@ fn conversations(threads: &[ThreadUsage]) -> Vec<Vec<&ThreadUsage>> {
 
 fn went_on_from(thread: &Thread) -> impl Iterator<Item = &ThreadId> {
     let continues = thread.launch.as_ref().and_then(|l| l.continues.as_ref());
-    continues.into_iter().chain(&thread.lineage.parent)
+    let lineage = &thread.lineage;
+    let from = lineage.parent.iter().chain(&lineage.continued_from);
+    continues.into_iter().chain(from)
 }
 
 /// Only a UUID, which no two sessions share. A short id may be another session's too.

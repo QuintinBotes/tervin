@@ -3681,6 +3681,8 @@ export const STRINGS = {
     "{n, plural, one {# Thread is} other {# Threads are}} not counted here, because {n, plural, one {its} other {their}} project was not recorded.",
   "usage.work.shared":
     "{n, plural, one {# conversation} other {# conversations}} also ran outside this project, or where the project was not recorded, and {n, plural, one {is} other {are}} not counted here: what was reported cannot be divided.",
+  "usage.work.forked":
+    "{n, plural, one {# conversation} other {# conversations}} counted here {n, plural, one {was} other {were}} forked, moved to a new session, or went on from a Thread no longer in the history. Whether the later running total includes the earlier one is not known, so the two are not added: only the largest is counted, and the figure is marked incomplete.",
   "usage.work.unreadable": "{n, plural, one {# stored Thread} other {# stored Threads}} could not be read.",
   "usage.work.unreadableLinks":
     "{n, plural, one {# Task or pull request record} other {# Task or pull request records}} could not be read, so nothing is linked to {n, plural, one {it} other {them}} here.",
