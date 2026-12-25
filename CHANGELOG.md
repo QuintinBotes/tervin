@@ -31,8 +31,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - A Thread's menu can fork it: the conversation is copied into a new Thread with its own
   worktree, and the original is left as it was. Uncommitted changes are not carried over, and Tervin
   says so before you confirm. No prompt is sent. The new Thread's card names the one it came from.
-- It is offered for Codex only, the one agent seen making such a copy, and nobody has sent a copy a
-  prompt yet. For every other agent it is off, and the menu says what to do instead.
+- It is offered for Codex only, the one agent seen to take one, and nobody has sent a copy a prompt
+  yet, so what it remembers is not known. For every other agent it is off, and the menu says what to do instead.
 
 ### Do an SCF run's work on this Mac
 

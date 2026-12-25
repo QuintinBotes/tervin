@@ -1488,7 +1488,7 @@ export const STRINGS = {
   "threads.fork.task":
     "this Thread works on a Task, and one agent holds a Task at a time. Copy context bundle, then paste it into a new Thread.",
   "threads.fork.unrecorded":
-    "Tervin has no launch record or no session id for this Thread, so it has no conversation to copy. Copy context bundle, then paste it into a new Thread.",
+    "Tervin has no record of a conversation it can copy for this Thread. Copy context bundle, then paste it into a new Thread.",
   "threads.fork.unseen":
     "Tervin has not seen this runtime copy a conversation. Copy context bundle, then paste it into a new Thread.",
   "threads.kebab.reason.record":

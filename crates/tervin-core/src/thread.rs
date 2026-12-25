@@ -243,6 +243,12 @@ pub struct LaunchRecord {
     /// Task is held under. `None` for any other launch, and on a row written before the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<ThreadId>,
+    /// Whether the session this Thread ran in said it can be forked (#915). Kept because one
+    /// runtime can run over a connection that can and one that cannot, and a Thread that ran on
+    /// the second is on record in no sandbox a copy could be held to. `false` on a row written
+    /// before the field.
+    #[serde(default)]
+    pub can_fork: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

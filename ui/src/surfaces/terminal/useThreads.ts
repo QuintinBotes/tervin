@@ -446,9 +446,9 @@ export function useThreads() {
           ? fork.reason
           : fork?.level !== "supported" && fork?.level !== "partial"
             ? t("threads.fork.unseen")
-            : thread.role
+            : thread.role || thread.onTask
               ? t("threads.fork.task")
-              : thread.paneId || (!held && !thread.resumable?.can)
+              : thread.paneId || (!held && !thread.canFork)
                 ? t("threads.fork.unrecorded")
                 : held && (turnInFlight(thread.state) || thread.info?.turn_active === true)
                   ? t("threads.fork.busy")

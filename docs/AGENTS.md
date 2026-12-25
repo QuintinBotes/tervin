@@ -156,11 +156,11 @@ with a worktree of its own. It starts at the last commit where the original runs
 profile, model, effort and sandbox. **Uncommitted changes are not carried over**, and the card says
 so before you confirm. No prompt is sent, and the original conversation, Thread and worktree are not
 touched. The new Thread's card names the one it was forked from. Fork is off during a turn, for a
-Thread that works on a Task, and for one Tervin has no launch record of, and it is refused where no
-worktree can be cut. It never falls back to `codex exec`, which can only go on with the original.
-A real codex-cli 0.169.0 made such a copy under a new id
-(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no prompt has been sent to one in a
-live run, so what a copy remembers is not observed and the capability is partial. No other runtime
+Thread that works on a Task, and for one Tervin has no launch record of. It is refused where no
+worktree can be cut, and where the rules in the original's worktree are not the committed ones. It never falls back to `codex exec`, which can only go on with the original.
+A real codex-cli 0.169.0 took a fork of a real conversation and answered with a new id
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
+sent it a prompt, so what a copy remembers is not observed and the capability is partial. No other runtime
 has been seen to fork, so for those Fork is off, and the menu says to use Copy context bundle.
 
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send

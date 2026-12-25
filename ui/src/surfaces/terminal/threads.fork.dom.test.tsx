@@ -101,7 +101,8 @@ describe("forking a Thread from its menu", () => {
       [{ capabilities: null }, "has not seen this runtime copy a conversation"],
       [{ info: { ...idle, turn_active: true } }, "a turn is in flight"],
       [{ role }, "works on a Task"],
-      [{ info: null, storedOnly: true, resumable: { can: false, why: "stopped." } }, "no conversation to copy"],
+      [{ info: null, storedOnly: true, resumable: { can: true }, canFork: false }, "no record of a conversation it can copy"],
+      [{ onTask: true }, "works on a Task"],
     ];
     for (const [over, why] of cases) {
       cleanup();
@@ -113,7 +114,7 @@ describe("forking a Thread from its menu", () => {
 
   it("offers_a_thread_read_back_after_a_restart_by_what_its_adapter_declares", async () => {
     useWorkspace.setState({ agents: { profiles: [], forks: { codex: partial.fork } } as unknown as api.AgentsOverview });
-    show(thread({ capabilities: null, info: null, storedOnly: true, resumable: { can: true } }));
+    show(thread({ capabilities: null, info: null, storedOnly: true, canFork: true }));
     expect(off(await forkItem())).toBe(false);
   });
 
@@ -137,11 +138,14 @@ describe("forking a Thread from its menu", () => {
         cwd: "/w",
         created_at: "",
         updated_at: "",
+        resume_id: "s",
+        launch: { profile_id: "cx", can_fork: true },
         lineage: { parent: "thr_parent" },
       } as unknown as api.StoredThread,
     ]);
     useWorkspace.setState({ threads: { thr_parent: thread() } });
     await useWorkspace.getState().loadRecentThreads();
+    expect(useWorkspace.getState().threads.thr_fork).toMatchObject({ canFork: true, onTask: false });
     render(<ThreadsColumn />);
     const from = () => document.querySelector('[data-testid="threads-forked-from"]')?.textContent;
     expect(from()).toBe("Forked from “tidy the README”");

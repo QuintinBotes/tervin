@@ -842,11 +842,23 @@ pub async fn open(
         return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
     // The original's own id back would mean the next prompt goes into the original.
-    if fork && resume == Some(thread_id.as_str()) {
+    if fork && resume.is_some_and(|original| original.eq_ignore_ascii_case(&thread_id)) {
         let same = RuntimeError::Protocol(
             "codex app-server answered a fork with the original thread, not a copy of it".into(),
         );
         return Err(failed_before_hand_over(&session, guard.take(), same).await);
+    }
+    // A copy is held to its original's sandbox, so one Codex says it put in a wider one ends here.
+    if let Some(said) = started
+        .pointer("/sandbox/type")
+        .and_then(Value::as_str)
+        .filter(|said| fork && *said != sandbox.policy_type() && *said != "readOnly")
+    {
+        let wider = RuntimeError::Protocol(format!(
+            "codex app-server put the copy in the sandbox `{said}`, and `{}` was asked for",
+            sandbox.wire()
+        ));
+        return Err(failed_before_hand_over(&session, guard.take(), wider).await);
     }
     *shared.codex_thread.lock() = Some(thread_id.clone());
     if let Some(from) = forked_from {
@@ -1685,9 +1697,9 @@ fn gate_capabilities(
     // `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else` (tests/codex_app_server.rs,
     // live, codex-cli 0.169.0).
     caps.fork = CapabilityLevel::partial(
-        "Codex was seen copying a real conversation into another directory under a new id \
-         (codex-cli 0.169.0). No prompt has been sent to such a copy in a live run, so what it \
-         remembers is Codex's to show. A codex that does not run as an app-server cannot fork.",
+        "Codex was seen to take a fork of a real conversation into another directory and answer \
+         with a new id (codex-cli 0.169.0). What the copy remembers has not been observed: no \
+         live run has read it back or sent it a prompt.",
     );
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.

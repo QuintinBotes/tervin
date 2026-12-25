@@ -19,4 +19,7 @@
    Uncommitted changes are not carried over, and the question on the card says so before the press.
 6. The parent is `Thread.lineage.parent`, a field already in the `threads.json` column and unused
    until now. Nothing writes the parent's row, conversation or worktree.
-7. Refused during a turn: what a copy of half a turn holds has not been observed.
+7. Refused during a turn: what a copy of half a turn holds has not been observed. Asked before the
+   worktree is cut and again before the agent starts.
+8. `LaunchRecord.can_fork`, in the same JSON column, is what the parent's own session said: a Codex
+   that fell back to `exec` is on record in no sandbox a copy could be held to.

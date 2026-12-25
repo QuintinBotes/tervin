@@ -4387,6 +4387,10 @@ export interface ThreadLaunched extends ThreadStartResponse {
   role?: ThreadRole | null;
   /** The Thread it was forked from; null or absent for every other. */
   parent?: string | null;
+  /** `idle` for a fork, which is sent nothing; `starting` for every other. */
+  state?: ThreadState;
+  /** Whether a Task holds it, with or without a Role. */
+  on_task?: boolean;
 }
 
 let threadStarts = 0;
@@ -4516,7 +4520,7 @@ export interface StoredThread {
    * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
    * Tervin did not launch, one run in a container, one stopped since, or one from before.
    */
-  launch?: { profile_id: string } | null;
+  launch?: { profile_id: string; task_id?: string | null; can_fork?: boolean } | null;
   /** `parent` is the Thread it was forked from (#915), the one place that link is kept. */
   lineage?: { parent: string | null };
   /**

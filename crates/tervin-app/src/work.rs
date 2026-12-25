@@ -11839,6 +11839,7 @@ pub async fn launch_prepared(
             task_id: Some(attempt.task.id.clone()),
             port: Some(port),
             continues: None,
+            can_fork: false,
         });
     }
     let registration = crate::commands::register_launched_thread(

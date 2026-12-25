@@ -732,7 +732,7 @@ export default function App() {
           profileId: thread.profile_id,
           runtimeId: thread.runtime_id,
           title: thread.task_title,
-          state: "starting",
+          state: thread.state ?? "starting",
           events: [],
           capabilities: thread.capabilities,
           permissions: thread.permissions,
@@ -743,6 +743,7 @@ export default function App() {
           placement: thread.placement,
           role: thread.role ?? null,
           parentId: thread.parent ?? null,
+          onTask: thread.on_task === true,
         });
         for (const notice of thread.attachment_notices) store().pushNotice(notice);
         void store().refreshThreadInfo(thread.thread_id);

@@ -952,7 +952,7 @@ fn fork_is_offered_only_where_one_was_observed_and_every_other_says_what_to_do_i
     for (runtime, caps) in declared_capability_sets() {
         match (runtime.as_str(), &caps.fork) {
             ("codex", CapabilityLevel::Partial { note }) => {
-                assert!(note.contains("No prompt has been sent"), "{note}")
+                assert!(note.contains("has not been observed"), "{note}")
             }
             ("codex", other) => panic!("codex declares fork {other:?}"),
             (_, CapabilityLevel::Unsupported { reason }) => assert!(

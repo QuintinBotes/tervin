@@ -6666,7 +6666,9 @@ pub fn place_thread(
         Some(relative) if !relative.as_os_str().is_empty() => root.join(relative),
         _ => root.clone(),
     };
-    if !inner.is_dir() {
+    // A committed link can lead back out, to the very directory this is to be apart from.
+    let leads_out = inner.is_dir() && relative_within(&inner, &root).is_none();
+    if !inner.is_dir() || leads_out {
         // The directory exists in the main tree and not at HEAD — it is untracked, or
         // it only ever existed as a build output. Rather than start the agent
         // somewhere it did not ask for, undo the checkout and say so.
@@ -6685,6 +6687,14 @@ pub fn place_thread(
         );
         let _ = git.delete_branch(&repo, &branch);
 
+        if leads_out {
+            return shared(format!(
+                "{} is a link out of the repository in the last commit, so a worktree cut from {} \
+                 would not hold it apart. This Thread edits the directory directly.",
+                cwd.display(),
+                repo.display()
+            ));
+        }
         return shared(format!(
             "{} is not in the last commit, so a worktree cut from {} does not contain it. \
              This Thread edits the directory directly.",
@@ -7932,12 +7942,40 @@ pub async fn start_thread_agent(
     }
     let starts = placement.cwd().to_path_buf();
     state.starting.write().insert(thread_id.clone(), starts);
+    let fork_holds = match (&request.fork_of, &cut_from) {
+        (Some(fork), Some(theirs)) => {
+            // One that shared a tree is read in it as the repository, as the fork's is.
+            let own = fork.launch.repo.is_some();
+            let (theirs, cwd) = (theirs.clone(), PathBuf::from(&requested_cwd));
+            let ours = placement.worktree().map(|w| w.path.clone());
+            let same = blocking(move || {
+                Ok(!own
+                    || ours
+                        .is_some_and(|ours| crate::project_rules::same_files(&theirs, &cwd, &ours)))
+            })
+            .await
+            .unwrap_or(false);
+            if same {
+                refuse_fork_in_a_turn(state, &fork.parent)
+            } else {
+                Err(CommandError::new(
+                    "fork_rules",
+                    "The rules in this Thread's worktree (.tervin/policy.yaml) are not the committed \
+                     ones, and a fork would run without the change, so it is not forked. Commit the \
+                     file there, then fork the Thread.",
+                ))
+            }
+        }
+        _ => Ok(()),
+    };
     // Asked again, because cutting a worktree takes a while.
-    let launched = match match_acts(
-        state,
-        request.trigger_match,
-        crate::state::MatchAct::StartThread,
-    ) {
+    let launched = match fork_holds.and_then(|()| {
+        match_acts(
+            state,
+            request.trigger_match,
+            crate::state::MatchAct::StartThread,
+        )
+    }) {
         Err(refused) => Err(refused),
         Ok(()) => match (&request.resume_id, &continued) {
             (Some(id), Some(continued)) => {
@@ -7990,6 +8028,7 @@ pub async fn start_thread_agent(
         }
     };
     attachment_notices.extend(unchecked);
+    launch.can_fork = launched.session.capabilities().fork.is_usable();
     // A continued session's own, which it was just put back in, and not the one it was loaded in.
     launch.continues = continued.as_ref().and_then(|c| c.continues.clone());
     launch.reported_mode = continued
@@ -8372,6 +8411,7 @@ pub fn launch_record(
         task_id,
         port,
         continues: None,
+        can_fork: false,
     }
 }
 
@@ -8456,7 +8496,13 @@ pub(crate) async fn register_launched_thread(
     // Persist the Thread so it survives a restart. A resumed Thread's row is its stored one,
     // so its title, history and counts are kept.
     thread.cwd.clone_from(&cwd);
-    thread.state = tervin_core::ThreadState::Starting;
+    // A fork is sent nothing, so no event would ever take it out of `starting`.
+    let forked = !resumed && thread.lineage.parent.is_some();
+    thread.state = if forked {
+        tervin_core::ThreadState::Idle
+    } else {
+        tervin_core::ThreadState::Starting
+    };
     thread.updated_at = tervin_core::now();
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
@@ -8518,7 +8564,8 @@ pub(crate) async fn register_launched_thread(
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
                 "capabilities":capabilities, "permissions":permissions, "placement":placement,
                 "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
-                "parent":thread.lineage.parent,
+                "parent":thread.lineage.parent, "state":thread.state,
+                "on_task":thread.launch.as_ref().is_some_and(|l| l.task_id.is_some()),
             }),
         );
     }
@@ -8991,6 +9038,19 @@ fn fork_of_a_task() -> CommandError {
     )
 }
 
+/// Asked before the worktree is cut and again when the agent is about to start.
+fn refuse_fork_in_a_turn(state: &AppState, parent: &ThreadId) -> Result<()> {
+    let in_a_turn = |t: &ThreadRuntime| t.session.turn_active();
+    if !state.threads.read().get(parent).is_some_and(in_a_turn) {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "fork_busy",
+        "This Thread is in a turn, and Tervin does not copy half of one. Fork it when the turn ends, \
+         or pause it first.",
+    ))
+}
+
 /// The launch [`thread_fork`] makes, from the parent's record. What a session of it was held to
 /// is checked in [`stored_session`], as for any session continued under a new Thread.
 pub async fn fork_request(
@@ -9000,15 +9060,7 @@ pub async fn fork_request(
     let refuse = |code: &str, why: String| CommandError::new(code, why);
     crate::work::judge::refuse_more(id)?;
     crate::clarify::refuse_more(id)?;
-    let in_a_turn = |t: &ThreadRuntime| t.session.turn_active();
-    if state.threads.read().get(id).is_some_and(in_a_turn) {
-        return Err(refuse(
-            "fork_busy",
-            "This Thread is in a turn, and Tervin does not copy half of one. Fork it when the turn \
-             ends, or pause it first."
-                .into(),
-        ));
-    }
+    refuse_fork_in_a_turn(state, id)?;
     let thread = {
         let (store, id) = (state.store.clone(), id.clone());
         blocking(move || Ok(store.get_thread(&id)?)).await?
@@ -9060,6 +9112,27 @@ pub async fn fork_request(
         return Err(refuse(
             "fork_unsupported",
             format!("{runtime_name} cannot fork a Thread in Tervin. {why}"),
+        ));
+    }
+    if !launch.can_fork {
+        return Err(refuse(
+            "fork_unsupported",
+            format!(
+                "Tervin has no record that this Thread ran where {runtime_name} can copy a \
+                 conversation: it ran on `codex exec`, or is older than the record. Use Copy \
+                 context bundle in its menu and paste it into a new Thread."
+            ),
+        ));
+    }
+    // Its own record's, where a session continued since is checked against the last of its Threads.
+    if execution_identity(&resolved.profile) != launch.identity {
+        return Err(refuse(
+            "fork_profile_changed",
+            format!(
+                "Profile `{}` has changed since this Thread ran under it (its program, arguments, \
+                 environment or secrets), so it is not forked as someone else.",
+                resolved.profile.name
+            ),
         ));
     }
     {
@@ -18515,6 +18588,7 @@ mod tests {
                 task_id: None,
                 port: None,
                 continues: None,
+                can_fork: false,
             });
             thread
         };

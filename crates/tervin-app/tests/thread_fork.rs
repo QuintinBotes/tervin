@@ -28,11 +28,11 @@ const PYTHON: &str = "/usr/bin/python3";
 /// For interpreter startup on a loaded machine, not a product timeout.
 const LAUNCH: Duration = Duration::from_secs(30);
 
-const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+const PARENT: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const FORKED: &str = "22222222-2222-4222-8222-222222222222";
 
-/// `mute` is a codex that is no app-server; `same` answers a fork with the original. A turn
-/// starts and never ends.
+/// `mute` is a codex that is no app-server; `same` answers a fork with the original, spelled
+/// another way; `wider` says it put the copy in a wider sandbox. A turn starts and never ends.
 const PEER: &str = r#"
 import json, os, sys
 def scenario():
@@ -58,7 +58,8 @@ for line in sys.stdin:
     elif method == 'thread/read':
         result = {'thread': {'id': 'PARENT', 'cwd': open('HOME_DIR/ran-in').read()}}
     elif method == 'thread/fork':
-        result = {'thread': {'id': 'PARENT' if scenario() == 'same' else 'FORKED'}}
+        sandbox = {'type': 'workspaceWrite' if scenario() == 'wider' else 'readOnly'}
+        result = {'thread': {'id': 'PARENT'.upper() if scenario() == 'same' else 'FORKED'}, 'sandbox': sandbox}
     elif method == 'turn/start':
         result = {'turn': {'id': 'turn_1', 'status': 'inProgress', 'items': []}}
     else:
@@ -194,6 +195,9 @@ impl World {
                 task_hold: None,
             },
         );
+        // As registration takes both back.
+        self.state.starting.write().remove(&id);
+        self.state.placing.write().remove(&id);
         std::fs::remove_file(self.home.path().join("peer.log")).unwrap();
         (id, worktree.path)
     }
@@ -226,6 +230,8 @@ impl World {
             Err(e) => e,
         };
         // Nothing of the fork is left behind either.
+        assert!(self.state.starting.read().is_empty());
+        assert!(self.state.placing.read().is_empty());
         assert_eq!(git(&self.project, &["worktree", "list"]), before);
         assert_eq!(git(&self.project, &["branch", "--list"]), branches);
         refusal
@@ -387,6 +393,7 @@ async fn a_codex_that_cannot_fork_is_refused_rather_than_going_on_with_the_origi
         "codex exec was run: {asked:?}"
     );
 
+    // One session under either spelling, so the next prompt would go into the original.
     world.scenario("same");
     let refusal = world.refused(&parent).await;
     assert!(
@@ -394,6 +401,95 @@ async fn a_codex_that_cannot_fork_is_refused_rather_than_going_on_with_the_origi
         "{}",
         refusal.message
     );
+}
+
+#[tokio::test]
+async fn a_copy_put_in_a_wider_sandbox_than_its_parents_is_stopped() {
+    let Some(world) = World::start() else { return };
+    let (parent, _) = world.parent("read-only").await;
+    world.scenario("wider");
+    let refusal = world.refused(&parent).await;
+    assert!(
+        refusal.message.contains("workspaceWrite"),
+        "{}",
+        refusal.message
+    );
+}
+
+/// A turn sent from another window while the worktree is being cut.
+#[tokio::test]
+async fn a_turn_that_starts_while_the_fork_is_placed_stops_the_fork() {
+    let Some(world) = World::start() else { return };
+    let (parent, _) = world.parent("workspace-write").await;
+    let (resolved, mut request) = fork_request(&world.state, &parent).await.unwrap();
+    let session = world
+        .state
+        .threads
+        .read()
+        .get(&parent)
+        .unwrap()
+        .session
+        .clone();
+    session
+        .send_input("go on".into(), Vec::new())
+        .await
+        .unwrap();
+    let before = git(&world.project, &["worktree", "list"]);
+    let started = start_thread_agent(
+        &world.state,
+        &resolved.profile,
+        resolved.runtime.as_ref(),
+        &mut request,
+        None,
+    )
+    .await;
+    assert_eq!(started.err().expect("it was forked").code, "fork_busy");
+    assert!(!world.agent_started());
+    assert_eq!(git(&world.project, &["worktree", "list"]), before);
+}
+
+/// The parent is held to a rule in its own worktree that nobody committed (#626), and a checkout
+/// cut from its last commit has no such file.
+#[tokio::test]
+async fn a_fork_that_would_lose_a_rule_its_parent_is_held_to_is_refused() {
+    let Some(world) = World::start() else { return };
+    let (parent, theirs) = world.parent("workspace-write").await;
+    std::fs::create_dir_all(theirs.join(".tervin")).unwrap();
+    std::fs::write(
+        theirs.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Keep dist\n    match: prefix\n    prefix: rm -rf dist\n    effect: deny\n",
+    )
+    .unwrap();
+    let refusal = world.refused(&parent).await;
+    assert_eq!(refusal.code, "fork_rules", "{}", refusal.message);
+    assert!(!world.agent_started());
+
+    git(&theirs, &["add", "."]);
+    git(&theirs, &["commit", "-q", "-m", "rules"]);
+    let fork = world.fork(&parent).await.expect("committed, it is kept");
+    assert!(fork.placement.cwd().join(".tervin/policy.yaml").is_file());
+}
+
+/// The last commit holds a link where the parent runs in a directory of its own, so the new
+/// checkout's copy of it leads back to the parent's.
+#[tokio::test]
+async fn a_fork_is_never_started_through_a_link_back_into_its_parents_directory() {
+    let Some(world) = World::start() else { return };
+    let (parent, _) = world.parent("workspace-write").await;
+    let app = world.project.join("app");
+    std::os::unix::fs::symlink(&app, &app).unwrap();
+    git(&world.project, &["add", "."]);
+    git(&world.project, &["commit", "-q", "-m", "a link"]);
+    std::fs::remove_file(&app).unwrap();
+    std::fs::create_dir(&app).unwrap();
+    world.edit(&parent, |t| {
+        t.cwd = app.display().to_string();
+        t.worktree = None;
+        t.launch.as_mut().unwrap().repo = None;
+    });
+    let refusal = world.refused(&parent).await;
+    assert_eq!(refusal.code, "fork_no_worktree", "{}", refusal.message);
+    assert!(!world.agent_started());
 }
 
 #[tokio::test]
@@ -415,10 +511,19 @@ async fn what_a_thread_was_held_to_or_ran_as_is_never_lost_by_forking_it() {
     edited(&|t| t.launch.as_mut().unwrap().profile_id = "gone".into());
     assert_eq!(world.refused(&parent).await.code, "fork_profile_gone");
     edited(&|t| t.launch.as_mut().unwrap().identity = "another account".into());
-    assert_eq!(world.refused(&parent).await.code, "resume_profile_changed");
+    assert_eq!(world.refused(&parent).await.code, "fork_profile_changed");
+    edited(&|t| t.launch.as_mut().unwrap().can_fork = false);
+    assert_eq!(world.refused(&parent).await.code, "fork_unsupported");
     edited(&|t| t.cwd = "/nowhere".into());
     assert_eq!(world.refused(&parent).await.code, "fork_placement");
     assert!(!world.agent_started());
+
+    // Another Thread of the session ran under the profile as it is now: the parent did not.
+    edited(&|t| t.launch.as_mut().unwrap().identity = "another account".into());
+    let mut since = kept.clone();
+    since.id = ThreadId::new();
+    world.state.store.upsert_thread(&since).unwrap();
+    assert_eq!(world.refused(&parent).await.code, "fork_profile_changed");
 
     // Its session ran in a wider mode as another Thread: which one it is held to is not guessed.
     world.state.store.upsert_thread(&kept).unwrap();

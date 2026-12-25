@@ -3270,6 +3270,10 @@ export interface ThreadView {
   resumable?: { can: true } | { can: false; why: string };
   /** The Thread this one was forked from, from the host's record (`Thread.lineage.parent`). */
   parentId?: string | null;
+  /** Whether a Task holds it, with or without a Role. */
+  onTask?: boolean;
+  /** On a stored row: whether its record says its session can be copied. The host checks again. */
+  canFork?: boolean;
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -6280,7 +6284,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const resumable = was.resumable
         ? { can: false as const, why: t("threads.resume.unrecorded") }
         : undefined;
-      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable } } };
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable, canFork: false } } };
     }),
 
   forgetAllThreads: async () => {
@@ -6373,6 +6377,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           hasPlan: row.has_plan,
           role: row.role ?? null,
           parentId: row.lineage?.parent ?? null,
+          onTask: row.launch?.task_id != null,
+          canFork: row.launch?.can_fork === true && Boolean(row.resume_id),
           resumable: !row.launch
             ? { can: false, why: t("threads.resume.unrecorded") }
             : !row.resume_id
