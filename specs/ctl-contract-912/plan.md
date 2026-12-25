@@ -41,6 +41,7 @@ sends the two requests; `capabilities` says so beside the verb.
 | Needs an approval | `send-text`'s own answer: `held: true`, `submitted: false`, `request_id` | 0 |
 | Denied, or refused before the rules | nothing; the reason on stderr | 1 |
 | Submitted, then the wait failed | `submitted: true` and `block_id`; the reason on stderr | 1 |
+| The submit was never answered | `ok: false`, `submitted: null`; the reason on stderr | 1 |
 | Nothing serving when asked | nothing; the reason on stderr | 3 |
 
 **The command's status is only ever `exit_code` in the answer.** ctl's own codes 0 to 3 keep their

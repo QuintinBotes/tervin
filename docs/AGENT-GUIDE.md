@@ -36,21 +36,24 @@ and the name of the variable its token is read from. No token or `env` value is 
 "$TERVIN_BIN" ctl run-command --pane <id> --timeout 600 "cargo test"
 ```
 
-One call submits the line, waits for it and prints one JSON object. `<id>` is a pane whose shell is
-at a prompt, from `list-panes` or `open-tab`; your own pane is busy running you. Read the answer:
+One call submits the line, waits for it and prints one JSON object. `<id>` comes from `list-panes`,
+also for a pane `open-tab` asked the window for. Choose one whose shell is at a prompt, which no
+answer proves; your own pane is busy running you. Read the answer:
 
 | The answer | What happened |
 | --- | --- |
 | `"finished": true`, `"exit_code": 0` | It ended, and its shell reported 0 |
-| `"finished": true`, `"exit_code": null` | It ended, and its shell reported no status |
-| `"finished": false` | It was still running when the wait ran out; `wait-block <block_id>` waits again |
+| `"finished": true`, `"exit_code": null` | Tervin stopped watching it with no status reported: the shell gave none, or the pane closed. How it ended is not known |
+| `"finished": false` | No end was reported before the wait ran out; `wait-block <block_id>` waits again |
 | `"held": true`, `"request_id"` | It needs an approval and has not run (below) |
 | `"block_id": null` | It was sent, and Tervin saw no Block for it, so how it ended is not known |
 
 **Read `exit_code`; do not test `tervin`'s own exit.** `run-command` exits 0 when Tervin answered,
-also when the command failed. It exits 1 when the line was refused and has not run, with nothing on
-stdout; if the line was sent and only the wait failed, it exits 1 and still prints the `block_id`,
-so do not send it again.
+also when the command failed. When it exits 1, read stdout:
+
+- Nothing there: the line was refused and has not run.
+- `"submitted": true` and a `block_id`: it was sent, and only the wait failed. Do not send it again.
+- `"submitted": null`: Tervin did not answer, so the line may have run. Look in the pane first.
 
 The two halves are verbs of their own:
 
@@ -176,8 +179,8 @@ what you do not know. The wording of a sentence is not part of the contract: `er
 `does`, `usage`, `limits`, `note` and the text before the rows of an MCP answer are for reading.
 `contribute` and `read-form` are outside it, because they are unstable.
 
-Tests hold the fields and types of every documented answer to a record of each version
-(`crates/tervin-app/tests/fixtures/`). The rest of the list is kept by review.
+Tests hold the fields and types of samples of every verb's and every tool's answers to a record of
+each version (`crates/tervin-app/tests/fixtures/`). The rest of the list is kept by review.
 
 `tervin ctl` exits with one of these:
 

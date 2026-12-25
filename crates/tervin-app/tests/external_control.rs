@@ -6166,6 +6166,7 @@ fn run_command_meets_the_rules_as_a_submit_does_and_a_held_or_denied_line_has_no
         ),
         (vec!["ls", "--timeout", "601"], "up to 600"),
         (vec!["ls", "-la"], "quote it"),
+        (vec!["--pane", "--timeout", "1", "P", "ls"], "quote it"),
     ] {
         let mut args = vec!["run-command", "--pane", pane_id.as_str()];
         args.extend(words);
@@ -6175,14 +6176,15 @@ fn run_command_meets_the_rules_as_a_submit_does_and_a_held_or_denied_line_has_no
     }
 }
 
-/// A server that submits, names a Block and is gone before the wait: the one reading that must
-/// not come out of it is "nothing is running", which would have the caller submit again.
-#[test]
-fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_running() {
-    let _lock = one_at_a_time();
-    let ws = Workspace::open();
+/// `run-command` against a server that takes the submit, answers it with `reply` or not at all,
+/// and is gone before the client asks anything else.
+fn run_against_a_server_that_goes(
+    ws: &Workspace,
+    reply: Option<&'static str>,
+) -> (Option<i32>, String, String) {
     let socket = ctl::socket_path();
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let gone = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -6190,21 +6192,42 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
         drop(listener);
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
-        writeln!(
-            &stream,
-            r#"{{"ok":true,"submitted":true,"block_id":"blk_sent"}}"#
-        )
-        .unwrap();
+        if let Some(reply) = reply {
+            writeln!(&stream, "{reply}").unwrap();
+        }
         serde_json::from_str::<Value>(&line).unwrap()
     });
-    let (code, stdout, stderr) = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
+    let ran = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
     let _ = std::fs::remove_file(&socket);
     let asked = gone.join().unwrap();
     assert_eq!(asked["verb"], json!("send-text"), "{asked}");
     assert_eq!(asked["submit"], json!(true), "{asked}");
+    ran
+}
+
+/// The one reading that must not come out of a lost wait is "nothing is running", which would
+/// have the caller submit again.
+#[test]
+fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let reply = r#"{"ok":true,"submitted":true,"block_id":"blk_sent"}"#;
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, Some(reply));
     assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
-    assert!(stdout.contains("blk_sent"), "{stdout}");
+    assert_eq!(stdout.trim(), reply);
     assert!(stderr.contains("was submitted"), "{stderr}");
+}
+
+/// Nothing on stdout means the line has not run, so a submit nobody answered says otherwise there.
+#[test]
+fn a_submit_nobody_answered_is_not_said_as_refused() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, None);
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply, json!({ "ok": false, "submitted": null }));
+    assert!(stderr.contains("is not known"), "{stderr}");
 }
 
 // ------------------------------------------------- what the answers hold still (#912)
@@ -6528,6 +6551,44 @@ fn run_command_answers(ws: &Workspace, answers: &mut contract::Answers) {
         };
         answers.add(name, serde_json::from_str(stdout.trim()).unwrap());
     }
+    for (name, command) in [
+        ("ctl run-command, held", ASKED),
+        ("ctl run-command, no Block", "true"),
+    ] {
+        let words = ["run-command", "--pane", pane_id.as_str(), command];
+        let (code, stdout, stderr) = run_ctl(ws.home(), &words);
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        answers.add(name, serde_json::from_str(stdout.trim()).unwrap());
+    }
+}
+
+/// A request approved and still being written to its pane, which is the one time its `sent` is
+/// null: asked about from inside the write, since nothing else can be sure to be that early.
+fn approved_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    ask_about_asked(&ws);
+    let id = Arc::new(Mutex::new(String::new()));
+    let during = Arc::new(Mutex::new(Value::Null));
+    let mut deps = ws.deps();
+    let (asked, seen) = (id.clone(), during.clone());
+    deps.pane_write = Arc::new(move |_, _| {
+        *seen.lock().unwrap() = status_of(&mut Client::connect(), &asked.lock().unwrap());
+        Ok(())
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let mut client = Client::connect();
+    let held = submit_asked(&mut client, &pane_id, "t");
+    *id.lock().unwrap() = held["request_id"].as_str().unwrap().to_string();
+    let id = id.lock().unwrap().clone();
+    approve(&ws, &id);
+    let sent = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(sent["sent"], json!(true), "{sent}");
+    answers.add("ctl request-status", sent);
+    let during = during.lock().unwrap().clone();
+    assert_eq!(during["sent"], Value::Null, "{during}");
+    assert_eq!(during["state"], json!("allowed"), "{during}");
+    answers.add("ctl request-status", during);
 }
 
 /// `watch`'s lines, one name each.
@@ -6678,6 +6739,12 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
         thread_answers(&ws, &mut client, &mut answers);
         watch_answers(&ws, &mut answers);
     }
+    approved_answers(&mut answers);
+    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), None);
+    answers.add(
+        "ctl run-command, not answered",
+        serde_json::from_str(unknown.trim()).unwrap(),
+    );
     window_answers(&mut answers);
     browser_answers(&mut answers);
 

@@ -1946,10 +1946,10 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
 - **The command's exit code is only in the answer**, as `exit_code`. `tervin` itself exits 0 when
   Tervin answered, whatever the command did, because its own 1 and 3 already mean refused and not
   running. So read `exit_code` before you go on; `&&` after `run-command` does not test the command.
-- `"exit_code": null` with `"status": "unknown"` means the shell reported no status. Tervin does not
-  guess one.
-- `"finished": false` means it was still running when the wait ran out. It goes on running; ask
-  `wait-block`.
+- `"exit_code": null` with `"status": "unknown"` means no status was reported: the shell gave none,
+  or its pane closed while the command ran. Tervin does not guess one, or say that the command ended.
+- `"finished": false` means no end was reported before the wait ran out. Nothing stops the command;
+  ask `wait-block`.
 - A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
   run. `run-command` does not wait for you.
 - A denied line is refused on stderr with exit 1 and has not run.
@@ -1957,6 +1957,8 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
   sent, and how it ended cannot be told.
 - If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
   the line is not sent twice.
+- If Tervin does not answer the submit, it exits 1 and prints `"submitted": null`: the line may have
+  run. Exit 1 with nothing on stdout is the only one that says it has not.
 
 It returns nothing the command printed. It is a word of the command line only: a program that speaks
 the socket sends the two requests itself.

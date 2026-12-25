@@ -605,6 +605,10 @@ fn no_mcp_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
             call(7, "tervin_recent_runs", json!({})),
             call(8, "tervin_knowledge_search", json!({"query": "walrus"})),
             call(9, "tervin_memory_list", json!({})),
+            json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{
+                "_meta": meta(PROTOCOL_VERSION),
+                "name":"tervin_verify_ledger","arguments":{}}}),
+            modern(11, "tools/list", PROTOCOL_VERSION),
         ],
     );
     let number = json!(tervin_app::ctl::discovery::CONTRACT);
@@ -613,6 +617,19 @@ fn no_mcp_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
         let result = &reply(&replies, id)["result"];
         assert_eq!(result["_meta"]["tervin/contract"], number, "{result}");
         answers.add(name, result.clone());
+    }
+    // The fields the modern revision puts around every tool's answer, and around a form.
+    let form = Proposing::new().append(Some(json!({})), "Asked", json!({}));
+    let mut listed = reply(&replies, 11)["result"].clone();
+    // The tools themselves are held below, from the legacy list.
+    listed["tools"] = json!(["held apart"]);
+    for (result, name) in [
+        (reply(&replies, 10)["result"].clone(), "mcp modern, called"),
+        (listed, "mcp modern, listed"),
+        (form["result"].clone(), "mcp modern, form"),
+    ] {
+        assert_eq!(result["_meta"]["tervin/contract"], number, "{result}");
+        answers.add(name, result);
     }
     // A tool's arguments are what a caller sends, so their types are part of the shape too.
     let tools = reply(&replies, 3)["result"]["tools"].as_array().unwrap();

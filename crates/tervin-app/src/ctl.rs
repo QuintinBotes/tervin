@@ -3042,6 +3042,11 @@ fn run_command_request(rest: &[String]) -> Result<(Value, u64), String> {
     while let Some(word) = words.next() {
         if word == crate::cli::TIMEOUT_FLAG {
             timeout_s = wait_seconds(words.next())?;
+        } else if word == crate::cli::PANE_FLAG {
+            // Its value goes with it whatever it is, or a `--timeout` standing where the pane id
+            // is missing would be taken out and the next word read as the pane.
+            others.push(word.clone());
+            others.extend(words.next().cloned());
         } else {
             others.push(word.clone());
         }
@@ -3058,9 +3063,21 @@ fn run_command_request(rest: &[String]) -> Result<(Value, u64), String> {
 /// read as Tervin not running, and one that exits 1 as refused.
 fn run_command(submit: Value, timeout_s: u64) -> i32 {
     let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
-    let (line, mut answer) = match exchange(&with_nonce(submit, nonce.clone())) {
+    let (line, mut answer) = match asked(&with_nonce(submit, nonce.clone())) {
         Ok(answered) => answered,
-        Err(code) => return code,
+        // Said on stdout, so that nothing there keeps meaning the line has not run.
+        Err(NoAnswer {
+            code,
+            unknown: true,
+        }) => {
+            println!("{}", json!({ "ok": false, "submitted": Value::Null }));
+            eprintln!(
+                "tervin: whether the command was submitted is not known; look in the pane before \
+                 submitting it again"
+            );
+            return code;
+        }
+        Err(NoAnswer { code, .. }) => return code,
     };
     // Held for the person, or sent with no Block seen to wait for: the answer says which.
     let Some(block_id) = answer["block_id"].as_str().map(str::to_string) else {
@@ -3555,10 +3572,31 @@ fn unanswered(e: &std::io::Error, waited: std::time::Duration) -> String {
 /// One request over the socket: the server's line and what it says when it said `ok: true`, or
 /// the exit code, with the reason already on stderr.
 fn exchange(request: &Value) -> Result<(String, Value), i32> {
+    asked(request).map_err(|no| no.code)
+}
+
+/// Why [`asked`] has no `ok: true` to give.
+struct NoAnswer {
+    code: i32,
+    /// The request may have reached Tervin and nothing readable came back, so whether it did what
+    /// was asked is not known.
+    unknown: bool,
+}
+
+/// [`exchange`], for a caller to whom "refused" and "never answered" are two things.
+fn asked(request: &Value) -> Result<(String, Value), NoAnswer> {
     use std::io::{BufRead, BufReader, Write};
 
     let socket = socket_path();
-    let mut stream = connect()?;
+    let refused = |code| NoAnswer {
+        code,
+        unknown: false,
+    };
+    let unanswered_request = || NoAnswer {
+        code: crate::cli::EXIT_FAILED,
+        unknown: true,
+    };
+    let mut stream = connect().map_err(refused)?;
     // A wait the server was asked for is added to the reply's own allowance.
     let waits = std::time::Duration::from_secs(
         request
@@ -3572,25 +3610,25 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
         || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
     {
         eprintln!("tervin: could not bound the wait on {}", socket.display());
-        return Err(crate::cli::EXIT_FAILED);
+        return Err(refused(crate::cli::EXIT_FAILED));
     }
 
     let mut line = request.to_string();
     line.push('\n');
     if let Err(e) = stream.write_all(line.as_bytes()) {
         eprintln!("tervin: the request could not be sent: {e}");
-        return Err(crate::cli::EXIT_FAILED);
+        return Err(unanswered_request());
     }
 
     let mut answer = String::new();
     match BufReader::new(&stream).read_line(&mut answer) {
         Ok(0) => {
             eprintln!("tervin: the server hung up without answering");
-            Err(crate::cli::EXIT_FAILED)
+            Err(unanswered_request())
         }
         Err(e) => {
             eprintln!("tervin: {}", unanswered(&e, wait));
-            Err(crate::cli::EXIT_FAILED)
+            Err(unanswered_request())
         }
         Ok(_) => match serde_json::from_str::<Value>(answer.trim()) {
             Ok(response) if response.get("ok") == Some(&Value::Bool(true)) => {
@@ -3602,11 +3640,11 @@ fn exchange(request: &Value) -> Result<(String, Value), i32> {
                     .and_then(Value::as_str)
                     .unwrap_or("the server said no and gave no reason");
                 eprintln!("tervin: {reason}");
-                Err(crate::cli::EXIT_FAILED)
+                Err(refused(crate::cli::EXIT_FAILED))
             }
             Err(e) => {
                 eprintln!("tervin: the answer was not readable: {e}");
-                Err(crate::cli::EXIT_FAILED)
+                Err(unanswered_request())
             }
         },
     }

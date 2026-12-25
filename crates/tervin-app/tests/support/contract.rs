@@ -22,6 +22,9 @@ const NEVER_FILLED: &[(&str, &str)] = &[
     ("ctl answer, unknown", "origin"),
     // Kept back whenever there is one, so that an agent does not read the person's alias.
     ("ctl try-command", "preview.expansion"),
+    // Null is what these two answers are about.
+    ("ctl run-command, no Block", "block_id"),
+    ("ctl run-command, not answered", "submitted"),
 ];
 
 /// The answers collected, by name. One name may hold several answers of one kind.
@@ -84,7 +87,14 @@ impl Answers {
         let mut broken = Vec::new();
         for (name, fields) in &recorded {
             for (path, types) in fields {
-                match seen.get(name).and_then(|now| now.get(path)) {
+                let now = seen.get(name);
+                if types == VARIANT {
+                    if !now.is_some_and(|now| now.keys().any(|k| holds_variant(k, path))) {
+                        broken.push(format!("{name}: no answer has all of `{path}` any more"));
+                    }
+                    continue;
+                }
+                match now.and_then(|now| now.get(path)) {
                     Some(now) if now == types => {}
                     Some(now) => broken.push(format!("{name}: `{path}` was {types} and is {now}")),
                     None => broken.push(format!("{name}: `{path}` ({types}) is gone")),
@@ -107,6 +117,30 @@ impl Answers {
              the record and leave the number. Seen now: {}",
             out.display()
         );
+    }
+}
+
+/// The type written for a [`variant`] rather than for a field.
+const VARIANT: &str = "variant";
+
+/// One set of fields that objects at `path` have together: `links[]{path,target}`. The types of a
+/// field are those of every object at its path, so without this a field lost from one kind of
+/// link would not show while another kind still has it.
+fn variant(path: &str, object: &serde_json::Map<String, Value>) -> String {
+    let fields: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+    let fields: Vec<_> = fields.into_iter().collect();
+    format!("{path}{{{}}}", fields.join(","))
+}
+
+/// Whether `seen` is the variant `recorded`, or that one with fields added.
+fn holds_variant(seen: &str, recorded: &str) -> bool {
+    let parts = |v: &str| -> Option<(String, BTreeSet<String>)> {
+        let (path, fields) = v.strip_suffix('}')?.split_once('{')?;
+        Some((path.into(), fields.split(',').map(String::from).collect()))
+    };
+    match (parts(seen), parts(recorded)) {
+        (Some((at, now)), Some((path, was))) => at == path && now.is_superset(&was),
+        _ => false,
     }
 }
 
@@ -135,6 +169,10 @@ fn shape(path: &str, values: &[Option<&Value>], out: &mut BTreeMap<String, Strin
         .iter()
         .filter_map(|v| v.and_then(Value::as_object))
         .collect();
+    let variants: BTreeSet<String> = objects.iter().map(|o| variant(path, o)).collect();
+    if variants.len() > 1 {
+        out.extend(variants.into_iter().map(|v| (v, VARIANT.to_string())));
+    }
     let keys: BTreeSet<&String> = objects.iter().flat_map(|o| o.keys()).collect();
     for key in keys {
         let at = if path.is_empty() {

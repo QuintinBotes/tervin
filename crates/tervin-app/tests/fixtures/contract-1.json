@@ -118,6 +118,8 @@
     "mcp.servers[].name": "string",
     "mcp.servers[].transport": "string",
     "mcp.servers[].url": "absent|string",
+    "mcp.servers[]{bearer_token_env,disabled,header_names,name,transport,url}": "variant",
+    "mcp.servers[]{disabled,name,transport}": "variant",
     "ok": "boolean",
     "pane_env": "object",
     "pane_env.binary": "string",
@@ -128,6 +130,8 @@
     "parity[].agent": "object",
     "parity[].agent.refused": "absent|string",
     "parity[].agent.verb": "absent|string",
+    "parity[].agent{refused}": "variant",
+    "parity[].agent{verb}": "variant",
     "parity[].person": "string",
     "serving": "boolean",
     "socket": "string",
@@ -139,7 +143,9 @@
     "verbs[].off_because": "absent|string",
     "verbs[].on": "boolean",
     "verbs[].usage": "string",
-    "verbs[].verb": "string"
+    "verbs[].verb": "string",
+    "verbs[]{does,limits,off_because,on,usage,verb}": "variant",
+    "verbs[]{does,limits,on,usage,verb}": "variant"
   },
   "ctl close-pane": {
     "detail": "string",
@@ -168,7 +174,9 @@
     "widenings[].name": "string",
     "widenings[].sends": "string",
     "widenings[].setting": "absent|string",
-    "widenings[].state": "string"
+    "widenings[].state": "string",
+    "widenings[]{name,sends,setting,state}": "variant",
+    "widenings[]{name,sends,state}": "variant"
   },
   "ctl expand-group": {
     "detail": "string",
@@ -232,7 +240,9 @@
     "panes[].id": "string",
     "panes[].supervisor_lost": "absent|string",
     "panes[].title": "absent|string",
-    "panes[].window": "string"
+    "panes[].window": "string",
+    "panes[]{alive,cwd,id,supervisor_lost,window}": "variant",
+    "panes[]{alive,cwd,id,title,window}": "variant"
   },
   "ctl list-runs": {
     "capped": "boolean",
@@ -253,7 +263,9 @@
     "runs[].seq": "number",
     "runs[].started_at": "string",
     "runs[].thread_id": "absent|string",
-    "runs[].was_enforceable": "boolean"
+    "runs[].was_enforceable": "boolean",
+    "runs[]{actor,block_id,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,thread_id,was_enforceable}": "variant",
+    "runs[]{actor,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,was_enforceable}": "variant"
   },
   "ctl list-threads": {
     "capped": "boolean",
@@ -376,7 +388,18 @@
     "events[].links[].suite": "absent|string",
     "events[].links[].target": "string",
     "events[].links[].withheld": "absent|boolean",
+    "events[].links[]{artifact_id,target}": "variant",
+    "events[].links[]{block_id,target}": "variant",
+    "events[].links[]{case,suite,target}": "variant",
+    "events[].links[]{diagnostic_id,target}": "variant",
+    "events[].links[]{hunk_index,path,target}": "variant",
+    "events[].links[]{line,path,target}": "variant",
+    "events[].links[]{pane_id,target}": "variant",
+    "events[].links[]{sha,target}": "variant",
+    "events[].links[]{target,withheld}": "variant",
     "events[].ts": "string",
+    "events[]{id,kind,links,ts}": "variant",
+    "events[]{id,kind,ts}": "variant",
     "gate": "object",
     "gate.enforceable": "boolean",
     "gate.note": "string",
@@ -415,7 +438,9 @@
     "is_reasoning": "boolean",
     "setting": "absent|string",
     "text": "absent|string",
-    "withheld": "absent|string"
+    "withheld": "absent|string",
+    "{chars,is_reasoning,setting,withheld}": "variant",
+    "{is_reasoning,text}": "variant"
   },
   "ctl read-thread artifact.created": {
     "byte_len": "number",
@@ -498,7 +523,9 @@
     "message": "absent|string",
     "server": "absent|string",
     "setting": "absent|string",
-    "withheld": "absent|string"
+    "withheld": "absent|string",
+    "{chars,field_count,form_id,setting,withheld}": "variant",
+    "{field_count,fields,form_id,message,server}": "variant"
   },
   "ctl read-thread git.changed": {
     "branch": "string",
@@ -576,7 +603,9 @@
     "chars": "absent|number",
     "question_id": "string",
     "setting": "absent|string",
-    "withheld": "absent|string"
+    "withheld": "absent|string",
+    "{answers,question_id}": "variant",
+    "{chars,question_id,setting,withheld}": "variant"
   },
   "ctl read-thread question.asked": {
     "chars": "absent|number",
@@ -586,7 +615,9 @@
     "question": "absent|string",
     "question_id": "string",
     "setting": "absent|string",
-    "withheld": "absent|string"
+    "withheld": "absent|string",
+    "{chars,option_count,question_id,setting,withheld}": "variant",
+    "{option_count,options,question,question_id}": "variant"
   },
   "ctl read-thread question.closed": {
     "outcome": "string",
@@ -667,7 +698,9 @@
     "chars": "absent|number",
     "setting": "absent|string",
     "text": "absent|string",
-    "withheld": "absent|string"
+    "withheld": "absent|string",
+    "{chars,setting,withheld}": "variant",
+    "{text}": "variant"
   },
   "ctl refused": {
     "error": "string",
@@ -688,7 +721,7 @@
     "expires_at": "string",
     "ok": "boolean",
     "request_id": "string",
-    "sent": "boolean",
+    "sent": "boolean|null",
     "state": "string"
   },
   "ctl run-command, ended": {
@@ -700,6 +733,24 @@
     "ok": "boolean",
     "status": "string",
     "submitted": "boolean"
+  },
+  "ctl run-command, held": {
+    "expires_at": "string",
+    "held": "boolean",
+    "ok": "boolean",
+    "request_id": "string",
+    "state": "string",
+    "submitted": "boolean"
+  },
+  "ctl run-command, no Block": {
+    "block": "string",
+    "block_id": "null",
+    "ok": "boolean",
+    "submitted": "boolean"
+  },
+  "ctl run-command, not answered": {
+    "ok": "boolean",
+    "submitted": "null"
   },
   "ctl run-command, still running": {
     "block_id": "string",
@@ -726,7 +777,9 @@
     "block": "absent|string",
     "block_id": "null|string",
     "ok": "boolean",
-    "submitted": "boolean"
+    "submitted": "boolean",
+    "{block,block_id,ok,submitted}": "variant",
+    "{block_id,ok,submitted}": "variant"
   },
   "ctl send-text, typed": {
     "ok": "boolean",
@@ -757,8 +810,12 @@
     "preview.risk.reasons[]": "string",
     "preview.risk.side_effects": "array",
     "preview.risk.side_effects[]": "string",
+    "preview.risk{categories,enforceable,level,matched_rule,reasons,side_effects}": "variant",
+    "preview.risk{categories,enforceable,level,reasons,side_effects}": "variant",
     "preview.rule": "null|string",
     "preview.sentence": "absent|null|string",
+    "preview{check,decision,expansion,reason,risk,rule,sentence}": "variant",
+    "preview{check,decision,reason,rule}": "variant",
     "ran": "boolean"
   },
   "ctl wait-block, ended": {
@@ -819,6 +876,49 @@
     "serverInfo": "object",
     "serverInfo.name": "string",
     "serverInfo.version": "string"
+  },
+  "mcp modern, called": {
+    "_meta": "object",
+    "_meta.io.modelcontextprotocol/serverInfo": "object",
+    "_meta.io.modelcontextprotocol/serverInfo.name": "string",
+    "_meta.io.modelcontextprotocol/serverInfo.version": "string",
+    "_meta.tervin/contract": "number",
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean",
+    "resultType": "string"
+  },
+  "mcp modern, form": {
+    "_meta": "object",
+    "_meta.io.modelcontextprotocol/serverInfo": "object",
+    "_meta.io.modelcontextprotocol/serverInfo.name": "string",
+    "_meta.io.modelcontextprotocol/serverInfo.version": "string",
+    "_meta.tervin/contract": "number",
+    "inputRequests": "object",
+    "inputRequests.proposal": "object",
+    "inputRequests.proposal.method": "string",
+    "inputRequests.proposal.params": "object",
+    "inputRequests.proposal.params.message": "string",
+    "inputRequests.proposal.params.mode": "string",
+    "inputRequests.proposal.params.requestedSchema": "object",
+    "inputRequests.proposal.params.requestedSchema.properties": "object",
+    "inputRequests.proposal.params.requestedSchema.type": "string",
+    "requestState": "string",
+    "resultType": "string"
+  },
+  "mcp modern, listed": {
+    "_meta": "object",
+    "_meta.io.modelcontextprotocol/serverInfo": "object",
+    "_meta.io.modelcontextprotocol/serverInfo.name": "string",
+    "_meta.io.modelcontextprotocol/serverInfo.version": "string",
+    "_meta.tervin/contract": "number",
+    "cacheScope": "string",
+    "resultType": "string",
+    "tools": "array",
+    "tools[]": "string",
+    "ttlMs": "number"
   },
   "mcp server/discover": {
     "_meta": "object",
@@ -914,7 +1014,9 @@
     "[].created_at": "string",
     "[].id": "string",
     "[].state": "string",
-    "[].text": "absent|string"
+    "[].text": "absent|string",
+    "[]{author_kind,author_name,created_at,id,state,text}": "variant",
+    "[]{created_at,id,state}": "variant"
   },
   "mcp tervin_recent_runs": {
     "content": "array",
@@ -943,7 +1045,9 @@
     "[].seq": "number",
     "[].started_at": "string",
     "[].thread_id": "absent|string",
-    "[].was_enforceable": "boolean"
+    "[].was_enforceable": "boolean",
+    "[]{actor,block_id,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,thread_id,was_enforceable}": "variant",
+    "[]{actor,branch,cwd,ended_at,exit_code,gate,intent,outcome,seq,started_at,was_enforceable}": "variant"
   },
   "mcp tervin_verify_ledger": {
     "content": "array",
