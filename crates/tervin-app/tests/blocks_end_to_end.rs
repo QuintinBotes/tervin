@@ -226,6 +226,11 @@ fn injected_shell_with(
     // reads no init file at all, so the wrapper never ran and no Block ever formed.
     config.args = injection.apply_args(&config.args);
     config.env.extend(injection.env.clone());
+    // Oh My Zsh asks "would you like to update?" before the first prompt when one is due, and
+    // nobody is here to answer it. Set in these shells only; a user's own shell still asks.
+    config
+        .env
+        .push(("DISABLE_AUTO_UPDATE".to_string(), "true".to_string()));
     // After the injection's own values, because the last assignment wins and these are
     // the overrides.
     config.env.extend(extra_env.iter().cloned());
