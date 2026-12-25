@@ -42,6 +42,9 @@ pub const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
 pub const WORD_CTL: &str = "ctl";
 pub const VERB_LIST_PANES: &str = "list-panes";
 pub const VERB_SEND_TEXT: &str = "send-text";
+/// `send-text --submit` and then `wait-block`, sent by the client as those two requests (#913):
+/// a word of the command line only, which the socket does not answer.
+pub const VERB_RUN_COMMAND: &str = "run-command";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
 
@@ -153,7 +156,7 @@ pub const PREVIEW_FLAG: &str = "--preview";
 pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
-/// How long `ctl wait-block` waits, in seconds.
+/// How long `ctl wait-block` and `ctl run-command` wait, in seconds.
 pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
@@ -372,6 +375,34 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "put text at the prompt of a pane, where it is sent with no \
                        Return; a text carrying a return, or any other control character, \
                        is refused whole",
+        },
+        VerbSpec {
+            verb: VERB_RUN_COMMAND,
+            flags: &[
+                FlagSpec {
+                    flag: PANE_FLAG,
+                    value: "<pane-id>",
+                    required: true,
+                    sentence: "which pane the command runs in",
+                    grammar: "an id exactly as list-panes prints it",
+                },
+                FlagSpec {
+                    flag: TIMEOUT_FLAG,
+                    value: "<seconds>",
+                    required: false,
+                    sentence: "how long to wait before answering that it is still running",
+                    grammar: "a whole number up to 600; 60 when not given",
+                },
+            ],
+            operands: &[OperandSpec {
+                value: "<command>",
+                required: true,
+            }],
+            sentence: "submit one command as send-text --submit does, wait for its Block as \
+                       wait-block does, and print, as JSON, its status and exit code, or that it \
+                       was still running when the wait ran out; the exit code of the command is \
+                       only in that answer, never the exit status of tervin; one that needs an \
+                       approval answers with its request id and has not run",
         },
         VerbSpec {
             verb: VERB_READ_BLOCK,
@@ -1943,6 +1974,7 @@ mod tests {
             vec![
                 VERB_LIST_PANES,
                 VERB_SEND_TEXT,
+                VERB_RUN_COMMAND,
                 VERB_READ_BLOCK,
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,

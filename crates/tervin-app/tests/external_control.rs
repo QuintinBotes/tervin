@@ -6007,6 +6007,206 @@ fn the_question_names_the_address_the_page_shows_now() {
     }
 }
 
+// ------------------------------------------------------- run-command (#913)
+
+/// `tervin ctl run-command` from the real binary, with this standing where the pane's shell would
+/// announce the command: started once `printed` reaches the pane, then ended with `ended`'s
+/// status, or left running for `None`.
+fn run_reported(
+    ws: &Workspace,
+    pane_id: &PaneId,
+    output: &Arc<Mutex<String>>,
+    command: &str,
+    printed: &str,
+    ended: Option<Option<i32>>,
+) -> (Option<i32>, String, String) {
+    let timeout = if ended.is_some() { "10" } else { "0" };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(output, printed);
+            let block = report_started(ws, pane_id, command);
+            if let Some(exit_code) = ended {
+                let mut done = block.clone();
+                done.exit_code = exit_code;
+                done.status = block_engine::BlockStatus::from_exit_code(exit_code);
+                done.ended_at = Some(tervin_core::now());
+                done.duration_ms = Some(1);
+                done.output.inline = b"what the command printed".to_vec();
+                ws.state.blocks.finished(&done);
+            }
+        });
+        run_ctl(
+            ws.home(),
+            &[
+                "run-command",
+                "--pane",
+                pane_id.as_str(),
+                "--timeout",
+                timeout,
+                command,
+            ],
+        )
+    })
+}
+
+#[test]
+fn run_command_answers_with_how_it_ended_and_never_exits_with_the_commands_own_status() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let _client = ws.serve();
+
+    // 1 and 3 are ctl's own words for refused and not running: a command that ends with either
+    // is an answer like any other, and a shell that reported none is told so.
+    for (exit_code, status) in [
+        (Some(0), "succeeded"),
+        (Some(1), "failed"),
+        (Some(3), "failed"),
+        (None, "unknown"),
+    ] {
+        let printed = format!("run proof {exit_code:?}");
+        let command = format!("printf 'run %s\\n' 'proof {exit_code:?}'");
+        let (code, stdout, stderr) =
+            run_reported(&ws, &pane_id, &output, &command, &printed, Some(exit_code));
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+        assert_eq!(reply["submitted"], json!(true), "{reply}");
+        assert_eq!(reply["finished"], json!(true), "{reply}");
+        assert_eq!(reply["status"], json!(status), "{reply}");
+        assert_eq!(reply["exit_code"], json!(exit_code), "{reply}");
+        assert!(reply["block_id"].is_string(), "{reply}");
+        // Neither what this Block printed nor what the pane did is in the answer (040 T032).
+        assert!(!stdout.contains("what the command printed"), "{stdout}");
+        assert!(!stdout.contains(&printed), "{stdout}");
+        // The rows `send-text --submit` leaves, under the same name.
+        assert_eq!(
+            rows_for(&ws, &command)
+                .iter()
+                .map(|(actor, phase, decision)| (
+                    actor.as_str(),
+                    phase.as_str(),
+                    decision.as_deref()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("external tool “tervin ctl”", "requested", None),
+                ("tervin", "decided", Some("allowed")),
+            ]
+        );
+    }
+
+    let command = "printf 'run %s\\n' unended";
+    let (code, stdout, stderr) = run_reported(&ws, &pane_id, &output, command, "run unended", None);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["finished"], json!(false), "{reply}");
+    assert_eq!(reply["status"], json!("running"), "{reply}");
+    assert_eq!(reply["timed_out_after_s"], json!(0), "{reply}");
+    assert!(reply.get("exit_code").is_none(), "{reply}");
+
+    // `/bin/sh` announces nothing, so with nobody standing in for it no Block is seen.
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["run-command", "--pane", pane_id.as_str(), "true"],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["submitted"], json!(true), "{reply}");
+    assert_eq!(reply["block_id"], Value::Null, "{reply}");
+    assert!(reply.get("finished").is_none(), "{reply}");
+}
+
+#[test]
+fn run_command_meets_the_rules_as_a_submit_does_and_a_held_or_denied_line_has_not_run() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    ws.rule(
+        "No refused",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf 'refused".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let _client = ws.serve();
+    let run = |command: &str| {
+        run_ctl(
+            ws.home(),
+            &["run-command", "--pane", pane_id.as_str(), command],
+        )
+    };
+
+    // Answered at once, not after the wait: nothing has started to wait for.
+    let (code, stdout, stderr) = run(ASKED);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    assert_eq!(reply["submitted"], json!(false), "{reply}");
+    let id = reply["request_id"].as_str().expect("no request id");
+    let held = pending(&ws, id).expect("nothing is waiting on the person");
+    assert_eq!(held.action, ASKED);
+
+    let denied = "printf 'refused %s\\n' ran";
+    let (code, stdout, stderr) = run(denied);
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    ran_nothing(&output);
+    assert!(!snapshot(&output).contains("refused ran"));
+    assert_eq!(
+        rows_for(&ws, denied).last().map(|row| row.2.clone()),
+        Some(Some("denied".to_string()))
+    );
+
+    // Words it does not take are refused by its own name, `--submit` too: it always submits.
+    for (words, said) in [
+        (
+            vec!["--submit", "ls"],
+            "`--submit` is not something `run-command` takes",
+        ),
+        (vec!["ls", "--timeout", "601"], "up to 600"),
+        (vec!["ls", "-la"], "quote it"),
+    ] {
+        let mut args = vec!["run-command", "--pane", pane_id.as_str()];
+        args.extend(words);
+        let (code, _, stderr) = run_ctl(ws.home(), &args);
+        assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+        assert!(stderr.contains(said), "{stderr}");
+    }
+}
+
+/// A server that submits, names a Block and is gone before the wait: the one reading that must
+/// not come out of it is "nothing is running", which would have the caller submit again.
+#[test]
+fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let socket = ctl::socket_path();
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let gone = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        // Closed before the answer, so the client's next connection finds nobody.
+        drop(listener);
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        writeln!(
+            &stream,
+            r#"{{"ok":true,"submitted":true,"block_id":"blk_sent"}}"#
+        )
+        .unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()
+    });
+    let (code, stdout, stderr) = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
+    let _ = std::fs::remove_file(&socket);
+    let asked = gone.join().unwrap();
+    assert_eq!(asked["verb"], json!("send-text"), "{asked}");
+    assert_eq!(asked["submit"], json!(true), "{asked}");
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    assert!(stdout.contains("blk_sent"), "{stdout}");
+    assert!(stderr.contains("was submitted"), "{stderr}");
+}
+
 // ------------------------------------------------- what the answers hold still (#912)
 
 /// One of each kind of timeline event, with every optional field given.
@@ -6308,6 +6508,28 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
     answers.add("ctl refused", refused);
 }
 
+/// `run-command`'s answers, which the client puts together from two of the server's.
+fn run_command_answers(ws: &Workspace, answers: &mut contract::Answers) {
+    let (pane_id, output) = ws.open_shell();
+    for (n, ended) in [Some(Some(0)), Some(None), None].into_iter().enumerate() {
+        let command = format!("printf 'contract %s\\n' run{n}");
+        let (code, stdout, stderr) = run_reported(
+            ws,
+            &pane_id,
+            &output,
+            &command,
+            &format!("contract run{n}"),
+            ended,
+        );
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        let name = match ended {
+            Some(_) => "ctl run-command, ended",
+            None => "ctl run-command, still running",
+        };
+        answers.add(name, serde_json::from_str(stdout.trim()).unwrap());
+    }
+}
+
 /// `watch`'s lines, one name each.
 fn watch_answers(ws: &Workspace, answers: &mut contract::Answers) {
     let mut watch = Client::connect();
@@ -6452,6 +6674,7 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
             client.call(json!({ "verb": "disclosure" })),
         );
         block_answers(&ws, &mut client, &mut answers);
+        run_command_answers(&ws, &mut answers);
         thread_answers(&ws, &mut client, &mut answers);
         watch_answers(&ws, &mut answers);
     }

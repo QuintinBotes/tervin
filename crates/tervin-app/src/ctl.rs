@@ -2812,8 +2812,14 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
-        Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
-            Ok(request) => request,
+        Some(crate::cli::VERB_SEND_TEXT) => {
+            match send_text_request(crate::cli::VERB_SEND_TEXT, &rest[1..]) {
+                Ok(request) => request,
+                Err(problem) => return Some(refused(&problem)),
+            }
+        }
+        Some(crate::cli::VERB_RUN_COMMAND) => match run_command_request(&rest[1..]) {
+            Ok((submit, timeout_s)) => return Some(run_command(submit, timeout_s)),
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_OPEN_TAB) if rest.len() <= 2 => {
@@ -2971,12 +2977,13 @@ fn refused(problem: &str) -> i32 {
     crate::cli::EXIT_USAGE
 }
 
-/// What `ctl send-text`'s remaining words ask for.
+/// What `ctl send-text`'s remaining words ask for, and `ctl run-command`'s once its wait is
+/// taken off them: `verb` is the one a refusal names.
 ///
 /// Anything unaccounted for is refused by name rather than skipped, for the reason
 /// `daemon.rs` gives about its one option — doubled here, because a skipped word on
 /// this path would be text somebody meant to send or a flag somebody meant to gate.
-fn send_text_request(rest: &[String]) -> Result<Value, String> {
+fn send_text_request(verb: &str, rest: &[String]) -> Result<Value, String> {
     let mut pane: Option<&str> = None;
     let mut submit = false;
     let mut text: Option<&str> = None;
@@ -2990,37 +2997,31 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
                     crate::cli::VERB_LIST_PANES
                 )
             })?);
-        } else if word == crate::cli::SUBMIT_FLAG {
+        } else if word == crate::cli::SUBMIT_FLAG && verb == crate::cli::VERB_SEND_TEXT {
             submit = true;
         } else if text.is_none() && word.starts_with('-') {
             // Refused rather than treated as the text: a word shaped like a flag is
             // far more likely a typo for one this build knows than a line meant for a
             // prompt, and a typo silently filled into a prompt is words nobody chose.
-            return Err(format!(
-                "`{word}` is not something `{}` takes",
-                crate::cli::VERB_SEND_TEXT
-            ));
+            return Err(format!("`{word}` is not something `{verb}` takes"));
         } else if text.is_none() {
             text = Some(word);
         } else {
             return Err(format!(
-                "`{}` takes one text; quote it so the shell hands it over whole",
-                crate::cli::VERB_SEND_TEXT
+                "`{verb}` takes one text; quote it so the shell hands it over whole"
             ));
         }
     }
     let Some(pane) = pane else {
         return Err(format!(
-            "`{}` needs {} <pane-id>; the ids come from `{}`",
-            crate::cli::VERB_SEND_TEXT,
+            "`{verb}` needs {} <pane-id>; the ids come from `{}`",
             crate::cli::PANE_FLAG,
             crate::cli::VERB_LIST_PANES
         ));
     };
     let Some(text) = text else {
         return Err(format!(
-            "`{}` needs the text, as one word; quote it if it has spaces",
-            crate::cli::VERB_SEND_TEXT
+            "`{verb}` needs the text, as one word; quote it if it has spaces"
         ));
     };
     Ok(json!({
@@ -3030,6 +3031,67 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
         "submit": submit,
         "tool": CLI_TOOL,
     }))
+}
+
+/// What `ctl run-command`'s remaining words ask for: the request `send-text --submit` sends, and
+/// how long to wait for the Block it starts.
+fn run_command_request(rest: &[String]) -> Result<(Value, u64), String> {
+    let mut timeout_s = DEFAULT_WAIT_S;
+    let mut others = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            timeout_s = wait_seconds(words.next())?;
+        } else {
+            others.push(word.clone());
+        }
+    }
+    let mut submit = send_text_request(crate::cli::VERB_RUN_COMMAND, &others)?;
+    submit["submit"] = json!(true);
+    Ok((submit, timeout_s))
+}
+
+/// Submit a command and wait for how it ended (#913): the two requests a script would send, so
+/// there is one way to submit, one decision and one set of audit rows.
+///
+/// The exit code is ctl's own and never the command's: a command that exits 3 would otherwise
+/// read as Tervin not running, and one that exits 1 as refused.
+fn run_command(submit: Value, timeout_s: u64) -> i32 {
+    let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
+    let (line, mut answer) = match exchange(&with_nonce(submit, nonce.clone())) {
+        Ok(answered) => answered,
+        Err(code) => return code,
+    };
+    // Held for the person, or sent with no Block seen to wait for: the answer says which.
+    let Some(block_id) = answer["block_id"].as_str().map(str::to_string) else {
+        println!("{line}");
+        return crate::cli::EXIT_OK;
+    };
+    let wait = json!({
+        "verb": crate::cli::VERB_WAIT_BLOCK,
+        "block_id": block_id,
+        "timeout_s": timeout_s,
+    });
+    match exchange(&with_nonce(wait, nonce)) {
+        Ok((_, ended)) => {
+            for (field, value) in ended.as_object().into_iter().flatten() {
+                answer[field] = value.clone();
+            }
+            println!("{answer}");
+            crate::cli::EXIT_OK
+        }
+        // Printed still, and never the "not running" code: the command was sent, and a caller
+        // that read otherwise would send it again.
+        Err(_) => {
+            println!("{line}");
+            eprintln!(
+                "tervin: the command was submitted, and how it ended was not learned; ask `{}` \
+                 about Block {block_id} before submitting it again",
+                crate::cli::VERB_WAIT_BLOCK
+            );
+            crate::cli::EXIT_FAILED
+        }
+    }
 }
 
 /// What `ctl send-key`'s remaining words ask for: `--pane <id>` and the keys, in order. The
@@ -3367,6 +3429,22 @@ fn try_command_request(rest: &[String]) -> Result<Value, String> {
     Ok(request)
 }
 
+/// The seconds after `--timeout`, or why they are not some the server would wait.
+fn wait_seconds(value: Option<&String>) -> Result<u64, String> {
+    let flag = crate::cli::TIMEOUT_FLAG;
+    let value = value.ok_or_else(|| format!("{flag} needs a number of seconds after it"))?;
+    value
+        .parse()
+        .ok()
+        .filter(|s| *s <= MOST_WAIT_S)
+        .ok_or_else(|| {
+            format!(
+                "{flag} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` is \
+                 not one"
+            )
+        })
+}
+
 /// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
 fn wait_block_request(rest: &[String]) -> Result<Value, String> {
     let mut block: Option<&str> = None;
@@ -3374,23 +3452,7 @@ fn wait_block_request(rest: &[String]) -> Result<Value, String> {
     let mut words = rest.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::TIMEOUT_FLAG {
-            let value = words.next().ok_or_else(|| {
-                format!(
-                    "{} needs a number of seconds after it",
-                    crate::cli::TIMEOUT_FLAG
-                )
-            })?;
-            timeout_s = value
-                .parse()
-                .ok()
-                .filter(|s| *s <= MOST_WAIT_S)
-                .ok_or_else(|| {
-                    format!(
-                        "{} takes a whole number of seconds up to {MOST_WAIT_S}, and `{value}` \
-                         is not one",
-                        crate::cli::TIMEOUT_FLAG
-                    )
-                })?;
+            timeout_s = wait_seconds(words.next())?;
         } else if block.is_none() && !word.starts_with('-') {
             block = Some(word);
         } else {

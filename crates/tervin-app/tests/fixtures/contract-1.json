@@ -691,6 +691,24 @@
     "sent": "boolean",
     "state": "string"
   },
+  "ctl run-command, ended": {
+    "block_id": "string",
+    "duration_ms": "number",
+    "ended_at": "string",
+    "exit_code": "null|number",
+    "finished": "boolean",
+    "ok": "boolean",
+    "status": "string",
+    "submitted": "boolean"
+  },
+  "ctl run-command, still running": {
+    "block_id": "string",
+    "finished": "boolean",
+    "ok": "boolean",
+    "status": "string",
+    "submitted": "boolean",
+    "timed_out_after_s": "number"
+  },
   "ctl send-key": {
     "detail": "string",
     "done": "boolean",

@@ -1749,7 +1749,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-five verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-six verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1781,6 +1781,7 @@ tervin ctl read-screen --pane <pane-id>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
+tervin ctl run-command --pane <pane-id> [--timeout <seconds>] "cargo test --workspace"
 tervin ctl open-tab [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
@@ -1840,7 +1841,7 @@ quits or external control goes off. Every pane names the binary and the socket i
 for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text`, `run-command` and `open-tab` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
@@ -1933,6 +1934,32 @@ at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask 
 longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
+
+`run-command` is those two calls in one. It submits the line exactly as `send-text --submit` does,
+under the same rules, audit rows and name, then waits for its Block:
+
+```sh
+$ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
+{"ok":true,"submitted":true,"block_id":"…","finished":true,"status":"failed","exit_code":101,…}
+```
+
+- **The command's exit code is only in the answer**, as `exit_code`. `tervin` itself exits 0 when
+  Tervin answered, whatever the command did, because its own 1 and 3 already mean refused and not
+  running. So read `exit_code` before you go on; `&&` after `run-command` does not test the command.
+- `"exit_code": null` with `"status": "unknown"` means the shell reported no status. Tervin does not
+  guess one.
+- `"finished": false` means it was still running when the wait ran out. It goes on running; ask
+  `wait-block`.
+- A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
+  run. `run-command` does not wait for you.
+- A denied line is refused on stderr with exit 1 and has not run.
+- Where no Block is seen, the answer is `send-text`'s, with `"block_id": null` and why: the line was
+  sent, and how it ended cannot be told.
+- If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
+  the line is not sent twice.
+
+It returns nothing the command printed. It is a word of the command line only: a program that speaks
+the socket sends the two requests itself.
 
 `try-command` asks Tervin Rules what they would answer if the line were submitted in that pane
 (the open project when no pane is named), under the context `send-text --submit` is decided under:

@@ -33,6 +33,28 @@ and the name of the variable its token is read from. No token or `env` value is 
 ## Run a command and wait for it
 
 ```sh
+"$TERVIN_BIN" ctl run-command --pane <id> --timeout 600 "cargo test"
+```
+
+One call submits the line, waits for it and prints one JSON object. `<id>` is a pane whose shell is
+at a prompt, from `list-panes` or `open-tab`; your own pane is busy running you. Read the answer:
+
+| The answer | What happened |
+| --- | --- |
+| `"finished": true`, `"exit_code": 0` | It ended, and its shell reported 0 |
+| `"finished": true`, `"exit_code": null` | It ended, and its shell reported no status |
+| `"finished": false` | It was still running when the wait ran out; `wait-block <block_id>` waits again |
+| `"held": true`, `"request_id"` | It needs an approval and has not run (below) |
+| `"block_id": null` | It was sent, and Tervin saw no Block for it, so how it ended is not known |
+
+**Read `exit_code`; do not test `tervin`'s own exit.** `run-command` exits 0 when Tervin answered,
+also when the command failed. It exits 1 when the line was refused and has not run, with nothing on
+stdout; if the line was sent and only the wait failed, it exits 1 and still prints the `block_id`,
+so do not send it again.
+
+The two halves are verbs of their own:
+
+```sh
 "$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" "cargo test"            # typed, not run
 "$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" --submit "cargo test"   # run, if Tervin Rules allow it
 "$TERVIN_BIN" ctl wait-block <block-id> --timeout 600
@@ -179,6 +201,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | See the open panes | `tervin ctl list-panes` |
 | Type at the prompt, or fill it from a picker | `tervin ctl send-text` |
 | Run a command | `tervin ctl send-text --submit` |
+| Run a command and wait for how it ended | `tervin ctl run-command` |
 | Try a command against Tervin Rules without running it | `tervin ctl try-command` |
 | Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
 | Press a key: Ctrl-C, Enter in a program, an arrow | `tervin ctl send-key` |

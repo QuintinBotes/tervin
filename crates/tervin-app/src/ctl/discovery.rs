@@ -64,6 +64,11 @@ const LIMITS: &[(&str, &str)] = &[
          is put to the person, and only the window grants it.",
     ),
     (
+        "run-command",
+        "A word of the command line, not of the socket: it sends send-text with submit, then \
+         wait-block, and both of their limits hold. A program speaking the socket sends the two.",
+    ),
+    (
         "read-block",
         "What a command printed is never served, by the owner's decision of 2026-12-10.",
     ),
