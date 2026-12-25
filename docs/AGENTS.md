@@ -1832,10 +1832,12 @@ values, `declined` or `cancelled`. Neither verb can run a command or grant an ap
 
 `capabilities` lists every verb, whether it is answered now and why not, and what a person can do
 in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
-off. `watch` keeps the connection and prints one JSON line per approval answered, Block finished and
-pane exited, facts only, until Tervin quits or external control goes off. Every pane names the binary
-and the socket in `TERVIN_BIN` and `TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short
-version of this section, written for the agent.
+off. Its `contract` is the version of these answers and of `tervin mcp`'s: it goes up when one loses
+or retypes a field, and the guide below lists what else moves it. `watch` keeps the connection and
+prints one JSON line per approval answered, Block finished and pane exited, facts only, until Tervin
+quits or external control goes off. Every pane names the binary and the socket in `TERVIN_BIN` and
+`TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short version of this section, written
+for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through

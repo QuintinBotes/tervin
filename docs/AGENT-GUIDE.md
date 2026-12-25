@@ -21,9 +21,10 @@ Start with:
 ```
 
 It prints one JSON object: every verb, its usage, whether it is answered now, what each leaves
-out, and the table at the end of this page. External control is off by default. When it is off
-there is no socket, every verb says `"on": false` with the reason, and the command exits 3. Only
-the person can turn it on, under Settings, in Bridge. Do not try to turn it on yourself.
+out, the table at the end of this page, and `contract`, the version of the answers (below). External
+control is off by default. When it is off there is no socket, every verb says `"on": false` with the
+reason, and the command exits 3. Only the person can turn it on, under Settings, in Bridge. Do not
+try to turn it on yourself.
 
 Its `mcp` entry lists the MCP servers the person configured in `mcp.json`, served or not: each
 server's name and transport, and for an HTTP server its URL's origin only, its header names
@@ -131,6 +132,41 @@ when more than one is open. The read is taken when you ask and the command waits
 answers in Tervin. If they attach it, you get what was taken, once, as long as the page still shows
 the same document; otherwise the command fails and says why, "the person did not attach it" when
 nobody answered. A screenshot comes back as base64 PNG. What comes back is the page's word.
+
+## What stays the same: the contract
+
+`capabilities` gives `contract`, a whole number, and `tervin mcp` gives the same number as
+`tervin/contract` in the `_meta` of its `initialize` result, or of every result to a client that
+speaks MCP 2026-07-28. Check it once, before you read a field. Tervin serves one version: when the
+number moves, the older answers are gone.
+
+The number goes up when:
+
+- an answer loses a field, or a field changes its JSON type, which includes one that was always
+  there and can now be missing or `null`;
+- a verb, a tool or an argument is removed or renamed, or an optional argument becomes required;
+- a word you may compare with (`state`, `status`, `decision`, `outcome`, `event`, `kind`) is
+  removed, renamed or given another meaning;
+- an exit code below changes its meaning.
+
+It does not go up for a new verb, tool, field, optional argument, timeline event or word, so ignore
+what you do not know. The wording of a sentence is not part of the contract: `error`, `detail`,
+`does`, `usage`, `limits`, `note` and the text before the rows of an MCP answer are for reading.
+`contribute` and `read-form` are outside it, because they are unstable.
+
+Tests hold the fields and types of every documented answer to a record of each version
+(`crates/tervin-app/tests/fixtures/`). The rest of the list is kept by review.
+
+`tervin ctl` exits with one of these:
+
+<!-- exits:start -->
+| Code | Meaning |
+| --- | --- |
+| 0 | nothing was wrong |
+| 1 | the command could not do what was asked, and said why on stderr |
+| 2 | the words were recognised as Tervin's and refused, with usage on stderr |
+| 3 | daemon status looked, or a ctl verb asked, and no running Tervin answered |
+<!-- exits:end -->
 
 ## What a person can do here, and what you do instead
 

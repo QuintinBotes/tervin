@@ -1,0 +1,938 @@
+{
+  "ctl answer, denied": {
+    "command": "null",
+    "ok": "boolean",
+    "origin": "null",
+    "recorded": "boolean",
+    "result": "string"
+  },
+  "ctl answer, unknown": {
+    "command": "null",
+    "ok": "boolean",
+    "origin": "null",
+    "result": "string"
+  },
+  "ctl browser-act": {
+    "detail": "string",
+    "document": "number",
+    "done": "boolean",
+    "ok": "boolean",
+    "reply": "object",
+    "reply.reply": "string",
+    "site": "string"
+  },
+  "ctl browser-act, held": {
+    "expires_at": "string",
+    "held": "boolean",
+    "ok": "boolean",
+    "request_id": "string",
+    "state": "string",
+    "submitted": "boolean"
+  },
+  "ctl browser-read console": {
+    "attached": "object",
+    "attached.detail": "string",
+    "attached.document": "number",
+    "attached.done": "boolean",
+    "attached.ok": "boolean",
+    "attached.reply": "object",
+    "attached.reply.left_out": "number",
+    "attached.reply.observer": "string",
+    "attached.reply.reply": "string",
+    "attached.reply.rows": "array",
+    "attached.reply.rows[]": "string",
+    "attached.site": "string",
+    "detail": "string",
+    "expires_at": "string",
+    "ok": "boolean",
+    "request_id": "string",
+    "sent": "boolean",
+    "state": "string"
+  },
+  "ctl browser-read list": {
+    "ok": "boolean",
+    "previews": "array",
+    "previews[]": "object",
+    "previews[].address": "string",
+    "previews[].id": "number"
+  },
+  "ctl browser-read screenshot": {
+    "attached": "object",
+    "attached.detail": "string",
+    "attached.document": "number",
+    "attached.done": "boolean",
+    "attached.ok": "boolean",
+    "attached.reply": "object",
+    "attached.reply.observer": "string",
+    "attached.reply.png_base64": "string",
+    "attached.reply.reply": "string",
+    "attached.site": "string",
+    "detail": "string",
+    "expires_at": "string",
+    "ok": "boolean",
+    "request_id": "string",
+    "sent": "boolean",
+    "state": "string"
+  },
+  "ctl browser-read snapshot": {
+    "attached": "object",
+    "attached.detail": "string",
+    "attached.document": "number",
+    "attached.done": "boolean",
+    "attached.ok": "boolean",
+    "attached.reply": "object",
+    "attached.reply.left_out": "number",
+    "attached.reply.observer": "string",
+    "attached.reply.reply": "string",
+    "attached.reply.untrusted_page_text": "string",
+    "attached.site": "string",
+    "detail": "string",
+    "expires_at": "string",
+    "ok": "boolean",
+    "request_id": "string",
+    "sent": "boolean",
+    "state": "string"
+  },
+  "ctl browser-read, held": {
+    "expires_at": "string",
+    "held": "boolean",
+    "ok": "boolean",
+    "request_id": "string",
+    "state": "string",
+    "submitted": "boolean"
+  },
+  "ctl capabilities": {
+    "binary": "string",
+    "contract": "number",
+    "guide": "string",
+    "mcp": "object",
+    "mcp.error": "null|string",
+    "mcp.passed_to": "string",
+    "mcp.path": "string",
+    "mcp.servers": "array",
+    "mcp.servers[]": "object",
+    "mcp.servers[].bearer_token_env": "absent|string",
+    "mcp.servers[].disabled": "boolean",
+    "mcp.servers[].header_names": "absent|array",
+    "mcp.servers[].header_names[]": "string",
+    "mcp.servers[].name": "string",
+    "mcp.servers[].transport": "string",
+    "mcp.servers[].url": "absent|string",
+    "ok": "boolean",
+    "pane_env": "object",
+    "pane_env.binary": "string",
+    "pane_env.pane": "string",
+    "pane_env.socket": "string",
+    "parity": "array",
+    "parity[]": "object",
+    "parity[].agent": "object",
+    "parity[].agent.refused": "absent|string",
+    "parity[].agent.verb": "absent|string",
+    "parity[].person": "string",
+    "serving": "boolean",
+    "socket": "string",
+    "verbs": "array",
+    "verbs[]": "object",
+    "verbs[].does": "string",
+    "verbs[].limits": "array",
+    "verbs[].limits[]": "string",
+    "verbs[].off_because": "absent|string",
+    "verbs[].on": "boolean",
+    "verbs[].usage": "string",
+    "verbs[].verb": "string"
+  },
+  "ctl close-pane": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl close-tab": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl collapse-group": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl disclosure": {
+    "access_mode": "string",
+    "acting_verbs": "array",
+    "acting_verbs[]": "string",
+    "ok": "boolean",
+    "serves": "array",
+    "serves[]": "string",
+    "widenings": "array",
+    "widenings[]": "object",
+    "widenings[].name": "string",
+    "widenings[].sends": "string",
+    "widenings[].setting": "absent|string",
+    "widenings[].state": "string"
+  },
+  "ctl expand-group": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl focus-pane": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl focus-tab": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl group-tab": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl launch-task": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean",
+    "thread_id": "string"
+  },
+  "ctl list-approvals": {
+    "approvals": "array",
+    "approvals[]": "object",
+    "approvals[].action": "string",
+    "approvals[].created_at": "string",
+    "approvals[].deadline": "string",
+    "approvals[].digest": "string",
+    "approvals[].id": "string",
+    "approvals[].interceptable": "boolean",
+    "approvals[].kind": "string",
+    "approvals[].reason": "string",
+    "approvals[].risk": "string",
+    "approvals[].thread_id": "null|string",
+    "ok": "boolean"
+  },
+  "ctl list-blocks": {
+    "blocks": "array",
+    "blocks[]": "object",
+    "blocks[].command": "string",
+    "blocks[].exit_code": "null|number",
+    "blocks[].id": "string",
+    "blocks[].started_at": "string",
+    "blocks[].status": "string",
+    "capped": "boolean",
+    "ok": "boolean",
+    "pane_id": "string"
+  },
+  "ctl list-panes": {
+    "ok": "boolean",
+    "panes": "array",
+    "panes[]": "object",
+    "panes[].alive": "boolean|null",
+    "panes[].cwd": "string",
+    "panes[].id": "string",
+    "panes[].supervisor_lost": "absent|string",
+    "panes[].title": "absent|string",
+    "panes[].window": "string"
+  },
+  "ctl list-runs": {
+    "capped": "boolean",
+    "ok": "boolean",
+    "runs": "array",
+    "runs[]": "object",
+    "runs[].actor": "object",
+    "runs[].actor.kind": "string",
+    "runs[].actor.name": "string",
+    "runs[].block_id": "absent|string",
+    "runs[].branch": "null|string",
+    "runs[].cwd": "string",
+    "runs[].ended_at": "string",
+    "runs[].exit_code": "null|number",
+    "runs[].gate": "string",
+    "runs[].intent": "string",
+    "runs[].outcome": "string",
+    "runs[].seq": "number",
+    "runs[].started_at": "string",
+    "runs[].thread_id": "absent|string",
+    "runs[].was_enforceable": "boolean"
+  },
+  "ctl list-threads": {
+    "capped": "boolean",
+    "ok": "boolean",
+    "threads": "array",
+    "threads[]": "object",
+    "threads[].branch": "string",
+    "threads[].counts": "object",
+    "threads[].counts.blocks": "number",
+    "threads[].counts.diagnostics": "number",
+    "threads[].counts.events": "number",
+    "threads[].counts.files_changed": "number",
+    "threads[].counts.pending_approvals": "number",
+    "threads[].counts.tests": "number",
+    "threads[].created_at": "string",
+    "threads[].cwd": "string",
+    "threads[].finished": "boolean",
+    "threads[].has_plan": "boolean",
+    "threads[].id": "string",
+    "threads[].needs_you": "boolean",
+    "threads[].pane_id": "null|string",
+    "threads[].permission_mode": "string",
+    "threads[].runtime": "object",
+    "threads[].runtime.id": "string",
+    "threads[].runtime.model": "null|string",
+    "threads[].runtime.name": "string",
+    "threads[].runtime.tier": "string",
+    "threads[].state": "string",
+    "threads[].state_label": "string",
+    "threads[].title": "string",
+    "threads[].updated_at": "string",
+    "threads[].worktree": "null|string"
+  },
+  "ctl notify": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl open-tab": {
+    "handed_to": "string",
+    "ok": "boolean"
+  },
+  "ctl read-block": {
+    "block": "object",
+    "block.command": "string",
+    "block.cwd": "string",
+    "block.duration_ms": "null|number",
+    "block.ended_at": "null|string",
+    "block.exit_code": "null|number",
+    "block.git": "object",
+    "block.git.branch": "null|string",
+    "block.git.dirty": "boolean|null",
+    "block.git.head_sha": "null|string",
+    "block.git.repo_root": "null|string",
+    "block.host": "string",
+    "block.id": "string",
+    "block.output": "object",
+    "block.output.total_bytes": "number",
+    "block.output.truncated": "boolean",
+    "block.output.withheld": "string",
+    "block.pane_id": "string",
+    "block.parsed": "object",
+    "block.parsed.error_count": "number",
+    "block.parsed.tests": "null|object",
+    "block.parsed.tests.failed": "number",
+    "block.parsed.tests.passed": "number",
+    "block.parsed.tests.runner": "string",
+    "block.parsed.tests.skipped": "number",
+    "block.parsed.warning_count": "number",
+    "block.started_at": "string",
+    "block.status": "string",
+    "block.thread_id": "null|string",
+    "ok": "boolean"
+  },
+  "ctl read-plan": {
+    "ok": "boolean",
+    "plan": "null|object",
+    "plan.approved": "object",
+    "plan.approved.authority": "string",
+    "plan.document": "object|string",
+    "plan.document.chars": "number",
+    "plan.document.setting": "string",
+    "plan.document.withheld": "string",
+    "plan.proposed_at": "string",
+    "plan.steps": "array",
+    "plan.steps[]": "object",
+    "plan.steps[].description": "string",
+    "plan.steps[].touches": "array",
+    "plan.steps[].touches[]": "string",
+    "thread_id": "string"
+  },
+  "ctl read-screen": {
+    "ok": "boolean",
+    "pane_id": "string",
+    "screen": "object",
+    "screen.alternate": "boolean",
+    "screen.attached_at": "string",
+    "screen.cols": "number",
+    "screen.lines": "array",
+    "screen.lines[]": "string",
+    "screen.rows": "number"
+  },
+  "ctl read-thread": {
+    "capped": "boolean",
+    "events": "array",
+    "events[]": "object",
+    "events[].id": "string",
+    "events[].kind": "string",
+    "events[].links": "absent|array",
+    "events[].links[]": "object",
+    "events[].links[].artifact_id": "absent|string",
+    "events[].links[].block_id": "absent|string",
+    "events[].links[].case": "absent|string",
+    "events[].links[].diagnostic_id": "absent|string",
+    "events[].links[].hunk_index": "absent|number",
+    "events[].links[].line": "absent|number",
+    "events[].links[].pane_id": "absent|string",
+    "events[].links[].path": "absent|string",
+    "events[].links[].sha": "absent|string",
+    "events[].links[].suite": "absent|string",
+    "events[].links[].target": "string",
+    "events[].links[].withheld": "absent|boolean",
+    "events[].ts": "string",
+    "gate": "object",
+    "gate.enforceable": "boolean",
+    "gate.note": "string",
+    "gate.requests_observed": "number",
+    "ok": "boolean",
+    "thread": "object",
+    "thread.branch": "string",
+    "thread.counts": "object",
+    "thread.counts.blocks": "number",
+    "thread.counts.diagnostics": "number",
+    "thread.counts.events": "number",
+    "thread.counts.files_changed": "number",
+    "thread.counts.pending_approvals": "number",
+    "thread.counts.tests": "number",
+    "thread.created_at": "string",
+    "thread.cwd": "string",
+    "thread.finished": "boolean",
+    "thread.has_plan": "boolean",
+    "thread.id": "string",
+    "thread.needs_you": "boolean",
+    "thread.pane_id": "string",
+    "thread.permission_mode": "string",
+    "thread.runtime": "object",
+    "thread.runtime.id": "string",
+    "thread.runtime.model": "string",
+    "thread.runtime.name": "string",
+    "thread.runtime.tier": "string",
+    "thread.state": "string",
+    "thread.state_label": "string",
+    "thread.title": "string",
+    "thread.updated_at": "string",
+    "thread.worktree": "string"
+  },
+  "ctl read-thread agent.message": {
+    "chars": "absent|number",
+    "is_reasoning": "boolean",
+    "setting": "absent|string",
+    "text": "absent|string",
+    "withheld": "absent|string"
+  },
+  "ctl read-thread artifact.created": {
+    "byte_len": "number",
+    "path": "string"
+  },
+  "ctl read-thread command.completed": {
+    "block_id": "string",
+    "command": "string",
+    "duration_ms": "number",
+    "exit_code": "number",
+    "exit_code_reported": "boolean",
+    "exit_observed": "boolean"
+  },
+  "ctl read-thread command.output": {
+    "block_id": "string",
+    "stream": "string",
+    "withheld": "string"
+  },
+  "ctl read-thread command.proposed": {
+    "command": "string",
+    "cwd": "string",
+    "risk": "object",
+    "risk.categories": "array",
+    "risk.categories[]": "string",
+    "risk.enforceable": "boolean",
+    "risk.level": "string",
+    "risk.reasons": "array",
+    "risk.reasons[]": "string"
+  },
+  "ctl read-thread command.started": {
+    "block_id": "string",
+    "command": "string"
+  },
+  "ctl read-thread context.attached": {
+    "kinds": "array",
+    "kinds[]": "string"
+  },
+  "ctl read-thread cost.updated": {
+    "cost": "object",
+    "cost.cache_read_tokens": "number",
+    "cost.cache_write_tokens": "number",
+    "cost.context_used": "number",
+    "cost.context_window": "number",
+    "cost.input_tokens": "number",
+    "cost.model": "string",
+    "cost.output_tokens": "number",
+    "cost.token_scope": "string",
+    "cost.total_cost_usd": "number"
+  },
+  "ctl read-thread diagnostic.detected": {
+    "line": "number",
+    "message": "string",
+    "path": "string",
+    "severity": "string",
+    "source": "string"
+  },
+  "ctl read-thread file.changed": {
+    "file": "object",
+    "file.added": "number",
+    "file.kind": "string",
+    "file.path": "string",
+    "file.removed": "number"
+  },
+  "ctl read-thread file.read": {
+    "lines": "number",
+    "path": "string"
+  },
+  "ctl read-thread form.requested": {
+    "chars": "absent|number",
+    "field_count": "number",
+    "fields": "absent|array",
+    "fields[]": "object",
+    "fields[].label": "string",
+    "fields[].name": "string",
+    "fields[].options": "array",
+    "fields[].options[]": "string",
+    "fields[].required": "boolean",
+    "fields[].type": "string",
+    "form_id": "string",
+    "message": "absent|string",
+    "server": "absent|string",
+    "setting": "absent|string",
+    "withheld": "absent|string"
+  },
+  "ctl read-thread git.changed": {
+    "branch": "string",
+    "changed_files": "number",
+    "dirty": "boolean",
+    "external_commits": "array",
+    "external_commits[]": "string"
+  },
+  "ctl read-thread handoff.received": {
+    "edited": "boolean",
+    "from_thread": "string",
+    "prompt_event_id": "string",
+    "snapshot_built_at": "string"
+  },
+  "ctl read-thread patch.applied": {
+    "authority": "string",
+    "files": "array",
+    "files[]": "object",
+    "files[].added": "number",
+    "files[].kind": "string",
+    "files[].path": "string",
+    "files[].removed": "number"
+  },
+  "ctl read-thread patch.proposed": {
+    "files": "array",
+    "files[]": "object",
+    "files[].added": "number",
+    "files[].kind": "string",
+    "files[].path": "string",
+    "files[].removed": "number",
+    "unified_diff": "string"
+  },
+  "ctl read-thread permission.denied": {
+    "action": "string",
+    "authority": "string",
+    "reason": "string",
+    "request_id": "string",
+    "role": "string"
+  },
+  "ctl read-thread permission.granted": {
+    "action": "string",
+    "authority": "string",
+    "request_id": "string",
+    "scope": "string"
+  },
+  "ctl read-thread permission.requested": {
+    "action": "string",
+    "interceptable": "boolean",
+    "request_id": "string",
+    "risk": "object",
+    "risk.categories": "array",
+    "risk.categories[]": "string",
+    "risk.enforceable": "boolean",
+    "risk.level": "string",
+    "risk.reasons": "array",
+    "risk.reasons[]": "string"
+  },
+  "ctl read-thread plan.approved": {
+    "authority": "string"
+  },
+  "ctl read-thread plan.proposed": {
+    "document": "object|string",
+    "document.chars": "number",
+    "document.setting": "string",
+    "document.withheld": "string",
+    "steps": "array",
+    "steps[]": "object",
+    "steps[].description": "string",
+    "steps[].touches": "array",
+    "steps[].touches[]": "string"
+  },
+  "ctl read-thread question.answered": {
+    "answers": "absent|array",
+    "answers[]": "string",
+    "chars": "absent|number",
+    "question_id": "string",
+    "setting": "absent|string",
+    "withheld": "absent|string"
+  },
+  "ctl read-thread question.asked": {
+    "chars": "absent|number",
+    "option_count": "number",
+    "options": "absent|array",
+    "options[]": "string",
+    "question": "absent|string",
+    "question_id": "string",
+    "setting": "absent|string",
+    "withheld": "absent|string"
+  },
+  "ctl read-thread question.closed": {
+    "outcome": "string",
+    "question_id": "string"
+  },
+  "ctl read-thread reasoning.progress": {
+    "estimated_tokens": "number"
+  },
+  "ctl read-thread runtime.unclassified": {
+    "source_type": "string"
+  },
+  "ctl read-thread subagent.finished": {
+    "elapsed_ms": "number",
+    "subagent": "string",
+    "tool_use_id": "string",
+    "tool_uses": "number"
+  },
+  "ctl read-thread subagent.progress": {
+    "elapsed_ms": "number",
+    "subagent": "string",
+    "tool_use_id": "string",
+    "tool_uses": "number"
+  },
+  "ctl read-thread test.completed": {
+    "block_id": "string",
+    "duration_ms": "number",
+    "failed": "number",
+    "outcome": "string",
+    "passed": "number",
+    "skipped": "number",
+    "suite": "string"
+  },
+  "ctl read-thread test.started": {
+    "block_id": "string",
+    "suite": "string"
+  },
+  "ctl read-thread thread.completed": {
+    "cost": "object",
+    "cost.cache_read_tokens": "number",
+    "cost.cache_write_tokens": "number",
+    "cost.context_used": "number",
+    "cost.context_window": "number",
+    "cost.input_tokens": "number",
+    "cost.model": "string",
+    "cost.output_tokens": "number",
+    "cost.token_scope": "string",
+    "cost.total_cost_usd": "number",
+    "duration_ms": "number",
+    "result": "object|string",
+    "result.chars": "number",
+    "result.setting": "string",
+    "result.withheld": "string"
+  },
+  "ctl read-thread thread.failed": {
+    "reason": "object|string",
+    "reason.chars": "number",
+    "reason.setting": "string",
+    "reason.withheld": "string",
+    "recoverable": "boolean"
+  },
+  "ctl read-thread thread.started": {
+    "tier": "string"
+  },
+  "ctl read-thread thread.state": {
+    "state": "string"
+  },
+  "ctl read-thread tool.completed": {
+    "duration_ms": "number",
+    "is_error": "boolean",
+    "tool": "string",
+    "tool_use_id": "string"
+  },
+  "ctl read-thread tool.requested": {
+    "tool": "string",
+    "tool_use_id": "string"
+  },
+  "ctl read-thread user.prompted": {
+    "chars": "absent|number",
+    "setting": "absent|string",
+    "text": "absent|string",
+    "withheld": "absent|string"
+  },
+  "ctl refused": {
+    "error": "string",
+    "ok": "boolean"
+  },
+  "ctl rename-pane": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl rename-tab": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl request-status": {
+    "detail": "null|string",
+    "expires_at": "string",
+    "ok": "boolean",
+    "request_id": "string",
+    "sent": "boolean",
+    "state": "string"
+  },
+  "ctl send-key": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl send-text, held": {
+    "expires_at": "string",
+    "held": "boolean",
+    "ok": "boolean",
+    "request_id": "string",
+    "state": "string",
+    "submitted": "boolean"
+  },
+  "ctl send-text, submitted": {
+    "block": "absent|string",
+    "block_id": "null|string",
+    "ok": "boolean",
+    "submitted": "boolean"
+  },
+  "ctl send-text, typed": {
+    "ok": "boolean",
+    "submitted": "boolean"
+  },
+  "ctl set-status": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
+  "ctl try-command": {
+    "alias": "boolean",
+    "command": "string",
+    "cwd": "string",
+    "ok": "boolean",
+    "preview": "object",
+    "preview.check": "null|string",
+    "preview.decision": "string",
+    "preview.expansion": "absent|null",
+    "preview.reason": "string",
+    "preview.risk": "absent|object",
+    "preview.risk.categories": "array",
+    "preview.risk.categories[]": "string",
+    "preview.risk.enforceable": "boolean",
+    "preview.risk.level": "string",
+    "preview.risk.matched_rule": "absent|string",
+    "preview.risk.reasons": "array",
+    "preview.risk.reasons[]": "string",
+    "preview.risk.side_effects": "array",
+    "preview.risk.side_effects[]": "string",
+    "preview.rule": "null|string",
+    "preview.sentence": "absent|null|string",
+    "ran": "boolean"
+  },
+  "ctl wait-block, ended": {
+    "block_id": "string",
+    "duration_ms": "null|number",
+    "ended_at": "null|string",
+    "exit_code": "null|number",
+    "finished": "boolean",
+    "ok": "boolean",
+    "status": "string"
+  },
+  "ctl wait-block, still running": {
+    "block_id": "string",
+    "finished": "boolean",
+    "ok": "boolean",
+    "status": "string",
+    "timed_out_after_s": "number"
+  },
+  "ctl watch": {
+    "ok": "boolean",
+    "watching": "array",
+    "watching[]": "string"
+  },
+  "ctl watch approval-answered": {
+    "actor": "string",
+    "at": "string",
+    "event": "string",
+    "outcome": "string",
+    "request_id": "string",
+    "thread_id": "null|string"
+  },
+  "ctl watch block-finished": {
+    "block_id": "string",
+    "command": "string",
+    "ended_at": "null|string",
+    "event": "string",
+    "exit_code": "null|number",
+    "pane_id": "string",
+    "started_at": "string",
+    "status": "string"
+  },
+  "ctl watch missed": {
+    "count": "number",
+    "event": "string"
+  },
+  "ctl watch pane-exited": {
+    "at": "string",
+    "event": "string",
+    "exit_code": "null|number",
+    "pane_id": "string"
+  },
+  "mcp initialize": {
+    "_meta": "object",
+    "_meta.tervin/contract": "number",
+    "capabilities": "object",
+    "capabilities.tools": "object",
+    "protocolVersion": "string",
+    "serverInfo": "object",
+    "serverInfo.name": "string",
+    "serverInfo.version": "string"
+  },
+  "mcp server/discover": {
+    "_meta": "object",
+    "_meta.io.modelcontextprotocol/serverInfo": "object",
+    "_meta.io.modelcontextprotocol/serverInfo.name": "string",
+    "_meta.io.modelcontextprotocol/serverInfo.version": "string",
+    "_meta.tervin/contract": "number",
+    "cacheScope": "string",
+    "capabilities": "object",
+    "capabilities.tools": "object",
+    "resultType": "string",
+    "supportedVersions": "array",
+    "supportedVersions[]": "string",
+    "ttlMs": "number"
+  },
+  "mcp tervin_fleet_status": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_fleet_status, arguments": {},
+  "mcp tervin_fleet_status, rows": {
+    "[]": "object",
+    "[].as_of": "string",
+    "[].branch": "null|string",
+    "[].counts": "object",
+    "[].counts.blocks": "number",
+    "[].counts.diagnostics": "number",
+    "[].counts.events": "number",
+    "[].counts.files_changed": "number",
+    "[].counts.pending_approvals": "number",
+    "[].counts.tests": "number",
+    "[].created_at": "string",
+    "[].cwd": "string",
+    "[].finished": "boolean",
+    "[].has_plan": "boolean",
+    "[].id": "string",
+    "[].needs_you": "boolean",
+    "[].pane_id": "null|string",
+    "[].permission_mode": "string",
+    "[].runtime": "object",
+    "[].runtime.id": "string",
+    "[].runtime.model": "null|string",
+    "[].runtime.name": "string",
+    "[].runtime.tier": "string",
+    "[].state": "string",
+    "[].state_label": "string",
+    "[].title": "string",
+    "[].updated_at": "string",
+    "[].worktree": "null|string"
+  },
+  "mcp tervin_knowledge_search": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_knowledge_search, arguments": {
+    "query (required)": "string"
+  },
+  "mcp tervin_knowledge_search, rows": {
+    "[]": "object",
+    "[].end_line": "number",
+    "[].path": "string",
+    "[].start_line": "number",
+    "[].text": "string"
+  },
+  "mcp tervin_memory_append": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_memory_append, arguments": {
+    "text (required)": "string"
+  },
+  "mcp tervin_memory_list": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_memory_list, arguments": {},
+  "mcp tervin_memory_list, rows": {
+    "[]": "object",
+    "[].author_kind": "absent|string",
+    "[].author_name": "absent|string",
+    "[].created_at": "string",
+    "[].id": "string",
+    "[].state": "string",
+    "[].text": "absent|string"
+  },
+  "mcp tervin_recent_runs": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_recent_runs, arguments": {
+    "failed_only (optional)": "boolean",
+    "limit (optional)": "number"
+  },
+  "mcp tervin_recent_runs, rows": {
+    "[]": "object",
+    "[].actor": "object",
+    "[].actor.kind": "string",
+    "[].actor.name": "string",
+    "[].block_id": "absent|string",
+    "[].branch": "null|string",
+    "[].cwd": "string",
+    "[].ended_at": "string",
+    "[].exit_code": "null|number",
+    "[].gate": "string",
+    "[].intent": "string",
+    "[].outcome": "string",
+    "[].seq": "number",
+    "[].started_at": "string",
+    "[].thread_id": "absent|string",
+    "[].was_enforceable": "boolean"
+  },
+  "mcp tervin_verify_ledger": {
+    "content": "array",
+    "content[]": "object",
+    "content[].text": "string",
+    "content[].type": "string",
+    "isError": "boolean"
+  },
+  "mcp tervin_verify_ledger, arguments": {}
+}

@@ -21,6 +21,8 @@
 //! this suite does not have — the verb's own containment refusal and audit rows are
 //! asserted, and its reply claims only that the request was handed on.
 
+#[path = "support/contract.rs"]
+mod contract;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -6003,4 +6005,464 @@ fn the_question_names_the_address_the_page_shows_now() {
         let kept = format!("{} {}", row.action, row.detail.as_deref().unwrap_or(""));
         assert!(!kept.contains("/account"), "{kept}");
     }
+}
+
+// ------------------------------------------------- what the answers hold still (#912)
+
+/// One of each kind of timeline event, with every optional field given.
+fn every_event() -> Vec<Value> {
+    let risk = json!({
+        "level": "high", "categories": ["destructive"], "reasons": ["Deletes."],
+        "side_effects": [], "enforceable": true,
+    });
+    let change =
+        json!({ "path": "a.rs", "kind": "modified", "added_lines": 1, "removed_lines": 2 });
+    let cost = json!({
+        "input_tokens": 1, "output_tokens": 1, "cache_read_tokens": 1, "cache_write_tokens": 1,
+        "total_cost_usd": 0.5, "context_window": 9, "context_used": 1, "model": "m",
+        "token_scope": "turn",
+    });
+    vec![
+        json!({ "type": "thread.started", "tier": "structured" }),
+        json!({ "type": "user.prompted", "text": "x" }),
+        json!({ "type": "context.attached", "description": "1 block", "kinds": ["block"] }),
+        json!({ "type": "agent.message", "text": "x", "is_reasoning": true }),
+        json!({ "type": "reasoning.progress", "estimated_tokens": 5, "delta": 1 }),
+        json!({ "type": "plan.proposed", "raw_text": "# Plan",
+            "steps": [{ "description": "Read", "touches": ["a.rs"] }] }),
+        json!({ "type": "plan.approved", "authority": "tervin" }),
+        json!({ "type": "tool.requested", "tool_use_id": "t", "tool_name": "Read",
+            "input_summary": "a.rs" }),
+        json!({ "type": "tool.completed", "tool_use_id": "t", "tool_name": "Read",
+            "is_error": false, "output_summary": "x", "duration_ms": 1 }),
+        json!({ "type": "subagent.progress", "tool_use_id": "t", "subagent_type": "Explore",
+            "description": "x", "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
+        json!({ "type": "subagent.finished", "tool_use_id": "t", "subagent_type": "Explore",
+            "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
+        json!({ "type": "command.proposed", "command": "ls", "cwd": "/tmp", "risk": risk }),
+        json!({ "type": "command.started", "command": "ls", "block_id": "b" }),
+        json!({ "type": "command.output", "stream": "stdout", "excerpt": "x", "block_id": "b" }),
+        json!({ "type": "command.completed", "command": "ls", "exit_code": 0, "duration_ms": 1,
+            "exit_code_reported": true, "exit_observed": true, "block_id": "b" }),
+        json!({ "type": "file.read", "path": "a.rs", "lines": 3 }),
+        json!({ "type": "file.changed", "change": change }),
+        json!({ "type": "patch.proposed", "files": [change], "unified_diff": "x" }),
+        json!({ "type": "patch.applied", "files": [change], "authority": "tervin" }),
+        json!({ "type": "git.changed", "branch": "main", "dirty": true, "changed_files": 1,
+            "external_commits": ["abc"] }),
+        json!({ "type": "test.started", "suite": "s", "block_id": "b" }),
+        json!({ "type": "test.completed", "suite": "s", "outcome": "passed", "passed": 1,
+            "failed": 0, "skipped": 0, "duration_ms": 1, "block_id": "b" }),
+        json!({ "type": "diagnostic.detected", "diagnostic_id": "d", "severity": "error",
+            "message": "x", "path": "a.rs", "line": 1, "source": "rustc" }),
+        json!({ "type": "permission.requested", "request_id": "r", "action": "ls", "risk": risk,
+            "interceptable": true }),
+        json!({ "type": "permission.granted", "request_id": "r", "action": "ls",
+            "authority": "tervin", "scope": "once" }),
+        json!({ "type": "permission.denied", "request_id": "r", "action": "ls",
+            "authority": "tervin", "role": "Reviewer", "reason": "No." }),
+        json!({ "type": "artifact.created", "artifact_id": "a", "path": "a.png", "byte_len": 1 }),
+        json!({ "type": "cost.updated", "snapshot": cost }),
+        json!({ "type": "thread.completed", "result": "x", "duration_ms": 1, "cost": cost }),
+        json!({ "type": "thread.failed", "reason": "x", "recoverable": true }),
+        json!({ "type": "thread.state", "state": "planning" }),
+        json!({ "type": "runtime.unclassified", "source_type": "odd" }),
+        json!({ "type": "handoff.received", "prompt_event_id": "e", "edited": false,
+            "snapshot_built_at": "2026-12-25T00:00:00Z", "from_thread": "thr" }),
+        json!({ "type": "form.requested", "form_id": "f", "server": "s", "message": "m",
+            "fields": [{ "name": "n", "label": "l", "type": "one-of", "options": ["o"],
+                "required": true }] }),
+        json!({ "type": "question.asked", "question_id": "q", "header": "h", "question": "x",
+            "options": ["o"], "selection": "single" }),
+        json!({ "type": "question.answered", "question_id": "q", "answers": ["o"] }),
+        json!({ "type": "question.closed", "question_id": "q", "outcome": "timed_out" }),
+    ]
+}
+
+/// Every answer about Threads, plans and the ledger.
+fn thread_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::Answers) {
+    use tervin_core::Link;
+    let full = record_thread(ws, "codex", "Codex", "Full");
+    record_thread(ws, "claude-code", "Claude Code", "Bare");
+    let mut thread = ws.state.store.get_thread(&full).unwrap().unwrap();
+    thread.agent.model = Some("m".to_string());
+    thread.worktree = Some("/tmp/w".to_string());
+    thread.pane_id = Some(PaneId::from_external("p"));
+    ws.state.store.upsert_thread(&thread).unwrap();
+    let none = client.call(json!({ "verb": "read-plan", "thread_id": full.as_str() }));
+    answers.add("ctl read-plan", none);
+
+    let kinds: Vec<String> = every_event()
+        .into_iter()
+        .map(|payload| {
+            let kind = payload["type"].as_str().unwrap().to_string();
+            let payload = serde_json::from_value(payload).expect("not an event payload");
+            record_event(ws, &full, "codex", "x", payload);
+            kind
+        })
+        .collect();
+    let source = include_str!("../../tervin-core/src/events.rs");
+    let source = source.split("pub enum EventPayload {").nth(1).unwrap();
+    let source = source.split("impl EventPayload").next().unwrap();
+    for named in source.split("#[serde(rename = \"").skip(1) {
+        let kind = named.split('"').next().unwrap();
+        assert!(
+            kinds.iter().any(|k| k == kind),
+            "`{kind}` is a timeline event `every_event` has no sample of"
+        );
+    }
+    let mut linked = tervin_core::TervinEvent::new(
+        tervin_core::AgentIdentity::tervin(),
+        "x",
+        tervin_core::EventPayload::PlanApproved {
+            authority: tervin_core::events::DecisionAuthority::Tervin,
+        },
+    )
+    .with_thread(full.clone());
+    linked.links = vec![
+        Link::Block {
+            block_id: tervin_core::BlockId::new(),
+        },
+        Link::Pane {
+            pane_id: PaneId::new(),
+        },
+        Link::File {
+            path: "a.rs".into(),
+            line: Some(1),
+        },
+        Link::DiffHunk {
+            path: "a.rs".into(),
+            hunk_index: 0,
+        },
+        Link::Diagnostic {
+            diagnostic_id: serde_json::from_value(json!("d")).unwrap(),
+        },
+        Link::Artifact {
+            artifact_id: serde_json::from_value(json!("a")).unwrap(),
+        },
+        Link::Test {
+            suite: "s".into(),
+            case: Some("c".into()),
+        },
+        Link::Commit { sha: "abc".into() },
+        Link::Url {
+            url: "https://example.com".into(),
+        },
+    ];
+    ws.state.store.append_event(&linked, None).unwrap();
+
+    let mut run = block_engine::run::Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: block_engine::run::Actor::Human,
+        intent: "ls".into(),
+        cwd: "/tmp".into(),
+        repo_root: None,
+        worktree: None,
+        branch: Some("main".into()),
+        started_at: tervin_core::now(),
+        ended_at: tervin_core::now(),
+        exit_code: Some(0),
+        outcome: block_engine::run::Outcome::Ok,
+        gate: block_engine::run::Gate::Ungated,
+        thread_id: Some(full.clone()),
+        block_id: Some(tervin_core::BlockId::new()),
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    };
+    ws.state.store.append_run(&run).unwrap();
+    run.id = tervin_core::RunId::new();
+    run.actor = block_engine::run::Actor::External { tool: "t".into() };
+    (run.thread_id, run.block_id, run.branch, run.exit_code) = (None, None, None, None);
+    ws.state.store.append_run(&run).unwrap();
+
+    // Withheld text and served text are two shapes of one field, so both are asked for.
+    for widened in [false, true] {
+        if widened {
+            for entry in ["prompt_text", "agent_messages", "plan_document"] {
+                let key = format!("disclosure.{entry}");
+                ws.state.store.kv_set(&key, "on").unwrap();
+            }
+        }
+        let mut read = client.call(json!({ "verb": "read-thread", "thread_id": full.as_str() }));
+        for event in read["events"].as_array_mut().expect("no events") {
+            let kind = event["kind"].as_str().unwrap().to_string();
+            let detail = event.as_object_mut().unwrap().remove("detail").unwrap();
+            answers.add(&format!("ctl read-thread {kind}"), detail);
+        }
+        answers.add("ctl read-thread", read);
+        let plan = client.call(json!({ "verb": "read-plan", "thread_id": full.as_str() }));
+        answers.add("ctl read-plan", plan);
+    }
+    answers.add(
+        "ctl list-threads",
+        client.call(json!({ "verb": "list-threads" })),
+    );
+    answers.add("ctl list-runs", client.call(json!({ "verb": "list-runs" })));
+}
+
+/// Every answer about a pane, its Blocks and a command sent to it.
+fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::Answers) {
+    let (pane_id, output) = ws.open_shell();
+    let (lost, _) = ws.open_shell();
+    {
+        let mut panes = ws.state.panes.write();
+        panes.get_mut(&pane_id).unwrap().title = Some("t".into());
+        panes.get_mut(&lost).unwrap().supervisor_lost = Some("gone".into());
+    }
+    answers.add(
+        "ctl list-panes",
+        client.call(json!({ "verb": "list-panes" })),
+    );
+
+    let mut done = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        "cargo test",
+        "/tmp",
+        "local",
+    );
+    done.status = block_engine::BlockStatus::Failed;
+    done.exit_code = Some(1);
+    done.ended_at = Some(tervin_core::now());
+    done.duration_ms = Some(5);
+    done.thread_id = Some(tervin_core::ThreadId::new());
+    done.git.repo_root = Some("/tmp".into());
+    done.git.branch = Some("main".into());
+    done.git.dirty = Some(true);
+    done.git.head_sha = Some("abc".into());
+    done.parsed.tests = Some(block_engine::TestSummary {
+        runner: "cargo".into(),
+        passed: 1,
+        failed: 1,
+        skipped: 0,
+    });
+    ws.state.store.upsert_block(&done).unwrap();
+    // One whose shell reported no status, and one still running.
+    let mut unreported =
+        block_engine::Block::new(pane_id.clone(), SessionId::new(), "x", "/tmp", "local");
+    unreported.status = block_engine::BlockStatus::Unknown;
+    ws.state.store.upsert_block(&unreported).unwrap();
+    let running = report_started(ws, &pane_id, "sleep 9");
+    for id in [&done.id, &unreported.id, &running.id] {
+        let read = client.call(json!({ "verb": "read-block", "block_id": id.as_str() }));
+        answers.add("ctl read-block", read);
+    }
+    for id in [&done.id, &unreported.id] {
+        let waited = client.call(json!({ "verb": "wait-block", "block_id": id.as_str() }));
+        assert_eq!(waited["finished"], json!(true), "{waited}");
+        answers.add("ctl wait-block, ended", waited);
+    }
+    let waited = client.call(json!({
+        "verb": "wait-block", "block_id": running.id.as_str(), "timeout_s": 0,
+    }));
+    assert_eq!(waited["finished"], json!(false), "{waited}");
+    answers.add("ctl wait-block, still running", waited);
+    answers.add("ctl list-blocks", on_pane(client, "list-blocks", &pane_id));
+
+    let mut send = |text: &str, submit: bool| {
+        client.call(json!({
+            "verb": "send-text", "pane_id": pane_id.as_str(), "text": text, "submit": submit,
+        }))
+    };
+    let line = "printf 'contract %s\\n' ok";
+    let submitted = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(&output, "contract ok");
+            report_started(ws, &pane_id, line);
+        });
+        send(line, true)
+    });
+    assert!(submitted["block_id"].is_string(), "{submitted}");
+    answers.add("ctl send-text, submitted", submitted);
+    answers.add("ctl send-text, submitted", send("true", true));
+    ask_about_asked(ws);
+    let held = send(ASKED, true);
+    assert_eq!(held["held"], json!(true), "{held}");
+    answers.add("ctl send-text, held", held.clone());
+    answers.add("ctl send-text, typed", send("true", false));
+
+    hold_for(ws, &tervin_core::ThreadId::new());
+    let listed = client.call(json!({ "verb": "list-approvals" }));
+    answers.add("ctl list-approvals", listed);
+    let id = held["request_id"].as_str().unwrap();
+    answers.add("ctl request-status", status_of(client, id));
+    let deny = json!({ "verb": "answer", "request_id": id, "outcome": "deny" });
+    answers.add("ctl answer, denied", client.call(deny.clone()));
+    answers.add("ctl answer, unknown", client.call(deny));
+    answers.add("ctl request-status", wait_for_state(client, id, "denied"));
+
+    for command in ["sudo ls", "git status", "touch /etc/x", "contract-alias"] {
+        let tried = client.call(json!({ "verb": "try-command", "command": command }));
+        answers.add("ctl try-command", tried);
+    }
+    answers.add("ctl send-key", send_key(client, &pane_id, &["ctrl-c"]));
+    attach(ws, &pane_id);
+    answers.add("ctl read-screen", on_pane(client, "read-screen", &pane_id));
+    answers.add("ctl open-tab", client.call(json!({ "verb": "open-tab" })));
+    let refused = on_pane(client, "list-blocks", &PaneId::new());
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    answers.add("ctl refused", refused);
+}
+
+/// `watch`'s lines, one name each.
+fn watch_answers(ws: &Workspace, answers: &mut contract::Answers) {
+    let mut watch = Client::connect();
+    let read = |watch: &mut Client| -> Value {
+        let mut line = String::new();
+        watch.read.read_line(&mut line).expect("no line arrived");
+        serde_json::from_str(&line).expect("a line was not JSON")
+    };
+    let started = watch.call(json!({ "verb": "watch" }));
+    answers.add("ctl watch", started);
+    let events = &ws.state.blocks.events;
+    let mut block =
+        block_engine::Block::new(PaneId::new(), SessionId::new(), "ls", "/tmp", "local");
+    events.block_finished(&block);
+    (block.exit_code, block.ended_at) = (Some(0), Some(tervin_core::now()));
+    events.block_finished(&block);
+    events.approval_answered("r", "denied", "user", Some("thr"));
+    events.approval_answered("r", "denied", "user", None);
+    events.pane_exited("p", Some(0));
+    events.pane_exited("p", None);
+    for _ in 0..6 {
+        let line = read(&mut watch);
+        let name = format!("ctl watch {}", line["event"].as_str().unwrap());
+        answers.add(&name, line);
+    }
+    // More at once than the queue holds, so the line that says some were lost is sent.
+    for _ in 0..2_000 {
+        events.pane_exited("p", None);
+    }
+    loop {
+        let line = read(&mut watch);
+        if line["event"] == json!("missed") {
+            answers.add("ctl watch missed", line);
+            break;
+        }
+    }
+}
+
+/// The verbs the window carries out, and `launch-task`.
+fn window_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    let (mut client, _) = ws.serve_windowed();
+    ws.exited(&pane_id);
+    ws.one_tab(&[&pane_id]);
+    for verb in [
+        "focus-pane",
+        "focus-tab",
+        "rename-pane",
+        "rename-tab",
+        "group-tab",
+        "collapse-group",
+        "expand-group",
+        "notify",
+        "set-status",
+        "close-pane",
+        "close-tab",
+    ] {
+        let reply = client.call(json!({
+            "verb": verb, "pane_id": pane_id.as_str(), "name": "n", "text": "t",
+        }));
+        assert_eq!(reply["ok"], json!(true), "{verb}: {reply}");
+        answers.add(&format!("ctl {verb}"), reply);
+    }
+    drop(ws);
+
+    let ws = Workspace::open();
+    ws.rule("Allowed", launch_rule(), rules_engine::Effect::Allow);
+    let (mut client, _) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+    answers.add("ctl launch-task", launch_task(&mut client, TASK));
+}
+
+/// What a preview answers. The reads' own rows are the page's, labelled so.
+fn browser_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_contract_act");
+    let click = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    answers.add("ctl browser-act", click);
+    let refused = b.act(
+        json!({ "kind": "type", "target": "#pw", "text": "x" }),
+        Some(1),
+    );
+    assert_eq!(refused["held"], json!(true), "{refused}");
+    answers.add("ctl browser-act, held", refused);
+    drop(b);
+    drop(ws);
+
+    let ws = Workspace::open();
+    let mut b = ws.serve_reading(None);
+    answers.add("ctl browser-read list", b.read_as("list", "thr_contract"));
+    for read in ["screenshot", "snapshot", "console"] {
+        let asked = b.read_as(read, "thr_contract");
+        let id = held_id(&asked);
+        answers.add("ctl browser-read, held", asked);
+        approve(&ws, &id);
+        wait_for_state(&mut b.client, &id, "allowed");
+        let theirs = b.status_as(&id, "thr_contract");
+        assert!(!theirs["attached"].is_null(), "{theirs}");
+        answers.add(&format!("ctl browser-read {read}"), theirs);
+    }
+}
+
+/// `docs/AGENTS.md` calls these unstable, so the contract promises nothing about them.
+const UNSTABLE: [&str; 2] = [cli::VERB_CONTRIBUTE, cli::VERB_READ_FORM];
+
+#[test]
+fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
+    let _lock = one_at_a_time();
+    let mut answers = contract::Answers::default();
+    {
+        let ws = Workspace::open();
+        let mut deps = ws.deps();
+        // A line an alias changed is answered with fewer fields.
+        deps.aliases = Arc::new(|| {
+            let mut aliases = shell_integration::ShellAliases::default();
+            let (name, line) = ("contract-alias".to_string(), "git status".to_string());
+            aliases.aliases.insert(name, line);
+            aliases
+        });
+        ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+        let mut client = Client::connect();
+        let config = agent_runtime::McpConfig::path();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            &config,
+            r#"{"mcpServers":{"a":{"type":"http","url":"https://example.com/x",
+                "headers":{"X-A":"1"},"bearerTokenEnv":"T"},"b":{"command":"b"}}}"#,
+        )
+        .unwrap();
+        let capabilities = client.call(json!({ "verb": "capabilities" }));
+        assert_eq!(
+            capabilities["contract"],
+            json!(ctl::discovery::CONTRACT),
+            "{capabilities}"
+        );
+        answers.add("ctl capabilities", capabilities);
+        std::fs::write(&config, "{").unwrap();
+        // The table the client prints when nothing serves.
+        answers.add("ctl capabilities", ctl::discovery::report(false));
+        answers.add(
+            "ctl disclosure",
+            client.call(json!({ "verb": "disclosure" })),
+        );
+        block_answers(&ws, &mut client, &mut answers);
+        thread_answers(&ws, &mut client, &mut answers);
+        watch_answers(&ws, &mut answers);
+    }
+    window_answers(&mut answers);
+    browser_answers(&mut answers);
+
+    for verb in cli::CTL.verbs.iter().map(|v| v.verb) {
+        assert!(
+            UNSTABLE.contains(&verb) || answers.names(&format!("ctl {verb}")),
+            "`{verb}` is a verb whose answer this test does not ask for"
+        );
+    }
+    answers.hold(|name| name.starts_with("ctl "));
 }

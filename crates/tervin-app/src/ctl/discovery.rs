@@ -22,6 +22,14 @@ pub const SOCKET_VAR: &str = "TERVIN_CTL_SOCKET";
 /// The page written for an agent, named in every `capabilities` answer.
 pub const GUIDE: &str = "docs/AGENT-GUIDE.md";
 
+/// The version of what `tervin ctl` and `tervin mcp` answer, for a script to check before it
+/// reads a field (#912).
+///
+/// It moves when an answer loses or retypes a field, and `docs/AGENT-GUIDE.md` lists what else
+/// moves it; a field, verb or tool that is added does not. `tests/fixtures/contract-<n>.json`
+/// records the fields of each version, and only the current one is served.
+pub const CONTRACT: u32 = 1;
+
 /// What every pane is started with, for an agent in it to find the surface.
 ///
 /// The binary is left out when this process cannot name its own executable, rather than
@@ -191,6 +199,7 @@ pub fn report(serving: bool) -> Value {
     json!({
         "ok": serving,
         "serving": serving,
+        "contract": CONTRACT,
         "socket": super::socket_path().display().to_string(),
         "binary": std::env::current_exe().ok().map(|p| p.display().to_string()),
         "pane_env": { "pane": PANE_VAR, "binary": BIN_VAR, "socket": SOCKET_VAR },

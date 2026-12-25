@@ -18,6 +18,9 @@
 //! machine these were written on, so the modern half is proven against the specification's
 //! own examples.
 
+#[path = "support/contract.rs"]
+mod contract;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -533,6 +536,137 @@ fn a_knowledge_search_over_real_stdio_with_passages_off_returns_no_text() {
             .contains("SECRET walrus"),
         "{on}"
     );
+}
+
+#[test]
+fn no_mcp_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
+    let home = home();
+    let project = indexed(home.path(), "walrus\n");
+    let workspace = store(home.path());
+    workspace
+        .kv_set(tervin_app::mcp_server::PASSAGES_KEY, "on")
+        .unwrap();
+    let mut thread = tervin_core::thread::Thread::new(
+        tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+        "/tmp/a-project",
+        "Bare",
+    );
+    workspace.upsert_thread(&thread).unwrap();
+    thread.id = tervin_core::ThreadId::new();
+    thread.agent.model = Some("m".into());
+    thread.git_branch = Some("main".into());
+    thread.worktree = Some("/tmp/w".into());
+    thread.pane_id = Some(tervin_core::PaneId::new());
+    workspace.upsert_thread(&thread).unwrap();
+    let at = tervin_core::now();
+    workspace
+        .append_run(&block_engine::run::Run {
+            id: tervin_core::RunId::new(),
+            parent_id: None,
+            actor: block_engine::run::Actor::Human,
+            intent: "ls".into(),
+            cwd: "/tmp".into(),
+            repo_root: None,
+            worktree: None,
+            branch: Some("main".into()),
+            started_at: at,
+            ended_at: at,
+            exit_code: Some(0),
+            outcome: block_engine::run::Outcome::Ok,
+            gate: block_engine::run::Gate::Ungated,
+            thread_id: Some(thread.id.clone()),
+            block_id: Some(tervin_core::BlockId::new()),
+            cost_json: None,
+            task_id: None,
+            spec_hash: None,
+            role_id: None,
+            role_name: None,
+        })
+        .unwrap();
+    let board = tervin_work::Store::open(&data_dir(home.path()).join("board.sqlite3")).unwrap();
+    board
+        .add_note(&project.display().to_string(), "person", "Approved", at)
+        .unwrap();
+
+    let call = |id: u64, tool: &str, arguments: Value| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}})
+    };
+    let replies = converse_in(
+        home.path(),
+        &project,
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            modern(2, "server/discover", PROTOCOL_VERSION),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}),
+            call(4, "tervin_verify_ledger", json!({})),
+            call(5, "tervin_memory_append", json!({"text": "Proposed"})),
+            call(6, "tervin_fleet_status", json!({})),
+            call(7, "tervin_recent_runs", json!({})),
+            call(8, "tervin_knowledge_search", json!({"query": "walrus"})),
+            call(9, "tervin_memory_list", json!({})),
+        ],
+    );
+    let number = json!(tervin_app::ctl::discovery::CONTRACT);
+    let mut answers = contract::Answers::default();
+    for (id, name) in [(1, "mcp initialize"), (2, "mcp server/discover")] {
+        let result = &reply(&replies, id)["result"];
+        assert_eq!(result["_meta"]["tervin/contract"], number, "{result}");
+        answers.add(name, result.clone());
+    }
+    // A tool's arguments are what a caller sends, so their types are part of the shape too.
+    let tools = reply(&replies, 3)["result"]["tools"].as_array().unwrap();
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["inputSchema"];
+        let arguments: serde_json::Map<String, Value> = schema["properties"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(argument, of)| {
+                let sample = match of["type"].as_str().unwrap() {
+                    "string" => json!("x"),
+                    "integer" => json!(1),
+                    "boolean" => json!(true),
+                    other => panic!("{name} takes a {other}, which this test has no sample of"),
+                };
+                // Required is a promise too: an optional argument made required breaks a caller.
+                let required = schema["required"]
+                    .as_array()
+                    .is_some_and(|all| all.contains(&json!(argument)));
+                let how = if required { "required" } else { "optional" };
+                (format!("{argument} ({how})"), sample)
+            })
+            .collect();
+        answers.add(&format!("mcp {name}, arguments"), Value::Object(arguments));
+    }
+    // Every answer is one text; four of them carry rows after its first line.
+    for (id, name) in [
+        (4, "tervin_verify_ledger"),
+        (5, "tervin_memory_append"),
+        (6, "tervin_fleet_status"),
+        (7, "tervin_recent_runs"),
+        (8, "tervin_knowledge_search"),
+        (9, "tervin_memory_list"),
+    ] {
+        let result = &reply(&replies, id)["result"];
+        assert_eq!(result["isError"], json!(false), "{name}: {result}");
+        answers.add(&format!("mcp {name}"), result.clone());
+        if id >= 6 {
+            let text = result["content"][0]["text"].as_str().unwrap();
+            let rows = text.split_once('\n').expect("no rows").1;
+            let rows = serde_json::from_str(rows).expect("the rows are not JSON");
+            answers.add(&format!("mcp {name}, rows"), rows);
+        }
+    }
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(
+            answers.names(&format!("mcp {name}")),
+            "{name} is not asked for"
+        );
+    }
+    answers.hold(|name| name.starts_with("mcp "));
 }
 
 /// A project, and one `tervin mcp` started in it and held open: a form and its answer are

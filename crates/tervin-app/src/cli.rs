@@ -1738,6 +1738,24 @@ mod tests {
     }
 
     #[test]
+    fn the_agent_guide_carries_every_exit_code_exactly() {
+        const GUIDE: &str = include_str!("../../../docs/AGENT-GUIDE.md");
+        let mut table = String::from("| Code | Meaning |\n| --- | --- |\n");
+        for (code, sentence) in EXITS {
+            table.push_str(&format!("| {code} | {sentence} |\n"));
+        }
+        let carried = GUIDE
+            .split_once("<!-- exits:start -->\n")
+            .and_then(|(_, rest)| rest.split_once("<!-- exits:end -->"))
+            .map(|(table, _)| table);
+        assert_eq!(
+            carried,
+            Some(table.as_str()),
+            "docs/AGENT-GUIDE.md's exit codes differ from EXITS"
+        );
+    }
+
+    #[test]
     fn the_daemon_usage_lists_every_verb_and_the_flag_grammar() {
         let usage = daemon_usage();
         assert!(usage.starts_with("usage: tervin daemon <start|status|stop>"));
