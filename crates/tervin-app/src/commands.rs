@@ -5711,6 +5711,9 @@ pub struct AgentsOverview {
     /// A configured Claude profile before any Thread reads `Supported` here because the
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Whether each runtime can fork a Thread (#915), as `model_selection` is: a Thread read back
+    /// after a restart has no session to say so.
+    pub forks: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -5818,6 +5821,10 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
     let model_selection = model_selection_by_runtime(&adapters);
+    let forks = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().fork))
+        .collect();
 
     Ok(AgentsOverview {
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
@@ -5827,6 +5834,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         launch_options,
         tiers,
         model_selection,
+        forks,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
@@ -7581,6 +7589,17 @@ pub struct ThreadStartRequest {
     /// host does for a check of a Task's checkout (spec 026 US3). The window has no say in it.
     #[serde(skip)]
     pub read_only: bool,
+    /// The Thread this one is a fork of, whose session `resume_id` names (#915). Set by
+    /// [`fork_request`] and never by the window.
+    #[serde(skip)]
+    pub fork_of: Option<ForkOf>,
+}
+
+/// What a fork takes from its parent's record.
+#[derive(Debug, Clone)]
+pub struct ForkOf {
+    pub parent: ThreadId,
+    pub launch: tervin_core::thread::LaunchRecord,
 }
 
 #[derive(Debug, Serialize)]
@@ -7729,6 +7748,7 @@ pub(crate) async fn launch_thread(
         started.role,
     );
     thread.launch = Some(started.launch);
+    thread.lineage.parent = started.parent;
     let mut response = register_launched_thread(
         state,
         app,
@@ -7753,6 +7773,8 @@ pub struct StartedThread {
     pub launch: tervin_core::thread::LaunchRecord,
     /// The Role of the session it continues, which it is held to; `None` for a new session.
     pub role: Option<tervin_core::ThreadRole>,
+    /// The Thread it is a fork of.
+    pub parent: Option<ThreadId>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
     /// The Task's of the session it continues, for the registration to keep.
@@ -7786,6 +7808,14 @@ pub async fn start_thread_agent(
                 .await?
         }
     };
+    // Its own record, and that of any other Thread its session ran as.
+    if request.fork_of.is_some() {
+        match &continued {
+            None => return Err(fork_unrecorded()),
+            Some(c) if c.hold.is_some() || c.thread.role.is_some() => return Err(fork_of_a_task()),
+            Some(_) => {}
+        }
+    }
     if let Some((stored, hold)) = continued.as_ref().and_then(|c| Some((c, c.hold.as_ref()?))) {
         crate::work::refuse_beside(state, &hold.task, &stored.ran_as).await?;
     }
@@ -7814,6 +7844,30 @@ pub async fn start_thread_agent(
             ))
         })
         .await?
+    };
+    let cut_from = placement.worktree().map(|w| w.repo.clone());
+    let placement = match (placement, &request.fork_of) {
+        (ThreadPlacement::Shared { path, reason }, Some(_)) => {
+            tracing::warn!("no worktree for a fork: {reason}");
+            return Err(CommandError::new(
+                "fork_no_worktree",
+                format!(
+                    "Tervin could not cut a new worktree from {}, so the Thread is not forked: two \
+                     Threads would edit the same files. It needs a Git repository whose last commit \
+                     holds that directory.",
+                    path.display()
+                ),
+            ));
+        }
+        // Cut at the parent's own HEAD, which is a worktree that can go. The repository's rules are
+        // read where the parent's are, and where its worktree is retired from outlives the parent's.
+        (ThreadPlacement::Isolated { mut worktree, tier }, Some(fork)) => {
+            if let Some(repo) = &fork.launch.repo {
+                worktree.repo = PathBuf::from(repo);
+            }
+            ThreadPlacement::Isolated { worktree, tier }
+        }
+        (placement, None) => placement,
     };
     let placement = match placement {
         ThreadPlacement::Shared { path, .. } if request.read_only => ThreadPlacement::Shared {
@@ -7851,6 +7905,12 @@ pub async fn start_thread_agent(
         prompt,
         attachments,
     );
+    if let Some(fork) = &request.fork_of {
+        // The record's, `None` included, and neither the profile's now nor the worktree's name.
+        config.project = fork.launch.project.clone();
+        config.model = fork.launch.model.clone();
+        config.effort = fork.launch.effort.clone();
+    }
     let hold = continued.as_ref().and_then(|c| c.hold.clone());
     if let Some(continued) = &continued {
         config.permission_mode = continued.permission_mode.clone();
@@ -7881,7 +7941,8 @@ pub async fn start_thread_agent(
         Err(refused) => Err(refused),
         Ok(()) => match (&request.resume_id, &continued) {
             (Some(id), Some(continued)) => {
-                continue_session(state, runtime, id, config, continued).await
+                let fork = request.fork_of.is_some();
+                continue_session(state, runtime, id, config, continued, fork).await
             }
             (Some(id), None) => runtime
                 .resume(id, config)
@@ -7919,7 +7980,10 @@ pub async fn start_thread_agent(
             // removal that cannot destroy work.
             if let Some(worktree) = placement.worktree() {
                 let git = state.git.clone();
-                let worktree = worktree.clone();
+                let mut worktree = worktree.clone();
+                // Asked where it was cut: a fork's branch is merged there and may not be in
+                // the project, and git keeps a branch it finds unmerged.
+                worktree.repo = cut_from.unwrap_or(worktree.repo);
                 let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
             }
             return Err(e);
@@ -7937,6 +8001,7 @@ pub async fn start_thread_agent(
         placement,
         launch,
         role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        parent: request.fork_of.take().map(|fork| fork.parent),
         task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,
@@ -8133,6 +8198,7 @@ async fn continue_session(
     resume_id: &str,
     mut config: LaunchConfig,
     continued: &StoredSession,
+    fork: bool,
 ) -> Result<(agent_runtime::runtime::LaunchedSession, Option<String>)> {
     if let Some(hold) = &continued.hold {
         state
@@ -8146,10 +8212,22 @@ async fn continue_session(
     }
     let prompt = config.prompt.take();
     let attachments = std::mem::take(&mut config.attachments);
-    let launched = runtime
-        .resume(resume_id, config)
-        .await
-        .map_err(crate::work::launch_error)?;
+    let launched = if fork {
+        runtime.fork(resume_id, config).await.map_err(|e| {
+            let failed = crate::work::launch_error(e);
+            let why = format!(
+                "{} did not fork this Thread: {}. The original is unchanged. A Thread that has had \
+                 no turn has no conversation to copy.",
+                continued.thread.agent.display_name, failed.message
+            );
+            CommandError::new(&failed.code, why)
+        })?
+    } else {
+        runtime
+            .resume(resume_id, config)
+            .await
+            .map_err(crate::work::launch_error)?
+    };
     let ready = async {
         let unchecked = resumed_as_launched(&continued.thread, launched.session.as_ref())
             .await
@@ -8440,6 +8518,7 @@ pub(crate) async fn register_launched_thread(
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
                 "capabilities":capabilities, "permissions":permissions, "placement":placement,
                 "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
+                "parent":thread.lineage.parent,
             }),
         );
     }
@@ -8874,6 +8953,152 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         notice,
         task_hold,
     })
+}
+
+/// Copy a Thread's conversation into a new Thread with a worktree of its own (#915), on the
+/// person's press.
+///
+/// A launch like the composer's from there on ([`launch_thread`]), under the parent's profile,
+/// model, effort and mode. No prompt is sent, and nothing writes the parent's row, conversation
+/// or worktree. The fork names its parent in [`tervin_core::thread::ThreadLineage::parent`].
+#[tauri::command]
+pub async fn thread_fork(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    thread_id: String,
+) -> Result<ThreadStartResponse> {
+    let id = ThreadId::from_external(thread_id);
+    let (resolved, request) = fork_request(state.inner(), &id).await?;
+    launch_thread(state.inner(), &app, resolved, request, None, true).await
+}
+
+fn fork_unrecorded() -> CommandError {
+    CommandError::new(
+        "fork_unrecorded",
+        "Tervin has no record of how this Thread was launched and what it was restricted to, so it \
+         does not copy it: it was started before Tervin kept one, seen in a pane, run in a \
+         container, or stopped. Use Copy context bundle in its menu and paste it into a new Thread.",
+    )
+}
+
+/// Its Role and token limit are held on the one agent at work on the Task. A copy held to neither
+/// would be wider than its parent, and one held to both would be a second agent on the Task.
+fn fork_of_a_task() -> CommandError {
+    CommandError::new(
+        "fork_task",
+        "This Thread works on a Task, and one agent holds a Task at a time, so it is not forked. Use \
+         Copy context bundle in its menu and paste it into a new Thread.",
+    )
+}
+
+/// The launch [`thread_fork`] makes, from the parent's record. What a session of it was held to
+/// is checked in [`stored_session`], as for any session continued under a new Thread.
+pub async fn fork_request(
+    state: &Arc<AppState>,
+    id: &ThreadId,
+) -> Result<(ResolvedLaunch, ThreadStartRequest)> {
+    let refuse = |code: &str, why: String| CommandError::new(code, why);
+    crate::work::judge::refuse_more(id)?;
+    crate::clarify::refuse_more(id)?;
+    let in_a_turn = |t: &ThreadRuntime| t.session.turn_active();
+    if state.threads.read().get(id).is_some_and(in_a_turn) {
+        return Err(refuse(
+            "fork_busy",
+            "This Thread is in a turn, and Tervin does not copy half of one. Fork it when the turn \
+             ends, or pause it first."
+                .into(),
+        ));
+    }
+    let thread = {
+        let (store, id) = (state.store.clone(), id.clone());
+        blocking(move || Ok(store.get_thread(&id)?)).await?
+    }
+    .ok_or_else(|| {
+        refuse(
+            "no_such_thread",
+            "That Thread is not in this workspace's record.".into(),
+        )
+    })?;
+    let runtime_name = &thread.agent.display_name;
+    let launch = thread.launch.clone().ok_or_else(fork_unrecorded)?;
+    if thread.role.is_some() || launch.task_id.is_some() {
+        return Err(fork_of_a_task());
+    }
+    if launch.tier != tervin_core::Isolation::Worktree {
+        return Err(fork_unrecorded());
+    }
+    let Some(resume_id) = thread.resume_id.clone() else {
+        return Err(refuse(
+            "fork_no_session",
+            format!(
+                "{runtime_name} reported no session id for this Thread, so there is no conversation \
+                 to copy."
+            ),
+        ));
+    };
+    // By id and never the default, as a resume takes it.
+    if state.profile(Some(&launch.profile_id)).is_none() {
+        return Err(refuse(
+            "fork_profile_gone",
+            format!(
+                "Profile `{}`, which this Thread ran under, is no longer configured, so it is not \
+                 forked under another.",
+                launch.profile_id
+            ),
+        ));
+    }
+    let resolved = resolve_launch(
+        state,
+        Some(&launch.profile_id),
+        launch.model.as_deref(),
+        launch.effort.as_deref(),
+    )?;
+    // Partial is offered with its note; anything not known to work is not.
+    let fork = resolved.runtime.capabilities().fork;
+    if !fork.is_usable() {
+        let why = fork.note().unwrap_or("Tervin has not seen it do so.");
+        return Err(refuse(
+            "fork_unsupported",
+            format!("{runtime_name} cannot fork a Thread in Tervin. {why}"),
+        ));
+    }
+    {
+        let (git, thread, launch) = (state.git.clone(), thread.clone(), launch.clone());
+        // Another checkout put at the same path is not the one this conversation is about.
+        blocking(move || {
+            resume_placement(&git, &thread, &launch).map_err(|e| {
+                tracing::warn!("a fork's parent is not where it ran: {}", e.message);
+                CommandError::new(
+                    "fork_placement",
+                    format!(
+                        "{} is no longer the checkout this Thread ran in, so there is nothing to cut \
+                         a fork's worktree from.",
+                        thread.cwd
+                    ),
+                )
+            })
+        })
+        .await?;
+    }
+    let request = ThreadStartRequest {
+        profile_id: Some(launch.profile_id.clone()),
+        cwd: Some(thread.cwd.clone()),
+        prompt: String::new(),
+        attachments: Vec::new(),
+        model: launch.model.clone(),
+        effort: launch.effort.clone(),
+        permission_mode: None,
+        task_title: Some(format!("Fork of {}", thread.task_title)),
+        resume_id: Some(resume_id),
+        share_worktree: false,
+        trigger_match: None,
+        read_only: false,
+        fork_of: Some(ForkOf {
+            parent: thread.id,
+            launch,
+        }),
+    };
+    Ok((resolved, request))
 }
 
 /// The mode a session is held to when it goes on: the one asked for, or else the one its agent
@@ -10143,6 +10368,7 @@ where
                     share_worktree,
                     trigger_match: None,
                     read_only: false,
+                    fork_of: None,
                 }),
             )
         }

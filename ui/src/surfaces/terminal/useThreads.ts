@@ -280,9 +280,15 @@ export interface ThreadCard {
   killing: { ask: string; confirm: string; cancel: string } | null;
   onKillConfirm: () => void;
   onKillCancel: () => void;
+  /** The Fork question, drawn as the Kill one is: it says what is left behind before the press. */
+  forking: { ask: string; confirm: string; cancel: string } | null;
+  onForkConfirm: () => void;
+  onForkCancel: () => void;
+  /** The Thread this one was forked from, in words, or null. */
+  forkedFrom: string | null;
   kebab: RowMenuItem[];
   kebabReason: string;
-  /** A partial interrupt's caveat, drawn at the menu's foot while Pause is offered. */
+  /** A partial capability's caveat, drawn at the menu's foot while Pause or Fork is offered. */
   kebabNote: string | null;
   onOpen: () => void;
   /** Middle click: opens the Thread's tab without taking the keyboard off this list. */
@@ -332,6 +338,8 @@ export function useThreads() {
    * open questions over one list is two answers to "which of these am I ending".
    */
   const [killing, setKilling] = useState<string | null>(null);
+  /** The card asking whether to fork it, held here for the same reason. */
+  const [forking, setForking] = useState<string | null>(null);
   /**
    * The card to put the keyboard back on when a rename ends at the keyboard's own request.
    *
@@ -429,6 +437,24 @@ export function useThreads() {
       const pausable =
         stoppable && held && (turnInFlight(thread.state) || thread.info?.turn_active === true);
 
+      // A live session answers for itself; a row with none by what its adapter declares. Only a
+      // declared level offers it, and never a runtime's name.
+      const fork = thread.capabilities?.fork ?? s.agents?.forks?.[thread.runtimeId];
+      // The first reason Fork is off, in words. The host checks every one again at the press.
+      const forkOff =
+        fork?.level === "unsupported"
+          ? fork.reason
+          : fork?.level !== "supported" && fork?.level !== "partial"
+            ? t("threads.fork.unseen")
+            : thread.role
+              ? t("threads.fork.task")
+              : thread.paneId || (!held && !thread.resumable?.can)
+                ? t("threads.fork.unrecorded")
+                : held && (turnInFlight(thread.state) || thread.info?.turn_active === true)
+                  ? t("threads.fork.busy")
+                  : null;
+      const parent = thread.parentId ? s.threads[thread.parentId] : undefined;
+
       const kebab: RowMenuItem[] = [
         {
           // "Pause" is the design's word and `thread_interrupt` is what it does: the turn
@@ -463,7 +489,10 @@ export function useThreads() {
           label: t("threads.kebab.kill"),
           danger: true,
           disabled: !held,
-          onSelect: () => setKilling(thread.id),
+          onSelect: () => {
+            setForking(null);
+            setKilling(thread.id);
+          },
         },
         // A row read back after a restart, which a person may start again with its runtime's
         // own resume. Only on the press; offered disabled where it cannot be, and the reason
@@ -503,6 +532,15 @@ export function useThreads() {
               },
             ]
           : []),
+        {
+          // Asked before it is done, because it starts an agent and leaves uncommitted work behind.
+          label: t("threads.kebab.fork"),
+          disabled: forkOff !== null,
+          onSelect: () => {
+            setKilling(null);
+            setForking(thread.id);
+          },
+        },
         {
           label: t("deck.rename"),
           onSelect: () => setRenaming({ id: thread.id, value: thread.title }),
@@ -638,21 +676,57 @@ export function useThreads() {
             .finally(() => void s.refreshThreadInfo(thread.id));
         },
         onKillCancel: () => setKilling(null),
+        forking:
+          forking === thread.id
+            ? {
+                ask: t("threads.fork.ask"),
+                confirm: t("threads.fork.confirm"),
+                cancel: t("thread.end.cancel"),
+              }
+            : null,
+        onForkConfirm: () => {
+          setForking(null);
+          void api
+            .threadFork(thread.id)
+            .then((made) => {
+              s.pushNotice(t("threads.fork.done", { title: thread.title }));
+              for (const notice of made.attachment_notices) s.pushNotice(notice);
+              s.setActiveThread(made.thread_id);
+            })
+            .catch((e) => s.pushNotice(describeError(e)));
+        },
+        onForkCancel: () => setForking(null),
+        forkedFrom: thread.parentId
+          ? parent
+            ? t("threads.fork.from", { title: parent.title })
+            : t("threads.fork.fromForgotten")
+          : null,
         kebab,
         // The menu states one reason at its foot, so the reason has to describe every row
         // that is off. A Thread with no session behind it has both Pause and Kill
         // disabled, and a reason that only mentioned interruption would leave the reader
         // looking at a dead Kill with nothing said about it.
-        kebabReason: !held
-          ? thread.resumable && !thread.resumable.can
-            ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
-            : t("threads.kebab.reason.record")
-          : !stoppable
-            ? t("threads.kebab.reason.both")
-            : pausable
-              ? t("threads.kebab.reason.window")
-              : t("threads.kebab.reason.idle"),
-        kebabNote: pausable && interrupt?.level === "partial" ? interrupt.note : null,
+        kebabReason: [
+          !held
+            ? thread.resumable && !thread.resumable.can
+              ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
+              : t("threads.kebab.reason.record")
+            : !stoppable
+              ? t("threads.kebab.reason.both")
+              : pausable
+                ? t("threads.kebab.reason.window")
+                : t("threads.kebab.reason.idle"),
+          forkOff && t("threads.fork.off", { why: forkOff }),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        kebabNote:
+          [
+            pausable && interrupt?.level === "partial" ? interrupt.note : null,
+            !forkOff && fork?.level === "partial" ? fork.note : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),
@@ -678,7 +752,7 @@ export function useThreads() {
         renameLabel: t("deck.rename.label", { title: thread.title }),
       };
     },
-    [s, now, renaming, killing, open],
+    [s, now, renaming, killing, forking, open],
   );
 
   const groups = GROUPS.map((group) => ({

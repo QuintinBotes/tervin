@@ -43,6 +43,7 @@ function codexCapabilities(): api.Capabilities {
     tier: "enhanced_cli",
     plan_mode: { level: "unknown" },
     resume: { level: "supported" },
+    fork: { level: "unknown" },
     tool_events: { level: "supported" },
     file_edits: { level: "supported" },
     native_permission_bridge: { level: "unsupported", reason: "Codex's own sandbox decides." },

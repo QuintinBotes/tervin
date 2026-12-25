@@ -26,6 +26,14 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
+### Fork a Thread
+
+- A Thread's menu can fork it: the conversation is copied into a new Thread with its own
+  worktree, and the original is left as it was. Uncommitted changes are not carried over, and Tervin
+  says so before you confirm. No prompt is sent. The new Thread's card names the one it came from.
+- It is offered for Codex only, the one agent seen making such a copy, and nobody has sent a copy a
+  prompt yet. For every other agent it is off, and the menu says what to do instead.
+
 ### Do an SCF run's work on this Mac
 
 - Board, SCF, Run: register Tervin as a runner of your SCF server, look at a run that has not started,

@@ -172,6 +172,7 @@ impl World {
             share_worktree: false,
             trigger_match: None,
             read_only: false,
+            fork_of: None,
         };
         let mut started = tokio::time::timeout(
             LAUNCH,
@@ -782,6 +783,7 @@ async fn a_request_made_while_the_session_starts_meets_the_repositorys_rules() {
         share_worktree: false,
         trigger_match: None,
         read_only: false,
+        fork_of: None,
     };
     let started = tokio::time::timeout(
         Duration::from_secs(20),
@@ -855,6 +857,7 @@ impl World {
             share_worktree: true,
             trigger_match: None,
             read_only: false,
+            fork_of: None,
         };
         tokio::time::timeout(
             LAUNCH,

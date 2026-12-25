@@ -151,6 +151,10 @@ pub fn capabilities() -> Capabilities {
         resume: unobserved(
             "Muse keeps sessions on disk and `session/resume` re-issues requests left pending.",
         ),
+        fork: CapabilityLevel::unsupported(
+            "Tervin has not seen Muse Code copy a conversation. \
+             Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+        ),
         tool_events: unobserved("Muse reports each tool call as a transcript item."),
         file_edits: unobserved("Muse reports each file change as an item's patch summary."),
         native_permission_bridge: CapabilityLevel::partial(

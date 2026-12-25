@@ -403,6 +403,10 @@ impl LocalModelRuntime {
                 "The conversation lives in Tervin, not on the server, so there is no \
                  session to resume; reopening the Thread keeps its history.",
             ),
+            fork: CapabilityLevel::unsupported(
+                "This is a model endpoint, not an agent: it edits no files, so there is nothing \
+                 for a second worktree to hold. Start another Thread.",
+            ),
             tool_events: cannot_act(),
             file_edits: cannot_act(),
             native_permission_bridge: CapabilityLevel::unsupported(

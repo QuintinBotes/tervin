@@ -3268,6 +3268,8 @@ export interface ThreadView {
    * why, in a sentence. Only on a row read back from disk; the host checks again on the press.
    */
   resumable?: { can: true } | { can: false; why: string };
+  /** The Thread this one was forked from, from the host's record (`Thread.lineage.parent`). */
+  parentId?: string | null;
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -6370,6 +6372,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           storedOnly: true,
           hasPlan: row.has_plan,
           role: row.role ?? null,
+          parentId: row.lineage?.parent ?? null,
           resumable: !row.launch
             ? { can: false, why: t("threads.resume.unrecorded") }
             : !row.resume_id

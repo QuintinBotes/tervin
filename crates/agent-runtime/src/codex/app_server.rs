@@ -538,6 +538,7 @@ pub async fn open(
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     forms: Option<Arc<dyn FormAsker>>,
     resume: Option<&str>,
+    fork: bool,
 ) -> Result<Opened> {
     let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
     // Inside `workspace-write` Codex edits files and runs commands without asking, so a Role
@@ -812,7 +813,7 @@ pub async fn open(
                 Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
             };
             match recorded {
-                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) if !fork && same_dir(&recorded, &config.cwd) => "thread/resume",
                 Some(recorded) => {
                     forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
                     "thread/fork"
@@ -840,6 +841,13 @@ pub async fn open(
             RuntimeError::Protocol("codex app-server started a thread and did not name it".into());
         return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
+    // The original's own id back would mean the next prompt goes into the original.
+    if fork && resume == Some(thread_id.as_str()) {
+        let same = RuntimeError::Protocol(
+            "codex app-server answered a fork with the original thread, not a copy of it".into(),
+        );
+        return Err(failed_before_hand_over(&session, guard.take(), same).await);
+    }
     *shared.codex_thread.lock() = Some(thread_id.clone());
     if let Some(from) = forked_from {
         shared.note(
@@ -1673,6 +1681,14 @@ fn gate_capabilities(
     // Observed: `a_real_codex_thread_survives_its_second_prompt` (codex/runtime.rs, live,
     // codex-cli 0.169.0, 2026-11-16), two turns in one app-server process.
     caps.multi_turn = CapabilityLevel::Supported;
+    // Observed as far as the note says and no further:
+    // `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else` (tests/codex_app_server.rs,
+    // live, codex-cli 0.169.0).
+    caps.fork = CapabilityLevel::partial(
+        "Codex was seen copying a real conversation into another directory under a new id \
+         (codex-cli 0.169.0). No prompt has been sent to such a copy in a live run, so what it \
+         remembers is Codex's to show. A codex that does not run as an app-server cannot fork.",
+    );
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.
     caps.concurrent_turns = CapabilityLevel::partial(

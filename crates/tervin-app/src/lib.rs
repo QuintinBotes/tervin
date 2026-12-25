@@ -1560,6 +1560,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_list,
             commands::thread_stop,
             commands::thread_resume,
+            commands::thread_fork,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,

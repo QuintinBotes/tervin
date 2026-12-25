@@ -134,9 +134,15 @@ impl AgentIdentity {
     }
 }
 
-/// The relationship of a Thread to a parent task, where the runtime reports one.
+/// Where a Thread came from.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreadLineage {
+    /// The Thread this one was forked from (#915): the one place that link is written, once,
+    /// when the fork is registered. `None` for every Thread that was not forked.
+    ///
+    /// The two are separate conversations from then on, but the runtime may report the fork's
+    /// tokens as a running total that starts from its parent's, so a sum over Threads that
+    /// ignores this can count the shared part twice.
     pub parent: Option<ThreadId>,
     #[serde(default)]
     pub children: Vec<ThreadId>,

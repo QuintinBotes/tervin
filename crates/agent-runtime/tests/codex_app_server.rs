@@ -1493,6 +1493,29 @@ async fn resume_into_a_new_worktree_forks_and_rebinds_the_resume_id() {
     let _ = launched.session.shutdown_and_wait().await;
 }
 
+/// A person's Fork (#915) is a copy wherever it runs, where a resume in the same directory goes on
+/// with the original. With no prompt, no turn starts.
+#[tokio::test]
+async fn a_fork_never_resumes_the_original_and_starts_no_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.prompt = None;
+    let launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().fork("thr_old", config))
+        .await
+        .expect("fork timed out")
+        .expect("fork failed");
+    let got = peer.received();
+    let sent = methods(&got);
+    assert!(sent.contains(&"thread/fork"), "{sent:?}");
+    assert!(!sent.contains(&"thread/resume"), "{sent:?}");
+    assert!(!sent.contains(&"turn/start"), "{sent:?}");
+    assert_eq!(
+        launched.session.session_metadata().resume_id.as_deref(),
+        Some("thr_fork")
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
 #[tokio::test]
 async fn a_thread_codex_cannot_read_is_neither_resumed_nor_forked_on_a_guess() {
     let Some(peer) = Peer::new() else { return };

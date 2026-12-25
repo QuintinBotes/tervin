@@ -308,6 +308,7 @@ pub async fn start_check(
         share_worktree: true,
         trigger_match: None,
         read_only: true,
+        fork_of: None,
     };
     let prompt = format!("{}{input}", lead(by.as_ref()));
     let started = start_thread_agent(

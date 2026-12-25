@@ -151,6 +151,18 @@ cannot be resumed at all, because Codex wrote nothing for it. When the binary do
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
 
+**Fork into a new worktree**, in a Codex Thread's menu, copies the conversation into a new Thread
+with a worktree of its own. It starts at the last commit where the original runs, under the same
+profile, model, effort and sandbox. **Uncommitted changes are not carried over**, and the card says
+so before you confirm. No prompt is sent, and the original conversation, Thread and worktree are not
+touched. The new Thread's card names the one it was forked from. Fork is off during a turn, for a
+Thread that works on a Task, and for one Tervin has no launch record of, and it is refused where no
+worktree can be cut. It never falls back to `codex exec`, which can only go on with the original.
+A real codex-cli 0.169.0 made such a copy under a new id
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no prompt has been sent to one in a
+live run, so what a copy remembers is not observed and the capability is partial. No other runtime
+has been seen to fork, so for those Fork is off, and the menu says to use Copy context bundle.
+
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
 policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex on
