@@ -6702,7 +6702,7 @@ pub fn place_thread(
 ///
 /// `None` when it is not inside, which includes the case where either has gone away
 /// between one git call and the next.
-fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
+pub(crate) fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
     let root = root.canonicalize().ok()?;
     path.strip_prefix(&root).ok().map(Path::to_path_buf)
@@ -7729,6 +7729,7 @@ pub(crate) async fn launch_thread(
         started.role,
     );
     thread.launch = Some(started.launch);
+    thread.lineage.parent = started.parent;
     let mut response = register_launched_thread(
         state,
         app,
@@ -7753,6 +7754,9 @@ pub struct StartedThread {
     pub launch: tervin_core::thread::LaunchRecord,
     /// The Role of the session it continues, which it is held to; `None` for a new session.
     pub role: Option<tervin_core::ThreadRole>,
+    /// The Thread whose session it goes on with. A runtime may give the session a new id, and
+    /// then nothing else says that its totals can include that Thread's (#914).
+    pub parent: Option<ThreadId>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
     /// The Task's of the session it continues, for the registration to keep.
@@ -7937,6 +7941,7 @@ pub async fn start_thread_agent(
         placement,
         launch,
         role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        parent: continued.as_ref().map(|c| c.thread.id.clone()),
         task_hold: continued.and_then(|c| c.task_hold),
         launched,
         attachment_notices,

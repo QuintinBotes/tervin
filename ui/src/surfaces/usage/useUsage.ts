@@ -8,6 +8,9 @@
  * in the ledger (`ledger_recent`). What needs a command that does not exist yet is in
  * `NOT_DRAWN`, said on the surface rather than drawn as a blank where a figure would be.
  *
+ * What was used by Task, branch and pull request is added up by the host (`usage_by_work`), which
+ * holds every stored Thread and every link.
+ *
  * A cost estimate applies the checked-in rates to one complete report. The window's sum
  * uses only money supplied by the runtimes.
  */
@@ -250,6 +253,51 @@ export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigur
   };
 }
 
+const WORK = [
+  ["tasks", t("usage.work.tasks")],
+  ["branches", t("usage.work.branches")],
+  ["pull_requests", t("usage.work.pullRequests")],
+] as const;
+
+/** A total and who it is from: never a zero for a figure nobody reported. */
+function workCell({ total, reported, partial }: api.WorkFigure, n: number, none: string, format: (total: number) => string) {
+  if (total === null) return { value: none, note: null };
+  const note = reported < n
+    ? partial > 0 ? t("usage.work.somePartial", { reported, n, partial }) : t("usage.work.some", { reported, n })
+    : partial > 0 ? t("usage.work.partial", { partial }) : t("usage.work.all", { n });
+  return { value: format(total), note };
+}
+
+function workRow(row: api.WorkUsage, linked: boolean) {
+  const n = row.conversations;
+  const titles = row.titles.join(", ");
+  const more = n - row.titles.length;
+  return {
+    key: linked ? `linked ${row.name} ${row.detail ?? ""}` : "not linked",
+    name: linked ? row.name : t("usage.work.notLinked"),
+    detail: linked ? row.detail : more > 0 ? t("usage.work.more", { titles, n: more }) : titles,
+    conversations: n.toLocaleString(),
+    tokens: workCell(row.tokens, n, t("usage.cell.noTokens"), (total) => total.toLocaleString()),
+    cost: workCell(row.cost_usd, n, t("usage.cell.noCost"), (total) => `$${total.toFixed(2)}`),
+  };
+}
+
+/** The three groupings of one set of conversations, each ending with what is not linked. */
+export function workUsage(usage: api.UsageByWork) {
+  const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
+  return {
+    groups: WORK.map(([id, label]) => {
+      const { linked, not_linked } = usage[id];
+      return {
+        id,
+        label,
+        rows: [...linked.map((row) => workRow(row, true)), ...(not_linked ? [workRow(not_linked, false)] : [])],
+      };
+    }).filter((group) => group.rows.length > 0),
+    notes: [...said(usage.unplaced, "usage.work.unplaced"), ...said(usage.unreadable, "usage.work.unreadable")],
+  };
+}
+
 /** What Usage does not draw, and why no command could compute it from what is stored. */
 export const NOT_DRAWN: { what: string; why: string }[] = [
   { what: t("usage.notDrawn.days"), why: t("usage.notDrawn.days.why") },
@@ -258,6 +306,7 @@ export const NOT_DRAWN: { what: string; why: string }[] = [
 
 type Ledger = { runs: api.SealedRun[] } | { problem: string } | null;
 type Board = { series: api.InsightsSeries } | { problem: string } | null;
+type Work = { usage: api.UsageByWork } | { problem: string } | null;
 
 export function useUsage() {
   const threads = useWorkspace((s) => s.threads);
@@ -267,6 +316,7 @@ export function useUsage() {
   const switches = useWorkspace((s) => s.projectSwitches);
   const [ledger, setLedger] = useState<Ledger>(null);
   const [board, setBoard] = useState<Board>(null);
+  const [work, setWork] = useState<Work>(null);
   // An answer for a surface that has gone, or for a read that a newer one replaced, is dropped.
   const generation = useRef(0);
   const boardRead = useRef(0);
@@ -278,6 +328,7 @@ export function useUsage() {
   if (here !== drawnAt) {
     setDrawnAt(here);
     setBoard(null);
+    setWork(null);
   }
 
   useEffect(() => {
@@ -288,6 +339,10 @@ export function useUsage() {
     void api.insightsSeries(windowStart(new Date())).then(
       (series) => mine === boardRead.current && setBoard({ series }),
       (error: unknown) => mine === boardRead.current && setBoard({ problem: describeError(error) }),
+    );
+    void api.usageByWork().then(
+      (usage) => mine === boardRead.current && setWork({ usage }),
+      (error: unknown) => mine === boardRead.current && setWork({ problem: describeError(error) }),
     );
     const current = boardRead;
     return () => { current.current++; };
@@ -320,6 +375,9 @@ export function useUsage() {
     board: board === null ? { state: "reading" as const }
       : "problem" in board ? { state: "unread" as const, problem: board.problem }
         : { state: "read" as const, ...boardFigures(board.series) },
+    work: work === null ? { state: "reading" as const }
+      : "problem" in work ? { state: "unread" as const, problem: work.problem }
+        : { state: "read" as const, ...workUsage(work.usage) },
     notDrawn: NOT_DRAWN,
   };
 }

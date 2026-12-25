@@ -545,6 +545,44 @@ async fn token_counts_are_reported_but_no_price_is_invented() {
 }
 
 #[tokio::test]
+async fn a_turn_whose_server_reports_no_tokens_does_not_repeat_the_turn_before() {
+    let endpoint = endpoint(
+        &["m"],
+        Behaviour::Stream(vec![
+            delta("first"),
+            "data: {\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2}}\n\n".into(),
+            "data: [DONE]\n\n".into(),
+        ]),
+    )
+    .await;
+    let mut launched = launch(&endpoint, "hi").await;
+    let mut reports = Vec::new();
+    for turn in 0..2 {
+        if turn == 1 {
+            *endpoint.behaviour.lock().await =
+                Behaviour::Stream(vec![delta("second"), "data: [DONE]\n\n".into()]);
+            launched
+                .session
+                .send_input("again".into(), Vec::new())
+                .await
+                .unwrap();
+        }
+        let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+            .await
+            .expect("the turn never ended");
+        reports.extend(events.into_iter().filter_map(|e| match e.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot),
+            _ => None,
+        }));
+    }
+    let turn = Some(tervin_core::events::TokenScope::Turn);
+    let said = |i: usize| (reports[i].input_tokens, reports[i].token_scope);
+    assert_eq!(reports.len(), 2);
+    assert_eq!(said(0), (Some(4), turn));
+    assert_eq!(said(1), (None, turn));
+}
+
+#[tokio::test]
 async fn the_conversation_is_carried_because_the_server_keeps_nothing() {
     let endpoint = endpoint(
         &["m"],

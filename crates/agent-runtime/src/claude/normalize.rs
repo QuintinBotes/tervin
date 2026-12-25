@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, PlanStep, RawRef, Severity,
-    TestOutcome,
+    TestOutcome, TokenScope,
 };
 use tervin_core::{
     AgentIdentity, DiagnosticId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId,
@@ -1737,6 +1737,7 @@ impl Normalizer {
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
         // smaller than the first while `modelUsage` grows, and taking the larger of each
         // field read the second turn as adding nothing (#194).
+        self.cost.token_scope = Some(TokenScope::RunningTotal);
         match value.get("modelUsage").and_then(Value::as_object) {
             Some(models) if !models.is_empty() => {
                 self.unsettled.clear();
@@ -2454,6 +2455,7 @@ mod tests {
             ]
         };
         assert_eq!(snapshots.len(), 2, "one report per recorded result");
+        assert_eq!(snapshots[1].token_scope, Some(TokenScope::RunningTotal));
         // The session's running totals as `modelUsage` states them, subagents included.
         assert_eq!(
             tokens(&snapshots[0]),
