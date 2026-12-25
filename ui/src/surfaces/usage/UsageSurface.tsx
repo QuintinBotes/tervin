@@ -216,6 +216,48 @@ export function UsageSurface() {
           )}
         </Section>
 
+        <Section title={t("usage.work")} testId="usage-work">
+          <p className={SENTENCE}>{t("usage.work.about")}</p>
+          {usage.work.state === "reading" && <p className={SENTENCE} role="status">{t("usage.work.reading")}</p>}
+          {usage.work.state === "unread" && <p className={SENTENCE}>{t("usage.work.unread", { problem: usage.work.problem })}</p>}
+          {usage.work.state === "read" && (
+            <>
+              {usage.work.groups.length === 0 && <p className="m-0 text-sm">{t("usage.work.none")}</p>}
+              {usage.work.groups.map((group) => (
+                <div key={group.id} className="overflow-x-auto">
+                  <table aria-label={group.label} className="w-full table-fixed border-collapse text-sm">
+                    <thead>
+                      <tr>
+                        {[group.label, t("usage.work.conversations"), t("usage.column.tokens"), t("usage.column.cost")].map((column) => (
+                          <th key={column} scope="col" className={TH}>{column}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.rows.map((row) => (
+                        <tr key={row.key} className="border-t">
+                          <td className={`${TD} [overflow-wrap:anywhere]`}>
+                            <div>{row.name}</div>
+                            {row.detail && <div className={NOTE}>{row.detail}</div>}
+                          </td>
+                          <td className={`${TD} tabular-nums`}>{row.conversations}</td>
+                          {[row.tokens, row.cost].map((cell, i) => (
+                            <td key={i} className={`${TD} tabular-nums`}>
+                              <div>{cell.value}</div>
+                              {cell.note && <div className={NOTE}>{cell.note}</div>}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+              {usage.work.notes.map((note) => <p key={note} className={SENTENCE}>{note}</p>)}
+            </>
+          )}
+        </Section>
+
         <Section title={t("usage.gates")} testId="usage-gates">
           {ledger.state === "reading" && <p className={SENTENCE} role="status">{t("usage.gates.reading")}</p>}
           {ledger.state === "unread" && (

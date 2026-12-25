@@ -3677,6 +3677,33 @@ export const STRINGS = {
   "usage.cost.some":
     "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window.",
   "usage.cost.all": "{usd} reported by {agents, plural, one {the one agent} other {all # agents}} in this window.",
+  "usage.work": "By Task, branch and pull request",
+  "usage.work.about":
+    "What agents reported in this project, from the agent history kept on this Mac. A conversation is counted once however often it was resumed: a running total by its largest report, and only reports of a single turn are added up. A pull request is the one GitHub last reported for a Task's branch, and is left out where the Task ran on more than one.",
+  "usage.work.reading": "Reading what agents reported…",
+  "usage.work.unread": "What agents reported could not be read: {problem}",
+  "usage.work.none": "No conversation in the history kept on this Mac could be counted for this project.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Branch",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Conversations",
+  "usage.work.notLinked": "Not linked",
+  "usage.work.more": "{titles} and {n} more",
+  "usage.work.all": "reported by {n, plural, one {the agent} other {all # conversations}}",
+  "usage.work.some": "incomplete: {reported} of {n} conversations reported",
+  "usage.work.partial":
+    "incomplete: {partial, plural, one {# conversation} other {# conversations}} may have used more than reported",
+  "usage.work.somePartial":
+    "incomplete: {reported} of {n} conversations reported, and {partial} of those may have used more",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread is} other {# Threads are}} not counted here, because {n, plural, one {its} other {their}} project was not recorded.",
+  "usage.work.shared":
+    "{n, plural, one {# conversation} other {# conversations}} also ran outside this project, or where the project was not recorded, and {n, plural, one {is} other {are}} not counted here: what was reported cannot be divided.",
+  "usage.work.forked":
+    "{n, plural, one {# conversation} other {# conversations}} counted here {n, plural, one {was} other {were}} forked, moved to a new session, or went on from a Thread no longer in the history. Whether the later running total includes the earlier one is not known, so the two are not added: only the largest is counted, and the figure is marked incomplete.",
+  "usage.work.unreadable": "{n, plural, one {# stored Thread} other {# stored Threads}} could not be read.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# Task or pull request record} other {# Task or pull request records}} could not be read, so nothing is linked to {n, plural, one {it} other {them}} here.",
   "usage.gates": "Gate results",
   "usage.gates.all":
     "{n, plural, one {The one run} other {All # runs}} in this machine's ledger, by what stood between each and running.",
@@ -3766,7 +3793,7 @@ export const STRINGS = {
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
-    "A stored usage report does not say whether its counts are a running total or one turn's, so these reports cannot be reliably totalled by day. Codex reports both kinds under one name; a local model reports its latest response.",
+    "Not every stored usage report says whether its counts are a running total or one turn's, and a running total does not say what it stood at when a day began, so these reports cannot be reliably totalled by day.",
   "usage.notDrawn.waits": "How long agents' requests for permission waited",
   "usage.notDrawn.waits.why": "Approval wait is not recorded: no answer is tied to the moment its request was asked.",
   "usage.notDrawn.where":

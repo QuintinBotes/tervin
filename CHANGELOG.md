@@ -26,6 +26,18 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
+### For agents and scripts: run a command and wait, and a version to check
+
+- `tervin ctl run-command` runs one line in a pane and answers with how it ended. It meets the same rules as
+  `send-text --submit`, and never gives what the command printed. The command's exit code is in the answer and
+  not in Tervin's own exit status, so `run-command && next` does not test the command.
+- `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.
+
+### What agents used, by the work it was for
+
+- Usage adds up the tokens and money your agents reported by Task, branch and pull request. What Tervin has no
+  recorded link for is under "Not linked", and a total that may be missing something says it is incomplete.
+
 ### Fork a Thread
 
 - A Thread's menu can fork it: the conversation is copied into a new Thread with its own

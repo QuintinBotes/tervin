@@ -6720,7 +6720,7 @@ pub fn place_thread(
 ///
 /// `None` when it is not inside, which includes the case where either has gone away
 /// between one git call and the next.
-fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
+pub(crate) fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
     let root = root.canonicalize().ok()?;
     path.strip_prefix(&root).ok().map(Path::to_path_buf)
@@ -7759,6 +7759,7 @@ pub(crate) async fn launch_thread(
     );
     thread.launch = Some(started.launch);
     thread.lineage.parent = started.parent;
+    thread.lineage.continued_from = started.continued_from;
     let mut response = register_launched_thread(
         state,
         app,
@@ -7785,6 +7786,9 @@ pub struct StartedThread {
     pub role: Option<tervin_core::ThreadRole>,
     /// The Thread it is a fork of.
     pub parent: Option<ThreadId>,
+    /// See [`tervin_core::thread::ThreadLineage::continued_from`]. `None` for a fork, which goes
+    /// on with a copy and names its original in `parent`.
+    pub continued_from: Option<ThreadId>,
     pub launched: agent_runtime::runtime::LaunchedSession,
     pub attachment_notices: Vec<String>,
     /// The Task's of the session it continues, for the registration to keep.
@@ -8040,6 +8044,10 @@ pub async fn start_thread_agent(
         placement,
         launch,
         role: continued.as_ref().and_then(|c| c.thread.role.clone()),
+        continued_from: continued
+            .as_ref()
+            .filter(|_| request.fork_of.is_none())
+            .map(|c| c.thread.id.clone()),
         parent: request.fork_of.take().map(|fork| fork.parent),
         task_hold: continued.and_then(|c| c.task_hold),
         launched,

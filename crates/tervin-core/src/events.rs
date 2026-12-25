@@ -228,6 +228,8 @@ pub struct CostSnapshot {
     /// Tokens written into a prompt cache for a later turn to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
+    /// What the conversation has cost so far, never one turn's: whatever `token_scope` says
+    /// of the counts, a reader takes the largest and adds none up (#914).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_cost_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

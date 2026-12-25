@@ -1661,7 +1661,20 @@ test inputs exercise both shapes, including an app-server example where `last` a
 differ. The checked-in captures do not establish the billing totals of a live multi-turn
 session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
 
-Only the app-server marks the scope. It attributes a complete total to a model selected
+Claude Code marks its counts a running total where `modelUsage` states them (#194's recorded session),
+the app-server marks a running total and a model endpoint marks one turn's. `codex exec` and Muse
+mark none. Money is always the conversation's so far.
+
+`tervin-app/src/usage_by_work.rs` adds stored reports up by Task, branch and pull request for the
+open project (#914). Its unit is the conversation: Threads under one session id, or that record in
+`launch.continues`, `lineage.parent` or `lineage.continued_from` the Thread they went on from. A running total counts by its
+largest report and only counts marked as a turn's are summed; reports with no scope count by the
+largest and are always marked incomplete. A conversation that also ran outside the project is in no
+total, because what it reported cannot be divided. A link is a record, the launch's Run,
+the branch Tervin cut, the pull request noted for a Task's branch, and never a matching name. A
+conversation with no such link, or with two, is "not linked".
+
+The app-server attributes a complete total to a model selected
 at fresh launch and loses that attribution on reroute. Resume and fork can inherit earlier
 work with an unknown model. Usage applies the Standard short-context rates in
 `crates/tervin-core/prices.toml` to the newest eligible snapshot and labels the amount with

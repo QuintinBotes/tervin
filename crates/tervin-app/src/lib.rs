@@ -94,6 +94,7 @@ pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
 pub mod unknot;
+pub mod usage_by_work;
 pub mod verification;
 pub mod warden;
 pub mod window;
@@ -1686,6 +1687,7 @@ pub fn run() -> anyhow::Result<()> {
             reviewers::finding_judge,
             // Usage: verdict outcomes, board gate waits and Task times over a window (spec 011)
             work::insights_series,
+            usage_by_work::usage_by_work,
             // History's Decisions view: the open project's verdicts (spec 011 T005)
             work::verdict_recent,
             // environment and settings

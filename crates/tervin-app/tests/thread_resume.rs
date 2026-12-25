@@ -993,6 +993,7 @@ async fn a_session_whose_task_was_handed_on_is_not_continued_as_a_new_thread() {
     started.launched.session.shutdown_and_wait().await.unwrap();
     world.state.starting.write().remove(&started.thread_id);
     assert_eq!(started.launch.continues.as_ref(), Some(&first));
+    assert_eq!(started.continued_from.as_ref(), Some(&first));
     drop(started.task_hold);
     let forked = ThreadId::new();
     let mut second = stored(&first);

@@ -325,6 +325,8 @@ async fn a_fork_copies_the_conversation_into_a_worktree_of_its_own_and_leaves_th
     assert_eq!(ours.repo.display().to_string(), ran.repo.unwrap());
 
     assert_eq!(fork.parent.as_ref(), Some(&parent));
+    // A copy goes on with nobody's session, so it is not also recorded as a continued one.
+    assert_eq!(fork.continued_from, None);
 
     // Nothing of the parent's moved.
     assert_eq!(world.row(&parent), row);

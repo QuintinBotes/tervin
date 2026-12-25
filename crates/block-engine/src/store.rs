@@ -2411,6 +2411,83 @@ impl Store {
         Ok(out)
     }
 
+    /// Every stored Thread with what its agent reported using, oldest event first, and how many
+    /// Thread rows could not be read (#914).
+    ///
+    /// Read through a connection of its own: this is the whole history, and an approval's audit
+    /// write waits on `conn` against a deadline.
+    pub fn usage_records(&self) -> Result<(Vec<ThreadUsage>, usize)> {
+        let path = self.conn.lock().path().map(std::path::PathBuf::from);
+        let path = path.unwrap_or_default();
+        let mut conn =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // One snapshot: a Thread written between two statements would be half here.
+        let tx = conn.transaction()?;
+        let mut threads: Vec<ThreadUsage> = Vec::new();
+        let mut at = std::collections::HashMap::new();
+        let mut unreadable = 0;
+        {
+            let mut stmt = tx.prepare("SELECT json FROM threads ORDER BY updated_at DESC")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                match serde_json::from_str::<tervin_core::thread::Thread>(&row.get::<_, String>(0)?)
+                {
+                    Ok(thread) => {
+                        at.insert(thread.id.to_string(), threads.len());
+                        threads.push(ThreadUsage {
+                            thread,
+                            tasks: Vec::new(),
+                            entries: Vec::new(),
+                            from_the_start: false,
+                        });
+                    }
+                    Err(_) => unreadable += 1,
+                }
+            }
+            let mut stmt = tx.prepare(
+                "SELECT thread_id, payload FROM events
+                  WHERE kind IN ('cost.updated', 'thread.started', 'thread.failed')
+                    AND thread_id IS NOT NULL ORDER BY rowid",
+            )?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(&i) = at.get(&row.get::<_, String>(0)?) {
+                    use tervin_core::EventPayload as P;
+                    let entry = match serde_json::from_str(&row.get::<_, String>(1)?) {
+                        Ok(P::CostUpdated { snapshot }) => UsageEntry::Report(snapshot),
+                        Ok(P::ThreadStarted { resume_id, .. }) => UsageEntry::Started(resume_id),
+                        Ok(P::ThreadFailed { .. }) => UsageEntry::Failed,
+                        _ => UsageEntry::Unreadable,
+                    };
+                    threads[i].entries.push(entry);
+                }
+            }
+            // The launch's own Run names its Task for good; the Thread's launch record goes when
+            // it is stopped.
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT thread_id, task_id FROM runs
+                  WHERE thread_id IS NOT NULL AND task_id IS NOT NULL",
+            )?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(&i) = at.get(&row.get::<_, String>(0)?) {
+                    let task = tervin_core::TaskId::from_external(row.get::<_, String>(1)?);
+                    threads[i].tasks.push(task);
+                }
+            }
+            let mut first =
+                tx.prepare("SELECT kind FROM events WHERE thread_id = ?1 ORDER BY rowid LIMIT 1")?;
+            for usage in &mut threads {
+                let id = usage.thread.id.as_str();
+                let kind: Option<String> = first.query_row([id], |r| r.get(0)).optional()?;
+                usage.from_the_start = kind.as_deref() == Some("thread.started");
+            }
+        }
+        tx.commit()?;
+        Ok((threads, unreadable))
+    }
+
     /// Which of these Threads ever proposed a plan.
     ///
     /// Asked as one question rather than per row: the Deck draws sixty of them and sixty
@@ -4486,6 +4563,29 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
         links,
         payload,
     })
+}
+
+/// A Thread and what its agent reported using, for [`Store::usage_records`].
+#[derive(Debug, Clone)]
+pub struct ThreadUsage {
+    pub thread: tervin_core::thread::Thread,
+    /// The Tasks its Runs in the ledger name.
+    pub tasks: Vec<tervin_core::TaskId>,
+    /// In the order they were recorded.
+    pub entries: Vec<UsageEntry>,
+    /// Whether the oldest event kept is the session's start, so retention took no report.
+    pub from_the_start: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum UsageEntry {
+    /// The session began, or went on, under this id.
+    Started(Option<String>),
+    Report(tervin_core::events::CostSnapshot),
+    /// A turn ended without an answer, so what it used was not reported.
+    Failed,
+    /// A row this build cannot read, which may have been a report.
+    Unreadable,
 }
 
 /// Part of a Thread, oldest first, with what was left out of it.

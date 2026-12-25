@@ -7700,6 +7700,50 @@ export interface InsightsSeries {
  */
 export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
 
+/** One total. `total` is null where nothing was reported, which is not zero. */
+export interface WorkFigure {
+  total: number | null;
+  /** How many of the row's conversations reported one. */
+  reported: number;
+  /** How many of those reported only part of theirs, as far as the host can tell. */
+  partial: number;
+}
+
+/** What the conversations of one Task, branch or pull request reported (#914). */
+export interface WorkUsage {
+  /** Empty on `not_linked`. */
+  name: string;
+  detail: string | null;
+  conversations: number;
+  tokens: WorkFigure;
+  cost_usd: WorkFigure;
+  /** Of a few of its newest Threads, on `not_linked` alone. */
+  titles: string[];
+}
+
+export interface WorkGrouping {
+  linked: WorkUsage[];
+  not_linked: WorkUsage | null;
+}
+
+export interface UsageByWork {
+  tasks: WorkGrouping;
+  branches: WorkGrouping;
+  pull_requests: WorkGrouping;
+  /** Threads whose project was not recorded. */
+  unplaced: number;
+  /** Conversations that also ran outside the project, so they are in no total. */
+  shared: number;
+  /** Conversations counted whose later totals may or may not include the earlier ones. */
+  forked: number;
+  unreadable: number;
+  /** Tasks and pull request records that could not be read. */
+  unreadable_links: number;
+}
+
+/** What the open project's agents reported, each conversation counted once, by recorded links only. */
+export const usageByWork = () => invoke<UsageByWork>("usage_by_work");
+
 /** One verdict as History lists it: the decision and the Task it was on (spec 011 T005). */
 export interface VerdictEntry {
   id: string;
