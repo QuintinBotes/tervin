@@ -538,6 +538,7 @@ pub async fn open(
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     forms: Option<Arc<dyn FormAsker>>,
     resume: Option<&str>,
+    fork: bool,
 ) -> Result<Opened> {
     let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
     // Inside `workspace-write` Codex edits files and runs commands without asking, so a Role
@@ -812,7 +813,7 @@ pub async fn open(
                 Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
             };
             match recorded {
-                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) if !fork && same_dir(&recorded, &config.cwd) => "thread/resume",
                 Some(recorded) => {
                     forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
                     "thread/fork"
@@ -840,6 +841,25 @@ pub async fn open(
             RuntimeError::Protocol("codex app-server started a thread and did not name it".into());
         return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
+    // The original's own id back would mean the next prompt goes into the original.
+    if fork && resume.is_some_and(|original| original.eq_ignore_ascii_case(&thread_id)) {
+        let same = RuntimeError::Protocol(
+            "codex app-server answered a fork with the original thread, not a copy of it".into(),
+        );
+        return Err(failed_before_hand_over(&session, guard.take(), same).await);
+    }
+    // A copy is held to its original's sandbox, so one Codex says it put in a wider one ends here.
+    if let Some(said) = started
+        .pointer("/sandbox/type")
+        .and_then(Value::as_str)
+        .filter(|said| fork && *said != sandbox.policy_type() && *said != "readOnly")
+    {
+        let wider = RuntimeError::Protocol(format!(
+            "codex app-server put the copy in the sandbox `{said}`, and `{}` was asked for",
+            sandbox.wire()
+        ));
+        return Err(failed_before_hand_over(&session, guard.take(), wider).await);
+    }
     *shared.codex_thread.lock() = Some(thread_id.clone());
     if let Some(from) = forked_from {
         shared.note(
@@ -1673,6 +1693,14 @@ fn gate_capabilities(
     // Observed: `a_real_codex_thread_survives_its_second_prompt` (codex/runtime.rs, live,
     // codex-cli 0.169.0, 2026-11-16), two turns in one app-server process.
     caps.multi_turn = CapabilityLevel::Supported;
+    // Observed as far as the note says and no further:
+    // `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else` (tests/codex_app_server.rs,
+    // live, codex-cli 0.169.0).
+    caps.fork = CapabilityLevel::partial(
+        "Codex was seen to take a fork of a real conversation into another directory and answer \
+         with a new id (codex-cli 0.169.0). What the copy remembers has not been observed: no \
+         live run has read it back or sent it a prompt.",
+    );
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.
     caps.concurrent_turns = CapabilityLevel::partial(

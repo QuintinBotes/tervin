@@ -413,6 +413,12 @@ export function ThreadsColumn() {
                     </span>
                   )}
 
+                  {card.forkedFrom && (
+                    <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="threads-forked-from">
+                      {card.forkedFrom}
+                    </span>
+                  )}
+
                   {/* The shape, then the elapsed time pushed right, then one figure. */}
                   <div className="flex min-w-0 items-center gap-3">
                     {/* Drawn only where the runtime reported more than one reading, and in
@@ -486,20 +492,20 @@ export function ThreadsColumn() {
                   </div>
 
                   {card.killing && (
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-h-0 min-w-0 flex-1 text-xs text-foreground">{card.killing.ask}</span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        data-testid="threads-kill-confirm"
-                        onClick={card.onKillConfirm}
-                      >
-                        {card.killing.confirm}
-                      </Button>
-                      <Button variant="ghost" size="xs" onClick={card.onKillCancel}>
-                        {card.killing.cancel}
-                      </Button>
-                    </div>
+                    <CardQuestion
+                      {...card.killing}
+                      testId="threads-kill-confirm"
+                      onConfirm={card.onKillConfirm}
+                      onCancel={card.onKillCancel}
+                    />
+                  )}
+                  {card.forking && (
+                    <CardQuestion
+                      {...card.forking}
+                      testId="threads-fork-confirm"
+                      onConfirm={card.onForkConfirm}
+                      onCancel={card.onForkCancel}
+                    />
                   )}
                 </Card>
               </div>
@@ -507,6 +513,33 @@ export function ThreadsColumn() {
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** A question a menu row opened on its card, answered there: ending a Thread, or forking it. */
+function CardQuestion(props: {
+  ask: string;
+  confirm: string;
+  cancel: string;
+  testId: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    // The card is pressable and this is inside it, so an answer must not also open the Thread.
+    <div
+      className="flex min-w-0 items-center gap-2"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <span className="min-h-0 min-w-0 flex-1 text-xs text-foreground">{props.ask}</span>
+      <Button variant="ghost" size="xs" data-testid={props.testId} onClick={props.onConfirm}>
+        {props.confirm}
+      </Button>
+      <Button variant="ghost" size="xs" onClick={props.onCancel}>
+        {props.cancel}
+      </Button>
     </div>
   );
 }

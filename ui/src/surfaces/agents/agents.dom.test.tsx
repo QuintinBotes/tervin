@@ -166,6 +166,7 @@ function capabilities(): api.Capabilities {
     tier: "enhanced_cli",
     plan_mode: supported,
     resume: supported,
+    fork: { level: "unknown" },
     tool_events: supported,
     file_edits: supported,
     native_permission_bridge: { level: "partial", note: "Hooks answer deny or defer only." },

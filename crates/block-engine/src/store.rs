@@ -8792,6 +8792,7 @@ mod migration_tests {
             task_id: None,
             port: None,
             continues: None,
+            can_fork: false,
         });
         store.upsert_thread(&thread).unwrap();
         store.set_thread_resume_id(&thread.id, "sess-1").unwrap();

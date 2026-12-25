@@ -288,6 +288,10 @@ impl AcpRuntime {
                 "Resuming works only with agents that declare `loadSession`; \
                  Tervin checks during the handshake.",
             ),
+            fork: CapabilityLevel::unsupported(
+                "Tervin has not seen an ACP agent copy a conversation. \
+                 Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+            ),
             // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
             // Observed: `the_filesystem_capability_is_confined_to_the_project` finds the file

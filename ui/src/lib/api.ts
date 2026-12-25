@@ -649,6 +649,8 @@ export interface Capabilities {
   tier: "structured" | "enhanced_cli" | "generic_terminal" | "conversational";
   plan_mode: CapabilityLevel;
   resume: CapabilityLevel;
+  /** Whether a conversation can be copied into another worktree, leaving the original as it was. */
+  fork: CapabilityLevel;
   tool_events: CapabilityLevel;
   file_edits: CapabilityLevel;
   native_permission_bridge: CapabilityLevel;
@@ -902,6 +904,8 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
+  forks?: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
    * (#434). Absent is "not known", never "none".
@@ -4381,6 +4385,12 @@ export interface ThreadLaunched extends ThreadStartResponse {
   cwd: string;
   /** The Role a board launch started it under, as it was then; null from the composer. */
   role?: ThreadRole | null;
+  /** The Thread it was forked from; null or absent for every other. */
+  parent?: string | null;
+  /** `idle` for a fork, which is sent nothing; `starting` for every other. */
+  state?: ThreadState;
+  /** Whether a Task holds it, with or without a Role. */
+  on_task?: boolean;
 }
 
 let threadStarts = 0;
@@ -4452,6 +4462,14 @@ export const threadStop = (threadId: string) =>
 export const threadResume = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_resume", { threadId });
 
+/**
+ * Copy a Thread's conversation into a new Thread with a worktree of its own, cut at the last
+ * commit where the original runs. Uncommitted changes are not carried over, no prompt is sent and
+ * the original is not touched. Only a confirmed press calls this. A refusal says why.
+ */
+export const threadFork = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_fork", { threadId });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -4502,7 +4520,9 @@ export interface StoredThread {
    * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
    * Tervin did not launch, one run in a container, one stopped since, or one from before.
    */
-  launch?: { profile_id: string } | null;
+  launch?: { profile_id: string; task_id?: string | null; can_fork?: boolean } | null;
+  /** `parent` is the Thread it was forked from (#915), the one place that link is kept. */
+  lineage?: { parent: string | null };
   /**
    * Whether this Thread ever proposed a plan.
    *

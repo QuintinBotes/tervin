@@ -946,6 +946,32 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 }
 
 #[test]
+fn fork_is_offered_only_where_one_was_observed_and_every_other_says_what_to_do_instead() {
+    // #915. The menu's Fork follows `is_usable`, so this decides where it is offered. Codex's
+    // app-server is the one runtime a fork was seen working on, and its note says how far.
+    for (runtime, caps) in declared_capability_sets() {
+        match (runtime.as_str(), &caps.fork) {
+            ("codex", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("has not been observed"), "{note}")
+            }
+            ("codex", other) => panic!("codex declares fork {other:?}"),
+            (_, CapabilityLevel::Unsupported { reason }) => assert!(
+                [
+                    "new Thread",
+                    "another Thread",
+                    "another run",
+                    "another pane"
+                ]
+                .iter()
+                .any(|instead| reason.contains(instead)),
+                "{runtime} does not say what to do instead: {reason}"
+            ),
+            (_, other) => panic!("{runtime} declares fork {other:?} with none observed"),
+        }
+    }
+}
+
+#[test]
 fn a_host_the_table_cites_reads_partial_and_every_other_claims_no_skill() {
     // Spec 038, FR-006 and SC-003. Settings lists the skills found in the directories the table
     // cites, so a cited host is `Partial` and its note names those directories; a host with no

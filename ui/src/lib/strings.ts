@@ -1473,6 +1473,24 @@ export const STRINGS = {
     "{runtime} reported no session id for this Thread, so there is nothing to resume.",
   "threads.resume.done":
     "Tervin started “{title}” again with its saved session id and sent it no prompt. Whether its runtime took the session back shows when it answers.",
+  "threads.kebab.fork": "Fork into a new worktree",
+  // Asked on the card before anything starts, because what is left behind is the one thing a
+  // person cannot see from the fork.
+  "threads.fork.ask":
+    "Fork it? A new Thread gets a copy of the conversation and its own worktree, cut at the last commit here. Uncommitted changes are not carried over. No prompt is sent, and this Thread is left as it is.",
+  "threads.fork.confirm": "Fork",
+  "threads.fork.done":
+    "Forked “{title}” into its own worktree. Uncommitted changes were not carried over, and no prompt was sent.",
+  "threads.fork.from": "Forked from “{title}”",
+  "threads.fork.fromForgotten": "Forked from a Thread this window does not list",
+  "threads.fork.off": "Fork is off: {why}",
+  "threads.fork.busy": "a turn is in flight. Fork this Thread when it ends.",
+  "threads.fork.task":
+    "this Thread works on a Task, and one agent holds a Task at a time. Copy context bundle, then paste it into a new Thread.",
+  "threads.fork.unrecorded":
+    "Tervin has no record of a conversation it can copy for this Thread. Copy context bundle, then paste it into a new Thread.",
+  "threads.fork.unseen":
+    "Tervin has not seen this runtime copy a conversation. Copy context bundle, then paste it into a new Thread.",
   "threads.kebab.reason.record":
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":

@@ -32,6 +32,7 @@ function launched(): api.ThreadLaunched {
       tier: "structured",
       plan_mode: { level: "unknown" },
       resume: { level: "supported" },
+      fork: { level: "unknown" },
       tool_events: { level: "supported" },
       file_edits: { level: "supported" },
       native_permission_bridge: { level: "supported" },
@@ -230,5 +231,15 @@ describe("a Task's launched Thread reaching the window", () => {
       placement: payload.placement,
     });
     expect(useWorkspace.getState().threads[THREAD]?.interruptedByRestart).toBeUndefined();
+  });
+
+  it("registers_a_fork_as_idle_and_under_its_parent_because_nothing_was_sent_to_it", async () => {
+    await mountApp();
+    await emit("thread://launched", { ...launched(), state: "idle", parent: "thr_parent", on_task: false });
+    expect(useWorkspace.getState().threads[THREAD]).toMatchObject({
+      state: "idle",
+      parentId: "thr_parent",
+      onTask: false,
+    });
   });
 });

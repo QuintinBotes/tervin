@@ -1123,6 +1123,14 @@ again.
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
   changes neither. Where neither is on record, as for a session stored before Tervin kept the
   reported one, the session goes on and a notice says its mode was not checked (#782).
+- **A fork is a launch, not a resume.** `thread_fork` (#915) builds a composer launch from the parent's
+  `LaunchRecord` and takes the same path, so `stored_session` holds it to the parent's profile and mode;
+  a Thread of a Task or a Role is refused, because its hold is one agent's. `AgentRuntime::fork` refuses
+  by default and is never replaced by `resume`, which would write into the original conversation. The
+  worktree is cut at the parent's own HEAD, and its recorded repository is the parent's, where the deny
+  rules are read. It never shares a tree. The link is `Thread.lineage.parent` and nowhere else: a runtime
+  may count a fork's tokens on from its parent's, so a sum over Threads has to read it
+  (`crates/tervin-app/tests/thread_fork.rs`).
 - **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
   fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The notice states that.

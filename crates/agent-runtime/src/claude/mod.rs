@@ -504,6 +504,10 @@ impl ClaudeCodeRuntime {
             // Observed: `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
             // (tests/fresh_shell.rs, live, Claude Code 2.1.325, 2026-11-16) resumes a real session.
             resume: CapabilityLevel::Supported,
+            fork: CapabilityLevel::unsupported(
+                "Tervin has not seen Claude Code copy a conversation into another worktree. \
+                 Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
+            ),
             // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
             // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,
