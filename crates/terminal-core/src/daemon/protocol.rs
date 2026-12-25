@@ -43,6 +43,7 @@ use crate::process::ChildProcess;
 use crate::pty::{PositionedSignal, PtyChunk, PtyConfig};
 use crate::signals::ShellSignal;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use tervin_core::PaneId;
 
 /// The protocol this build speaks, stated in [`ControlMessage::Hello`].
@@ -78,7 +79,10 @@ use tervin_core::PaneId;
 /// laid out for and whether it ends on the alternate screen, and [`PaneStatus`] says when
 /// the pane is reading a password. An app at 6 would draw its own lines over the screen it
 /// was sent, and would write to a password prompt it had not been told of yet.
-pub const PROTOCOL_VERSION: u32 = 7;
+/// 8 has the daemon check the marks a pane's shell signed (#161): a spawn says where to leave
+/// the secret, and a chunk says which marks counted. A 7 daemon would call every mark a
+/// program prints the shell's own, and its panes would look checked.
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -320,6 +324,9 @@ pub struct SpawnConfig {
     pub cols: u16,
     pub rows: u16,
     pub term: String,
+    /// Where the daemon leaves the secret the shell signs its marks with. The secret itself
+    /// is made there and never crosses the socket.
+    pub mark_key_dir: Option<PathBuf>,
 }
 
 impl From<&PtyConfig> for SpawnConfig {
@@ -333,6 +340,7 @@ impl From<&PtyConfig> for SpawnConfig {
             cols: config.cols,
             rows: config.rows,
             term: config.term.clone(),
+            mark_key_dir: config.mark_key_dir.clone(),
         }
     }
 }
@@ -348,6 +356,7 @@ impl From<SpawnConfig> for PtyConfig {
             cols: config.cols,
             rows: config.rows,
             term: config.term,
+            mark_key_dir: config.mark_key_dir,
         }
     }
 }
@@ -447,6 +456,8 @@ struct ChunkMeta {
     /// cleanly needs no metadata at all.
     #[serde(default, skip_serializing_if = "is_no_pending_marker")]
     pending_marker: PendingMarker,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    signed_marks: Vec<String>,
 }
 
 fn is_no_pending_marker(marker: &PendingMarker) -> bool {
@@ -460,6 +471,7 @@ impl ChunkMeta {
             && self.mode_changes.is_empty()
             && self.queries.is_empty()
             && is_no_pending_marker(&self.pending_marker)
+            && self.signed_marks.is_empty()
     }
 }
 
@@ -516,6 +528,7 @@ pub fn encode_chunk(chunk: &PtyChunk, out: &mut Vec<u8>) -> Result<(), ProtocolE
         mode_changes: chunk.mode_changes.clone(),
         queries: chunk.queries.clone(),
         pending_marker: chunk.pending_marker,
+        signed_marks: chunk.signed_marks.clone(),
     };
 
     let meta_bytes = if meta.is_empty() {
@@ -765,6 +778,7 @@ impl Decoder {
                 queries: meta.queries,
                 color_scheme_updates: flags & FLAG_COLOR_SCHEME_UPDATES != 0,
                 alternate_screen: flags & FLAG_ALTERNATE_SCREEN != 0,
+                signed_marks: meta.signed_marks,
             })
         };
 

@@ -8,6 +8,7 @@
 //! verbatim, and a tap extracts shell-integration signals. Both arrive in one
 //! chunk with signal offsets, so consumers can reconstruct exact ordering.
 
+use crate::marks::{Marks, MARK_KEY_VAR};
 use crate::osc::TerminalQuery;
 use crate::osc::{ModeChange, OscScanner, PendingMarker, PrivateMode};
 use crate::process::ChildProcess;
@@ -15,6 +16,7 @@ use crate::signals::{self, ShellSignal};
 use parking_lot::{Condvar, Mutex};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
@@ -294,6 +296,10 @@ pub struct PtyConfig {
     pub rows: u16,
     /// Advertised via `$TERM`.
     pub term: String,
+    /// Where to leave the secret this pane's shell signs its marks with, for a pane whose
+    /// shell loads Tervin's hook. `None` for every other program, and then no prompt mark in
+    /// the pane counts (#161).
+    pub mark_key_dir: Option<PathBuf>,
 }
 
 impl PtyConfig {
@@ -319,6 +325,7 @@ impl PtyConfig {
             cols: 80,
             rows: 24,
             term: "xterm-256color".to_string(),
+            mark_key_dir: None,
         }
     }
 
@@ -338,6 +345,7 @@ impl PtyConfig {
             cols: 80,
             rows: 24,
             term: "xterm-256color".to_string(),
+            mark_key_dir: None,
         }
     }
 }
@@ -392,6 +400,12 @@ pub struct PtyChunk {
     /// Carried on every chunk rather than derived from `mode_changes`, so a
     /// consumer that starts mid-stream still knows the current state.
     pub alternate_screen: bool,
+    /// The OSC 133 payloads in `bytes` that were signed by the pane's shell, in order, as
+    /// they were written after `133;`.
+    ///
+    /// The window reads the same marks out of the same bytes and cannot check them, so it
+    /// is told which ones counted.
+    pub signed_marks: Vec<String>,
 }
 
 impl PtyChunk {
@@ -410,6 +424,7 @@ impl PtyChunk {
             queries: Vec::new(),
             color_scheme_updates: false,
             alternate_screen: false,
+            signed_marks: Vec::new(),
         }
     }
 }
@@ -484,6 +499,8 @@ pub struct ChunkAssembler {
     /// Kept across [`Self::take`]: an OSC 99 notification may be split across
     /// sequences that land in different chunks.
     osc99: signals::Osc99Accumulator,
+    marks: Marks,
+    signed_marks: Vec<String>,
 }
 
 impl Default for ChunkAssembler {
@@ -493,7 +510,18 @@ impl Default for ChunkAssembler {
 }
 
 impl ChunkAssembler {
+    /// For bytes that came from no signing shell, so that no prompt mark in them counts.
     pub fn new() -> Self {
+        Self::with_marks(Marks::default())
+    }
+
+    /// For bytes the caller wrote itself, which is a test: every mark counts, signed or not.
+    #[doc(hidden)]
+    pub fn believing_every_mark() -> Self {
+        Self::with_marks(Marks::believing_every_mark())
+    }
+
+    fn with_marks(marks: Marks) -> Self {
         Self {
             scanner: OscScanner::new(),
             bytes: Vec::with_capacity(FLUSH_BYTES),
@@ -503,6 +531,8 @@ impl ChunkAssembler {
             pending: PendingMarker::None,
             marker_head: None,
             osc99: signals::Osc99Accumulator::default(),
+            marks,
+            signed_marks: Vec::new(),
         }
     }
 
@@ -513,6 +543,7 @@ impl ChunkAssembler {
     /// and both decide whether the chunk may be flushed at all.
     pub fn push(&mut self, data: &[u8]) -> &[ModeChange] {
         let base = self.bytes.len();
+        self.marks.watch(data);
 
         for hit in self.scanner.feed_indexed(data) {
             // Taken rather than read, and taken whether or not the payload parses:
@@ -524,14 +555,19 @@ impl ChunkAssembler {
             };
             let signal = match hit.payload.strip_prefix(b"99;") {
                 Some(rest) => self.osc99.feed(rest),
-                None => signals::parse(&hit.payload),
+                None => self.read_mark_or_parse(&hit.payload),
             };
+            let end = base + hit.end_offset;
             if let Some(signal) = signal {
-                self.signals.push(PositionedSignal {
-                    start,
-                    end: base + hit.end_offset,
-                    signal,
-                });
+                let command_ended = matches!(signal, ShellSignal::CommandFinished { .. });
+                self.signals.push(PositionedSignal { start, end, signal });
+                if command_ended && self.marks.forget_if_printed() {
+                    self.signals.push(PositionedSignal {
+                        start: Some(end),
+                        end,
+                        signal: ShellSignal::SecretPrinted,
+                    });
+                }
             }
         }
 
@@ -579,6 +615,40 @@ impl ChunkAssembler {
         &self.modes[added..]
     }
 
+    /// Read one payload, asking of a prompt mark, a command's metadata or a directory
+    /// whether this pane's own shell signed it.
+    ///
+    /// Here and nowhere above, so everything that reads signals has the same answer.
+    fn read_mark_or_parse(&mut self, payload: &[u8]) -> Option<ShellSignal> {
+        let directory = payload.starts_with(b"7;");
+        let prompt_mark = payload.strip_prefix(b"133;");
+        if !directory && prompt_mark.is_none() && !payload.starts_with(b"7373;") {
+            return signals::parse(payload);
+        }
+        let read = self.marks.read(payload);
+        if read.signed {
+            if let Some(mark) = prompt_mark {
+                self.signed_marks
+                    .push(String::from_utf8_lossy(mark).into_owned());
+            }
+            return signals::parse(read.body);
+        }
+        if !directory {
+            return Some(ShellSignal::UnsignedMark {
+                prompt_start: prompt_mark.is_some_and(|mark| mark.starts_with(b"A")),
+            });
+        }
+        // Common and legitimate unsigned: a remote shell, an editor. Where this pane's shell
+        // signs its own, another's may say the pane has gone to a different machine and never
+        // that it is on this one. That can borrow a clipboard grant given to the named host.
+        match signals::parse(payload) {
+            Some(ShellSignal::Cwd { host, path }) if self.marks.signs() => {
+                host.map(|host| ShellSignal::Away { host, path })
+            }
+            other => other,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
@@ -608,6 +678,7 @@ impl ChunkAssembler {
             queries: std::mem::take(&mut self.queries),
             color_scheme_updates,
             alternate_screen,
+            signed_marks: std::mem::take(&mut self.signed_marks),
         };
         self.bytes.reserve(FLUSH_BYTES);
         self.pending = PendingMarker::None;
@@ -774,6 +845,21 @@ impl PtySession {
             cmd.env(k, v);
         }
 
+        // After the caller's pairs, so none of them can name a file of its own.
+        cmd.env_remove(MARK_KEY_VAR);
+        let marks = match config.mark_key_dir.as_deref().map(Marks::issue) {
+            Some(Ok((marks, path))) => {
+                cmd.env(MARK_KEY_VAR, path);
+                marks
+            }
+            // The pane still opens. Its marks are then unsigned, and the pane says so.
+            Some(Err(e)) => {
+                tracing::warn!("could not leave a pane the secret for its marks: {e}");
+                Marks::default()
+            }
+            None => Marks::default(),
+        };
+
         let child = pair.slave.spawn_command(cmd).map_err(|e| PtyError::Spawn {
             program: config.program.clone(),
             source: anyhow_lite::Error(e.to_string()),
@@ -830,7 +916,7 @@ impl PtySession {
             std::thread::Builder::new()
                 .name(format!("tervin-pty-pump-{pane}"))
                 .spawn(move || {
-                    let mut batch = ChunkAssembler::new();
+                    let mut batch = ChunkAssembler::with_marks(marks);
                     let mut first_byte_at: Option<Instant> = None;
                     // Screen and repaint state, tracked across the whole session.
                     let mut alternate_screen = false;
@@ -1226,7 +1312,7 @@ mod tests {
     /// Fold `reads` into one chunk, exactly as the pump does when they arrive
     /// inside one flush interval.
     fn coalesce(reads: &[&[u8]]) -> PtyChunk {
-        let mut batch = ChunkAssembler::new();
+        let mut batch = ChunkAssembler::believing_every_mark();
         for read in reads {
             batch.push(read);
         }
@@ -1313,7 +1399,7 @@ mod tests {
         // Across a *flush*, not a read: the head really is in bytes the consumer
         // already has, so it is told to hold them back rather than given an offset
         // into a chunk it has finished with.
-        let mut batch = ChunkAssembler::new();
+        let mut batch = ChunkAssembler::believing_every_mark();
         batch.push(b"command output\x1b]133");
         let first = batch.take(PaneId::new(), false, false);
         batch.push(b";D;0\x07");
@@ -1376,7 +1462,7 @@ mod tests {
         // The pump reads alternate-screen state off these, and an offset relative
         // to the read it was found in would point into the middle of the previous
         // command's output.
-        let mut batch = ChunkAssembler::new();
+        let mut batch = ChunkAssembler::believing_every_mark();
         batch.push(b"some output");
         let changes = batch.push(b"\x1b[?1049h");
         assert_eq!(changes.len(), 1);

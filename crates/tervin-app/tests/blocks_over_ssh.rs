@@ -1,14 +1,14 @@
-//! Blocks over a real `ssh` connection, against a real `sshd`.
+//! A remote shell's prompt marks over a real `ssh` connection, against a real `sshd`.
 //!
-//! The pieces had been proven alone, the hook at real prompts and the local
-//! pipeline end to end (`blocks_end_to_end.rs`), and the join between them had
-//! not: nothing had ever watched a prompt mark cross an actual `sshd`-owned TTY
-//! into a `BlockBuilder`. This file is that join, with nothing stubbed:
+//! A hook somebody placed on another machine by hand marks its prompts, and the marks cross
+//! the connection. They used to make Blocks. They hold no secret of this pane's, and any
+//! program on the far side can print the same bytes, so none of them counts and the pane
+//! says so (#161). Nothing is stubbed:
 //!
 //! real local PTY → real `ssh` (the argument list `session_manager::resolve`
 //! builds) → a throwaway `sshd` on loopback → `LC_TERVIN` through `AcceptEnv`
 //! → a login zsh whose hook this test placed → OSC marks back across the hop
-//! → the escape tap → a finished `Block`
+//! → the escape tap → the pane's own statement about them
 //!
 //! ## What this does not prove, said plainly
 //!
@@ -23,13 +23,13 @@
 //! real container remain unproven. One consequence is dealt with below rather
 //! than hidden: a loopback hop's true hostname is this machine's own, which
 //! `terminal_core`'s `remote_host` correctly folds into "local", so an
-//! unmodified run could never show a remote name in a Block no matter how well
-//! the transport worked. The scratch `.zshrc` therefore names the far side the
+//! unmodified run could never show a remote name no matter how well the transport
+//! worked. The scratch `.zshrc` therefore names the far side the
 //! way a foreign host's own `$HOST` would have, which makes the host assertion
 //! mean *the name the remote hook reported crossed the connection*, and
 //! impossible to satisfy from anything local.
 
-use block_engine::{BlockBuilder, BlockEvent, BlockStatus};
+use block_engine::{BlockBuilder, BlockEvent, PaneIntegration};
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};
 use session_manager::{resolve, SessionKind};
 use shell_integration::{Shell, BEGIN_MARKER, END_MARKER};
@@ -37,7 +37,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
-use terminal_core::{PtyConfig, PtyEvent, ShellSignal};
+use terminal_core::{PtyConfig, PtyEvent};
 use tervin_core::{PaneId, SessionId};
 
 /// One clock for "the far side has drawn a prompt" and "a Block has closed",
@@ -55,17 +55,6 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 /// crossed the hop — an assertion on it would pass with the transport severed.
 /// A name no machine here has is the only observable a loopback test can use.
 const FAR_SIDE: &str = "tervin-far-side";
-
-/// What waiting for a prompt established. Three answers, not a bool — the
-/// distinction `blocks_end_to_end.rs` paid for: a timeout is not "no".
-enum Ready {
-    /// OSC 133;B arrived: the far shell has drawn its prompt and is reading.
-    Prompt,
-    /// The connection ended. Nothing further will arrive.
-    Gone,
-    /// Nothing arrived within [`TIMEOUT`]. The far side's state is unknown.
-    Unknown,
-}
 
 fn have(program: &str) -> bool {
     std::env::var_os("PATH")
@@ -88,8 +77,7 @@ fn have(program: &str) -> bool {
 /// `TERM_PROGRAM` does not survive an `ssh` hop: what crosses is
 /// [`tervin_core::SSH_INTEGRATION_MARKER`], which `session_manager::resolve`
 /// puts on the command line as a `SendEnv`. Without the translation the hook
-/// returns on its first line and this test times out waiting for a prompt mark,
-/// which is exactly what it did while the line was missing.
+/// returns on its first line and this test times out waiting for a prompt mark.
 fn install_hook_into(home: &Path) {
     let script = shell_integration::write_script(Shell::Zsh, &home.join(".config").join("tervin"))
         .expect("could not write the hook script");
@@ -112,42 +100,8 @@ fn install_hook_into(home: &Path) {
     .expect("could not append the hook to the far side's .zshrc");
 }
 
-/// Drain events until the far shell reports a prompt, keeping Blocks that close.
-fn wait_for_prompt(
-    rx: &mpsc::Receiver<PtyEvent>,
-    builder: &mut BlockBuilder,
-    finished: &mut Vec<block_engine::Block>,
-) -> Ready {
-    let deadline = Instant::now() + TIMEOUT;
-    while Instant::now() < deadline {
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            // Line-discipline changes carry no bytes and no signals; named so a
-            // variant added later still stops here and gets a decision.
-            Ok(PtyEvent::SecureInput { .. }) => {}
-            Ok(PtyEvent::Chunk(chunk)) => {
-                let ready = chunk
-                    .signals
-                    .iter()
-                    .any(|positioned| positioned.signal == ShellSignal::PromptEnd);
-                for event in builder.consume(&chunk) {
-                    if let BlockEvent::Finished(block) = event {
-                        finished.push(block);
-                    }
-                }
-                if ready {
-                    return Ready::Prompt;
-                }
-            }
-            Ok(PtyEvent::Exited { .. }) => return Ready::Gone,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ready::Gone,
-        }
-    }
-    Ready::Unknown
-}
-
 #[test]
-fn a_block_forms_at_a_prompt_reached_over_a_real_ssh_connection() {
+fn a_remote_shells_marks_cross_the_connection_and_open_no_block() {
     if !have("zsh") {
         eprintln!("skipping: zsh is not installed");
         return;
@@ -231,62 +185,53 @@ fn a_block_forms_at_a_prompt_reached_over_a_real_ssh_connection() {
         spill.path().to_path_buf(),
     );
 
-    let mut finished: Vec<block_engine::Block> = Vec::new();
-
-    // Nothing is typed into a prompt nobody has seen — the discipline
-    // `blocks_end_to_end.rs` bought with a week of flakes. Two commands, each
-    // at an observed prompt: one that succeeds with output, one whose exit
-    // code only the far side can know.
-    let commands: [&[u8]; 2] = [b"echo tervin-over-ssh\n", b"sh -c 'exit 7'\n"];
-    let mut ready = wait_for_prompt(&rx, &mut builder, &mut finished);
-    for command in commands {
-        assert!(
-            matches!(ready, Ready::Prompt),
-            "the remote shell never reported a prompt over the connection; \
-             the hook did not load or its marks did not cross. sshd said: {}",
-            sshd.log()
-        );
-        session.write(command).expect("write failed");
-        ready = wait_for_prompt(&rx, &mut builder, &mut finished);
+    // Two commands, each typed at a prompt that was seen: one the shell must run for its
+    // output to appear, and one after it, so a Block opened late would still be caught.
+    let mut events: Vec<BlockEvent> = Vec::new();
+    let mut text = String::new();
+    let mut prompts = 0;
+    let deadline = Instant::now() + TIMEOUT;
+    while prompts < 3 && Instant::now() < deadline {
+        let Ok(event) = rx.recv_timeout(Duration::from_millis(50)) else {
+            continue;
+        };
+        let PtyEvent::Chunk(chunk) = event else {
+            continue;
+        };
+        text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+        events.extend(builder.consume(&chunk));
+        // `133;B` ends a prompt; the far zsh is then reading. Counted from the bytes because
+        // an unsigned mark does not say which one it was.
+        let drawn = text.matches("\x1b]133;B\x07").count();
+        if drawn > prompts {
+            prompts = drawn;
+            let command: &[u8] = match prompts {
+                1 => b"echo tervin-over-$((21+21))\n",
+                2 => b"true\n",
+                _ => break,
+            };
+            session.write(command).expect("write failed");
+        }
     }
-
     let _ = session.kill();
 
-    assert_eq!(
-        finished.len(),
-        2,
-        "expected one Block per command, got {:?}",
-        finished.iter().map(|b| &b.command).collect::<Vec<_>>()
-    );
-
-    let echo = &finished[0];
-    assert_eq!(
-        echo.command, "echo tervin-over-ssh",
-        "the command text did not survive the hop"
-    );
-    assert_eq!(echo.exit_code, Some(0));
-    assert_eq!(echo.status, BlockStatus::Succeeded);
     assert!(
-        echo.output.inline_text().contains("tervin-over-ssh"),
-        "output was not captured: {:?}",
-        echo.output.inline_text()
+        prompts >= 3 && text.contains("tervin-over-42"),
+        "the remote shell never got through two commands; sshd said: {}\nOutput was: {text:?}",
+        sshd.log()
     );
-    // The marker bytes themselves must not leak into what the user sees.
-    assert!(!echo.output.inline_text().contains("133;"));
-    // The claim nothing local could counterfeit: the name the far side's hook
-    // reported, carried across the connection into the Block. See [`FAR_SIDE`]
-    // for why loopback makes an assumed name necessary.
-    assert_eq!(
-        echo.host, FAR_SIDE,
-        "the Block's host is not the one the remote hook reported"
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, BlockEvent::Started(_) | BlockEvent::Finished(_))),
+        "a remote shell's unsigned mark made a Block: {events:?}"
     );
-
-    let failed = &finished[1];
-    assert_eq!(
-        failed.exit_code,
-        Some(7),
-        "the exit code is not the remote command's own"
-    );
-    assert_eq!(failed.status, BlockStatus::Failed);
-    assert_eq!(failed.host, FAR_SIDE);
+    let said = events.iter().rev().find_map(|e| match e {
+        BlockEvent::IntegrationChanged { state, .. } => Some(state),
+        _ => None,
+    });
+    assert_eq!(said, Some(&PaneIntegration::Unsigned));
+    // Which machine a clipboard request would come from is still known. See [`FAR_SIDE`] for
+    // why loopback makes an assumed name necessary.
+    assert_eq!(builder.host(), FAR_SIDE);
 }

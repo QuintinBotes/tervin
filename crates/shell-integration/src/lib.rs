@@ -42,9 +42,7 @@ pub use help_parse::{
     fall_back_to_help, fall_back_to_help_within, help_completions, parse_help, HelpOutcome,
     HelpParsing,
 };
-pub use injection::{
-    nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode, NestedReach,
-};
+pub use injection::{nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode};
 
 use std::fs;
 use std::io::Write;
@@ -139,21 +137,6 @@ impl Shell {
         match self {
             Self::Nushell => InstallMechanism::VendorAutoload,
             _ => InstallMechanism::SourceLine,
-        }
-    }
-
-    /// The marks this shell emits on its own, without Tervin's hook.
-    ///
-    /// Empty for every shell whose hook draws its own markers. nushell is the
-    /// exception: it emits OSC 133 and OSC 7 itself, so a hook that drew them
-    /// again would deliver each boundary twice and cut every Block in half.
-    ///
-    /// This list is an observation, not a configuration. `tests/real_shells.rs`
-    /// drives the real binary and fails if it stops being true.
-    pub fn marks_emitted_by_the_shell(&self) -> &'static [&'static str] {
-        match self {
-            Self::Nushell => &["133;A", "133;B", "133;C", "133;D"],
-            _ => &[],
         }
     }
 
@@ -286,6 +269,26 @@ pub fn write_script(shell: Shell, dir: &Path) -> Result<PathBuf> {
     // Rewrite unconditionally so an upgraded Tervin ships an upgraded hook.
     fs::write(&path, shell.script()).map_err(io_err(&path))?;
     Ok(path)
+}
+
+/// Rewrite the hook an installed shell already loads, and nothing else: not the startup
+/// file that names it, and no file where Tervin installed none.
+pub fn refresh_installed(shell: Shell, dir: &Path) -> Result<()> {
+    write_script(shell, dir)?;
+    if shell.mechanism() == InstallMechanism::VendorAutoload {
+        refresh_file(shell, &shell.rc_path()?)?;
+    }
+    Ok(())
+}
+
+/// Rewrite `path` if it is a hook Tervin wrote. The directory is the user's, and a file of
+/// theirs under the same name is not ours to replace.
+fn refresh_file(shell: Shell, path: &Path) -> Result<()> {
+    let title = shell.script().lines().next().unwrap_or_default();
+    if fs::read_to_string(path).is_ok_and(|now| now.lines().next() == Some(title)) {
+        fs::write(path, shell.script()).map_err(io_err(path))?;
+    }
+    Ok(())
 }
 
 /// Write every script, for the settings pane's "all shells" view.
@@ -504,38 +507,42 @@ mod tests {
     }
 
     #[test]
-    fn every_shell_accounts_for_all_the_marks_the_block_engine_needs() {
-        // The claim is about what reaches the terminal, not about what is written
-        // in a file. For four of the five shells those are the same thing. nushell
-        // draws OSC 133 itself, so its hook supplies only what nushell lacks —
-        // and `tests/real_shells.rs` is where that split is actually observed.
-        for shell in ALL_SHELLS {
-            let src = shell.script();
-            for mark in ["133;A", "133;C", "133;D", "7373;cmd="] {
-                let from_hook = src.contains(mark);
-                let from_shell = shell.marks_emitted_by_the_shell().contains(&mark);
-                assert!(
-                    from_hook || from_shell,
-                    "{} accounts for {mark} nowhere",
-                    shell.name()
-                );
-            }
-        }
+    fn a_refresh_replaces_a_hook_tervin_wrote_and_no_file_of_the_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tervin.nu");
+
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert!(
+            !path.exists(),
+            "a refresh installed a hook nobody asked for"
+        );
+
+        let theirs = "$env.EDITOR = 'vi'\n";
+        fs::write(&path, theirs).unwrap();
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), theirs);
+
+        fs::write(&path, "# Tervin shell integration \u{2014} nushell\nold\n").unwrap();
+        refresh_file(Shell::Nushell, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), Shell::Nushell.script());
     }
 
     #[test]
-    fn no_hook_redraws_a_mark_its_shell_already_emits() {
-        // Two prompt starts per prompt does not read as belt-and-braces to the
-        // block engine, it reads as two prompts — and cuts every Block in half.
+    fn every_hook_signs_all_the_marks_the_block_engine_needs() {
+        // Static, so it covers a shell this machine does not have. A mark written without
+        // going through the signer counts for nothing, and `tests/real_shells.rs` is where
+        // that is observed.
         for shell in ALL_SHELLS {
             let src = shell.script();
-            for mark in shell.marks_emitted_by_the_shell() {
-                assert!(
-                    !src.contains(mark),
-                    "{} emits {mark} from its hook as well as from the shell",
-                    shell.name()
-                );
+            for mark in ["133;A", "133;B", "133;C", "133;D", "7373;cmd=", "7;file://"] {
+                assert!(src.contains(mark), "{} never writes {mark}", shell.name());
             }
+            assert!(src.contains(";sig="), "{} signs nothing", shell.name());
+            assert!(
+                src.contains("TERVIN_MARK_KEY"),
+                "{} never takes its secret",
+                shell.name()
+            );
         }
     }
 
@@ -594,10 +601,16 @@ mod tests {
             ),
         ] {
             let src = shell.script();
-            for line in src
-                .lines()
-                .filter(|l| l.contains("__tervin_osc \"") || l.contains("__Tervin-Osc \""))
-            {
+            for line in src.lines().filter(|l| {
+                [
+                    "__tervin_osc \"",
+                    "__tervin_mark \"",
+                    "__Tervin-Osc \"",
+                    "__Tervin-Mark \"",
+                ]
+                .iter()
+                .any(|writer| l.contains(writer))
+            }) {
                 for raw in RAW {
                     assert!(
                         !line.contains(raw),
@@ -637,20 +650,14 @@ mod tests {
     }
 
     #[test]
-    fn the_nushell_hook_supplies_only_the_command_line() {
-        // Narrower than the loop above, and deliberately: this is the one claim
-        // that says what nushell integration *is*. If a later edit teaches this
-        // hook to draw prompts, the doubling test above fires and this one says
-        // what the file was for.
+    fn the_nushell_hook_adds_to_the_users_hooks_and_replaces_none() {
         let src = Shell::Nushell.script();
-        assert!(src.contains("7373;cmd="));
-        assert!(src.contains("pre_execution"));
-        // Appending is what keeps the user's own hooks alive; assigning would
-        // discard every one of them.
-        assert!(
-            src.contains("| append"),
-            "the nushell hook assigns pre_execution instead of appending to it"
-        );
+        for list in ["pre_prompt", "pre_execution"] {
+            assert!(
+                src.contains(&format!("$env.config.hooks.{list} | append")),
+                "the nushell hook assigns {list} instead of appending to it"
+            );
+        }
     }
 
     #[test]

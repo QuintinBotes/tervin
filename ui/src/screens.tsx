@@ -22,6 +22,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type * as api from "./lib/api";
+import { signedMarksIn } from "./signedmarks.harness";
 
 type Scenario = {
   surface: "terminal" | "board" | "agents" | "review" | "settings";
@@ -469,7 +470,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   fs_watch_close: () => null,
 };
 
-type OutputChannel = { onmessage: (message: ArrayBuffer) => void };
+type OutputChannel = {
+  onmessage: (message: ArrayBuffer | { kind: "marks"; marks: string[] }) => void;
+};
 const spawned: { backendId: string; channel: OutputChannel; transcript: Transcript }[] = [];
 const missing = new Set<string>();
 /** What the store would answer for each Block, by id. */
@@ -557,6 +560,7 @@ async function play(pane: (typeof spawned)[number]): Promise<void> {
     if (c.exit !== null) bytes += OSC(`D;${c.exit}`);
   }
   if (transcript.commands.every((c) => c.exit !== null)) bytes += PROMPT;
+  channel.onmessage({ kind: "marks", marks: signedMarksIn(bytes) });
   channel.onmessage(new TextEncoder().encode(bytes).buffer);
   for (const [i, c] of transcript.commands.entries()) {
     await emit("block://started", summary(backendId, transcript, c, i, false));

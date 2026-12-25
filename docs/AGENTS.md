@@ -2324,7 +2324,7 @@ Tervin's half only.
   is tested, and the prompt itself has never been seen, by a test or by hand.
 - **macOS `shell_integration`** (`platform/mod.rs:394`). zsh and bash are driven on a real PTY
   in `crates/shell-integration/tests/real_shells.rs`; fish and PowerShell tests return early
-  where those shells are absent, and spec 037 T075 records both as checked by reading only.
+  where those shells are absent. Both were seen reporting a command once, by hand, for #161.
 
 The two `interrupt` rows are read by the interface, and `Partial` there means what the type
 says, works with a caveat: the composer's Stop, the Threads list's Pause and the Agents

@@ -12,6 +12,7 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "..
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { paneObservability, serialisePane } from "./TerminalPane";
+import { fromItsShell } from "../signedmarks.harness";
 
 let feed: ((bytes: Uint8Array) => void) | null = null;
 let copied: string[] = [];
@@ -34,7 +35,7 @@ beforeEach(() => {
   vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    feed = fromItsShell(onOutput);
     return {
       pane_id: "backend_hints",
       shell: "zsh",

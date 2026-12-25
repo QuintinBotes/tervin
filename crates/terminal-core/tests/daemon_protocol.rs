@@ -139,6 +139,7 @@ fn every_control_message_survives_the_socket_unchanged() {
                 cols: 213,
                 rows: 57,
                 term: "xterm-256color".to_string(),
+                mark_key_dir: None,
             },
         },
         ControlMessage::Attach {
@@ -222,7 +223,7 @@ fn every_control_message_survives_the_socket_unchanged() {
 #[test]
 fn a_marker_split_across_two_reads_still_indexes_the_bytes_that_arrive() {
     let pane = PaneId::from("pane_split");
-    let mut assembler = ChunkAssembler::new();
+    let mut assembler = ChunkAssembler::believing_every_mark();
     // The split that costs real output: a read ends inside the `133;D` that
     // follows a command, which is exactly where a burst of output puts it.
     assembler.push(b"hello\x1b]133;");
@@ -239,6 +240,7 @@ fn a_marker_split_across_two_reads_still_indexes_the_bytes_that_arrive() {
     assert_eq!(received.pane_id, pane);
     assert_eq!(received.bytes, b"hello\x1b]133;D;0\x07world");
     assert_eq!(received.signals.len(), 1);
+    assert_eq!(received.signed_marks, ["D;0"]);
 
     let signal = &received.signals[0];
     assert_eq!(
@@ -680,7 +682,9 @@ fn chunks_from_a_real_pty_survive_the_socket_with_their_offsets_intact() {
         .flat_map(|chunk| chunk.signals.iter().map(|signal| signal.signal.clone()))
         .collect();
     assert!(
-        signals.contains(&ShellSignal::CommandExecuted),
-        "expected the OSC 133;C the shell wrote to arrive as a signal, got {signals:?}"
+        signals.contains(&ShellSignal::UnsignedMark {
+            prompt_start: false
+        }),
+        "expected the OSC 133;C the script wrote to arrive as a signal, got {signals:?}"
     );
 }

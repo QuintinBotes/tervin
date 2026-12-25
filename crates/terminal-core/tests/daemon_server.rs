@@ -236,6 +236,7 @@ fn shell(pane_id: &PaneId, script: &str) -> SpawnConfig {
         cols: 80,
         rows: 24,
         term: "xterm-256color".to_string(),
+        mark_key_dir: None,
     }
 }
 

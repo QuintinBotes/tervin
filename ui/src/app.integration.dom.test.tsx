@@ -279,6 +279,28 @@ describe("a pane whose prompt has gone somewhere the shell hook does not reach",
     expect(useWorkspace.getState().notices).toEqual([CONTAINER_REASON]);
   });
 
+  it("says_when_marks_arrive_and_are_not_believed_in_place_of_saying_none_arrived", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady();
+    await clearNotices();
+    await integration(CONTAINER_UNREPORTED);
+
+    await integration({ state: "unsigned" });
+    const unsigned =
+      "The shell at this prompt marks its commands, but the marks do not carry this pane's " +
+      "signature, so Tervin does not record them. Open a new pane on this machine for Blocks.";
+    expect(railReason(container)).toBe(unsigned);
+    expect(useWorkspace.getState().notices).toEqual([unsigned]);
+
+    await integration({ state: "reporting", host: "local" });
+    expect(railReason(container)).toBeNull();
+    expect(useWorkspace.getState().notices).toEqual([]);
+
+    await integration({ state: "secret_printed" });
+    expect(railReason(container)).toContain("This shell printed the secret that signs its marks");
+  });
+
   it("takes_the_notice_back_when_a_prompt_mark_arrives_again", async () => {
     backend();
     const { container } = await mountApp();
@@ -397,8 +419,8 @@ describe("a pane opened to run a command rather than a shell", () => {
     // managed command is not Tervin's to reconfigure, and it says so in those words.
     const note =
       "Tervin did not install its shell hook in this pane: it was opened to run `ssh`, " +
-      "not a shell on this machine. Blocks form here only if whatever that reaches " +
-      "reports prompt boundaries itself.";
+      "not a shell on this machine. No Blocks form here: only a shell Tervin started can " +
+      "sign what it reports.";
     backend({ shell: null, integration_installed: false, integration_note: note });
     seedPane(commandPane());
     const { container } = await mountApp();
@@ -417,25 +439,24 @@ describe("a pane opened to run a command rather than a shell", () => {
     expect(paneObservability("pane-managed")).toEqual({ kind: "unobserved", reason: note });
 
     // Not raised as a notice, though. Tervin declining to reconfigure something that is
-    // not its shell is not a failure worth a line with a Dismiss button on it, and the
-    // far side may load a hook of its own within one command. The notices that are up
-    // belong to the environment — a pinned renderer and an absent backend.
+    // not its shell is not a failure worth a line with a Dismiss button on it. The notices
+    // that are up belong to the environment — a pinned renderer and an absent backend.
     expect(useWorkspace.getState().notices).not.toContain(note);
   });
 
   it("stops_holding_that_answer_once_a_block_has_actually_formed_in_the_pane", async () => {
     const note =
       "Tervin did not install its shell hook in this pane: it was opened to run `ssh`, " +
-      "not a shell on this machine. Blocks form here only if whatever that reaches " +
-      "reports prompt boundaries itself.";
+      "not a shell on this machine. No Blocks form here: only a shell Tervin started can " +
+      "sign what it reports.";
     backend({ shell: null, integration_installed: false, integration_note: note });
     seedPane(commandPane());
     const { container } = await mountApp();
     await panesReady();
     expect(railReason(container)).toBe(note);
 
-    // The far side loads a hook of its own, so a Block forms. `pane://integration`
-    // announces only *changes* and the builder starts in `reporting`, so no event ever
+    // Not expected of a pane with no secret to sign with, and believed if the host says it.
+    // `pane://integration` announces only *changes* and the builder starts in `reporting`, so no event ever
     // arrives for this pane — the Block itself is the evidence, and it is enough.
     await act(async () => {
       for (const handler of listeners.get("block://started") ?? []) {

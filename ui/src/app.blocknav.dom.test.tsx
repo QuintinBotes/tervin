@@ -36,6 +36,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import { useWorkspace } from "./lib/store";
+import { fromItsShell } from "./signedmarks.harness";
 
 /** The id `pty_spawn` hands back, which is not the id the UI made for the pane. */
 const BACKEND_PANE = "backend-pane-1";
@@ -67,7 +68,7 @@ function backend(integration: Partial<api.SpawnResponse> = {}): void {
   );
 
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    toTerminal = onOutput;
+    toTerminal = fromItsShell(onOutput);
     spawned = true;
     return {
       pane_id: BACKEND_PANE,

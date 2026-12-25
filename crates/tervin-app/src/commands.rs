@@ -429,6 +429,13 @@ pub async fn pty_spawn(
 
     if already_sourced {
         integration_active = true;
+        // The file their configuration sources is the one Tervin wrote, and one from an older
+        // Tervin signs nothing, so no mark it writes would count (#161).
+        if let Some(Err(e)) =
+            shell.map(|shell| shell_integration::refresh_installed(shell, &shell_dir))
+        {
+            tracing::warn!("could not bring the installed shell hook up to date: {e}");
+        }
     } else if let Some(shell) = shell.filter(|_| injectable_launch(&request.program, &launch_argv))
     {
         let injection = shell_integration::prepare_injection(
@@ -452,10 +459,7 @@ pub async fn pty_spawn(
     } else if let Some(program) = &request.program {
         // A managed command, `ssh` or tmux or an agent CLI, is not
         // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
-        // What that costs is not knowable from here: `ssh` reaches a shell whose rc
-        // files Tervin has never seen, and the far side either loads a hook or does
-        // not. So this states what Tervin did, and leaves the outcome to
-        // `pane://integration`, which reports what the byte stream actually shows.
+        // No secret went into it either, so no mark that arrives from it counts (#161).
         //
         // Said at all because the alternative was silence: this branch used to leave
         // the note `None`, and the pane filled the gap with "Tervin has no shell hook
@@ -463,6 +467,9 @@ pub async fn pty_spawn(
         // the shell in question is on another machine.
         integration_note = Some(managed_command_note(program));
     }
+
+    // Only for a shell that loads the hook, which is what takes the secret away again.
+    config.mark_key_dir = integration_active.then(tervin_core::paths::runtime_dir);
 
     // Per-pane Block assembly.
     let mut builder = BlockBuilder::new(
@@ -577,7 +584,16 @@ fn pane_sink(
 ) -> Arc<dyn Fn(PtyEvent) + Send + Sync> {
     Arc::new(move |event: PtyEvent| match event {
         PtyEvent::Chunk(chunk) => {
-            // Bytes to the renderer first: nothing else may delay drawing. Replayed
+            // Which prompt marks in these bytes the pane's own shell signed. The window reads
+            // the marks out of the bytes itself and cannot check them, so it is told first, on
+            // the channel that keeps the order (#161). Replayed output too, for the same
+            // reason: its marks place things on the screen.
+            if !chunk.signed_marks.is_empty() {
+                let marks = serde_json::json!({ "kind": "marks", "marks": chunk.signed_marks });
+                let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+            }
+
+            // Bytes to the renderer next: nothing else may delay drawing. Replayed
             // output goes here too — it is what the pane looked like, and the user is
             // owed the screen they left behind.
             let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
@@ -974,13 +990,12 @@ fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
 
 /// What a pane opened to run a command is told about its shell hook.
 ///
-/// Deliberately a statement about Tervin's own action and nothing else. Whether
-/// Blocks form in a pane running `ssh` is a fact about a machine this process has
-/// never contacted, and a note that answered it here would be guessing; the answer
-/// arrives later, from bytes, on `pane://integration`.
+/// Whether the far side marks its prompts is a fact about a machine this process has never
+/// contacted, and it does not matter: a mark counts only if a shell Tervin gave the pane's
+/// secret to signed it (#161), and this pane has none.
 fn managed_command_note(program: &str) -> String {
     format!(
-        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. Blocks form here only if whatever that reaches reports prompt boundaries itself."
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here: only a shell Tervin started can sign what it reports."
     )
 }
 
@@ -2014,6 +2029,14 @@ fn integration_payload_with(
                 "state": "partial",
                 "missing": missing,
                 "host": host,
+            });
+        }
+        // Nothing but the pane: neither state is about a machine or names one, because an
+        // unsigned mark is not something to take a host's word from.
+        PaneIntegration::Unsigned | PaneIntegration::SecretPrinted => {
+            return serde_json::json!({
+                "paneId": pane_id.as_str(),
+                "state": if *state == PaneIntegration::Unsigned { "unsigned" } else { "secret_printed" },
             });
         }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
@@ -22717,10 +22740,9 @@ mod tests {
 
         // Without this the rest is vacuous: five other markers have to have gone
         // through the same scanner for its non-destructiveness to mean anything.
+        // Unsigned, because this script holds no secret; the bytes are passed on either way.
         for expected in [
-            ShellSignal::PromptStart,
-            ShellSignal::CommandExecuted,
-            ShellSignal::CommandFinished { exit_code: Some(0) },
+            ShellSignal::UnsignedMark { prompt_start: true },
             ShellSignal::Title {
                 title: "a title".to_string(),
             },
@@ -22734,9 +22756,12 @@ mod tests {
             seen.iter().any(|s| matches!(s, ShellSignal::Cwd { .. })),
             "the shell never produced an OSC 7; seen: {seen:?}"
         );
-        assert!(
-            seen.contains(&ShellSignal::PromptEnd),
-            "the shell never produced OSC 133;B; seen: {seen:?}"
+        assert_eq!(
+            seen.iter()
+                .filter(|s| matches!(s, ShellSignal::UnsignedMark { .. }))
+                .count(),
+            4,
+            "the shell did not produce all four marks; seen: {seen:?}"
         );
 
         // The claim. `TerminalPane.tsx` finds the prompt column by registering an OSC
@@ -22786,11 +22811,11 @@ mod tests {
             !note.contains("no shell hook"),
             "a pane running a command is still being told Tervin has no hook: {note}"
         );
-        // And it stops short of the claim it is not in a position to make. Whether
-        // Blocks form on the far side is settled by a mark arriving, not here.
+        // Whatever the far side marks, no Block can come of it: this pane has no secret for
+        // a shell to sign with (#161).
         assert!(
-            !note.contains("will not be captured"),
-            "the note decides an outcome it cannot observe: {note}"
+            note.contains("No Blocks form here"),
+            "the note leaves a person waiting for Blocks: {note}"
         );
     }
 
@@ -22880,6 +22905,18 @@ mod tests {
             // again, and what it can see is all it says.
             assert!(event.get("target").is_none(), "{event}");
             assert!(event.get("command").is_none(), "{event}");
+        }
+
+        #[test]
+        fn a_pane_whose_marks_are_not_believed_names_no_machine() {
+            for (state, label) in [
+                (PaneIntegration::Unsigned, "unsigned"),
+                (PaneIntegration::SecretPrinted, "secret_printed"),
+            ] {
+                let event = payload(&state);
+                assert_eq!(event["state"], label);
+                assert_eq!(event.as_object().map(|o| o.len()), Some(2), "{event}");
+            }
         }
 
         #[test]
