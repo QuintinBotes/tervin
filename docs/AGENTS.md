@@ -1917,8 +1917,9 @@ UUID and says nothing about the command.
   is refused through the same decision every answer takes, and nothing is sent. At most eight
   wait at once; a ninth is refused.
 - **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
-  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
-  audit row that cannot be written does not stop the action.
+  the answer and who gave it, and what Tervin then did with it. A line, key, act or read of yours
+  that Tervin cannot record is not done: a request whose `held` row cannot be written is refused
+  before it is put to anyone, and an approved one is not sent, and `request-status` says why.
 
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a

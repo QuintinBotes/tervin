@@ -4260,8 +4260,9 @@ evaluated by the real `RulesEngine` as its own external actor, so the audit tabl
 attribute a script's command to the user or an agent. An allowed command is written after a
 kill-line, because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command appended to whatever was already at the prompt, and the record names
-something that never ran. An approval it would need is resolved as a refusal rather than left
-pending, because the caller is a script that will not be there when a person answers.
+something that never ran. One that needs an approval is held for the person, once-only and with a
+deadline, and the caller is answered at once with a request id for `request-status` rather than kept
+waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.
 Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
 chain walked to the process Tervin started in a pane, and both read again after the walk, so by
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
