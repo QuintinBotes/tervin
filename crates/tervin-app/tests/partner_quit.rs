@@ -85,6 +85,7 @@ fn quitting_tervin_stops_a_running_partner_and_seals_its_run() {
         draft,
         slug: sheet.slug,
         line: sheet.line,
+        mark: sheet.mark,
     };
     runtime
         .block_on(partner::launch(&host, &task, &shown))

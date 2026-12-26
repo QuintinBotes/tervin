@@ -1578,6 +1578,10 @@ fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
         effort: None,
         timeout: None,
     };
+    // A review's base has to be one Git can compare with.
+    for base in ["trunk", "free"] {
+        git.create_branch(&project, base, "HEAD").unwrap();
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1588,6 +1592,7 @@ fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
             draft: against(base),
             slug: drawn.slug,
             line: drawn.line,
+            mark: drawn.mark,
         };
         runtime.block_on(partner::launch(&host, &task, &shown))
     };

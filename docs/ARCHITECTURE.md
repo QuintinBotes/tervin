@@ -636,7 +636,9 @@ an unanswered request and a person's denial draw no reason.
 own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
 it, unchanged, writes no stack variable of its own for the child, never removes a partner's
 worktree or branch, and runs nothing until a person presses the sheet's Confirm, whose exact
-command goes to Tervin Rules as the person's own line. The child gets one sealed Ledger row on
+command goes to Tervin Rules as the person's own line. The press sends back a mark of the checkout,
+the commits and the brief the sheet was drawn from, looked at again once the rules have answered; one
+that moved starts nothing (#937). The child gets one sealed Ledger row on
 exit with the command as intent and the exit as observed. What the partner said is read from its
 state directory, checked against the stack's two schemas, and drawn as the partner's own report
 beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the stack's
