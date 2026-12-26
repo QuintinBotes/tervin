@@ -2413,7 +2413,7 @@ export const STRINGS = {
   "settings.rules.kind.program": "Program",
   "settings.rules.kind.regex": "Regex",
   "settings.rules.contract":
-    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer. Another Tervin that is already open reads the change when it next starts.",
+    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer, except that approving one a deny rule now covers denies it. Another Tervin that is already open reads the change when it next starts.",
   "settings.rules.category.deleting": "Deleting files",
   "settings.rules.category.deleting.line":
     "rm with -r or -f, find -delete and git clean, in the project or outside it.",

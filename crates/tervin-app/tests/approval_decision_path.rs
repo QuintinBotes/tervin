@@ -1371,6 +1371,110 @@ mod approval_decision_path {
         );
     }
 
+    fn no_sudo() -> PolicyRule {
+        let mut rule = PolicyRule::new(
+            "No sudo",
+            Pattern::Program {
+                program: "sudo".into(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Nothing runs as root here.".into();
+        rule
+    }
+
+    /// The one row a rule's refusal of an approval leaves, and the answer every surface gets.
+    fn assert_refused_by_the_rule(ws: &Workspace, answer: &serde_json::Value) {
+        assert_eq!(answer["result"], "denied", "{answer}");
+        assert!(answer["command"].is_null(), "nothing may run: {answer}");
+        let said = answer["notice"].as_str().unwrap_or_default();
+        assert!(said.contains("“No sudo”"), "{answer}");
+        assert!(said.contains("Nothing runs as root here."), "{answer}");
+        let rows = ws.decisions(ELEVATED);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].actor, "tervin", "the person did not refuse it");
+        assert_eq!(rows[0].decision.as_deref(), Some("denied"));
+        assert_eq!(rows[0].detail.as_deref(), Some(said));
+        assert!(ws.state.rules.pending_requests().is_empty());
+    }
+
+    /// #918: the rule refuses it, the audit says so, the agent hears it, and nobody is asked for
+    /// a fingerprint for an answer that will not be put through.
+    #[test]
+    fn approving_what_a_rule_denies_by_now_is_the_rules_refusal_and_asks_no_fingerprint() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Confirmed);
+        let request = ws.hold(ELEVATED);
+        let mut agent = ws.state.holds.hold(request.id.clone(), None);
+        ws.state.rules.add_rule(no_sudo());
+
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+
+        assert_refused_by_the_rule(&ws, &answer);
+        assert_eq!(sensor.asked(), 0, "a fingerprint was asked for a refusal");
+        let Ok(tervin_app::state::HeldAnswer::Denied { reason }) = agent.try_recv() else {
+            panic!("the agent was not told it was denied");
+        };
+        assert!(reason.contains("“No sudo”"), "{reason}");
+    }
+
+    /// A sensor during whose prompt the person's other window adds a rule.
+    struct RuleArrives(Arc<AppState>);
+
+    impl touch_id::Sensor for RuleArrives {
+        fn confirm(&self, _: &str) -> Verdict {
+            self.0.rules.add_rule(no_sudo());
+            Verdict::Confirmed
+        }
+    }
+
+    #[test]
+    fn a_rule_added_while_the_fingerprint_is_asked_for_still_refuses() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        touch_id::install(Arc::new(RuleArrives(Arc::clone(&ws.state))));
+        let request = ws.hold(ELEVATED);
+
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+
+        // Let go of the state before the next test installs its own.
+        scripted(Verdict::Confirmed);
+        assert_refused_by_the_rule(&ws, &answer);
+    }
+
+    /// A project whose rules file appears while the request waits: a new request would meet it.
+    #[test]
+    fn a_projects_rules_file_written_while_a_request_waits_refuses_it() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let project = std::path::Path::new(&ws.cwd).join("project");
+        std::fs::create_dir_all(project.join(".tervin")).unwrap();
+        let cwd = project.display().to_string();
+        let ctx = ActionContext::user(cwd.clone()).standing_in(
+            None,
+            Some(cwd.clone()),
+            Some(ws.cwd.clone()),
+        );
+        let Decision::RequireApproval { request } =
+            ws.state.rules.evaluate(ELEVATED, ActionKind::Command, &ctx)
+        else {
+            panic!("`{ELEVATED}` was not held");
+        };
+        std::fs::write(
+            project.join(".tervin/policy.yaml"),
+            "rules:\n  - name: No sudo\n    match: program\n    program: sudo\n    \
+             effect: deny\n    reason: Nothing runs as root here.\n",
+        )
+        .unwrap();
+
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
+
+        assert_refused_by_the_rule(&ws, &answer);
+    }
+
     /// A refusal is not the end of the request.
     ///
     /// The whole reason nothing is written and nothing is resolved is so that the same

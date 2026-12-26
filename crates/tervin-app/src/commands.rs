@@ -5009,6 +5009,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
 /// the menu bar extra cannot be two ways around it.
 ///
+/// An approval a deny rule in force by now covers is answered `denied`, by `tervin` and with the
+/// rule named in `notice`: every surface already shows that field (#918).
+///
 /// `actor` is who the two audit rows say decided: `"user"` from every surface in this
 /// window, and the `external tool “<name>”` frame from the control socket (spec 030), whose
 /// name is the caller's own claim. Written into the rows and nowhere else, so who answered
@@ -5032,6 +5035,7 @@ pub fn resolve_request(
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
     let mut touch_id = false;
+    let mut refused = None;
     if let Some(request) = pending_request(state, &id) {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
@@ -5042,15 +5046,30 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        match confirm_high_risk(state, &request, &outcome) {
-            Ok(confirmed) => touch_id = confirmed,
-            Err(refusal) => return refusal,
+        // A deny rule in force by now refuses the approval as it would a new request, which
+        // meets its project's rules file first, and before a fingerprint is asked for (#918).
+        // Taken rather than looked at: a rule removed since must not leave an approval that
+        // skipped the prompt. `resolve_held` reads the rules again, for one added during it.
+        if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            if let Some(ground) = state.rules.ground_of(&id) {
+                crate::project_rules::meet(state, &ground);
+            }
+            refused = state.rules.resolve_denied(&id, &outcome);
+        }
+        if refused.is_none() {
+            match confirm_high_risk(state, &request, &outcome) {
+                Ok(confirmed) => touch_id = confirmed,
+                Err(refusal) => return refusal,
+            }
         }
     }
 
     // Before the hold is released: the call the answer is about, written on its rows (#303).
     let call = state.holds.call(&id);
-    let (result, granted) = state.rules.resolve_held(&id, outcome);
+    let (result, granted) = match refused {
+        Some(refused) => (refused, None),
+        None => state.rules.resolve_held(&id, outcome),
+    };
     // Settled by the one resolver that took the request from the engine, never by another
     // that found it gone (#306).
     let parked = match &result {
@@ -5214,7 +5233,17 @@ pub fn resolve_request(
             }
             answered
         }
-        rules_engine::ResolveResult::Denied { request, reason } => {
+        rules_engine::ResolveResult::Denied {
+            request,
+            reason,
+            rule,
+        } => {
+            // A rule's refusal is Tervin's row and not the person's, who approved (#918).
+            let notice = rule.as_ref().map(|name| {
+                format!("The rule “{name}” denies this now, so the approval was not put through: {reason}")
+            });
+            let actor = if notice.is_some() { "tervin" } else { actor };
+            let reason = notice.as_ref().unwrap_or(reason);
             let row = AuditRecord {
                 detail: Some(reason.clone()),
                 call_id: call.clone(),
@@ -5245,12 +5274,18 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            return serde_json::json!({
+            let mut answer = serde_json::json!({
                 "result": "denied",
                 "command": null,
                 "origin": null,
                 "recorded": recorded,
             });
+            // Only where a rule refused: a denial over the control socket never has one.
+            if let Some(notice) = notice {
+                answer["reason"] = notice.as_str().into();
+                answer["notice"] = notice.into();
+            }
+            return answer;
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The original ends denied, and on record before the edited text is handed to

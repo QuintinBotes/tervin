@@ -4008,6 +4008,15 @@ standing. Putting it in the sheet would also make the banner and the menu bar ex
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
 
+**An approval meets the deny rules in force when it is given** (#918). `RulesEngine::resolve_held`
+reads them with the function a new evaluation uses, `denying`, in the context the request was asked
+in, and holds the rules lock until it has taken the request out of the pending set, so a rule is in
+force either before the approval or after it. A match is a denial in Tervin's name that names the
+rule and leaves no grant; a rule that asks or allows changes nothing, so an approval never becomes a
+second question. `resolve_request` runs that step alone first, through `resolve_denied`, so nobody is
+asked for a fingerprint for an answer that will be refused. A rule that arrives after the approval
+does not take it back. The lock order is `rules`, then `pending` or `grants`.
+
 **A denial does not wait to be recorded; an approval waits for its row** (the owner's
 decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
 are up, and one audit row can wait that long behind another process's lock on the database. So the

@@ -1110,7 +1110,9 @@ row says, such as a plain `git push` or any delete, is not asked about again onc
 that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
-and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+and `tervin ctl send-text --submit`. A request already waiting for you stays yours to answer, with
+one exception: approve one a deny rule covers by then and it is denied, without a fingerprint being
+asked for, and the audit log names the rule rather than you. It
 lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
 Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
 required for high-risk approvals, removing a rule or switching one off asks for it too. Another
