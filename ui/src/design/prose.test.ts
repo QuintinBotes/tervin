@@ -750,6 +750,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +
     "`settings.stack.dom.test.tsx` holds.",
+  "surfaces/settings/changes.tsx":
+    "Change history draws no literal clause: each row is a setting's name, two values and a time, " +
+    "and what the list covers and leaves out are catalogue sentences.",
   "surfaces/settings/reviewers.tsx":
     "Reviewers draws no clause: each row is a name and an argv as reviewers.toml wrote them, " +
     "and the one sentence about the file is the panel's own.",

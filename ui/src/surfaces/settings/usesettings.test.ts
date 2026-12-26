@@ -121,6 +121,7 @@ describe("the section model", () => {
         "agents",
         "boardRules",
         "bridge",
+        "changes",
         "checks",
         "hosts",
         "integrations",

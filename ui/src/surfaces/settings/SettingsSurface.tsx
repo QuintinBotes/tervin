@@ -48,6 +48,7 @@ import { AgentsSection, BridgeSection } from "./agents";
 import { SidecarsSection } from "./sidecars";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
+import { ChangesSection } from "./changes";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
 import { ReviewVoiceSection } from "./reviewvoice";
@@ -142,6 +143,8 @@ function GroupBody({ id }: { id: string }) {
       // The capability rows. The Notification Center rows are under Notifications, so no
       // row is listed in two places.
       return <MacosSection only="capabilities" onOpenAppearance={showAppearance} />;
+    case "changes":
+      return <ChangesSection />;
     case "about":
       return <AboutSection />;
     default:

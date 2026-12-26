@@ -2683,6 +2683,43 @@ export const STRINGS = {
     "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
   "settings.section.reviewVoice":
     "Your code reviewer's own store: what it has recorded, and the rules it proposes from your feedback.",
+  "settings.changes": "Change history",
+  "settings.changes.line": "The last changes to your ordinary settings, and a way to put one back.",
+  "settings.changes.covers":
+    "The last {n} changes to appearance, layout, readouts, how much Tervin explains and keyboard shortcuts, kept on this machine.",
+  "settings.changes.leftOut":
+    "Not recorded, and not put back from here: rules and approvals, clipboard writes, paste history, reopening the last session, triggers, notifications, agents and their permissions, external control, connectors, tokens, terminal profiles, your own bindings and palettes, the two shortcuts that approve a request or change an agent's mode, and whether the file explorer is open. Change those where they are set.",
+  "settings.changes.none": "No changes recorded yet.",
+  "settings.changes.unread":
+    "The change history could not be read, so changes are not being recorded in this window.",
+  "settings.changes.list": "Recent changes",
+  "settings.changes.fromTo": "{before} to {after}",
+  "settings.changes.putBack": "Put back",
+  "settings.changes.putBackNamed": "Put back {name}, to {value}",
+  "settings.changes.movedOn": "Changed again since. It is now {value}.",
+  "settings.changes.done": "{name} is back to {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} has changed again since, to {value}. Nothing was changed.",
+  "settings.changes.refused.palette":
+    "The palette {value} is not installed any more. Nothing was changed.",
+  "settings.changes.refused.chord":
+    "{value} now runs {rivals}. Change that shortcut first, under Keyboard. Nothing was changed.",
+  "settings.changes.chord": "Shortcut: {name}",
+  "settings.changes.chord.none": "no shortcut",
+  "settings.changes.chord.default": "the default ({value})",
+  "settings.changes.empty": "empty",
+  "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
+  "settings.changes.name.inlineSuggestions": "Inline suggestions",
+  "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
+  "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
+  "settings.changes.name.blocksEnabled": "Blocks",
+  "settings.changes.name.wordSeparators": "Characters that end a word",
+  "settings.changes.name.optionAsMeta": "Option as Meta",
+  "settings.changes.name.tabBarPosition": "Tab position",
+  "settings.changes.name.explorerSide": "File explorer side",
+  "settings.changes.name.explorerShowHidden": "Hidden files in the explorer",
+  "settings.changes.name.explorerShowIgnored": "Ignored files in the explorer",
+  "settings.changes.name.newButtonAction": "What the + button opens",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
