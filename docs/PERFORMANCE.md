@@ -2362,3 +2362,94 @@ pane does, and the worst frame got worse in one of them.
 - **The time from a key to its glyph.** The frames while typing say whether the cards delay a
   frame, and nothing about the echo.
 - **Opened cards, a release build, and output of another shape.**
+
+## Memory held by panes nobody is looking at (#927)
+
+What an unseen pane costs, and what comes back when it lets go of its drawing and then of its whole
+terminal while its shell runs on. `specs/idle-panes-927/decision.md` says what to do about it.
+
+**A pane that has been shown gives nothing back today.** A tab never opened since launch has no
+terminal at all. Once shown, a tab that is hidden is `display: none` and stays mounted: xterm stops
+drawing it, and keeps its WebGL context, its canvases and its rows. So every saving below is
+against what the product does now.
+
+### How it was measured
+
+`tests/e2e/idle-panes.e2e.ts`, on 2026-12-26, in Tervin's own window over a scratch profile. Apple
+M5 Max, 64 GB, macOS 27.3.1, the `dev` profile (optimized, with debuginfo), built from `3f571fb8`
+with `tests/e2e/fixtures/idle-panes-probe.patch` applied. The patch is the release, a prototype that is
+not in the product. One pane to a tab, 151 columns by 32 rows, each canvas 2,265 by 1,504 pixels.
+
+- **The figure is the physical footprint** of a process, from `footprint -f bytes`: its dirty,
+  compressed and swapped memory. Resident size is not used, because the machine was 12 to 15 GB into
+  swap. The shells and what runs in them are not counted, and there was no daemon.
+- **One launch for each reading, three launches for each row.** Every value is the median, with the
+  lowest and highest beside it.
+- **`empty`** is a prompt. **`full`** is 11,000 lines printed by a command that is still running, so
+  the grid holds the default limit of 10,000 rows and the screen. **`finished`** is the same output
+  with its command ended, so it has left the grid for a card.
+- **The last pane opened is in front and is never released.** Twenty panes release nineteen.
+- **Each reading follows a full garbage collection**, which the patch asks WebKit for and the script
+  confirms. Without it a reading is of when WebKit last collected. "Today" was read twice, a
+  collection apart, and the second is the one shown: whatever that wait gives back is not a saving.
+- **The Mac was busy**, at a load of 8 to 135, and the screen was locked for 18 of the 30 launches
+  and part of a nineteenth. No reading was dropped for either, and no time was taken from these runs.
+
+### The readings
+
+The page's process, in MiB:
+
+| panes, contents | today | drawing released | terminal released too |
+|---|---|---|---|
+| 1, empty | 136 (133–148) | | |
+| 5, empty | 320 (312–326) | 158 (148–161) | 163 (149–229) |
+| 10, empty | 534 (522–541) | 159 (156–166) | 163 (156–168) |
+| 20, empty | 817 (816–841) | 187 (185–222) | 192 (186–225) |
+| 1, full | 191 (189–207) | | |
+| 5, full | 519 (501–525) | 349 (331–390) | 234 (227–280) |
+| 10, full | 897 (850–902) | 516 (470–520) | 257 (219–260) |
+| 20, full | 1,445 (1,370–1,468) | 810 (737–836) | 504 (300–820) |
+| 5, finished | 563 (474–568) | 393 (304–398) | 260 (200–265) |
+| 20, finished | 1,354 (1,273–1,570) | 856 (730–939) | 295 (247–310) |
+
+The other processes do not grow with the panes in any way that matters. The host held 32 to 56 MiB
+and the network process about 6. The GPU process held either 20 to 35 or 234 to 259 MiB, at one
+pane as at twenty, and what decides which was not found. A whole window of twenty full panes, before
+any collection was asked for, was 1,816 MiB (1,665–2,079).
+
+**The drawing is the larger half: about 42 MiB for each unseen pane drawn with WebGL**, whatever is in
+it. That is roughly three buffers of the canvas's size, so it should follow the size of the pane; one
+size was measured.
+
+**Only sixteen panes can have it.** With twenty panes open, four were on the slower DOM renderer in
+every launch. WebKit takes the context from a pane when a seventeenth is made, and `TerminalPane`
+never asks for another, so that pane stays on it until it is closed.
+
+**The rows are about 27 MiB for each pane with a full scrollback**, and nothing for an empty one.
+
+**A release does not show until WebKit collects, and can cost more first.** Turning a full grid into
+text to keep it makes tens of megabytes of garbage a pane. With no collection asked for, ten full panes
+stood at 1,485 MiB after the release in two launches of three, against 897 before it.
+
+### A finished command's rows are still held
+
+A pane at a prompt should hold only its cards, and the `finished` rows cost as much as the `full` ones.
+xterm's `clear()` shortens its list of lines and leaves the old ones in the array behind it. Counted
+under vitest: 10,032 lines held at a full grid, 10,032 after `clear()` with a buffer of 32, and 32 after
+the `scrollback` option was set to 9,999 and back. In the window, twenty `finished` panes had 443 to
+544 MiB in the region that holds those lines, as twenty `full` ones did (530 to 538), and about 35
+once the terminals were released. So about 25 MiB a pane is rows nobody can reach. Setting the option
+was not tried in the window.
+
+### What this does not cover
+
+- **Coming back.** The prototype does not wake a pane: what it costs, what it looks like and whether
+  it is right were not tried, and nor was making a WebGL context again.
+- **Output that arrives while the terminal is gone.** The prototype drops it, and none was sent.
+- **The saving a person would see without a forced collection**, beyond the figures given above.
+- **A release build, other pane sizes, splits, a 1x display, inline images, full-screen programs, and
+  panes held by the daemon**, which keeps a screen of its own for each.
+- **Why twenty full panes vary so much after the release.** In one launch of three the page ended
+  higher than before it, at 820 MiB, with the rows gone and other memory in their place.
+- **Launches that recorded nothing.** Some stopped at the start because another application had
+  started WebKit processes and the script would not guess whose they were. They were run again.
