@@ -52,6 +52,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
 - When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
 - Settings says it is reading the audit log, not that there is no entry, until it has read it.
+- A reviewer's finding on a file with Windows line endings is drawn on its hunk in Review.
 
 ### Tab groups from the command palette
 
