@@ -1696,19 +1696,24 @@ to seal its stored cost JSON bytes.
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
 declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
 events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
-The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+The parsers and the normaliser are tested against bytes Muse Code 1.5.5 wrote to a real pipe, what the adapter sends is held to that
+version's own schema, and
 `muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
 registers it, and a launch is refused** until the gating permission profile is known: which of the
 host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
-on the person's own configuration (spec 003 T002), and a session started on the host's default can
-start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+on the person's own configuration (spec 003 T002), and a session started on the host's default is
+`:auto-review` on 1.5.5 with an empty configuration, where an AI answers and not a person. Every session is started in `promptUnmatched`; a profile or launch naming
 another approval mode is refused with a sentence true of that mode, and so is a profile argument
-that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+that removes the sandbox, the durable session or the single stdio client. `session/resume` has no
+mode of its own and the host ignores one it is sent, so a resume is followed by
+`session/setApprovalMode` and refused unless the answer is `promptUnmatched`; nobody is asked for one of its requests before that, and
+a session Muse later moves to another mode is ended. `~/.local/bin/muse` is a
 launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
 that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
 `--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
-`--version` through answers the same. The tests never start an unrestricted host: each runs inside
-a seatbelt profile that denies the network, on an empty temporary configuration.
+`--version` through answers the same. The tests that run by default never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary home and configuration, with none
+of the person's variables. The two under `TERVIN_LIVE_MUSE=1` that take a real turn use the person's own configuration.
 
 Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
 with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
@@ -1720,7 +1725,7 @@ a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: 
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
-`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+`.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
 
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse

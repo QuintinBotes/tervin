@@ -12,6 +12,11 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A launch names the agent's version
+
+- Once Tervin has looked for your agents, the launch sheet says which one runs and from where, such as
+  "Runs on Claude Code 2.1.295 at" its path. It names no version for an install it did not check.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

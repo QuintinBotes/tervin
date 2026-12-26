@@ -829,8 +829,97 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     const card = view.querySelector('[data-testid="agents-question"]')!;
     expect(card.textContent).toContain("Waiting for an answer");
     expect(card.textContent).toContain("Which migration runs first?");
-    expect(card.textContent).toContain("Tervin receives no question event");
+    expect(card.textContent).toContain("Tervin holds no open question");
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Answer in terminal"]);
+  });
+
+  /** A Thread that waits on the questions its runtime sent (spec 003), then what came after. */
+  const askedBy = (...payloads: Record<string, unknown>[]) =>
+    agent("muse", {
+      state: "awaiting_input",
+      runtimeId: "muse",
+      events: payloads.map((payload, i) => ({ id: `e${i}`, ts: new Date().toISOString(), summary: "", payload }) as unknown as api.TervinEvent),
+    });
+  const branch = { type: "question.asked", question_id: "u-1/q-1", header: "Branch", question: "Which branch should I use?", options: ["main", "dev"], selection: "single" };
+  const cardOf = (view: HTMLElement) => view.querySelector<HTMLElement>('[data-testid="agents-question"]')!;
+
+  it("a_muse_question_offers_its_options_and_a_press_answers_it", async () => {
+    const answer = vi.spyOn(api, "threadAnswerQuestion").mockRejectedValueOnce(new Error("Muse refused the answer")).mockResolvedValue();
+    vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = cardOf(show([askedBy(branch)]));
+    expect(card.textContent).toContain("Which branch should I use?");
+    expect(card.textContent).not.toContain("holds no open question");
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "dev" })));
+    expect(answer).toHaveBeenCalledExactlyOnceWith("muse", "u-1/q-1", ["dev"]);
+    expect(within(card).getByRole("alert").textContent).toContain("Muse refused the answer");
+    // Not taken, so it can be pressed again; and what was sent is never called an answer Muse has.
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "main" })));
+    expect(answer).toHaveBeenLastCalledWith("muse", "u-1/q-1", ["main"]);
+    expect(within(card).getByRole("status").textContent).toContain("has not confirmed it yet");
+    expect((within(card).getByRole("button", { name: "dev" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a_question_that_takes_several_is_sent_once_with_every_label_picked", async () => {
+    const answer = vi.spyOn(api, "threadAnswerQuestion").mockResolvedValue();
+    vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = cardOf(show([askedBy({ ...branch, options: ["a", "b", "c"], selection: "multiple" })]));
+    const send = within(card).getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    for (const label of ["c", "a", "b", "b"]) fireEvent.click(within(card).getByRole("button", { name: label }));
+    expect(answer).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(send));
+    expect(answer).toHaveBeenCalledExactlyOnceWith("muse", "u-1/q-1", ["a", "c"]);
+  });
+
+  it("a_question_is_engaged_once_on_the_first_press_in_its_card_and_never_on_display", () => {
+    const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    for (const start of [fireEvent.focus, fireEvent.keyDown, fireEvent.pointerDown]) {
+      const card = cardOf(show([askedBy(branch)]));
+      expect(engaged, "a card nobody touched reported an interaction").not.toHaveBeenCalled();
+      start(within(card).getByRole("button", { name: "main" }));
+      fireEvent.pointerDown(within(card).getByRole("button", { name: "dev" }));
+      expect(engaged).toHaveBeenCalledExactlyOnceWith("muse", "u-1/q-1");
+      engaged.mockClear();
+      cleanup();
+    }
+  });
+
+  it("a_timed_out_question_says_timed_out_unanswered_and_offers_no_answer", () => {
+    const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = cardOf(show([askedBy(branch, { type: "question.closed", question_id: "u-1/q-1", outcome: "timedOut" })]));
+    expect(card.textContent).toContain("Which branch should I use?");
+    expect(card.textContent).toContain("timed out, unanswered");
+    expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
+    fireEvent.pointerDown(within(card).getByRole("group"));
+    expect(engaged, "a settled question has no countdown left to stop").not.toHaveBeenCalled();
+  });
+
+  it("starting_on_one_question_leaves_the_clock_of_another_running", () => {
+    const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = cardOf(show([askedBy(branch, { ...branch, question_id: "u-2/q-1", question: "Which name?", options: ["x"] })]));
+    expect(card.textContent).toContain("answered together, once each has an answer");
+    fireEvent.pointerDown(within(card).getByRole("button", { name: "x" }));
+    expect(engaged).toHaveBeenCalledExactlyOnceWith("muse", "u-2/q-1");
+  });
+
+  it("a_prompt_sent_while_a_question_is_open_does_not_end_the_question", () => {
+    const card = cardOf(show([askedBy(branch, { type: "user.prompted", text: "and one more thing" })]));
+    expect(within(card).getByRole("button", { name: "main" })).toBeTruthy();
+    cleanup();
+    const again = cardOf(show([askedBy(branch, { type: "thread.started" })]));
+    expect(within(again).queryByRole("button", { name: "main" })).toBeNull();
+  });
+
+  it("a_question_already_answered_is_not_offered_again", () => {
+    const card = cardOf(show([askedBy(branch, { type: "question.answered", question_id: "u-1/q-1", answers: ["dev"] })]));
+    expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
+  });
+
+  it("a_waiting_request_shows_the_stages_its_runtime_split_the_command_into", () => {
+    const view = show([agent("ask", { state: "waiting_for_permission" })],
+      [{ ...request(), stages: [{ argv: ["git", "push"], complete: true, suggested_prefix: "git push" }] }]);
+    const stages = view.querySelector('[data-testid="approval-inbox-row"] [data-testid="approval-stages"]')!;
+    expect(stages.textContent).toContain("Tervin writes no such rule");
   });
 
   it("an_observed_agent_has_no_stop_button_and_says_why", () => {

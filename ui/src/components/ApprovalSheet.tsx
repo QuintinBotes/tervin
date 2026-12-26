@@ -31,6 +31,7 @@ import { EditImpact } from "@/design/tervin/EditImpact";
 import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
+import { CommandStages } from "@/design/tervin/CommandStages";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
@@ -354,6 +355,8 @@ export function ApprovalSheet() {
               </div>
             )}
           </div>
+
+          <CommandStages stages={request.stages} agent={request.actor} />
 
           {/* Characters that draw nothing make the line above read as another one (#530). */}
           {unseenIn(command).length > 0 && (

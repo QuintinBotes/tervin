@@ -119,6 +119,7 @@ export const STRINGS = {
   "board.handoff.tests": "Handoff ready: to {role}, because tests passed in Block {block} at {time}",
   "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
+  "launch.runsOn": "Runs on {runtime} {version} at {path}",
   "launch.handoff.title": "Hand off this Task",
   "launch.handoff.lanes":
     "One agent takes the Task over. With two or more, each works in its own checkout from the same packet, and you pick one in Review.",
@@ -1302,9 +1303,15 @@ export const STRINGS = {
   "agents.outside": "Not started by Tervin",
   "agents.outside.note": "Tervin can see this agent's commands but cannot pause or stop them.",
   "agents.observedAt": "observed {time}",
-  // Spec 003 adds the question event. Until then a question is drawn as an absence.
+  // An agent whose runtime sent the question itself draws it with its answers (spec 003).
   "agents.question.absent":
-    "Tervin receives no question event from an agent, so it cannot draw the answers here. The question is in the agent's terminal.",
+    "Tervin holds no open question from this agent, so it cannot draw the answers here. If it is asking, the question is in its terminal.",
+  "agents.question.mayEnd": "Until you start on a question, {agent} may end it unanswered.",
+  "agents.question.pickSeveral": "More than one can be picked, then sent together.",
+  "agents.question.send": "Send answer",
+  "agents.question.sent": "Picked: {answer}. {agent} has not confirmed it yet.",
+  "agents.question.together": "Questions asked together are answered together, once each has an answer.",
+  "agents.question.timedOut": "timed out, unanswered",
   "agents.approval.elsewhere":
     "Tervin is not holding this request, so it cannot be answered here. The agent is asking in its terminal.",
   "agents.review.elsewhere": "The agent asked for a review. Its terminal says of what.",
@@ -3284,6 +3291,11 @@ export const STRINGS = {
   "approvalCard.heading": "Agent is waiting for approval",
   // Not "waiting": Tervin could not have stopped this one, so nothing is held.
   "approvalCard.headingObserved": "Agent action observed",
+  "approvalCard.stages": "How {agent} split the command",
+  "approvalCard.stage.incomplete": "(not the whole of it)",
+  "approvalCard.stage.resolution": "{agent} marks it:",
+  "approvalCard.stage.prefix": "{agent} suggests always allowing:",
+  "approvalCard.stage.noRule": ". Tervin writes no such rule.",
   "approvalCard.waited": "{agent} · waiting {age}",
   "approvalCard.age.now": "under 1 min",
   "approvalCard.age.minutes": "{n} min",
