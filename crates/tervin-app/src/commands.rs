@@ -2120,12 +2120,100 @@ pub fn pty_write(
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
+    write_to_pane(&state, &pane, &data, origin)
+}
+
+/// The body of [`pty_write`]: `data` to `pane`, and where it is dispatch `origin`, only while the
+/// pane stands where that was decided (#920).
+pub fn write_to_pane(
+    state: &AppState,
+    pane: &PaneId,
+    data: &[u8],
+    origin: Option<u64>,
+) -> Result<()> {
+    // Read first: from here on the dispatch is on its way to the pane.
+    let decided = origin.map(|id| state.origins.decided_for(id));
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
-    state
-        .origins
-        .write_in_order(pane.as_str(), origin, || state.pane_write(&pane, &data))
-        .map_err(|e| CommandError::new("pty_write", e))
+    state.origins.write_in_order(pane.as_str(), origin, || {
+        if let Some(decided) = &decided {
+            let now = step_place(state, pane)?;
+            match decided {
+                Some(decided) if *decided == now => {}
+                Some(decided) => {
+                    let named = |(host, cwd): &(String, String)| match host.as_str() {
+                        LOCAL_HOST => cwd.clone(),
+                        host => format!("{cwd} on {host}"),
+                    };
+                    return Err(CommandError::new(
+                        "step_moved",
+                        format!(
+                            "This step was decided for {}, and the pane is in {} now. Start it \
+                             again to have it decided there.",
+                            named(decided),
+                            named(&now)
+                        ),
+                    ));
+                }
+                None => {
+                    return Err(CommandError::new(
+                        "step_moved",
+                        "Tervin no longer knows which directory this step was decided for. Start \
+                         it again.",
+                    ))
+                }
+            }
+        }
+        state
+            .pane_write(pane, data)
+            .map_err(|e| CommandError::new("pty_write", e))
+    })
+}
+
+/// The host and directory a step written to `pane` now would run in, or why that is not known.
+fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
+    let panes = state.panes.read();
+    let builder = &panes
+        .get(pane)
+        .ok_or_else(|| CommandError::new("no_pane", format!("No pane {pane} in this window.")))?
+        .builder;
+    if let Some((host, cwd)) = builder.standing() {
+        return Ok((host.to_string(), cwd.to_string()));
+    }
+    Err(CommandError::new(
+        "step_place_unknown",
+        match builder.open_block_id() {
+            Some(_) => {
+                "A command is running in this pane, so Tervin cannot tell which directory the \
+                 step would run in. Start it again once that command ends."
+            }
+            None => {
+                "Tervin has not seen this pane's shell draw a prompt, so it cannot tell which \
+                 directory the step would run in. Press Return there, then start it again."
+            }
+        },
+    ))
+}
+
+/// How long a step waits for its pane's prompt. The prompt follows the command's end by what the
+/// shell does between them, a `git` call at most, and a person is waiting for the answer.
+const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Wait for `pane` to stand somewhere a step can be decided for (#920). A command's end reaches
+/// the step runner before its shell has reported the directory it left it in.
+pub fn await_step_place(state: &AppState, pane: &PaneId) -> Result<()> {
+    let until = std::time::Instant::now() + PROMPT_WAIT;
+    loop {
+        match step_place(state, pane) {
+            Err(why) if why.code == "step_place_unknown" => {
+                if std::time::Instant::now() >= until {
+                    return Err(why);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            known => return known.map(drop),
+        }
+    }
 }
 
 /// The step runner's write of dispatch `origin` was followed by a Block for another command
@@ -4303,6 +4391,9 @@ pub async fn rules_evaluate(
             (None, true) => Asker::Step,
             (None, false) => Asker::Person,
         };
+        if let (Asker::Step | Asker::Trigger(_), Some(pane)) = (asker, &pane) {
+            await_step_place(&app, &PaneId::from_external(pane))?;
+        }
         evaluate_line(
             &app,
             &crate::aliases_snapshot(),
@@ -4376,7 +4467,7 @@ pub fn line_place(
 }
 
 /// What a pane's shell reports for this machine, and what every local context carries.
-const LOCAL_HOST: &str = "local";
+pub(crate) const LOCAL_HOST: &str = "local";
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -4602,7 +4693,7 @@ fn evaluate_action_on(
             &ctx,
             tervin_core::Answering::Policy,
             |request| {
-                origins.park(request.id.as_str(), trigger, command, cwd, |id| {
+                origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
                     rules.is_pending(&tervin_core::RequestId::from_external(id))
                 })
             },
@@ -4713,6 +4804,9 @@ fn evaluate_action_on(
                 // has to answer this question too.
                 Asker::Person => None,
             };
+            if let Some(id) = origin {
+                origins.decided_on(id, host);
+            }
         }
     }
 

@@ -1493,3 +1493,160 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
         "{decided:?}"
     );
 }
+
+/// A step is written only where it was decided, against a real zsh: not after the shell moved,
+/// not while a command that could move it runs, and a sequence that itself moves the shell has
+/// its next step decided for the new directory (#920).
+#[test]
+fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
+    use block_engine::BlockEvent;
+    use tervin_app::commands::{await_step_place, evaluate_line, write_to_pane};
+    if tervin_core::binaries::which("zsh").is_none() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let state = &ws.state;
+    for program in ["cd", "touch"] {
+        state.rules.add_rule(PolicyRule::new(
+            program,
+            Pattern::Prefix {
+                prefix: program.into(),
+            },
+            Effect::Allow,
+        ));
+    }
+    let start = std::fs::canonicalize(ws.home.path()).unwrap();
+    for dir in ["start", "other", "start/sub"] {
+        std::fs::create_dir_all(start.join(dir)).unwrap();
+    }
+    let (start, other) = (start.join("start"), start.join("other"));
+    // An empty file, or a zsh with no configuration at all opens its setup screen.
+    let zdotdir = ws.home.path().join("zdotdir");
+    std::fs::create_dir(&zdotdir).unwrap();
+    std::fs::write(zdotdir.join(".zshrc"), "").unwrap();
+
+    let scratch = tempfile::tempdir().unwrap();
+    let injection = shell_integration::prepare_injection(
+        shell_integration::Shell::Zsh,
+        "zsh",
+        scratch.path(),
+        shell_integration::InjectionMode::Automatic,
+    );
+    let pane = tervin_core::PaneId::new();
+    let mut config = terminal_core::PtyConfig::command(
+        pane.clone(),
+        "zsh",
+        vec!["-l".to_string()],
+        Some(start.display().to_string()),
+    );
+    config.args = injection.apply_args(&config.args);
+    config.env.extend(injection.env.clone());
+    config.env.push((
+        "TERVIN_USER_ZDOTDIR".to_string(),
+        zdotdir.display().to_string(),
+    ));
+    config.mark_key_dir = Some(scratch.path().join("run"));
+    state.panes.write().insert(
+        pane.clone(),
+        tervin_app::state::PaneState {
+            builder: block_engine::BlockBuilder::new(
+                pane.clone(),
+                tervin_core::SessionId::new(),
+                start.display().to_string(),
+                state.spill_dir.clone(),
+            ),
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+    let (tx, events) = std::sync::mpsc::channel();
+    let pump = Arc::downgrade(state);
+    state
+        .terminals
+        .spawn(
+            config,
+            Arc::new(move |event| {
+                let (Some(state), terminal_core::PtyEvent::Chunk(chunk)) = (pump.upgrade(), event)
+                else {
+                    return;
+                };
+                let seen = match state.panes.write().get_mut(&chunk.pane_id) {
+                    Some(pane) => pane.builder.consume(&chunk),
+                    None => return,
+                };
+                for event in seen {
+                    let _ = tx.send(event);
+                }
+            }),
+        )
+        .unwrap();
+
+    // What the step runner asks and then writes, and what a person types.
+    let decided = |command: &str| {
+        await_step_place(state, &pane).unwrap();
+        let answer = evaluate_line(
+            state,
+            &shell_integration::ShellAliases::default(),
+            command,
+            None,
+            Some(pane.as_str()),
+            Asker::Step,
+        )
+        .unwrap();
+        answer.origin.expect("the step was allowed")
+    };
+    let write = |line: &str, origin| {
+        write_to_pane(state, &pane, format!("{line}\r").as_bytes(), origin).map_err(|e| e.message)
+    };
+    let ended = |line: &str| loop {
+        match events.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(BlockEvent::Finished(block)) if block.command.trim() == line => return,
+            Ok(_) => {}
+            Err(e) => panic!("`{line}` never ended: {e}"),
+        }
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while await_step_place(state, &pane).is_err() {
+        assert!(std::time::Instant::now() < until, "zsh drew no prompt");
+    }
+
+    // The person moves the shell while the step waits for its answer.
+    let step = decided("touch moved");
+    let away = format!("cd {}", other.display());
+    write(&away, None).unwrap();
+    ended(&away);
+    await_step_place(state, &pane).unwrap();
+    let said = write("touch moved", Some(step)).unwrap_err();
+    assert!(
+        said.contains(&format!("decided for {}", start.display()))
+            && said.contains(&format!("in {} now", other.display())),
+        "{said}"
+    );
+
+    // A command that could move it is still running.
+    let step = decided("touch busy");
+    write("sleep 1", None).unwrap();
+    while !matches!(
+        events.recv_timeout(std::time::Duration::from_secs(30)),
+        Ok(BlockEvent::Started(_))
+    ) {}
+    let said = write("touch busy", Some(step)).unwrap_err();
+    assert!(said.contains("A command is running"), "{said}");
+    ended("sleep 1");
+
+    // Its own `cd`, each step put to the rules the moment the one before it ended.
+    for line in [
+        format!("cd {}", start.join("sub").display()),
+        "touch made".to_string(),
+    ] {
+        write(&line, Some(decided(&line))).unwrap();
+        ended(&line);
+    }
+    assert!(start.join("sub/made").exists());
+    assert!(!other.join("moved").exists() && !other.join("busy").exists());
+    let _ = state.terminals.close(&pane);
+}

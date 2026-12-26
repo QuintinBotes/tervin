@@ -140,6 +140,7 @@
 //! where the type-ahead lands behind the dispatch rather than in front of it. Nothing here
 //! may be described as attribution that cannot be wrong.
 
+use crate::commands::LOCAL_HOST;
 use block_engine::run::Actor;
 use block_engine::Block;
 use jiff::SignedDuration;
@@ -229,6 +230,8 @@ struct Origin {
     /// write failed, and the row it becomes then says `Ungated`.
     decision: Option<String>,
     at: Timestamp,
+    /// The host it was decided for, `local` for this machine: `cwd` alone names a place on each.
+    host: String,
     /// Filed before its write and not yet known to have reached the pane, which a failed
     /// write would take back (#586).
     writing: bool,
@@ -300,6 +303,7 @@ pub struct PendingOrigins {
 pub struct Parked {
     actor: Actor,
     command: String,
+    host: String,
     cwd: String,
 }
 
@@ -377,7 +381,7 @@ impl PendingOrigins {
         request: &str,
         trigger: Option<&str>,
         command: &str,
-        cwd: &str,
+        (host, cwd): (&str, &str),
         still_held: impl Fn(&str) -> bool,
     ) {
         let actor = match trigger {
@@ -397,6 +401,7 @@ impl PendingOrigins {
             Parked {
                 actor,
                 command: command.to_string(),
+                host: host.to_string(),
                 cwd: cwd.to_string(),
             },
             std::time::Instant::now(),
@@ -413,14 +418,33 @@ impl PendingOrigins {
     /// A person approved a parked request, and `decision` is the row that says so. **Nothing
     /// has been sent**: gated, as an allow is, until a write carries the id this returns.
     pub fn approved(&self, parked: Parked, decision: Option<&str>, at: Timestamp) -> u64 {
-        self.record(
+        let id = self.record(
             parked.actor,
             &parked.command,
             &parked.cwd,
             None,
             decision,
             at,
-        )
+        );
+        self.decided_on(id, &parked.host);
+        id
+    }
+
+    /// Dispatch `id` was decided for a line on `host`. Called before `id` is handed out.
+    pub fn decided_on(&self, id: u64, host: &str) {
+        let mut origins = self.origins.lock();
+        if let Some(origin) = origins.iter_mut().find(|origin| origin.id == id) {
+            origin.host = host.to_string();
+        }
+    }
+
+    /// The host and directory dispatch `id` was decided for, while it is still to be written.
+    pub fn decided_for(&self, id: u64) -> Option<(String, String)> {
+        let origins = self.origins.lock();
+        let origin = origins
+            .iter()
+            .find(|origin| origin.id == id && origin.pane_id.is_none())?;
+        Some((origin.host.clone(), origin.cwd.clone()))
     }
 
     /// A process outside Tervin is about to submit a command over the control socket.
@@ -576,6 +600,7 @@ impl PendingOrigins {
             pane_id,
             decision: decision.map(str::to_string),
             at,
+            host: LOCAL_HOST.to_string(),
             writing,
             reserved: false,
             retired: false,
@@ -990,7 +1015,7 @@ mod tests {
                 &format!("req_{n}"),
                 Some("Rust error"),
                 "ls",
-                "/tmp/p",
+                ("local", "/tmp/p"),
                 |_| true,
             );
         }

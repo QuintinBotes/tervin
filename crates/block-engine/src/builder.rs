@@ -518,6 +518,20 @@ impl BlockBuilder {
         &self.cwd
     }
 
+    /// The host and directory a line written now would run in: the ones this pane's own shell
+    /// reported, while it is at a prompt it has started since its last command.
+    ///
+    /// `None` while a command runs, which can move the shell; between a command's end and the
+    /// prompt after it, because the directory is reported there and later than the end (#920); and
+    /// where another machine's unsigned report is the last word.
+    pub fn standing(&self) -> Option<(&str, &str)> {
+        let at_a_prompt = self.phase == Phase::AtPrompt
+            && self.current.is_none()
+            && self.away.is_none()
+            && self.cycle.is_some_and(|cycle| !cycle.executed);
+        at_a_prompt.then_some((&self.host, &self.cwd))
+    }
+
     /// True once shell integration has been observed on this pane.
     pub fn is_synced(&self) -> bool {
         self.phase != Phase::Unsynced
@@ -1684,6 +1698,27 @@ mod tests {
         assert_ne!(b.host(), LOCAL_HOST);
         b.consume(&chunk(&pane, b"\x1b]7;file://localhost/Users/dev/proj\x07"));
         assert_eq!(b.host(), LOCAL_HOST);
+    }
+
+    /// #920: only a prompt started since the last command says where the next line would run.
+    #[test]
+    fn where_a_pane_stands_is_known_only_at_a_prompt_its_shell_has_started() {
+        let (mut b, pane) = builder();
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/a\x07"));
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(&pane, b"\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert_eq!(b.standing(), Some(("local", "/a")));
+        b.consume(&chunk(&pane, b"\x1b]133;C\x07"));
+        assert_eq!(b.standing(), None);
+        // Ended, and its shell has not said yet that it moved.
+        b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://build-server/b\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(b.standing(), Some(("build-server", "/b")));
     }
 
     #[test]

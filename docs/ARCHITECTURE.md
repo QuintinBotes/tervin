@@ -3632,6 +3632,14 @@ itself, and a trigger is promoted by `pty_write`. What tells that write apart fr
 and from another trigger's write of the same line, is the id the gate's answer carried, which
 `steprunner` hands back with the bytes.
 
+**A step's dispatch is written only where it was decided (#920).** It keeps the host and directory
+the rules answered for, and `pty_write` compares them with `BlockBuilder::standing` under the
+dispatch order, immediately before the bytes go; `tervin ctl` compares its own (#630). `standing` is
+the pane's place only at a prompt its shell has started since its last command, and anything else is
+refused as not known. `rules_evaluate` waits up to two seconds for that prompt, because a command's
+end reaches the runner before the directory its shell reports after it. A person's own Return
+between the check and the write still wins that race.
+
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block to start after the write is then another
 command, tells the host by id with `pty_write_not_run` (#666). It reads starts from

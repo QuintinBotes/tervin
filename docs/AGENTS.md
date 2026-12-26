@@ -462,6 +462,13 @@ step three says you asked, because you did, and the ledger files the commands un
 name. The one caller that has nobody behind it is a trigger, and it is the one that names
 itself. A step's Run still says which decision let its command through.
 
+**A step is written only where it was decided.** If the shell has moved to another directory or
+host by then, nothing is written, and the run stops and names both places. It stops the same way
+while a command is running in the pane, or before Tervin has seen that shell draw a prompt, because
+it cannot tell where the line would run. A step that changes directory itself is fine: the next one
+is decided for the directory it left the shell in. The directory is the one the shell last
+reported.
+
 ## Multiple accounts
 
 Tervin launches agents as direct child processes, so a shell alias cannot be used:
