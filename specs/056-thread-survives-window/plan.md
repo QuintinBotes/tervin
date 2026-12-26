@@ -7,7 +7,7 @@ clean quit, the same build.
 
 ## Where the build stands
 
-T001 to T004 are built (2026-12-26), without the `hold` capability: until T005 to T010 nothing sets
+T001 to T004 are built (2026-12-26), without the `hold` capability: until T005 to T010 nothing set
 `LaunchConfig.hold`, and a capability nobody can use would be a claim. Sections 1 and 2 below say what
 was built where it differs from the first draft. Sections 3 and 4 are still a plan.
 
@@ -141,6 +141,42 @@ agents went on, and how many requests wait. Two texts call every `Disconnected` 
 inspector (`strings.ts:570`) and the Slack notice (`connect.rs:381`); a lost Thread gets its own. The
 timeline merges the stored events with the new ones by id, because a launch announcement clears
 `storedOnly` and with it the reason to load the older ones (`store.ts:5531`).
+
+## Decided for T005 to T011, before they were built (2026-12-26)
+
+- **The record is a file and no schema changes.** `<data dir>/holds/<thread id>.json`, 0600 in a 0700
+  folder, written beside itself, synced and renamed. It holds the Thread, Codex's session id, the folder
+  and worktree, the profile's id, the build, the three paths a `Hold` needs, the holder's and the agent's
+  process id with start time, the launch record while Tervin is closed (whose `identity` is a digest) and
+  why it was not handed over. No title, prompt, output, environment or secret. One that cannot be read
+  still speaks for the Thread its file is named after, so a refusal does not go away with it.
+- **Whether a holder is there is read from its process id and start time**, not from its lock: a lock file
+  that something cleaned away would read as free.
+- **No lock over the `holds` folder.** A held Thread's session and worktree are always new, so two Tervins
+  never race to create one; who may take an agent back is settled by its holder, which has one owner.
+- **The build** is the version with the running program's size and modification time, read once at
+  start. A program replaced while Tervin runs is another build to the next one, which is the safe answer.
+- **What is held**: a press of Start in the composer, with the profile's switch on, on a runtime whose
+  `hold` capability is usable, in a worktree of its own. A resume, a fork, a session continued by id, a shared folder and `codex
+  exec` go on unheld, and the start says so. The first prompt is sent after the record is on disk.
+- **The switch** is `keep_on_quit` on the agent profile, absent where off. A profile with a
+  `secret_address` is refused in both directions in Settings and again by every launch.
+- **`unstored`** is a set of Thread ids in `recorder::Rows`, because every one of those writes already
+  goes through the recorder or the drain. It is never cleared.
+- **The gate** is a count and a flag per Thread in `state::Holds`, which both `resolve_request` and the
+  arbiter already hold. An answer enters before the request leaves the pending set. Once the Thread is
+  leaving an answer is `not_now`, the request stays, and a wait that ends writes `left_waiting` alone: no
+  refusal Run, because nothing was refused.
+- **Rules are read again strictly** at a take-back and before each approval of a held Thread: the stored
+  ones and every project file the action would meet. One that cannot be read answers `not_now`.
+- **At quit the launch record moves into the file, then off the row**, in that order, so a crash
+  between the two leaves both. It is put back by the next Tervin and by nothing at quit.
+- **A block's start and end are its events' own times.** They were the times Tervin read them, which is
+  the same moment for an agent that is attached.
+- **Stop of a Thread another Tervin has open is refused by its holder** (T001), as D4 asks. When no
+  Tervin has it, any build stops it.
+- **What is told** is one of `back`, `ended`, `lost`, `other_tervin`, `other_build` and `kept`, with the
+  host's sentence. `lost` is not a new Thread state: a state is what the agent said.
 
 ## Protected surfaces
 
