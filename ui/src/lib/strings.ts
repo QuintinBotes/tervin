@@ -451,7 +451,7 @@ export const STRINGS = {
   "app.remote.pending": "Tervin has asked for a session on this host and has not been answered.",
   "app.remote.other": "This pane runs on another machine.",
   "app.remote.noHost":
-    "No host was reported for this pane. An ssh session whose far side has no shell integration reports none either, so it counts as this machine.",
+    "No other host was reported for this pane. An ssh that a script or a shell inside this one started is not seen, so it counts as this machine.",
 
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
@@ -1009,6 +1009,7 @@ export const STRINGS = {
   "block.truncated.shell": "output truncated at the capture limit",
   "block.truncated.agent":
     "excerpt only: a bounded sample from the runtime, not the full log",
+  "host.unknown": "a machine Tervin cannot name",
   "block.host.recorded": "Recorded on {host}",
   "block.host.unknown":
     "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one.",
@@ -1901,9 +1902,9 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
-  "pane.attachScreen": "Let an agent read this screen once",
   "pane.duplicate.noCommand":
     "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
+  "pane.attachScreen": "Let an agent read this screen once",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":
     "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",

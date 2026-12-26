@@ -2275,7 +2275,7 @@ pub(crate) fn submit_context(deps: &CtlDeps, tool: &str, cwd: &str, host: &str) 
     let mut ctx = deps.context(tool, cwd);
     // A project's allow speaks only on this machine (#101); a remote pane is not on it.
     ctx.host = host.to_string();
-    if host == "local" {
+    if crate::commands::may_be_here(host) {
         ctx.ground = (deps.ground)(cwd);
     }
     // Where a relative path in the line lands, for the sheet's "where this is pointed" (#555).

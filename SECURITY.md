@@ -537,9 +537,28 @@ name a host you always allow to write the clipboard, and its write is then not a
 signing too. One that names this machine is ignored. In a pane with no secret OSC 7 is believed as it always was, and no Block forms there. A path
 byte that is not part of valid UTF-8 is written as its `%XX` and recorded as U+FFFD
 (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`). A remote shell whose host name
-falls outside that set reports its directory as local. The nushell hook turns off nushell's own OSC 133,
+falls outside that set reports its directory as local, and that does not put a pane back on this machine
+(below). The nushell hook turns off nushell's own OSC 133,
 OSC 7 and title, which printed the directory raw (`nushell_s_title_writes_no_mark_out_of_a_directory_name`,
 #212); a user autoload file runs after it and can turn them back on, and those marks then do not count.
+
+**A pane that may be on another machine is not judged as this one.** A host with no Tervin hook says
+nothing, so Tervin does not wait for it to (#932). From the moment a pane is opened with, or its shell is
+given, a line that holds the word `ssh`, `slogin`, `autossh`, `mosh`, `telnet` or `fg`, after your aliases
+are put in, Tervin says it cannot tell which machine the pane is on, until the shell here signs its next mark
+or the far side names itself. The same holds before a new pane's first prompt, since a startup file can
+`ssh`, for a pane taken back from the daemon until its next prompt, and for good in a pane whose shell
+printed its secret. While it cannot tell, no allow of your project's file and no earlier approval lets a line
+run, an approval is for that line only, your denies and your asks still speak, the request says "a machine
+Tervin cannot name", and no answer about the clipboard is remembered. `tervin ctl` and the window read the
+same place (`a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host`, over a real `ssh`). An allow
+rule you wrote for every project speaks everywhere, as before.
+
+What it does not see, and still judges as this machine until the far side names itself: an `ssh` started by a
+script, a shell function or another program under a name of its own; one typed into a shell that does not sign,
+such as a second shell, one left by `exec`, or a shell Tervin has no hook for; and one typed inside `tmux` or
+`screen`. A shell in a container, a cluster or `sudo` is judged as this machine too, its denies and its
+allows alike.
 
 What a program says about itself, in a title, a notification or a progress report, is that program's
 claim and is not signed.
@@ -912,7 +931,7 @@ writes the approval to the audit log. An allow is checked against the file on di
 it would decide: it decides only while the file still holds it and the approval is of those
 bytes, so an edit takes the allows out of force at once. A read that finds other bytes deletes
 the approval, also audited, so an agent that edits an approved file loses the allows rather than
-adding one. An allow also never decides for a pane on another host, inside another repository
+adding one. An allow also never decides for a pane on another host or one Tervin cannot place, inside another repository
 checked out within the project (a directory with its own `.git`), or for a line Tervin rates
 high or critical, which asks whatever rule allows it (a check you switched off in Settings does not
 ask; a control-socket verb is decided by its own `match: control` rule). What the file cannot do: remove or switch off a rule of yours or a

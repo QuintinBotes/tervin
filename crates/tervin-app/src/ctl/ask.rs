@@ -444,9 +444,14 @@ pub(super) fn evaluate_as(
 /// The sentence the sheet shows under the reason: which pane a line will be typed into.
 pub(super) fn where_it_runs(pane: &PaneRow) -> String {
     // The id and not the title: a title is whatever the program in the pane announced.
+    let unknown = if pane.host.is_empty() {
+        " Tervin cannot tell which machine that pane is on."
+    } else {
+        ""
+    };
     format!(
         "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
-         pane is still in {}.",
+         pane is still in {}.{unknown}",
         pane.id, pane.cwd
     )
 }

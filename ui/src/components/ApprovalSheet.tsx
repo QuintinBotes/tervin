@@ -424,7 +424,7 @@ export function ApprovalSheet() {
             </div>
             <div className="contents">
               <dt className="text-muted-foreground">Host</dt>
-              <dd className="font-mono select-text">{request.host}</dd>
+              <dd className="font-mono select-text">{request.host || t("host.unknown")}</dd>
             </div>
           </dl>
 

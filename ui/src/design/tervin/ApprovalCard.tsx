@@ -146,8 +146,8 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               <span className="font-mono" title={request.cwd}>
                 {where}
               </span>
-              {request.host && request.host !== "local" && (
-                <span>{t("approvalCard.host", { host: request.host })}</span>
+              {request.host !== "local" && (
+                <span>{t("approvalCard.host", { host: request.host || t("host.unknown") })}</span>
               )}
               <span className="text-xs text-terminal-muted" data-testid="approval-card-reaches">
                 {reachSentence(request)}

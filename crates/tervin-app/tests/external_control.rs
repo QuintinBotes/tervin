@@ -6756,3 +6756,172 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
     }
     answers.hold(|name| name.starts_with("ctl "));
 }
+
+/// A pane whose `ssh` reached a host that says nothing is not judged as this Mac: over a real
+/// `ssh` to a real `sshd` on loopback, typed into a real zsh, the project's approved allow stops
+/// speaking and its deny does not, for the window and for `tervin ctl` alike, until the zsh here
+/// reports again (#932).
+///
+/// The far side is this machine on another port, under a plain `sh` with no hook.
+#[test]
+fn a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host() {
+    use session_manager::sshd_fixture::{SshdFixture, ALIAS};
+    use shell_integration::{InjectionMode, Shell, ShellAliases};
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    if tervin_core::binaries::which("zsh").is_none() {
+        eprintln!("skipping: zsh is not installed");
+        return;
+    }
+    let sshd = match SshdFixture::start() {
+        Ok(sshd) => sshd,
+        Err(reason) => {
+            eprintln!("skipping: {reason}");
+            return;
+        }
+    };
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let project = ws.home().join("repo");
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Clean builds\n    match: exact\n    command: make build\n    \
+         effect: allow\n  - name: Keep dist\n    match: prefix\n    prefix: make dist\n    \
+         effect: deny\n    reason: dist is kept here.\n",
+    )
+    .unwrap();
+    let project = std::fs::canonicalize(&project).unwrap();
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let cwd = project.display().to_string();
+
+    // An empty file, or a zsh with no configuration at all opens its setup screen.
+    let zdotdir = ws.home().join("zdotdir");
+    std::fs::create_dir(&zdotdir).unwrap();
+    std::fs::write(zdotdir.join(".zshrc"), "").unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let injection = shell_integration::prepare_injection(
+        Shell::Zsh,
+        "zsh",
+        scratch.path(),
+        InjectionMode::Automatic,
+    );
+    let pane = PaneId::new();
+    let mut config = terminal_core::PtyConfig::command(
+        pane.clone(),
+        "zsh",
+        vec!["-l".to_string()],
+        Some(cwd.clone()),
+    );
+    config.args = injection.apply_args(&config.args);
+    config.env.extend(injection.env.clone());
+    config.env.push((
+        "TERVIN_USER_ZDOTDIR".to_string(),
+        zdotdir.display().to_string(),
+    ));
+    config.mark_key_dir = Some(scratch.path().join("run"));
+    config.cols = 200;
+    config.rows = 50;
+    ws.state.open_pane(
+        pane.clone(),
+        PaneState {
+            builder: BlockBuilder::new(
+                pane.clone(),
+                SessionId::new(),
+                cwd,
+                ws.state.spill_dir.clone(),
+            ),
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+    let output = Arc::new(Mutex::new(String::new()));
+    let (seen, pump) = (Arc::clone(&output), Arc::downgrade(&ws.state));
+    ws.state
+        .terminals
+        .spawn(
+            config,
+            Arc::new(move |event| {
+                let (Some(state), terminal_core::PtyEvent::Chunk(chunk)) = (pump.upgrade(), event)
+                else {
+                    return;
+                };
+                if let Some(pane) = state.panes.write().get_mut(&chunk.pane_id) {
+                    pane.builder.consume(&chunk);
+                }
+                seen.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push_str(&String::from_utf8_lossy(&chunk.bytes));
+            }),
+        )
+        .unwrap();
+    let at_its_own_prompt = || {
+        let deadline = Instant::now() + 3 * TIMEOUT;
+        while ws
+            .state
+            .panes
+            .read()
+            .get(&pane)
+            .unwrap()
+            .builder
+            .standing()
+            .is_none()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "zsh reported no prompt:\n{}",
+                snapshot(&output)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let mut client = ws.serve();
+    // What each of them answers, and the project's rule it names.
+    let mut answers = |line: &str| {
+        let window = tervin_app::commands::evaluate_line(
+            &ws.state,
+            &ShellAliases::default(),
+            line,
+            None,
+            Some(pane.as_str()),
+            tervin_app::commands::Asker::Person,
+        )
+        .unwrap()
+        .decision;
+        let window = match window {
+            rules_engine::Decision::Allow { matched_rule, .. } => ("allow", matched_rule),
+            rules_engine::Decision::Deny { matched_rule, .. } => ("deny", matched_rule),
+            rules_engine::Decision::RequireApproval { .. } => ("ask", None),
+        };
+        let ctl = client.call(json!({
+            "verb": "try-command",
+            "command": line,
+            "pane_id": pane.as_str(),
+        }));
+        let preview = &ctl["preview"];
+        assert_eq!(preview["decision"], json!(window.0), "{line}: {ctl}");
+        assert_eq!(preview["rule"], json!(window.1), "{line}: {ctl}");
+        window.1
+    };
+
+    at_its_own_prompt();
+    assert_eq!(answers("make build").as_deref(), Some("Clean builds"));
+    assert_eq!(answers("make dist").as_deref(), Some("Keep dist"));
+
+    let ssh = format!("ssh -t -F {} {ALIAS} sh\r", sshd.client_config().display());
+    ws.state.pane_write(&pane, ssh.as_bytes()).unwrap();
+    ws.state.pane_write(&pane, b"echo far-$((40+2))\r").unwrap();
+    wait_for_output(&output, "far-42");
+    assert_eq!(answers("make build"), None, "sshd said: {}", sshd.log());
+    assert_eq!(answers("make dist").as_deref(), Some("Keep dist"));
+
+    ws.state.pane_write(&pane, b"exit\r").unwrap();
+    at_its_own_prompt();
+    assert_eq!(answers("make build").as_deref(), Some("Clean builds"));
+}

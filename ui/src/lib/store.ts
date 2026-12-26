@@ -1092,9 +1092,10 @@ const CUSTOM_THEMES_KEY = "customThemes";
  *
  * The builder writes `local` when OSC 7 never said otherwise, and "always allow from
  * local" reads like the name of a machine somebody has. The rest are real hostnames and
- * are said as they arrived.
+ * are said as they arrived. Empty is a pane Tervin cannot place, which is no machine's name.
  */
 export function describeHost(host: string): string {
+  if (host === "") return t("host.unknown");
   return host === "local" ? "this machine" : host;
 }
 
@@ -4613,9 +4614,9 @@ interface WorkspaceActions {
    * capability note beside the button says. Every pane record carries the backend
    * id the attach minted as its own id, so the ordinary write path reaches it with
    * no translation.
-   */
    *
    * `alias` is the host a Task's session is on, and absent for a tmux on this machine.
+   */
   attachTmuxAsTabs: (attached: api.TmuxCcAttached, alias?: string) => void;
   /**
    * Apply one `tmuxcc://event` to the workspace.
@@ -8381,7 +8382,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         `The clipboard write from ${describeHost(request.host)} was allowed, but the system refused it, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
       );
     });
-    if (!remember) return;
+    // No standing answer for a host nobody could name: it would cover every such pane.
+    if (!remember || request.host === "") return;
 
     set((s) => {
       if (s.clipboardAllowedHosts.includes(request.host)) return {};
@@ -9581,10 +9583,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           exitCode: null,
           bell: false,
           tmuxCc: { connectionId: attached.connectionId },
-          // Said at creation because it will never be said by a signal: nothing
-          // local brackets commands in a pane whose bytes come through tmux, so no
           // Its directory is the host's, whatever this machine keeps at the same path (#933).
           ...(alias ? { remote: true, sshProfile: alias } : {}),
+          // Said at creation because it will never be said by a signal: nothing
+          // local brackets commands in a pane whose bytes come through tmux, so no
           // `pane://integration` event will ever arrive to explain the silence.
           noBlocksReason:
             "Commands here are not captured as Blocks: this pane's bytes arrive " +

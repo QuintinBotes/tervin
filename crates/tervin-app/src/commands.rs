@@ -488,7 +488,12 @@ pub async fn pty_spawn(
     // for the moment before its first mark arrives.
     if !integration_active {
         builder.set_launch_command(&launch_argv);
+    } else {
+        // Its startup files can `ssh` before it first reports, so its first prompt places it.
+        builder.set_place_unseen();
     }
+    builder.set_launch_place(&launch_argv);
+    builder.set_expand(aliases_in_a_line());
     builder.set_project(
         std::path::Path::new(&cwd)
             .file_name()
@@ -793,6 +798,8 @@ pub async fn pty_attach(
         cwd.clone(),
         state.spill_dir.clone(),
     );
+    builder.set_place_unseen();
+    builder.set_expand(aliases_in_a_line());
     builder.set_project(
         std::path::Path::new(&cwd)
             .file_name()
@@ -2163,6 +2170,7 @@ fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)
     }
     let named = |(host, cwd): &(String, String)| match host.as_str() {
         LOCAL_HOST => cwd.clone(),
+        "" => format!("{cwd} on a machine Tervin cannot name"),
         host => format!("{cwd} on {host}"),
     };
     Err(CommandError::new(
@@ -4447,6 +4455,8 @@ pub fn evaluate_line(
 /// A named pane stands where its shell last said it was, on the host it said: the window's
 /// cwd for a pane that ssh'd away is its last local one, and this machine's project rules
 /// and grants do not speak for a line that runs elsewhere (#659), as in `ctl::submit_context`.
+/// Where Tervin cannot tell the host, this machine's denies still speak and its allows do not
+/// (#932).
 /// A line with no Thread named stands where a Thread's worktree does (#626).
 pub fn line_place(
     state: &AppState,
@@ -4465,7 +4475,7 @@ pub fn line_place(
             LOCAL_HOST.to_string(),
         ),
     };
-    let ground = if host == LOCAL_HOST {
+    let ground = if may_be_here(&host) {
         state.ground_at(&cwd)
     } else {
         rules_engine::Ground {
@@ -4478,6 +4488,17 @@ pub fn line_place(
 
 /// What a pane's shell reports for this machine, and what every local context carries.
 pub(crate) const LOCAL_HOST: &str = "local";
+
+/// Whether a line on `host` may run on this machine: on it, or where `BlockBuilder::host` could
+/// not tell. For what holds a line back; an allow asks for [`LOCAL_HOST`] itself.
+pub(crate) fn may_be_here(host: &str) -> bool {
+    host == LOCAL_HOST || host.is_empty()
+}
+
+/// A typed line as the person's aliases make it, for a pane's builder.
+fn aliases_in_a_line() -> block_engine::ExpandAliases {
+    Arc::new(|line| crate::aliases_snapshot().expand_command_line(line).expanded)
+}
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -4680,7 +4701,7 @@ fn evaluate_action_on(
     };
     // Spec 026 FR-002, as the arbiter does for an agent: before the rules, so a refusal holds
     // nothing. Only here, where the repository it reads is the one the line runs in.
-    let scanned = (host == LOCAL_HOST && crate::publish_guard::scans(effective))
+    let scanned = (may_be_here(host) && crate::publish_guard::scans(effective))
         .then(publish_guard)
         .flatten()
         .and_then(|guard| {
@@ -5159,7 +5180,7 @@ pub fn resolve_request(
             if let Some(ground) = state
                 .rules
                 .ground_of(&id)
-                .filter(|_| request.host == LOCAL_HOST)
+                .filter(|_| may_be_here(&request.host))
             {
                 crate::project_rules::meet(&state.rules, &state.recorder, &ground);
             }

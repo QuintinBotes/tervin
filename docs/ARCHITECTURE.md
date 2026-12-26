@@ -2372,6 +2372,15 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
+**`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
+(#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
+read where a line would run, so they cannot disagree. Empty is taken from the command line by
+`nested::may_reach_another_host`, which is wider than `classify` on purpose: that one is shown to a person and
+refuses to guess, this one only takes allows away until the pane's own shell signs a mark. A Block still
+records the host its own command was typed on. A reader that allows compares with `local`; one that holds back
+uses `commands::may_be_here`, so a project's denies speak and its allows do not. An unsigned local directory
+that arrives meanwhile is not told to the window as one of this machine's.
+
 ### Completion is the user's own shell answering, and three shells need three drivers
 
 Two alternatives were rejected: a shipped corpus of completion specs goes stale and knows nothing
@@ -2548,6 +2557,11 @@ adds no `-A`, and the child's environment is cleared to what ssh needs, so `Send
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
 
+The stream is a host's, so what is held of it is bounded: `LINE_LIMIT`, `REPLY_LIMIT` and `STDERR_LIMIT`,
+each with the reason for its number. Past one of the first two the reader stops the client, fails every
+waiting command with that reason and reports the connection's end once (#934). A replay asks for
+`REPLAY_ROWS` of history, the most a pane here can keep, so a full one fits.
+
 `tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
 is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
@@ -2557,11 +2571,6 @@ cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prom
 worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
 exit status is tmux's record. The preview composes that script byte for byte and the launch sends
 it unchanged; the script answers with one `tervin: ` line, so "not installed" is only said when the
-The stream is a host's, so what is held of it is bounded: `LINE_LIMIT`, `REPLY_LIMIT` and `STDERR_LIMIT`,
-each with the reason for its number. Past one of the first two the reader stops the client, fails every
-waiting command with that reason and reports the connection's end once (#934). A replay asks for
-`REPLAY_ROWS` of history, the most a pane here can keep, so a full one fits.
-
 check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
 The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
 empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.

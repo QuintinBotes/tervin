@@ -1448,8 +1448,9 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        // A grant for a file that could not be told would answer nothing.
-        if human_once || file == Some(None) {
+        // A grant for a file that could not be told would answer nothing, nor would one for a
+        // host that could not be named.
+        if human_once || file == Some(None) || ctx.host.is_empty() {
             available_scopes.truncate(1);
         }
 
@@ -1492,6 +1493,15 @@ impl RulesEngine {
             // aimed. Only for a command, because `blast_radius` reads a command line and
             // a tool call's rendering is not one.
             blast: match kind {
+                // This machine's project and worktree say nothing of a path on a host that
+                // could not be named.
+                ActionKind::Command if ctx.host.is_empty() => crate::blast::blast_radius(
+                    action,
+                    &crate::blast::Ground {
+                        cwd: ctx.ground.cwd.clone(),
+                        ..Default::default()
+                    },
+                ),
                 ActionKind::Command => crate::blast::blast_radius(action, &ctx.ground),
                 _ => crate::blast::BlastRadius::default(),
             },
@@ -1758,6 +1768,10 @@ impl RulesEngine {
     /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
     /// inherit costs no filesystem call.
     fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        // Nowhere Tervin can name, so no approval given somewhere covers it (#932).
+        if ctx.host.is_empty() {
+            return Vec::new();
+        }
         self.grants
             .read()
             .iter()
@@ -2673,6 +2687,38 @@ mod tests {
             asked(&e, "rm -rf build", &agent_in("claude-code", &y, &y)),
             "a grant given in one repository answered the same text in another"
         );
+    }
+
+    /// #932: empty is a pane Tervin cannot place. It may be this machine or any other.
+    #[test]
+    fn an_action_on_a_host_nobody_could_name_inherits_no_approval_and_still_meets_a_deny() {
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let e = engine();
+        let here = agent_in("claude-code", &x, &x);
+        let nowhere = ActionContext {
+            host: String::new(),
+            thread_id: Some(ThreadId::from_external("t1")),
+            ..agent_in("claude-code", &x, &x)
+        };
+        approve_for_the_workspace(&e, "rm -rf build", &here);
+        assert!(!asked(&e, "rm -rf build", &here));
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &nowhere));
+        assert_eq!(request.available_scopes, [ApprovalScope::Once]);
+
+        let mut deny = PolicyRule::new(
+            "no make",
+            Pattern::Program {
+                program: "make".into(),
+            },
+            Effect::Deny,
+        );
+        deny.within = Some(dir(&std::fs::canonicalize(&x).unwrap()));
+        e.add_rule(deny);
+        assert!(matches!(
+            e.evaluate("make", ActionKind::Command, &nowhere),
+            Decision::Deny { .. }
+        ));
     }
 
     #[test]

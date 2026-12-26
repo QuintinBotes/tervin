@@ -26,6 +26,17 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
+### A pane on a server is no longer treated as this Mac
+
+- In a pane where `ssh` had taken you to a server without Tervin's hook, your project's allow rules and
+  earlier approvals still let lines run as if they were for this Mac. They no longer do: Tervin asks, says
+  it cannot name the machine, and your deny rules still apply. When your own prompt is back, so are they.
+- An `ssh` that a script starts, or that you type inside a second shell, is not seen. `SECURITY.md` says which.
+- A Task's pane on a host is marked as remote, as other SSH panes are, so duplicating it no longer opens a
+  shell on this Mac under the host's directory. A tab like that cannot be duplicated, and Tervin says so.
+- A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
+  connection and says why; the session on the host keeps running.
+
 ### Your rules reach three places they missed
 
 - If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
