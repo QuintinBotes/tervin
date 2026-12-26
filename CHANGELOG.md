@@ -67,6 +67,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - A site whose certificate this Mac does not trust stays blank, and the window's title says why. The same is
   now true of a local preview: refusing one had macOS fetch from an address the certificate named.
 
+### What you type into a new tab at once is not lost
+
+- Letters typed after ⌘T, before the new shell had started, were thrown away. They now reach it, in order.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

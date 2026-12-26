@@ -670,6 +670,12 @@ interface Handles {
   /** The attach this pane is waiting on, until its replay has been read; null otherwise. */
   takingBack: TakingBack | null;
   /**
+   * What the user typed before this pane had a session to send it to, oldest first; null once
+   * one has answered or failed to start. Only typing: what xterm answers on a program's behalf
+   * at this point is about restored text, which nothing is waiting on.
+   */
+  earlyInput: Uint8Array[] | null;
+  /**
    * OSC 133 payloads the host says this pane's shell signed and the parser has not reached
    * yet, each with how many times (#161). A mark that is not in here is output.
    */
@@ -4266,6 +4272,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         supervisorLost: null,
         signedMarks: new Map(),
         takingBack: null,
+        earlyInput: [],
         reattach: null,
         respawn: null,
         offer: null,
@@ -4769,6 +4776,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // what an attach that answered proves.
         handles.supervisorLost = null;
         if (!taking.ended) {
+          sendEarlyInput(response.pane_id);
           for (const { bytes, typed } of taking.held) {
             void api.ptyWrite(response.pane_id, bytes);
             if (typed) broadcastWrite(paneId, bytes);
@@ -4822,6 +4830,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       markPaneSupervisorLost(paneId, reason);
     };
 
+    /** Hand a session that has just answered what was typed while the pane waited for it. */
+    const sendEarlyInput = (sessionId: string) => {
+      const early = handles.earlyInput ?? [];
+      handles.earlyInput = null;
+      if (handles.disposed) return;
+      for (const bytes of early) void api.ptyWrite(sessionId, bytes);
+    };
+
     /** Directories reported while a spawn is unanswered, by the host's pane id; null between. */
     let earlyCwds: Map<string, string> | null = null;
 
@@ -4856,6 +4872,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         });
       }
 
+      handles.earlyInput ??= [];
       if (again) {
         setPaneConnecting(paneId, true);
         // Said in the terminal as well as in the banner. The scrollback above belongs
@@ -4905,6 +4922,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       .then((response) => {
         started();
         handles.backendPaneId = response.pane_id;
+        sendEarlyInput(response.pane_id);
         // The same id, in the one place a session snapshot can read it. The handle is
         // where the keystroke path reads it from and must stay; this copy is what
         // makes the pane findable again by the process that comes after this one.
@@ -4958,6 +4976,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
         earlyCwds = null;
+        handles.earlyInput = null;
         setPaneConnecting(paneId, false);
         term.writeln(`\x1b[31mCould not start a shell: ${describeError(e)}\x1b[0m`);
         // The strip lies over the row that was just written, so the strip says it too.
@@ -5025,6 +5044,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // The connection can end while this was asked, and an earlier answer does not undo that.
           if (handles.disposed || useWorkspace.getState().panes[paneId]?.supervisorLost) return;
           handles.backendPaneId = paneId;
+          sendEarlyInput(paneId);
           setPaneBackend(paneId, paneId);
           markPaneRunning(paneId);
           // The grid this window is drawing at, which tmux has not been told: the
@@ -5615,6 +5635,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const target = writableBackendId(handles);
       if (target) {
         void api.ptyWrite(target, bytes);
+      } else if (typed) {
+        handles.earlyInput?.push(bytes);
       }
       if (typed) broadcastWrite(paneId, bytes);
     });
