@@ -127,6 +127,7 @@ use shell_integration::ShellAliases;
 use tervin_core::BlockId;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::commands::Unplaced;
 use crate::state::{AppState, CTL_KEY};
 
 mod acting;
@@ -240,6 +241,9 @@ pub struct PaneRow {
     /// remote. Not listed: `list-panes` never named it.
     #[serde(skip)]
     pub host: String,
+    /// Why a line submitted now could not be said to run in `cwd`. Not listed, as `host` is not.
+    #[serde(skip)]
+    pub unplaced: Option<Unplaced>,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -2026,6 +2030,12 @@ fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
     json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
+/// How long a submit waits for its pane's prompt before it is refused: with [`SUBMIT_BLOCK_WAIT`],
+/// and the seconds SQLite can take over an audit row, inside the [`REPLY_TIMEOUT`] its client waits,
+/// which would otherwise not learn that nothing was sent. A prompt slower than this is refused, and
+/// asking again is safe.
+const PLACED_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// How long an allowed submit waits to be told which Block its command started.
 ///
 /// What has to fit is the shell echoing the line and its `preexec` hook announcing it:
@@ -2035,8 +2045,8 @@ const SUBMIT_BLOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2)
 
 /// What a submit says when no Block was seen for it, in place of an id.
 const NO_BLOCK_SEEN: &str = "The command was sent, and no Block was seen starting for it within \
-     two seconds: the pane may have no shell integration, its shell was not at a prompt, or \
-     it announces a command only at the next prompt (PowerShell). A Block that appears later \
+     two seconds: its shell may announce a command late, or only at the next prompt \
+     (PowerShell). A Block that appears later \
      is listed by list-blocks.";
 
 /// `wait-block`'s wait when none is asked for, in seconds.
@@ -2376,6 +2386,61 @@ fn refusal(deps: &CtlDeps, pane_id: Option<&str>, text: &str, submit: bool) -> O
     })
 }
 
+/// `pane` once its shell is at a prompt it has said the directory of, or as it is after
+/// [`PLACED_WITHIN`]: a command's end is reported before the prompt after it, so a caller that
+/// waited for one is here first. A running command is not waited for.
+fn placed(deps: &CtlDeps, mut pane: PaneRow) -> PaneRow {
+    let until = std::time::Instant::now() + PLACED_WITHIN;
+    while pane.unplaced == Some(Unplaced::Unknown)
+        && pane.alive == Some(true)
+        && std::time::Instant::now() < until
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        match (deps.panes)().into_iter().find(|p| p.id == pane.id) {
+            Some(now) => pane = now,
+            None => break,
+        }
+    }
+    pane
+}
+
+/// Why no place is known for a line at `pane_id`, as the end of a sentence.
+fn unplaced_because(pane_id: &str, why: Unplaced) -> String {
+    match why {
+        Unplaced::Busy => format!(
+            "a command is running in pane {pane_id}, so Tervin cannot tell which directory the \
+             line would run in"
+        ),
+        Unplaced::Unknown => format!(
+            "the shell in pane {pane_id} has not said which directory its prompt is in, so Tervin \
+             cannot tell where the line would run"
+        ),
+    }
+}
+
+/// What a submit is told when its pane has no known place, and what to do instead: an agent's own
+/// pane is always the first of these, because it is running the agent.
+fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
+    let because = unplaced_because(pane_id, why);
+    let instead = match why {
+        Unplaced::Busy => {
+            "Submit it once that command has ended, or in another pane at a prompt; `open-tab` \
+             asks for one. To answer a program that is reading input, send the text without \
+             `--submit`, then `send-key enter`, which the person is asked about unless a rule of \
+             theirs decides it."
+        }
+        Unplaced::Unknown => {
+            "Its shell may not have Tervin's integration. Submit it in a pane that does, or send \
+             it without `--submit` for the person to run."
+        }
+    };
+    let (first, rest) = because.split_at(1);
+    format!(
+        "{}{rest}. Nothing was sent. {instead}",
+        first.to_uppercase()
+    )
+}
+
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return refused_unread(
@@ -2388,7 +2453,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
+    let ctx = deps.context(tool, pane.cwd.as_str());
     if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
@@ -2397,6 +2462,15 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     if !submit {
         return fill(deps, &ctx, pane_id, text);
     }
+
+    // Before the rules, so nobody is asked about a line that could run anywhere (#922).
+    let pane = placed(deps, pane);
+    if let Some(why) = pane.unplaced {
+        let said = unplaced_refusal(pane_id, why);
+        audit(deps, &ctx.actor, text, "denied", &said);
+        return error(said);
+    }
+    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
 
     // The gate reads what would actually run: aliases expanded first, exactly as the
     // trigger path expands them, because the risk of `deploy` is entirely the risk of
@@ -2442,23 +2516,24 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 ask::decided(&deps.store, effective, "denied", SECURE_INPUT_REFUSAL);
                 return error(SECURE_INPUT_REFUSAL);
             }
-            // The rules answered for where the pane stood; somewhere else, another project's
-            // rules speak, and the dispatch filed below would name the wrong place (#630).
-            let stayed = (deps.panes)()
-                .into_iter()
-                .any(|p| p.id == pane_id && p.cwd == pane.cwd && p.host == pane.host);
-            if !stayed {
-                let said = "The pane moved while the command was recorded. Nothing was sent; \
-                            submit it again.";
-                ask::decided(&deps.store, effective, "denied", said);
-                return error(said);
-            }
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
             // Filed, written and settled in one step, so no other dispatch is filed between
             // and the oldest that fits a Block is the one its shell ran first (#306).
             let (ticket, wrote, withdrawn) = {
-                let _order = deps.origins.in_order();
+                let order = deps.origins.in_order();
+                // The rules answered for where the pane stood; somewhere else, another project's
+                // rules speak, and the dispatch filed below would name the wrong place (#630).
+                // Asked in order, because another dispatch's write can move the shell (#922).
+                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host) {
+                    drop(order);
+                    let said = format!(
+                        "Tervin Rules allowed the command, but {why}. Nothing was sent; submit it \
+                         again."
+                    );
+                    ask::decided(&deps.store, effective, "denied", &said);
+                    return error(said);
+                }
                 // Stamped once in order, so a Block started while another write held it is not
                 // this submit's.
                 let at = tervin_core::now();
@@ -3065,18 +3140,10 @@ fn run_command(submit: Value, timeout_s: u64) -> i32 {
     let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
     let (line, mut answer) = match asked(&with_nonce(submit, nonce.clone())) {
         Ok(answered) => answered,
-        // Said on stdout, so that nothing there keeps meaning the line has not run.
         Err(NoAnswer {
             code,
             unknown: true,
-        }) => {
-            println!("{}", json!({ "ok": false, "submitted": Value::Null }));
-            eprintln!(
-                "tervin: whether the command was submitted is not known; look in the pane before \
-                 submitting it again"
-            );
-            return code;
-        }
+        }) => return submit_unknown(code),
         Err(NoAnswer { code, .. }) => return code,
     };
     // Held for the person, or sent with no Block seen to wait for: the answer says which.
@@ -3541,17 +3608,33 @@ fn connect() -> Result<std::os::unix::net::UnixStream, i32> {
 /// server said. `ok: false` puts the server's reason on stderr, so a pipe never
 /// mistakes a refusal for data.
 fn call(request: &Value) -> i32 {
-    match exchange(request) {
+    match asked(request) {
         Ok((line, _)) => {
             println!("{line}");
             crate::cli::EXIT_OK
         }
+        Err(NoAnswer {
+            code,
+            unknown: true,
+        }) if request["submit"] == true => submit_unknown(code),
         // Nothing serving is still an answer for this one: the table, every verb off (#560).
-        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
-            discovery::not_serving()
-        }
-        Err(code) => code,
+        Err(NoAnswer {
+            code: crate::cli::EXIT_NOT_RUNNING,
+            ..
+        }) if request["verb"] == crate::cli::VERB_CAPABILITIES => discovery::not_serving(),
+        Err(NoAnswer { code, .. }) => code,
     }
+}
+
+/// Say on stdout that a submit was never answered, so that nothing there keeps meaning the line
+/// has not run.
+fn submit_unknown(code: i32) -> i32 {
+    println!("{}", json!({ "ok": false, "submitted": Value::Null }));
+    eprintln!(
+        "tervin: whether the command was submitted is not known; look in the pane before \
+         submitting it again"
+    );
+    code
 }
 
 /// Why no answer was read. A wait that ran out is said in words, not as the system's "Resource
@@ -3826,6 +3909,7 @@ mod tests {
             supervisor_lost: None,
             window: "main".to_string(),
             host: "local".to_string(),
+            unplaced: None,
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -3853,6 +3937,7 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -4027,6 +4112,7 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
             }]
         });
         deps.origins = origins;
@@ -4140,6 +4226,7 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -4151,6 +4238,39 @@ mod tests {
             "{:?}",
             last.detail
         );
+    }
+
+    #[test]
+    fn an_allowed_submit_is_not_sent_once_its_pane_is_busy_when_its_turn_comes() {
+        // #922: another dispatch's write, which this one waits for, can start a command there.
+        let mut deps = one_pane(Arc::default(), || panic!("sent to a busy pane"));
+        let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (panes, now) = (Arc::clone(&deps.panes), Arc::clone(&busy));
+        deps.panes = Arc::new(move || {
+            let mut rows = panes();
+            if now.load(std::sync::atomic::Ordering::SeqCst) {
+                rows[0].unplaced = Some(Unplaced::Busy);
+            }
+            rows
+        });
+        let deps = Arc::new(deps);
+        let other = deps.origins.in_order();
+        let submitting = Arc::clone(&deps);
+        let submit =
+            std::thread::spawn(move || send_text(&submitting, "p1", "pwd", true, "agent-x"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let last = || deps.store.recent_audit(1).unwrap().pop();
+        while last().is_none_or(|row| row.decision.as_deref() != Some("allowed")) {
+            assert!(std::time::Instant::now() < until, "never allowed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        busy.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(other);
+        let reply = submit.join().unwrap();
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let row = last().unwrap();
+        assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
+        assert!(row.detail.unwrap().contains("a command is running"));
     }
 
     #[test]
@@ -4203,6 +4323,7 @@ mod tests {
             supervisor_lost: None,
             window: "main".to_string(),
             host: "local".to_string(),
+            unplaced: None,
         }
     }
 

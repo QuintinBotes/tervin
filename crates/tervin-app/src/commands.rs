@@ -2176,6 +2176,26 @@ fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)
     ))
 }
 
+/// Why a line written to a pane now cannot be said to run in a known place, for a step (#920) and
+/// for a line submitted from outside (#922) alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unplaced {
+    /// A command is running, which can move the shell before the line is read.
+    Busy,
+    /// Its shell has not said which directory the prompt it is at, or is drawing, is in.
+    Unknown,
+}
+
+impl Unplaced {
+    pub fn of(builder: &block_engine::BlockBuilder) -> Option<Self> {
+        match (builder.standing(), builder.open_block_id()) {
+            (Some(_), _) => None,
+            (None, Some(_)) => Some(Self::Busy),
+            (None, None) => Some(Self::Unknown),
+        }
+    }
+}
+
 /// The host and directory a step written to `pane` now would run in, or why that is not known.
 fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
     let panes = state.panes.read();
@@ -2183,16 +2203,14 @@ fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
         .get(pane)
         .ok_or_else(|| CommandError::new("no_pane", format!("No pane {pane} in this window.")))?
         .builder;
-    if let Some((host, cwd)) = builder.standing() {
-        return Ok((host.to_string(), cwd.to_string()));
-    }
-    Err(match builder.open_block_id() {
-        Some(_) => CommandError::new(
+    Err(match Unplaced::of(builder) {
+        None => return Ok((builder.host().to_string(), builder.cwd().to_string())),
+        Some(Unplaced::Busy) => CommandError::new(
             "step_pane_busy",
             "A command is running in this pane, so Tervin cannot tell which directory the step \
              would run in. Start it again once that command ends.",
         ),
-        None => CommandError::new(
+        Some(Unplaced::Unknown) => CommandError::new(
             STEP_PLACE_UNKNOWN,
             "This pane's shell has not said which directory its prompt is in, so Tervin cannot \
              tell where the step would run. Press Return there, then start it again.",
@@ -4548,12 +4566,8 @@ pub fn rules_preview(
     pane: Option<String>,
 ) -> Result<RulePreview> {
     let (host, ground) = line_place(&state, cwd, pane.as_deref())?;
-    let mut ctx = ActionContext::user(ground.cwd.clone()).standing_in(
-        ground.worktree_root,
-        ground.project_root,
-        ground.home,
-    );
-    ctx.ground.repository = ground.repository;
+    let mut ctx = ActionContext::user(ground.cwd.clone());
+    ctx.ground = ground;
     ctx.host = host;
     Ok(preview_line(
         &state.rules,
@@ -4653,9 +4667,11 @@ fn evaluate_action_on(
     let mut ctx = match asker {
         Asker::Trigger(name) => ActionContext::trigger(name, cwd),
         Asker::Step | Asker::Person => ActionContext::user(cwd),
-    }
-    .standing_in(ground.worktree_root, ground.project_root, ground.home);
-    ctx.ground.repository = ground.repository;
+    };
+    ctx.ground = rules_engine::Ground {
+        cwd: ctx.cwd.clone(),
+        ..ground
+    };
     ctx.host = host.to_string();
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.

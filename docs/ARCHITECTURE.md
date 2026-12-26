@@ -1431,7 +1431,10 @@ it with its rule count or its problem (`project_rules::listed`, which puts nothi
 the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
-cut from it, a Task's check there included (#919); an action that cannot be placed meets its denies
+cut from it, a Task's check there included (#919), and a partner's review of it (#922). Until Review
+has filled the registry after a restart, `AppState::ground_at` reads the row Tervin recorded for a
+checkout of its own and puts the place it was cut from in `Ground::held_to`, whose denies and asks an
+action meets and whose allows it does not (#922); an action that cannot be placed meets its denies
 and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
@@ -3638,8 +3641,8 @@ dispatch order, immediately before the bytes go. `standing` is the pane's place 
 whose shell reported its directory on the way there, with no command seen since; anything else is
 refused as not known. `rules_evaluate` waits up to fifteen seconds for that prompt, because a
 command's end reaches the runner before the directory its shell reports after it, and refuses at once
-where a command is running. `tervin ctl` compares its pane's last reported place (#630) and not
-`standing`. Not covered: a person's own Return between the check and the write, a bash
+where a command is running. A line `tervin ctl` submits, allowed at once or approved later, is held to
+the same `standing` in `ctl::ask::line_unfit`, under the same order (#922). Not covered: a person's own Return between the check and the write, a bash
 `PROMPT_COMMAND` that moves the shell after Tervin's hook has reported, and PowerShell, whose hook
 marks a command only once it has ended.
 

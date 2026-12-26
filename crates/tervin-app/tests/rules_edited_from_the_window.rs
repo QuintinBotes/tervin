@@ -1375,18 +1375,11 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
     assert!(!clean_builds_decided(&remote), "{remote:?}");
 }
 
-/// A Task's check in its worktree meets the rules of its project as a Thread's command there
-/// does, for a project below its repository and never opened in the window (#919).
-#[test]
-fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
-    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
-    use tervin_work::{GateResult, ProjectGate, TaskStatus};
-    let _one = one_at_a_time();
-    let ws = Workspace::open();
-    let git = git_service::GitService::new();
-    if !git.is_available() {
-        return;
-    }
+/// A repository with the project `app` below its top, and a worktree cut from it.
+fn app_in_a_worktree(
+    ws: &Workspace,
+    git: &git_service::GitService,
+) -> (std::path::PathBuf, std::path::PathBuf) {
     let repo = ws.home.path().join("repo");
     let project = repo.join("app");
     std::fs::create_dir_all(&project).unwrap();
@@ -1407,16 +1400,16 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
         .unwrap();
     let worktree = std::fs::canonicalize(worktree).unwrap();
     let project = std::fs::canonicalize(project).unwrap();
-    // Written after the worktree was cut, so only the project holds it.
-    std::fs::create_dir(project.join(".tervin")).unwrap();
-    std::fs::write(
-        project.join(".tervin/policy.yaml"),
-        format!(
-            "{PROJECT_FILE}  - name: No markers\n    match: exact\n    command: touch denied\n    effect: deny\n    reason: Kept clean.\n  - name: Ask first\n    match: exact\n    command: touch asked\n    effect: require_approval\n"
-        ),
-    )
-    .unwrap();
+    (project, worktree)
+}
 
+/// A Task of `project` in progress in `worktree`.
+fn checked_out_task(
+    ws: &Workspace,
+    project: &std::path::Path,
+    worktree: &std::path::Path,
+) -> tervin_core::TaskId {
+    use tervin_work::TaskStatus;
     let key = project.display().to_string();
     let board = &ws.state.work;
     let draft = tervin_app::work::TaskDraft {
@@ -1435,6 +1428,36 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
     task.thread_id = Some(tervin_core::ThreadId::new());
     board.update_task(&task).unwrap();
     tervin_app::work::move_task(board, &key, &task.id, TaskStatus::InProgress, None).unwrap();
+    task.id
+}
+
+/// A Task's check in its worktree meets the rules of its project as a Thread's command there
+/// does, for a project below its repository and never opened in the window (#919).
+#[test]
+fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    use tervin_work::{GateResult, ProjectGate};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let git = git_service::GitService::new();
+    if !git.is_available() {
+        return;
+    }
+    let (project, worktree) = app_in_a_worktree(&ws, &git);
+    let repo = project.parent().unwrap();
+    // Written after the worktree was cut, so only the project holds it.
+    std::fs::create_dir(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        format!(
+            "{PROJECT_FILE}  - name: No markers\n    match: exact\n    command: touch denied\n    effect: deny\n    reason: Kept clean.\n  - name: Ask first\n    match: exact\n    command: touch asked\n    effect: require_approval\n"
+        ),
+    )
+    .unwrap();
+
+    let key = project.display().to_string();
+    let board = &ws.state.work;
+    let task = checked_out_task(&ws, &project, &worktree);
 
     let check = |command: &str| {
         let known = board.project_gates(&key).unwrap();
@@ -1461,8 +1484,8 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
                 );
             }),
         };
-        tervin_app::gates::run(&host, &task.id).unwrap();
-        let ran = board.task_gates(&task.id).unwrap().remove(0);
+        tervin_app::gates::run(&host, &task).unwrap();
+        let ran = board.task_gates(&task).unwrap().remove(0);
         let asked = *asked.lock().unwrap();
         (ran.result, ran.said, asked)
     };
@@ -1492,45 +1515,143 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
         decided.detail.as_deref().unwrap().contains("Clean builds"),
         "{decided:?}"
     );
+
+    // Without its repository, neither the project's rules nor its directory here are known (#922).
+    std::fs::rename(repo, ws.home.path().join("gone")).unwrap();
+    let (result, said, asked) = check("touch unplaced");
+    assert_eq!((result, asked), (GateResult::Unverified, 0), "{said}");
+    assert!(
+        said.starts_with("Not run. ") && said.contains("repository"),
+        "{said}"
+    );
+    assert!(!worktree.join("app/unplaced").exists() && !worktree.join("unplaced").exists());
 }
 
-/// A step is written only where it was decided, against a real zsh: not after the shell moved,
-/// not while a command that could move it runs, and a sequence that itself moves the shell has
-/// its next step decided for the new directory (#920).
+/// A partner's review of a Task is put to the rules where it starts, the Task's checkout, for the
+/// sheet and for the press alike: that checkout's own file speaks there, and the project's own
+/// still does for a project below its repository (#922).
 #[test]
-fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
-    use block_engine::BlockEvent;
-    use tervin_app::commands::{await_step_place, evaluate_line, write_to_pane};
-    if tervin_core::binaries::which("zsh").is_none() {
-        return;
-    }
+fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
+    use tervin_app::partner::{self, Agent, Draft, Host, Mode, Shown};
     let _one = one_at_a_time();
     let ws = Workspace::open();
+    let git = git_service::GitService::new();
+    if !git.is_available() {
+        return;
+    }
+    let (project, worktree) = app_in_a_worktree(&ws, &git);
+    tervin_app::commands::open_project(&ws.state, &project);
+    let task = checked_out_task(&ws, &project, &worktree);
+    // Stands in for the wrapper, which would send code away: where it was started is the claim.
+    let stack = ws.home.path().join("stack");
+    std::fs::create_dir_all(stack.join("bin")).unwrap();
+    let program = stack.join("bin/stack-partner");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\n[ \"$1\" = check ] && { echo 'ok: codex'; exit; }\ntouch started\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (permit, preview) = tervin_app::work::partner_rules(&ws.state, project.clone());
+    let host = Arc::new(Host {
+        stack: Ok(stack),
+        board: ws.state.work.clone(),
+        store: ws.state.store.clone(),
+        root: project.clone(),
+        env: vec![
+            ("PATH".into(), "/usr/bin:/bin".into()),
+            ("HOME".into(), ws.home.path().into()),
+        ],
+        partners_from: String::new(),
+        permit,
+        preview,
+        changed: Arc::new(|| {}),
+    });
+    let against = |base: &str| Draft {
+        mode: Mode::Review,
+        agent: Agent::Codex,
+        spec: None,
+        scopes: Vec::new(),
+        base: Some(base.into()),
+        model: None,
+        effort: None,
+        timeout: None,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let sheet = |base| runtime.block_on(partner::sheet(&host, &task, &against(base)));
+    let press = |base, drawn: partner::Sheet| {
+        let shown = Shown {
+            draft: against(base),
+            slug: drawn.slug,
+            line: drawn.line,
+        };
+        runtime.block_on(partner::launch(&host, &task, &shown))
+    };
+    let denies = |dir: &std::path::Path, base: &str, reason: &str| {
+        std::fs::create_dir_all(dir.join(".tervin")).unwrap();
+        std::fs::write(
+            dir.join(".tervin/policy.yaml"),
+            format!(
+                "rules:\n  - name: No partners\n    match: regex\n    pattern: stack-partner.*--base {base}\n    effect: deny\n    reason: {reason}\n"
+            ),
+        )
+        .unwrap();
+    };
+    let refused = |answer: Result<(), CommandError>, reason: &str| {
+        let said = answer.unwrap_err().message;
+        assert!(said.contains(reason), "{said}");
+        assert!(!worktree.join("started").exists(), "{reason}");
+    };
+
+    // Written once the sheet is drawn, so the press is what meets it.
+    let drawn = sheet("main").unwrap();
+    assert!(drawn.confirm, "{drawn:?}");
+    denies(&worktree, "main", "Not from this checkout.");
+    refused(press("main", drawn), "Not from this checkout.");
+    refused(sheet("main").map(drop), "Not from this checkout.");
+    // The press asks for itself, and not only through the sheet it draws again.
+    let line = "stack-partner --base main";
+    let said = (host.permit)(line, &worktree).unwrap_err().message;
+    assert!(said.contains("Not from this checkout."), "{said}");
+    denies(&project, "trunk", "Not in this project.");
+    refused(sheet("trunk").map(drop), "Not in this project.");
+    // A Task that deletes the project's directory can be reviewed, and still meets its denies.
+    std::fs::remove_dir_all(worktree.join("app")).unwrap();
+    refused(sheet("trunk").map(drop), "Not in this project.");
+
+    // One no rule stops still starts at the checkout's top.
+    let drawn = sheet("free").unwrap();
+    press("free", drawn).unwrap();
+    partner::finished(&host, &task, std::time::Duration::from_secs(30)).expect("never ended");
+    assert!(worktree.join("started").exists());
+}
+
+/// A real zsh with Tervin's integration in `start`, in a pane of the window, and what its Blocks
+/// did.
+fn zsh_at(
+    ws: &Workspace,
+    start: &std::path::Path,
+) -> (
+    tervin_core::PaneId,
+    std::sync::mpsc::Receiver<block_engine::BlockEvent>,
+) {
     let state = &ws.state;
-    for program in ["cd", "touch"] {
-        state.rules.add_rule(PolicyRule::new(
-            program,
-            Pattern::Prefix {
-                prefix: program.into(),
-            },
-            Effect::Allow,
-        ));
-    }
-    let start = std::fs::canonicalize(ws.home.path()).unwrap();
-    for dir in ["start", "other", "start/sub"] {
-        std::fs::create_dir_all(start.join(dir)).unwrap();
-    }
-    let (start, other) = (start.join("start"), start.join("other"));
     // An empty file, or a zsh with no configuration at all opens its setup screen.
     let zdotdir = ws.home.path().join("zdotdir");
     std::fs::create_dir(&zdotdir).unwrap();
     std::fs::write(zdotdir.join(".zshrc"), "").unwrap();
 
-    let scratch = tempfile::tempdir().unwrap();
+    // Under the workspace's home, which outlives the shell that reads it.
+    let scratch = ws.home.path().join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
     let injection = shell_integration::prepare_injection(
         shell_integration::Shell::Zsh,
         "zsh",
-        scratch.path(),
+        &scratch,
         shell_integration::InjectionMode::Automatic,
     );
     let pane = tervin_core::PaneId::new();
@@ -1546,7 +1667,7 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
         "TERVIN_USER_ZDOTDIR".to_string(),
         zdotdir.display().to_string(),
     ));
-    config.mark_key_dir = Some(scratch.path().join("run"));
+    config.mark_key_dir = Some(scratch.join("run"));
     state.panes.write().insert(
         pane.clone(),
         tervin_app::state::PaneState {
@@ -1584,6 +1705,48 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
             }),
         )
         .unwrap();
+    (pane, events)
+}
+
+/// Wait for `line`'s Block to end.
+fn until_ended(events: &std::sync::mpsc::Receiver<block_engine::BlockEvent>, line: &str) {
+    loop {
+        match events.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(block_engine::BlockEvent::Finished(block)) if block.command.trim() == line => return,
+            Ok(_) => {}
+            Err(e) => panic!("`{line}` never ended: {e}"),
+        }
+    }
+}
+
+/// A step is written only where it was decided, against a real zsh: not after the shell moved,
+/// not while a command that could move it runs, and a sequence that itself moves the shell has
+/// its next step decided for the new directory (#920).
+#[test]
+fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
+    use block_engine::BlockEvent;
+    use tervin_app::commands::{await_step_place, evaluate_line, write_to_pane};
+    if tervin_core::binaries::which("zsh").is_none() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let state = &ws.state;
+    for program in ["cd", "touch"] {
+        state.rules.add_rule(PolicyRule::new(
+            program,
+            Pattern::Prefix {
+                prefix: program.into(),
+            },
+            Effect::Allow,
+        ));
+    }
+    let start = std::fs::canonicalize(ws.home.path()).unwrap();
+    for dir in ["start", "other", "start/sub"] {
+        std::fs::create_dir_all(start.join(dir)).unwrap();
+    }
+    let (start, other) = (start.join("start"), start.join("other"));
+    let (pane, events) = zsh_at(&ws, &start);
 
     // What the step runner asks and then writes, and what a person types.
     let decided = |command: &str| {
@@ -1602,13 +1765,7 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
     let write = |line: &str, origin| {
         write_to_pane(state, &pane, format!("{line}\r").as_bytes(), origin).map_err(|e| e.message)
     };
-    let ended = |line: &str| loop {
-        match events.recv_timeout(std::time::Duration::from_secs(30)) {
-            Ok(BlockEvent::Finished(block)) if block.command.trim() == line => return,
-            Ok(_) => {}
-            Err(e) => panic!("`{line}` never ended: {e}"),
-        }
-    };
+    let ended = |line: &str| until_ended(&events, line);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while await_step_place(state, &pane).is_err() {
         assert!(std::time::Instant::now() < until, "zsh drew no prompt");
@@ -1650,5 +1807,146 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
     }
     assert!(start.join("sub/made").exists());
     assert!(!other.join("moved").exists() && !other.join("busy").exists());
+    let _ = state.terminals.close(&pane);
+}
+
+/// A line from outside is submitted only where it was decided, against a real zsh and the real
+/// socket: not while a command that could move the shell runs, not on an approval given while one
+/// does, and right after a `cd` it is decided for the new directory (#922).
+#[test]
+fn an_outside_line_is_submitted_only_while_its_pane_stands_where_it_was_decided() {
+    use serde_json::{json, Value};
+    use std::io::{BufRead, BufReader, Write};
+    use tervin_app::ctl;
+    if tervin_core::binaries::which("zsh").is_none() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let state = &ws.state;
+    for (name, prefix, effect) in [
+        ("cd", "cd", Effect::Allow),
+        ("touch", "touch", Effect::Allow),
+        ("asked", "touch asked", Effect::RequireApproval),
+    ] {
+        let prefix = prefix.to_string();
+        state
+            .rules
+            .add_rule(PolicyRule::new(name, Pattern::Prefix { prefix }, effect));
+    }
+    let home = std::fs::canonicalize(ws.home.path()).unwrap();
+    let (start, other) = (home.join("start"), home.join("other"));
+    for dir in [&start, &other] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::create_dir(other.join(".tervin")).unwrap();
+    std::fs::write(
+        other.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Theirs\n    match: exact\n    command: touch theirs\n    effect: deny\n    reason: Not in this directory.\n",
+    )
+    .unwrap();
+    let (pane, events) = zsh_at(&ws, &start);
+
+    // The test process is in no pane, which the default access mode refuses.
+    let mode = tervin_app::state::ACCESS_MODE_KEY;
+    state.store.kv_set(mode, "same-user").unwrap();
+    let deps = || ctl::CtlDeps::for_state(state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    ctl::apply(state, deps(), true).unwrap();
+    let call = |request: Value| -> Value {
+        let mut stream = std::os::unix::net::UnixStream::connect(ctl::socket_path()).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    let submit = |text: &str| {
+        call(json!({
+            "verb": "send-text", "pane_id": pane.as_str(), "text": text, "submit": true,
+            "tool": "agent-x",
+        }))
+    };
+    let typed = |line: &str| {
+        state
+            .pane_write(&pane, format!("{line}\r").as_bytes())
+            .unwrap();
+        while !matches!(
+            events
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .expect("the line never started"),
+            block_engine::BlockEvent::Started(_)
+        ) {}
+    };
+    let last_word = |action: &str| {
+        let row = ws
+            .audit()
+            .into_iter()
+            .rfind(|row| row.phase == "decided" && row.action == action)
+            .expect("no decided row");
+        (row.decision.unwrap(), row.detail.unwrap())
+    };
+
+    // The issue's input: the shell leaves `start` while the line is on its way.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while submit("touch ready")["ok"] != json!(true) {
+        assert!(std::time::Instant::now() < until, "zsh drew no prompt");
+    }
+    until_ended(&events, "touch ready");
+    let away = format!("sleep 2; cd {}", other.display());
+    typed(&away);
+    let refused = submit("touch busy");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    let said = refused["error"].as_str().unwrap();
+    assert!(
+        said.contains("A command is running") && said.contains("Nothing was sent"),
+        "{said}"
+    );
+    assert_eq!(last_word("touch busy"), ("denied".into(), said.into()));
+    until_ended(&events, &away);
+
+    // Straight after it, before the shell has said where it is: decided for the new directory,
+    // whose own file is the only one that denies this.
+    let theirs = submit("touch theirs");
+    let said = theirs["error"].as_str().unwrap();
+    assert!(said.contains("Not in this directory."), "{said}");
+    let made = submit("touch made");
+    assert_eq!(made["submitted"], json!(true), "{made}");
+    until_ended(&events, "touch made");
+    assert!(other.join("made").exists());
+
+    // Held for the person, who approves it while a command runs that ends back in `start`.
+    let held = submit("touch asked");
+    let id = held["request_id"].as_str().expect("not held").to_string();
+    let back = format!("sleep 2; cd {}", start.display());
+    typed(&back);
+    tervin_app::commands::resolve_request(
+        state,
+        &id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        let status = call(json!({ "verb": "request-status", "request_id": id }));
+        if status["state"] != json!("waiting") && !status["sent"].is_null() {
+            break status;
+        }
+        assert!(std::time::Instant::now() < until, "{status}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(status["sent"], json!(false), "{status}");
+    let said = status["detail"].as_str().unwrap();
+    assert!(
+        said.contains("a command is running") && said.contains("Nothing was sent"),
+        "{said}"
+    );
+    assert_eq!(last_word("touch asked"), ("denied".into(), said.into()));
+    until_ended(&events, &back);
+
+    for dir in [&start, &other] {
+        assert!(!dir.join("busy").exists() && !dir.join("asked").exists());
+    }
+    let _ = ctl::apply(state, deps(), false);
     let _ = state.terminals.close(&pane);
 }
