@@ -2365,91 +2365,71 @@ pane does, and the worst frame got worse in one of them.
 
 ## Memory held by panes nobody is looking at (#927)
 
-What an unseen pane costs, and what comes back when it lets go of its drawing and then of its whole
-terminal while its shell runs on. `specs/idle-panes-927/decision.md` says what to do about it.
-
-**A pane that has been shown gives nothing back today.** A tab never opened since launch has no
-terminal at all. Once shown, a tab that is hidden is `display: none` and stays mounted: xterm stops
-drawing it, and keeps its WebGL context, its canvases and its rows. So every saving below is
-against what the product does now.
+What an unseen pane costs, before and after Tervin began to let go of what nobody can see. Two things
+go: the WebGL drawing of a pane out of sight for a minute (`ui/src/terminal/drawing.ts`), and the
+rows a finished command leaves behind in xterm once its card holds them (`clearGrid` in
+`ui/src/terminal/history.ts`). `specs/idle-panes-927/decision.md` says why those two and not the
+scrollback.
 
 ### How it was measured
 
 `tests/e2e/idle-panes.e2e.ts`, on 2026-12-26, in Tervin's own window over a scratch profile. Apple
-M5 Max, 64 GB, macOS 27.3.1, the `dev` profile (optimized, with debuginfo), built from `3f571fb8`
-with `tests/e2e/fixtures/idle-panes-probe.patch` applied. The patch is the release, a prototype that is
-not in the product. One pane to a tab, 151 columns by 32 rows, each canvas 2,265 by 1,504 pixels.
+M5 Max, 64 GB, macOS 27.3.1, the `dev` profile (optimized, with debuginfo). "Before" is the same tree
+with the interface of its base commit. One pane to a tab, 151 columns by 32 rows, each canvas 2,265 by
+1,504 pixels.
 
 - **The figure is the physical footprint** of a process, from `footprint -f bytes`: its dirty,
-  compressed and swapped memory. Resident size is not used, because the machine was 12 to 15 GB into
-  swap. The shells and what runs in them are not counted, and there was no daemon.
-- **One launch for each reading, three launches for each row.** Every value is the median, with the
-  lowest and highest beside it.
-- **`empty`** is a prompt. **`full`** is 11,000 lines printed by a command that is still running, so
-  the grid holds the default limit of 10,000 rows and the screen. **`finished`** is the same output
-  with its command ended, so it has left the grid for a card.
-- **The last pane opened is in front and is never released.** Twenty panes release nineteen.
-- **Each reading follows a full garbage collection**, which the patch asks WebKit for and the script
-  confirms. Without it a reading is of when WebKit last collected. "Today" was read twice, a
-  collection apart, and the second is the one shown: whatever that wait gives back is not a saving.
-- **The Mac was busy**, at a load of 8 to 135, and the screen was locked for 18 of the 30 launches
-  and part of a nineteenth. No reading was dropped for either, and no time was taken from these runs.
+  compressed and swapped memory. The shells and what runs in them are not counted, and there was no daemon.
+- **One launch for each reading, three launches for each row**, the two builds in turn. Every value is
+  the median, with the lowest and highest beside it.
+- **`full`** is 11,000 lines printed by a command that is still running, so the grid holds the default
+  limit of 10,000 rows and the screen. **`finished`** is the same output with its command ended.
+- **Read twice**: once steady, from 70 seconds after the last pane was filled, and again after a full garbage collection
+  the script brings about by allocating and confirms. The second is the one below; the first is given
+  where it differs.
+- **The Mac was busy**, at a load of 8 to 128, and the screen was locked for 33 of the 48 readings. No
+  reading was dropped for either.
 
 ### The readings
 
-The page's process, in MiB:
+The page's process, in MiB, with the last pane in front and the others out of sight:
 
-| panes, contents | today | drawing released | terminal released too |
+| panes, contents | before | after | less |
 |---|---|---|---|
-| 1, empty | 136 (133–148) | | |
-| 5, empty | 320 (312–326) | 158 (148–161) | 163 (149–229) |
-| 10, empty | 534 (522–541) | 159 (156–166) | 163 (156–168) |
-| 20, empty | 817 (816–841) | 187 (185–222) | 192 (186–225) |
-| 1, full | 191 (189–207) | | |
-| 5, full | 519 (501–525) | 349 (331–390) | 234 (227–280) |
-| 10, full | 897 (850–902) | 516 (470–520) | 257 (219–260) |
-| 20, full | 1,445 (1,370–1,468) | 810 (737–836) | 504 (300–820) |
-| 5, finished | 563 (474–568) | 393 (304–398) | 260 (200–265) |
-| 20, finished | 1,354 (1,273–1,570) | 856 (730–939) | 295 (247–310) |
+| 10, full | 858 (842–878) | 511 (465–558) | 347 |
+| 10, finished | 893 (832–1,029) | 218 (216–218) | 675 |
+| 20, full | 1,411 (1,384–1,469) | 836 (831–853) | 575 |
+| 20, finished | 1,516 (1,488–1,533) | 392 (365–434) | 1,124 |
 
-The other processes do not grow with the panes in any way that matters. The host held 32 to 56 MiB
-and the network process about 6. The GPU process held either 20 to 35 or 234 to 259 MiB, at one
-pane as at twenty, and what decides which was not found. A whole window of twenty full panes, before
-any collection was asked for, was 1,816 MiB (1,665–2,079).
+**Without a collection the saving comes later.** Before one, twenty full panes stood at 984 MiB
+(836–1,010) and ten at 598 (465–702), with the drawing already gone: WebKit gives memory back in its
+own time.
 
-**The drawing is the larger half: about 42 MiB for each unseen pane drawn with WebGL**, whatever is in
-it. That is roughly three buffers of the canvas's size, so it should follow the size of the pane; one
-size was measured.
+The other processes do not grow with the panes in any way that matters. The host held 42 to 61 MiB,
+the network process about 5, and the GPU process 239 to 254 in every launch but one, where it held 25.
 
-**Only sixteen panes can have it.** With twenty panes open, four were on the slower DOM renderer in
-every launch. WebKit takes the context from a pane when a seventeenth is made, and `TerminalPane`
-never asks for another, so that pane stays on it until it is closed.
+**What is left for a full pane is its rows**, about 27 MiB each for the default scrollback. They are kept
+on purpose.
 
-**The rows are about 27 MiB for each pane with a full scrollback**, and nothing for an empty one.
+**Every pane had WebGL when it was shown again.** WebKit gives a page sixteen contexts. Before, twenty
+panes left four on the slower DOM renderer until they were closed, in every launch. After, one context
+was held while nineteen panes rested, and all nineteen were given one when they were shown.
 
-**A release does not show until WebKit collects, and can cost more first.** Turning a full grid into
-text to keep it makes tens of megabytes of garbage a pane. With no collection asked for, ten full panes
-stood at 1,485 MiB after the release in two launches of three, against 897 before it.
+### Coming back
 
-### A finished command's rows are still held
+From the click on a tab to the pane drawn, over 168 returns for each build: 27 ms at the median and 81 at
+the 95th percentile, against 9 and 22 for a pane that never let go. The worst were 1.6 and 2.1 seconds, in
+a launch at a load of 128, and 1.5 seconds at a load of 54; no return below that load took over 131 ms.
 
-A pane at a prompt should hold only its cards, and the `finished` rows cost as much as the `full` ones.
-xterm's `clear()` shortens its list of lines and leaves the old ones in the array behind it. Counted
-under vitest: 10,032 lines held at a full grid, 10,032 after `clear()` with a buffer of 32, and 32 after
-the `scrollback` option was set to 9,999 and back. In the window, twenty `finished` panes had 443 to
-544 MiB in the region that holds those lines, as twenty `full` ones did (530 to 538), and about 35
-once the terminals were released. So about 25 MiB a pane is rows nobody can reach. Setting the option
-was not tried in the window.
+The same file checks what comes back, by reading the canvas's pixels in the pane's first frame. A
+running command scrolled up, `less` and an inline image were the same to the pixel as before they
+rested, output that arrived meanwhile was there, and after a change of theme and window size the first
+frame had the new colours and size. The screen was locked for those runs.
 
 ### What this does not cover
 
-- **Coming back.** The prototype does not wake a pane: what it costs, what it looks like and whether
-  it is right were not tried, and nor was making a WebGL context again.
-- **Output that arrives while the terminal is gone.** The prototype drops it, and none was sent.
-- **The saving a person would see without a forced collection**, beyond the figures given above.
-- **A release build, other pane sizes, splits, a 1x display, inline images, full-screen programs, and
-  panes held by the daemon**, which keeps a screen of its own for each.
-- **Why twenty full panes vary so much after the release.** In one launch of three the page ended
-  higher than before it, at 820 MiB, with the rows gone and other memory in their place.
-- **Launches that recorded nothing.** Some stopped at the start because another application had
-  started WebKit processes and the script would not guess whose they were. They were run again.
+- **Empty panes**, which were read only with the prototype of the same release: twenty went from 817 MiB to
+  187. An empty pane has no rows to let go of.
+- **A release build, other pane sizes, splits, a 1x display, and panes held by the daemon**, which keeps
+  a screen of its own for each.
+- **A return seen by a person.** The first frame was read from the canvas and not watched.
