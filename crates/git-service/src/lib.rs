@@ -1225,6 +1225,13 @@ impl GitService {
             .map(|sha| sha.trim().to_string())
     }
 
+    /// The branch the remote `origin` calls its default, as `origin/main`, when this clone recorded
+    /// one: a symbolic ref only, which is what `git symbolic-ref` answers for.
+    pub fn origin_default(&self, root: &Path) -> Option<String> {
+        let args = ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"];
+        Some(self.run(root, &args).ok()?.trim().to_string())
+    }
+
     /// Resolve a ref after fetch, retaining git's full commit id rather than a
     /// display abbreviation. `--end-of-options` keeps an editable base a value.
     pub fn resolve_commit(&self, root: &Path, reference: &str) -> Result<String> {
@@ -4677,6 +4684,20 @@ mod tests {
             values[1], "0",
             "write subprocess inherited the read runner's lock suppression"
         );
+    }
+
+    #[test]
+    fn the_remotes_default_branch_is_the_one_this_clone_recorded_and_none_before() {
+        let repo = TempRepo::new();
+        repo.write("a.txt", "a");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "a"]);
+        let default = || GitService::new().origin_default(repo.path());
+        assert_eq!(default(), None);
+        repo.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+        let head = "refs/remotes/origin/HEAD";
+        repo.git(&["symbolic-ref", head, "refs/remotes/origin/trunk"]);
+        assert_eq!(default().as_deref(), Some("origin/trunk"));
     }
 
     #[test]

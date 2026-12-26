@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tervin_core::{binaries::run_briefly_for_status, now, RunId, TaskId, Timestamp};
 use tervin_work::findings::{read_findings, FindingsRead};
-use tervin_work::{FindingState, KeptFinding};
+use tervin_work::{FindingState, KeptFinding, Task};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::lane_findings::PARTNER_PREFIX;
@@ -107,7 +107,7 @@ pub struct Sheet {
     pub refusal: Option<String>,
     pub ledger: String,
     pub requested: Vec<String>,
-    /// [`Reading::mark`] of what this sheet was drawn from, for the press to send back.
+    /// [`Host::mark`] of what this sheet was drawn from, for the press to send back.
     pub mark: String,
     /// Where the wrapper runs: a review's Task checkout when it has one, otherwise the project.
     #[serde(skip)]
@@ -716,6 +716,10 @@ fn wrapper(program: &Path, root: &Path, env: &[(OsString, OsString)]) -> Command
         .env_clear()
         .envs(env.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::null());
+    // It finds its repository from where it starts, as Tervin found the one the sheet names.
+    for variable in git_service::REPOSITORY_VARIABLES {
+        command.env_remove(variable);
+    }
     command
 }
 
@@ -805,6 +809,7 @@ fn brief_line(checkout: &Path, spec: &str) -> String {
 }
 
 /// What a run would send, read when the sheet is drawn and again before one starts (#937).
+#[derive(Debug)]
 struct Reading {
     head: Option<String>,
     /// Where a review's diff starts: `<base>...HEAD` reads from the commit the two last shared, so
@@ -819,24 +824,31 @@ impl Reading {
     fn now(draft: &Draft, checkout: &Path) -> Self {
         use std::os::unix::fs::MetadataExt;
         let git = GitService::new();
-        let base = match (draft.mode, &draft.base) {
-            (Mode::Implement, _) => None,
-            (Mode::Review, Some(base)) => Some(base.as_str()),
-            // The wrapper's own default.
-            (Mode::Review, None) => Some(
-                git.resolve_commit(checkout, "refs/remotes/origin/HEAD")
-                    .map_or("main", |_| "refs/remotes/origin/HEAD"),
-            ),
-        };
-        let brief = draft.spec.as_ref().and_then(|spec| {
-            let mut bytes = Vec::new();
-            let mut file = open_regular(&checkout.join(spec)).ok()?;
-            file.read_to_end(&mut bytes).ok()?;
-            Some(Sha256::digest(&bytes).to_vec())
+        // Found as the wrapper finds its default.
+        let base = (draft.mode == Mode::Review).then(|| {
+            let named = draft.base.clone();
+            named
+                .or_else(|| git.origin_default(checkout))
+                .unwrap_or_else(|| "main".into())
         });
+        let brief = draft.spec.as_ref().and_then(|spec| {
+            let mut file = open_regular(&checkout.join(spec)).ok()?;
+            let (mut hash, mut chunk) = (Sha256::new(), [0; 8192]);
+            // In pieces: a brief can be a link to a file of any size.
+            loop {
+                match file.read(&mut chunk).ok()? {
+                    0 => break Some(hash.finalize().to_vec()),
+                    n => hash.update(&chunk[..n]),
+                }
+            }
+        });
+        let head = git.head_commit(checkout);
+        let from = base
+            .zip(head.as_deref())
+            .and_then(|(base, head)| git.merge_base(checkout, &base, head).ok());
         Self {
-            head: git.head_commit(checkout),
-            from: base.and_then(|base| git.merge_base(checkout, base, "HEAD").ok()),
+            head,
+            from,
             brief,
             place: fs::canonicalize(checkout).ok().and_then(|path| {
                 let at = fs::metadata(&path).ok()?;
@@ -860,20 +872,14 @@ impl Reading {
         let spec = draft.spec.as_ref().filter(|_| self.brief.is_none())?;
         Some(format!("The brief {spec} is not a file Tervin can read."))
     }
-
-    /// One value for all of it and for `drawn`, what the sheet says of where the code goes.
-    fn mark(&self, drawn: &[String]) -> String {
-        let read = (&self.head, &self.from, &self.brief, &self.place, drawn);
-        crate::handoff_snapshots::sha256_hex(&format!("{read:?}"))
-    }
 }
 
 impl Host {
-    /// What the sheet says of where the code goes and which of it, first the destination.
-    fn drawn(&self, draft: &Draft, slug: &str, checkout: &Path, read: &Reading) -> Vec<String> {
-        let mut drawn = vec![self.sends_to(draft.agent)];
-        drawn.extend(self.sends(draft, slug, checkout, read.head.as_deref()));
-        drawn
+    /// One value for what was read and for what the sheet says of where the code goes.
+    fn mark(&self, draft: &Draft, slug: &str, checkout: &Path, read: &Reading) -> String {
+        let to = self.sends_to(draft.agent);
+        let sends = self.sends(draft, slug, checkout, read.head.as_deref());
+        crate::handoff_snapshots::sha256_hex(&format!("{read:?} {to:?} {sends:?}"))
     }
 
     fn sends_to(&self, agent: Agent) -> String {
@@ -942,6 +948,27 @@ fn line_changed() -> CommandError {
     )
 }
 
+/// Where a run starts. A review reads `<base>...HEAD`, so it is where the Task's change is, and the
+/// project never stands in for a checkout that is gone: its diff is not the Task's (#937). Neither
+/// does a directory left at that path, which Git would read as part of the repository around it.
+fn checkout_of(host: &Host, task: &Task, mode: Mode) -> CommandResult<PathBuf> {
+    let Some(tree) = task.worktree.as_deref().filter(|_| mode == Mode::Review) else {
+        return Ok(host.root.clone());
+    };
+    let top = GitService::new().repo_root(Path::new(tree));
+    let same = |top: PathBuf| fs::canonicalize(top).ok() == fs::canonicalize(tree).ok();
+    if top.is_some_and(same) {
+        return Ok(PathBuf::from(tree));
+    }
+    Err(CommandError::new(
+        "partner_checkout_gone",
+        format!(
+            "This Task's checkout {tree} is not there, so there is nothing of the Task's to \
+             review. Nothing was started."
+        ),
+    ))
+}
+
 fn prepare(
     host: &Host,
     task: &TaskId,
@@ -956,21 +983,7 @@ fn prepare(
     };
     draft.validate()?;
     let implement = draft.mode == Mode::Implement;
-    // A review reads `<base>...HEAD`, so it runs where the Task's change is. The project never
-    // stands in for a checkout that is gone: its diff is not the Task's.
-    let checkout = match task.worktree.as_deref().filter(|_| !implement) {
-        None => host.root.clone(),
-        Some(tree) if Path::new(tree).is_dir() => PathBuf::from(tree),
-        Some(tree) => {
-            return Err(CommandError::new(
-                "partner_checkout_gone",
-                format!(
-                    "This Task's checkout {tree} is not there, so there is nothing of the \
-                     Task's to review. Nothing was started."
-                ),
-            ))
-        }
-    };
+    let checkout = checkout_of(host, &task, draft.mode)?;
     let asking = match implement {
         true => {
             let asked = crate::clarify::asked(&host.board, &host.store, &task.project_root);
@@ -997,7 +1010,7 @@ fn prepare(
         return Err(line_changed());
     }
     let read = Reading::now(draft, &checkout);
-    let mark = read.mark(&host.drawn(draft, &slug, &checkout, &read));
+    let mark = host.mark(draft, &slug, &checkout, &read);
     if shown.is_some_and(|shown| shown.mark != mark) {
         return Err(sheet_changed());
     }
@@ -1448,9 +1461,13 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
         .name("stack-partner".into())
         .spawn(move || {
             // The rules can take as long as a person does, so this is looked at last of all.
-            let read = Reading::now(&shown.draft, &sheet.checkout);
-            let drawn = host.drawn(&shown.draft, &sheet.slug, &sheet.checkout, &read);
-            if read.mark(&drawn) != sheet.mark {
+            let again = task_row(&host.board, &host.root.display().to_string(), &task)
+                .and_then(|task| checkout_of(&host, &task, shown.draft.mode))
+                .map(|checkout| {
+                    let read = Reading::now(&shown.draft, &checkout);
+                    host.mark(&shown.draft, &sheet.slug, &checkout, &read)
+                });
+            if again.ok().as_ref() != Some(&sheet.mark) {
                 let _ = started.send(Err(sheet_changed()));
                 return;
             }

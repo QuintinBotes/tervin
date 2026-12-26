@@ -25,9 +25,16 @@ the open project when the Task's own was not there.
   fingerprint prompt can hold that answer as long as the person likes. There is one route that starts a
   run, `partner_launch`; the other calls to the wrapper are `stack-partner check`, which sends nothing.
 
-**What is left.** The wrapper reads `git diff` itself, after it has probed the partner's CLI. A commit made
-in that moment is in the diff it sends. Tervin passes it a base and has no way to pass it a HEAD, so this
-is not closed here. Uncommitted files in the checkout are not in the mark: the diff does not hold them,
+- That last look reads the Task again too, so a checkout recorded while the prompt was up is seen. A
+  checkout counts only when it is the top of a Git working tree: a directory left at its path inside the
+  project is otherwise read as the project.
+- The wrapper is started without the variables that point Git at another repository, and a review with no
+  base named finds its default as the wrapper does, so both read the same thing.
+
+**What is left.** The wrapper reads the brief, HEAD and `git diff` itself, after it has probed the partner's
+CLI. A commit or an edit to the brief made in that moment is what it uses, for a hand-off as for a review.
+Tervin passes it a base and a path and has no way to pass it a commit or the text, so closing this takes a
+change to the wrapper. Uncommitted files in the checkout are not in the mark: the diff does not hold them,
 though a partner can read them, as it always could.
 
 ## #938
@@ -48,6 +55,15 @@ that is not there yet.
 - **It adds no allow,** and `vouches` is unchanged: an allow decides only while the set in force is exactly
   the approved file's rules. So after a deny is added and then taken out again by hand, the allows stay
   out of force until the window reads the file. That is stricter than before, never looser.
+- **What a request met is kept by every edit that did not see it.** `edit_rules` keeps a project rule met
+  since it took its copy, whichever project it is of. The window's read starts again when a request met
+  something while it read, so an older reading does not replace a newer one, and gives up with the rules
+  unchanged after 16. A request whose file was read before an edit was put in force reads it again, so it
+  brings back nothing the edit took out.
+- A rule added to a project that has rules gets an id of its own. Ids are positions in the file, so two could
+  be the same, and a set completed by a request could equal a file another Tervin approved: its allow
+  would decide here before this window had read it.
+- `read-screen` was placed without this read. It is now placed as the other verbs are.
 - A project the walk up from the action does not reach, but whose denies speak there (a checkout of its own
   inside the project, a directory that is gone), has its file read again too.
 
@@ -57,4 +73,17 @@ waits.
 ## Checks
 
 A failing test first for each. `partner_run.rs`, `rules_edited_from_the_window.rs`, the engine's own tests,
-and the partner sheet's UI test. The cost of a decision is measured before and after.
+and the partner sheet's UI test.
+
+The cost of placing an action, median of an optimized test build, before the change and after it: no file
+114 and 112 microseconds, 1 rule 117 and 196, 5 rules 115 and 203, 64 rules 124 and 557.
+Measured again after the review's fixes, on a machine with a different load: 47, 106, 118 and 298, so about 60 to
+70 microseconds for a usual file and 250 for 64 rules. The old code was not measured again beside it.
+
+## Review
+
+One Codex review, read-only, of the built diff: [review-round1.md](review-round1.md), NO-GO with 12
+findings. Fixed: 1, 2, 3, 4, 6, 7, 8, 9, 11 and 12, each as above; 12 is the brief read in pieces. 5 is the
+moment under "What is left", narrowed and not closed. 10 is fixed for the row a request queues behind the
+window's own; the order of a trigger's or a sequence's decision row and the row naming the rules it met is
+as it was.
