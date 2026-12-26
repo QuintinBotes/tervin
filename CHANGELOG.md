@@ -55,6 +55,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - A reviewer's finding on a file with Windows line endings is drawn on its hunk in Review.
 - A workflow step in a pane of an attached tmux session is refused for what that pane is, not as a pane that
   does not exist.
+- After a reload, a pane whose shell printed the secret that signs its marks says again that it records nothing.
 
 ### Tab groups from the command palette
 

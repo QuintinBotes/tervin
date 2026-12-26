@@ -955,6 +955,8 @@ interface TakingBack {
   parsed: boolean;
   /** The last thing an event said about unechoed input, which is newer than the answer. */
   secureInput: boolean | null;
+  /** What was said of its shell's marks before there was a pane to say it of, oldest first. */
+  integration: api.PaneIntegrationEvent[];
   /** Sent to the pane before there was a session to send it to, and whether by the user. */
   held: { bytes: Uint8Array; typed: boolean }[];
   /** What the pane is told once the replay is in, unless it ended first. */
@@ -4652,6 +4654,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         answered: false,
         parsed: false,
         secureInput: null,
+        integration: [],
         held: [],
         notice: null,
         ended: null,
@@ -4664,6 +4667,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             return;
           }
           if (taking.notice) useWorkspace.getState().pushNotice(taking.notice);
+          taking.integration.forEach(integrationChanged);
           // A session that would not take the size it was asked for is asked once more, now
           // that the program can redraw for it.
           if (laidOutFor?.[0] !== term.cols || laidOutFor[1] !== term.rows) {
@@ -5664,77 +5668,81 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // `docker exec -it api sh` went on reporting whatever had been true when it opened
     // — and ⌘↑ and the tab-close question inherited that, because both read the same
     // field.
+    const integrationChanged = (payload: api.PaneIntegrationEvent) => {
+      if (payload.state === "reporting") {
+        // A mark arrived from a shell that is actually running, which is evidence and
+        // outranks every reason there was to expect none. The builder only sends this
+        // once every mark it was missing has come back, so both sentences go.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        return;
+      }
+
+      // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
+      // withdraws the other: a prompt that has lost its command marks as well is no
+      // longer forming the Blocks the first sentence says it cannot draw.
+      if (payload.state === "partial") {
+        const sentence = missingMarkSentence(payload.missing);
+        if (payload.missing === "prompt_end") {
+          withdrawNoBlocks(paneId);
+          handles.unplacedBlocksReason = sentence;
+          setPaneUnplacedBlocks(paneId, sentence);
+        } else {
+          withdrawUnplacedBlocks(paneId);
+          handles.noBlocksReason = sentence;
+          setPaneNoBlocks(paneId, sentence);
+        }
+        // Raised on the rail whatever this pane was opened as, and this is the one
+        // place that differs from `unreported` below. The withheld case there is a
+        // pane the user opened *to* run a handoff, where losing the marks is what
+        // they asked for; nobody opens a pane in order to have its prompt stop
+        // marking where it ends. `pushNotice` drops a repeat, so a pane that
+        // re-enters this state does not stack a second line.
+        pushNotice(sentence);
+        return;
+      }
+
+      if (payload.state === "unsigned" || payload.state === "secret_printed") {
+        // The line that said no marks were arriving goes: they are, and are not believed.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        handles.noBlocksReason = unbelievedSentence(payload.state);
+        setPaneNoBlocks(paneId, handles.noBlocksReason);
+        // Withheld as a notice from a pane opened to run `ssh`, for the reason below.
+        const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+        if (!openedOn || payload.state === "secret_printed") pushNotice(handles.noBlocksReason);
+        return;
+      }
+
+      // `entered` is a hypothesis about a command line and is deliberately not shown
+      // as anything. `ssh build-server` may reach a host that loads the hook, and the
+      // far side's first mark corrects it before anyone had to guess; meanwhile the
+      // command it names is already listed as running, so the tab-close question has
+      // it either way. Only `unreported` is backed by bytes that came back without a
+      // mark, and only `unreported` is said out loud.
+      if (payload.state !== "unreported") return;
+
+      handles.noBlocksReason = noBlocksSentence(payload);
+      setPaneNoBlocks(paneId, handles.noBlocksReason);
+      // The same sentence the rail carries, so the two cannot drift, and one entry
+      // however many times the state is re-entered — `pushNotice` drops a repeat.
+      //
+      // Withheld from a pane that was opened to run the handoff, on the same rule the
+      // spawn above applies and for the same reason: a shell that stopped reporting
+      // mid-session is a surprise, and an SSH pane the user opened deliberately is
+      // not. The rail still says it either way.
+      // Read now rather than closed over: a pane's program is settled before its
+      // first byte, but this handler outlives the spawn that set it.
+      const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+      if (!openedOn) pushNotice(handles.noBlocksReason);
+    };
     const integrationUnlisten = api.on<api.PaneIntegrationEvent>(
       "pane://integration",
       (payload) => {
-        if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
-
-        if (payload.state === "reporting") {
-          // A mark arrived from a shell that is actually running, which is evidence and
-          // outranks every reason there was to expect none. The builder only sends this
-          // once every mark it was missing has come back, so both sentences go.
-          withdrawNoBlocks(paneId);
-          withdrawUnplacedBlocks(paneId);
-          return;
-        }
-
-        // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
-        // withdraws the other: a prompt that has lost its command marks as well is no
-        // longer forming the Blocks the first sentence says it cannot draw.
-        if (payload.state === "partial") {
-          const sentence = missingMarkSentence(payload.missing);
-          if (payload.missing === "prompt_end") {
-            withdrawNoBlocks(paneId);
-            handles.unplacedBlocksReason = sentence;
-            setPaneUnplacedBlocks(paneId, sentence);
-          } else {
-            withdrawUnplacedBlocks(paneId);
-            handles.noBlocksReason = sentence;
-            setPaneNoBlocks(paneId, sentence);
-          }
-          // Raised on the rail whatever this pane was opened as, and this is the one
-          // place that differs from `unreported` below. The withheld case there is a
-          // pane the user opened *to* run a handoff, where losing the marks is what
-          // they asked for; nobody opens a pane in order to have its prompt stop
-          // marking where it ends. `pushNotice` drops a repeat, so a pane that
-          // re-enters this state does not stack a second line.
-          pushNotice(sentence);
-          return;
-        }
-
-        if (payload.state === "unsigned" || payload.state === "secret_printed") {
-          // The line that said no marks were arriving goes: they are, and are not believed.
-          withdrawNoBlocks(paneId);
-          withdrawUnplacedBlocks(paneId);
-          handles.noBlocksReason = unbelievedSentence(payload.state);
-          setPaneNoBlocks(paneId, handles.noBlocksReason);
-          // Withheld as a notice from a pane opened to run `ssh`, for the reason below.
-          const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
-          if (!openedOn || payload.state === "secret_printed") pushNotice(handles.noBlocksReason);
-          return;
-        }
-
-        // `entered` is a hypothesis about a command line and is deliberately not shown
-        // as anything. `ssh build-server` may reach a host that loads the hook, and the
-        // far side's first mark corrects it before anyone had to guess; meanwhile the
-        // command it names is already listed as running, so the tab-close question has
-        // it either way. Only `unreported` is backed by bytes that came back without a
-        // mark, and only `unreported` is said out loud.
-        if (payload.state !== "unreported") return;
-
-        handles.noBlocksReason = noBlocksSentence(payload);
-        setPaneNoBlocks(paneId, handles.noBlocksReason);
-        // The same sentence the rail carries, so the two cannot drift, and one entry
-        // however many times the state is re-entered — `pushNotice` drops a repeat.
-        //
-        // Withheld from a pane that was opened to run the handoff, on the same rule the
-        // spawn above applies and for the same reason: a shell that stopped reporting
-        // mid-session is a surprise, and an SSH pane the user opened deliberately is
-        // not. The rail still says it either way.
-        // Read now rather than closed over: a pane's program is settled before its
-        // first byte, but this handler outlives the spawn that set it.
-        const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
-        if (!openedOn) pushNotice(handles.noBlocksReason);
+        const taking = handles.takingBack;
+        // Kept for a session on its way back: the event can overtake the attach's answer.
+        if (taking?.sessionId === payload.paneId) taking.integration.push(payload);
+        else if (!handles.disposed && payload.paneId === handles.backendPaneId) integrationChanged(payload);
       },
     );
 
