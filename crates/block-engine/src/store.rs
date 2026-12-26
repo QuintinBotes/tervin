@@ -156,6 +156,9 @@ pub struct Store {
     /// Threads forgotten in this process, asked under `conn`'s lock. An agent still running goes
     /// on writing under its Thread's id, and would put back what was forgotten (#130).
     forgotten: parking_lot::Mutex<std::collections::HashSet<String>>,
+    /// Threads an event, Run or audit row was not stored of since launch, whoever wrote it. Never
+    /// cleared: what is missing stays so (#911).
+    unstored: parking_lot::Mutex<std::collections::HashSet<ThreadId>>,
 }
 
 impl Store {
@@ -191,6 +194,7 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            unstored: Default::default(),
         })
     }
 
@@ -202,6 +206,7 @@ impl Store {
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
             forgotten: Default::default(),
+            unstored: Default::default(),
         })
     }
 
@@ -1647,6 +1652,17 @@ impl Store {
         event: &tervin_core::TervinEvent,
         raw_body: Option<&str>,
     ) -> Result<()> {
+        self.noted(
+            event.thread_id.as_ref(),
+            self.insert_event_row(event, raw_body),
+        )
+    }
+
+    fn insert_event_row(
+        &self,
+        event: &tervin_core::TervinEvent,
+        raw_body: Option<&str>,
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         self.not_forgotten(event.thread_id.as_ref())?;
         let tx = conn.transaction()?;
@@ -2636,6 +2652,24 @@ impl Store {
         Ok(removed)
     }
 
+    /// Note that something of `thread` was not stored, so an agent of it is not left to go on past
+    /// a quit (#911).
+    pub fn not_stored(&self, thread: &ThreadId) {
+        self.unstored.lock().insert(thread.clone());
+    }
+
+    /// Whether anything of `thread` was not stored since launch.
+    pub fn has_unstored(&self, thread: &ThreadId) -> bool {
+        self.unstored.lock().contains(thread)
+    }
+
+    fn noted<T>(&self, thread: Option<&ThreadId>, written: Result<T>) -> Result<T> {
+        if let (Some(thread), Err(_)) = (thread, &written) {
+            self.not_stored(thread);
+        }
+        written
+    }
+
     /// Refuses a write for `thread` if it was forgotten, asked while holding `conn`.
     fn not_forgotten(&self, thread: Option<&ThreadId>) -> Result<()> {
         match thread {
@@ -2737,7 +2771,9 @@ impl Store {
     ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn.lock();
-        let written = conn.execute(
+        let written = self.noted(
+            thread_id,
+            conn.execute(
             r#"INSERT INTO audit (id, ts, thread_id, actor, action, phase, decision, authority, scope, risk, detail, call_id)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
@@ -2754,14 +2790,16 @@ impl Store {
                 detail,
                 call_id,
             ],
-        )?;
+        )
+        .map_err(StoreError::from)
         // A trigger's `RAISE(IGNORE)` takes nothing and reports no error: not a row written.
-        if written != 1 {
-            return Err(StoreError::Invalid(
+        .and_then(|written| match written {
+            1 => Ok(()),
+            _ => Err(StoreError::Invalid(
                 "SQLite took no audit row for this decision".to_string(),
-            ));
-        }
-        Ok(id)
+            )),
+        }));
+        written.map(|()| id)
     }
 
     /// What the gate decided for one host call in one Thread, or nothing (#303).
@@ -2885,7 +2923,7 @@ impl Store {
     /// reading back what it just wrote. Its id is the caller's with a mark on the end
     /// ([`crate::run::Run::marked_id`]), and is the one the row is found by.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
-        self.append_run_if(run, false)?
+        self.noted(run.thread_id.as_ref(), self.append_run_if(run, false))?
             .ok_or_else(|| StoreError::Invalid("the ledger refused the row".to_string()))
     }
 
@@ -2895,7 +2933,7 @@ impl Store {
         &self,
         run: &crate::run::Run,
     ) -> Result<Option<crate::run::SealedRun>> {
-        self.append_run_if(run, true)
+        self.noted(run.thread_id.as_ref(), self.append_run_if(run, true))
     }
 
     fn append_run_if(

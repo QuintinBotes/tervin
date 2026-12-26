@@ -200,8 +200,8 @@ Three things the adapter is deliberately careful about:
 Settings, Agent tools, "Keep running when Tervin closes" is a switch per profile (`keep_on_quit = true`
 in `agents.toml`), off. A new Thread you start in the composer under such a profile, in a worktree of its
 own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
-profile asks says so when it starts: a resumed or forked one, a Task's, one in your own files, or one on
-`codex exec`. A profile with a secret by a local address is refused, because that address closes with
+profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
+a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
 Tervin. No real Codex turn has been seen to go on this way, so the capability is Partial.
 
 - **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
@@ -209,7 +209,7 @@ Tervin. No real Codex turn has been seen to go on this way, so the capability is
 - **When you open Tervin** the Thread is live again, its output from meanwhile is on the timeline at the
   time it happened, and what it asked is asked again under the rules as they are now. An "allow for this
   task" from before the quit is gone.
-- **A quit takes at most five seconds.** A Thread with an event, Block, Run or audit row that was not
+- **Letting go takes at most five seconds of a quit.** A Thread with an event, Block, Run or audit row that was not
   stored, or one that does not let go in time, is ended, and the next window says why.
 - **Lost** means the process that held the agent is gone and nobody saw the agent end. If the agent still
   runs, Tervin names its process and does not end it; Resume and removing its worktree are refused until

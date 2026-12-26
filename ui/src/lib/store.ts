@@ -5319,7 +5319,8 @@ const supervisorRead = { running: false, stale: false };
  */
 function storedDeckState(stored: api.ThreadState): api.ThreadState {
   const group = deckGroup(stored);
-  return group === "done" || group === "failed" ? stored : "idle";
+  // `unknown` is what is written of an agent that was lost (#911), and no later than what it was.
+  return group === "done" || group === "failed" || stored === "unknown" ? stored : "idle";
 }
 
 /**
@@ -6449,7 +6450,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // finished. That is derived here rather than recorded at quit time, because
           // the database knows it whether or not a snapshot was written. A registry
           // answer that says otherwise takes both back (`refreshThreadInfo`).
-          ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
+          ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed" || row.state === "unknown"
             ? {}
             : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
           // Kept so the timeline can be fetched on demand. Loading every Thread's events

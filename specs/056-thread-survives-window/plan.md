@@ -152,21 +152,30 @@ timeline merges the stored events with the new ones by id, because a launch anno
   still speaks for the Thread its file is named after, so a refusal does not go away with it.
 - **Whether a holder is there is read from its process id and start time**, not from its lock: a lock file
   that something cleaned away would read as free.
-- **No lock over the `holds` folder.** A held Thread's session and worktree are always new, so two Tervins
-  never race to create one; who may take an agent back is settled by its holder, which has one owner.
-- **The build** is the version with the running program's size and modification time, read once at
-  start. A program replaced while Tervin runs is another build to the next one, which is the safe answer.
+- **One lock over the `holds` folder** (`holds/lock`), held while a first record is written and while history
+  is deleted, so a Forget all in another Tervin cannot delete the history of an agent that is being held.
+  Who may take an agent back needs none: it is settled by its holder, which has one owner.
+- **The build** is the version with a digest of the running program, read from the file that was open at
+  start, the first time it is needed. One that cannot be read holds nothing and takes nothing back.
 - **What is held**: a press of Start in the composer, with the profile's switch on, on a runtime whose
   `hold` capability is usable, in a worktree of its own. A resume, a fork, a session continued by id, a shared folder and `codex
   exec` go on unheld, and the start says so. The first prompt is sent after the record is on disk.
 - **The switch** is `keep_on_quit` on the agent profile, absent where off. A profile with a
   `secret_address` is refused in both directions in Settings and again by every launch.
-- **`unstored`** is a set of Thread ids in `recorder::Rows`, because every one of those writes already
-  goes through the recorder or the drain. It is never cleared.
+- **`unstored`** is a set of Thread ids in `Store`, which notes it itself for an event, a Run or an audit
+  row, whoever writes it; the drain notes a Block and a state. It is never cleared.
+- **The launch record has one writer at a time**, the record's own lock, held by the task that moves it
+  until it is done. A hand-over given up on waits for it and writes on from what it wrote.
+- **The holder and the agent are compared on the connection that takes or stops**, not on an earlier one.
+- **Each agent comes back on its own**, and is registered as soon as it is back. One that takes a minute is
+  let go of, which ends it.
+- **A Thread whose holder was lost is stored as `Unknown`**, not `Disconnected`, which the Deck files
+  with what failed.
 - **The gate** is a count and a flag per Thread in `state::Holds`, which both `resolve_request` and the
   arbiter already hold. An answer enters before the request leaves the pending set. Once the Thread is
   leaving an answer is `not_now`, the request stays, and a wait that ends writes `left_waiting` alone: no
-  refusal Run, because nothing was refused.
+  refusal Run, because nothing was refused. If the agent is ended after all, the row and the Run any agent
+  that stopped waiting leaves are written after it. A change of mode is counted as an answer is.
 - **Rules are read again strictly** at a take-back and before each approval of a held Thread: the stored
   ones and every project file the action would meet. One that cannot be read answers `not_now`.
 - **At quit the launch record moves into the file, then off the row**, in that order, so a crash

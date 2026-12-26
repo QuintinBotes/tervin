@@ -93,6 +93,7 @@ impl Peer {
             build: "this build".into(),
             socket: path("a.sock"),
             unattended: hold::UNATTENDED,
+            recorded: None,
         });
         Some(Self {
             dir,

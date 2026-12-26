@@ -52,7 +52,9 @@ it("the_switch_is_off_and_the_risk_is_said_beside_it", () => {
   expect(only.getAttribute("aria-checked")).toBe("false");
   const text = view.container.textContent!;
   expect(text).toContain("any program that runs as you may be able to reach the agent");
-  expect(text).toContain("While Tervin is closed nothing is answered");
+  expect(text).toContain("While Tervin is closed it answers nothing");
+  // What nobody gates is said before it is turned on (spec 056 D2).
+  expect(text).toContain("commands its sandbox allows, and tools from your own MCP servers");
   expect(text).toContain("Do not update Tervin");
 });
 

@@ -107,6 +107,9 @@ pub struct Hold {
     pub socket: PathBuf,
     /// How long the agent may run with nobody attached. See [`UNATTENDED`].
     pub unattended: Duration,
+    /// The holder and the agent as they were recorded, which a [`take`] and a [`stop_unowned`]
+    /// refuse any other for. `None` where nothing was recorded yet.
+    pub recorded: Option<(Process, Process)>,
 }
 
 /// Beside the socket at `socket`: locked by its holder for its whole life, so that nobody has it
@@ -494,6 +497,17 @@ async fn connect(socket: &Path, tervin: &Path) -> Result<(UnixStream, u32), Stri
     Ok((stream, pid))
 }
 
+/// Whether the connection to process `holder`, holding `agent`, is the one that was recorded.
+fn the_recorded_one(hold: &Hold, holder: u32, agent: &Process) -> Result<(), String> {
+    match &hold.recorded {
+        // Read after the connection was made, so the process that answered is the one that runs.
+        Some((is, holds)) if holder != is.pid || is.now() != Now::Running || agent != holds => {
+            Err("another process answers for this agent than the one Tervin started".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Ask a holder about itself, on a connection of its own that changes nothing when it goes.
 /// Which process answered is part of the answer, for a caller that recorded one.
 pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
@@ -513,9 +527,16 @@ pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
 
 /// End an agent this Tervin does not own, whichever build holds it, and wait for the ending.
 pub async fn stop_unowned(hold: &Hold) -> Result<Ended, String> {
-    let (stream, _) = connect(&hold.socket, &hold.tervin).await?;
+    let (stream, holder) = connect(&hold.socket, &hold.tervin).await?;
     let (mut from, mut to) = stream.into_split();
-    let answer = tokio::time::timeout(ENDS, ask(&mut from, &mut to, &ToHolder::Stop));
+    let answer = tokio::time::timeout(ENDS, async {
+        match ask(&mut from, &mut to, &ToHolder::Hello).await? {
+            FromHolder::Welcome(welcome) => the_recorded_one(hold, holder, &welcome.agent)?,
+            FromHolder::Refused { reason } => return Err(reason),
+            _ => return Err("the process holding the agent answered something else".into()),
+        }
+        ask(&mut from, &mut to, &ToHolder::Stop).await
+    });
     match answer.await {
         Ok(Ok(FromHolder::Exited(ended))) => Ok(ended),
         Ok(Ok(FromHolder::Refused { reason })) | Ok(Err(reason)) => Err(reason),
@@ -567,13 +588,14 @@ pub struct Taken {
 /// Become the owner of a held agent.
 pub async fn take(hold: &Hold) -> Result<Taken, String> {
     let taking = async {
-        let (stream, _) = connect(&hold.socket, &hold.tervin).await?;
+        let (stream, holder) = connect(&hold.socket, &hold.tervin).await?;
         let (mut from, mut to) = stream.into_split();
         let agent = match ask(&mut from, &mut to, &ToHolder::Hello).await? {
             FromHolder::Welcome(welcome) => welcome.agent,
             FromHolder::Refused { reason } => return Err(reason),
             _ => return Err("the process holding the agent answered something else".into()),
         };
+        the_recorded_one(hold, holder, &agent)?;
         let build = hold.build.clone();
         match ask(&mut from, &mut to, &ToHolder::Take { build }).await? {
             FromHolder::Taken { through, state } => Ok((from, to, agent, through, state)),
@@ -680,16 +702,17 @@ impl Link {
         let _ = self.send(&ToHolder::Stop);
     }
 
-    /// Hand the agent over, which waits for every line sent before it to be in its pipe. An
-    /// answer that was lost is still a hand-over if the holder read the message: the next Tervin
-    /// asks it.
-    pub async fn detach(&self, through: u64, state: Value) -> Result<(), String> {
+    /// Hand the agent over, which waits for every line sent before it to be in its pipe. An error
+    /// is a hand-over that was refused or never sent. `false` is one whose answer was lost: still
+    /// a hand-over if the holder read the message, and the next Tervin asks it.
+    pub async fn detach(&self, through: u64, state: Value) -> Result<bool, String> {
         self.send(&ToHolder::Detach { through, state })?;
         let mut detached = self.detached.clone();
         let done = detached.wait_for(Option::is_some).await;
-        done.ok()
-            .and_then(|done| done.clone())
-            .unwrap_or_else(|| Err("the process holding the agent went away".into()))
+        match done.ok().and_then(|done| done.clone()) {
+            Some(said) => said.map(|()| true),
+            None => Ok(false),
+        }
     }
 
     pub async fn ended(&self) -> End {

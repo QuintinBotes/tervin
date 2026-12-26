@@ -14,8 +14,9 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### A Codex Thread can go on when Tervin closes
 
-- Settings, Agent tools has "Keep running when Tervin closes", one switch per Codex profile, off. A new Thread
-  you then start, in a worktree of its own, goes on after you quit. Open Tervin within a day to go on with it.
+- Settings, Agent tools has a switch per Codex profile, not on until you turn it on, "Keep running when Tervin
+  closes". A new Thread you then start in a worktree of its own goes on after you quit. Open Tervin within a day
+  to go on with it. This has been seen with a stand-in for Codex and not with a real turn.
 - **Nothing is answered while Tervin is closed.** What the agent asks waits, and is put to you under the rules
   as they are when you open Tervin again. An approval from before the quit does not carry over.
 - **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.

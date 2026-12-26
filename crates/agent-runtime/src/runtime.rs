@@ -1598,7 +1598,9 @@ pub trait AgentSession: Send + Sync {
     }
 
     /// Let go of a detached agent, with `host` kept beside its state for whoever takes it back.
-    async fn hand_over(&self, _held: HeldState, _host: serde_json::Value) -> Result<()> {
+    /// `false` where its holder did not answer, which may still have taken it. An error is a
+    /// hand-over known not to have been taken, whose agent is to be shut down.
+    async fn hand_over(&self, _held: HeldState, _host: serde_json::Value) -> Result<bool> {
         Err(not_held("This runtime"))
     }
 

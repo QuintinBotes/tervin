@@ -25,7 +25,7 @@ use tervin_app::commands::{
     resume_thread_agent, start_thread_agent, CommandError, RuleDraft, StartedThread,
     ThreadPlacement, ThreadStartRequest,
 };
-use tervin_app::holds::{self, Record, Standing, Told};
+use tervin_app::holds::{self, Back, Record, Standing, Told};
 use tervin_app::state::{AppState, ThreadRuntime, LEFT_WAITING};
 use tervin_core::{AgentIdentity, EventPayload, ThreadId, ThreadState};
 use tokio::time::sleep;
@@ -205,7 +205,15 @@ impl World {
 
     /// Give this window the session, and read it to its end as the app's own drain does.
     fn register(&self, id: &ThreadId, placement: ThreadPlacement, launched: LaunchedSession) {
-        let state = self.state.clone();
+        Self::register_in(self.state.clone(), id, placement, launched);
+    }
+
+    fn register_in(
+        state: Arc<AppState>,
+        id: &ThreadId,
+        placement: ThreadPlacement,
+        launched: LaunchedSession,
+    ) {
         state.threads.write().insert(
             id.clone(),
             ThreadRuntime {
@@ -254,15 +262,16 @@ impl World {
     }
 
     async fn take_back(&self) -> Vec<Told> {
-        let taken = holds::take_back(&self.state).await.unwrap();
-        (taken.into_iter())
-            .map(|(told, back)| {
-                if let Some(back) = back {
-                    self.register(&back.thread.id, back.placement, back.launched);
-                }
-                told
-            })
-            .collect()
+        Self::taken_back(&self.state).await
+    }
+
+    async fn taken_back(state: &Arc<AppState>) -> Vec<Told> {
+        let host = state.clone();
+        let register = move |back: Back| {
+            Self::register_in(host.clone(), &back.thread.id, back.placement, back.launched);
+            std::future::ready(Ok(()))
+        };
+        holds::take_back(state, register).await.unwrap()
     }
 
     /// Quit and open again, with the agent let go and taken back.
@@ -382,6 +391,7 @@ impl Drop for World {
                 }
                 for r in records {
                     let _ = hold::stop_unowned(&Hold {
+                        recorded: Some((r.holder, r.agent)),
                         tervin: r.tervin,
                         client: r.client,
                         build: r.build,
@@ -846,6 +856,7 @@ async fn a_process_that_could_not_be_checked_is_not_called_gone() {
         &mut left,
     )
     .unwrap();
+    let sleeper = hold::Process::read(left.trim().parse().unwrap()).unwrap();
     child.wait().unwrap();
     held.write().unwrap();
     let told = world.reopen().await;
@@ -854,8 +865,7 @@ async fn a_process_that_could_not_be_checked_is_not_called_gone() {
     let refusal = resume_thread_agent(&world.state, &id).await.err().unwrap();
     assert_eq!(refusal.code, "thread_held", "{}", refusal.message);
     assert!(record_path(&id).exists());
-    // This test's own sleeper.
-    unsafe { libc::kill(left.trim().parse().unwrap(), libc::SIGKILL) };
+    kill(&sleeper);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -883,19 +893,14 @@ async fn a_second_tervin_does_not_resume_forget_or_stop_a_held_thread() {
     let id = world.launched().await;
     let agent = record(&id).agent;
     let second = World::tervin();
-    let taken = holds::take_back(&second).await.unwrap();
-    assert_eq!(
-        taken[0].0.standing,
-        Standing::OtherTervin,
-        "{:?}",
-        taken[0].0
-    );
-    assert!(!taken[0].0.can_stop);
-    assert!(taken[0].1.is_none());
+    let told = World::taken_back(&second).await;
+    assert_eq!(told[0].standing, Standing::OtherTervin, "{told:?}");
+    assert!(!told[0].can_stop);
+    assert!(second.threads.read().is_empty());
     let refused = |r: Result<(), CommandError>| assert_eq!(r.unwrap_err().code, "thread_held");
     refused(resume_thread_agent(&second, &id).await.map(|_| ()));
-    refused(holds::refuse_forget(&second, Some(&id)));
-    refused(holds::refuse_forget(&second, None));
+    refused(holds::refuse_forget(&second, Some(&id)).map(drop));
+    refused(holds::refuse_forget(&second, None).map(drop));
     let refusal = holds::stop(&second, &id).await.unwrap_err();
     assert_eq!(refusal.code, "thread_stop", "{}", refusal.message);
     assert_eq!(agent.now(), Now::Running);
@@ -1024,4 +1029,209 @@ async fn a_thread_that_is_not_kept_although_its_profile_asks_says_so() {
     let said = started.attachment_notices.join(" ");
     assert!(said.contains("ends when Tervin closes"), "{said}");
     started.launched.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ the review of T005 to T011
+
+/// A `.tervin` nobody may look in may hold a rule that denies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rules_folder_that_may_not_be_looked_in_is_not_a_project_without_rules() {
+    let mut world = world!();
+    let id = world.launched().await;
+    world.say(&[asks(600, LINE)]).await;
+    let request = world.asked().await;
+    let folder = world.project.join(".tervin");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mode = |m| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    let answer = world.answer(&request, once());
+    assert_eq!(answer["result"], "not_now", "{answer}");
+    assert_eq!(world.quit().await, 1);
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Kept, "{told:?}");
+    assert_eq!(record(&id).agent.now(), Now::Running);
+    assert!(!world.ran());
+    mode(0o755);
+    assert_eq!(world.take_back().await[0].standing, Standing::Back);
+}
+
+/// A handoff's Run and a preview's audit row go straight to the store, past the recorder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_row_written_past_the_recorder_that_failed_stops_the_detach() {
+    let mut world = world!();
+    let id = world.launched().await;
+    world.sql("CREATE TRIGGER full BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'full'); END;");
+    let store = &world.state.store;
+    let row = store.append_audit(
+        Some(&id),
+        "user",
+        "click",
+        "requested",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert!(row.is_err());
+    world.sql("DROP TRIGGER full;");
+    assert_eq!(world.quit().await, 0);
+    assert_eq!(world.reopen().await[0].standing, Standing::Ended);
+}
+
+/// What it had asked is said to be unanswered, as it is of any agent that ended with Tervin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_of_an_agent_that_was_ended_after_all_is_not_left_as_waiting() {
+    let mut world = world!();
+    let id = world.launched().await;
+    world.say(&[asks(600, LINE)]).await;
+    world.asked().await;
+    world.state.store.not_stored(&id);
+    assert_eq!(world.quit().await, 0);
+    assert_eq!(world.decided(), ["unanswered", LEFT_WAITING]);
+}
+
+/// The database is locked from before the quit until past the time it had: giving up on the
+/// hand-over leaves how the Thread was launched on record, wherever that got to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hand_over_given_up_on_keeps_how_the_thread_was_launched() {
+    let mut world = world!();
+    let id = world.launched().await;
+    let db = rusqlite::Connection::open(tervin_core::paths::workspace_db()).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(holds::quit(&world.state, Duration::from_secs(3)).await, 0);
+    db.execute_batch("COMMIT").unwrap();
+    until("what was still being written", || {
+        record(&id).not_handed.is_some()
+    })
+    .await;
+    gone(&record(&id).agent).await;
+    assert!(world.row(&id).launch.is_some() || record(&id).launch.is_some());
+    let told = world.reopen().await;
+    assert!(told[0].can_resume, "{told:?}");
+    assert!(world.row(&id).launch.is_some());
+}
+
+/// Setting out to end an agent is not having seen it end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_tervin_did_not_see_end_is_not_said_to_be_ended_by_it() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let mut held = record(&id);
+    kill(&held.holder);
+    gone(&held.agent).await;
+    held.not_handed = Some("it took too long".into());
+    held.write().unwrap();
+    let told = world.reopen().await;
+    assert_eq!(told[0].standing, Standing::Lost, "{told:?}");
+    assert!(told[0].said.contains("did not see it end"), "{told:?}");
+}
+
+/// A record whose socket is another holder's, as one put back from a copy could be.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_does_not_reach_another_held_agent_through_its_socket() {
+    let mut world = world!();
+    let first = world.launched().await;
+    let second = world.launched().await;
+    assert_eq!(world.quit().await, 2);
+    let (mut mixed, other) = (record(&first), record(&second));
+    let own = mixed.clone();
+    mixed.socket = other.socket.clone();
+    mixed.write().unwrap();
+    world.state = World::tervin();
+    assert!(holds::stop(&world.state, &first).await.is_err());
+    assert_eq!(other.agent.now(), Now::Running);
+    assert!(record_path(&first).exists());
+    own.write().unwrap();
+    holds::stop(&world.state, &first).await.unwrap();
+    assert_eq!(own.agent.now(), Now::Gone);
+    assert_eq!(other.agent.now(), Now::Running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_is_not_written_down_as_held_while_history_is_being_deleted() {
+    let world = world!();
+    let second = World::tervin();
+    let deleting = holds::refuse_forget(&second, None).unwrap();
+    let state = world.state.clone();
+    let started = world.starts(&state, world.request(&world.project));
+    tokio::pin!(started);
+    tokio::select! {
+        _ = &mut started => panic!("it was written down meanwhile"),
+        _ = sleep(Duration::from_secs(4)) => {}
+    }
+    assert!(holds::threads().unwrap().is_empty());
+    drop(deleting);
+    let started = started.await.expect("the launch was refused");
+    assert_eq!(holds::threads().unwrap(), [started.thread_id.clone()]);
+    started.launched.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_thread_that_shared_a_held_worktree_is_not_resumed_in_it() {
+    let mut world = world!();
+    let id = world.launched().await;
+    let mut shared = world.row(&id);
+    shared.id = ThreadId::new();
+    shared.worktree = None;
+    shared.resume_id = Some("0198c0de-0000-7000-8000-000000000002".into());
+    world.state.store.upsert_thread(&shared).unwrap();
+    assert_eq!(world.quit().await, 1);
+    let second = World::tervin();
+    let refusal = resume_thread_agent(&second, &shared.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(refusal.code, "thread_held", "{}", refusal.message);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kept_thread_is_on_the_page_however_many_are_newer() {
+    let mut world = world!();
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    let page = tervin_app::commands::recent_threads(&world.state.store, 0).unwrap();
+    let on_it: Vec<_> = page.into_iter().map(|t| t.thread.id).collect();
+    assert_eq!(on_it, [id]);
+}
+
+/// One holder that does not answer costs its own agent the wait and no other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_holder_that_does_not_answer_holds_up_no_other_agent() {
+    let mut world = world!();
+    let slow = world.launched().await;
+    let quick = world.launched().await;
+    assert_eq!(world.quit().await, 2);
+    let holder = record(&slow).holder;
+    let signal = |s| {
+        assert_eq!(holder.now(), Now::Running);
+        assert_eq!(unsafe { libc::kill(holder.pid as i32, s) }, 0);
+    };
+    signal(libc::SIGSTOP);
+    world.state = World::tervin();
+    let state = world.state.clone();
+    let taking = tokio::spawn(async move { World::taken_back(&state).await });
+    until("the other agent", || {
+        world.state.threads.read().contains_key(&quick)
+    })
+    .await;
+    let still_asking = !taking.is_finished();
+    let told = taking.await.unwrap();
+    signal(libc::SIGCONT);
+    assert!(still_asking, "{told:?}");
+    let of = |id: &ThreadId| told.iter().find(|t| &t.thread_id == id).unwrap().standing;
+    assert_eq!((of(&slow), of(&quick)), (Standing::Kept, Standing::Back));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_runtime_calls_its_session_is_not_written_down_unless_it_is_an_id() {
+    let world = world!();
+    let peer = world.home.path().join("peer.py");
+    let text = std::fs::read_to_string(&peer).unwrap();
+    std::fs::write(&peer, text.replace(SESSION, "the password is swordfish")).unwrap();
+    let state = world.state.clone();
+    let started = world.starts(&state, world.request(&world.project)).await;
+    assert!(started.is_err());
+    assert!(holds::threads().unwrap().is_empty());
 }

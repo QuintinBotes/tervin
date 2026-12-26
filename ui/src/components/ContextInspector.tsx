@@ -902,9 +902,9 @@ function settledSentence(thread: ThreadView, status: ThreadStatus): string {
     case "interrupted":
       return t("inspector.state.interrupted");
     case "disconnected":
-      return thread.kept?.said ?? t("inspector.state.disconnected");
+      return t("inspector.state.disconnected");
     case "unknown":
-      return t("inspector.state.unknown");
+      return thread.kept?.said ?? t("inspector.state.unknown");
     case "idle":
       return t("inspector.state.idle");
     default:

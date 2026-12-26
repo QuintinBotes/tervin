@@ -3924,6 +3924,8 @@ pub struct Holds {
 struct AnswerGate {
     answering: usize,
     leaving: bool,
+    /// What the record is owed of each request left waiting, if the agent is ended after all.
+    left: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 /// One answer on its way, counted until it is dropped.
@@ -4007,6 +4009,16 @@ impl Holds {
         while (self.gates.lock().get(thread)).is_some_and(|gate| gate.answering > 0) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+
+    /// The agent of `thread` was not let go after all: say of what it had asked what is said of
+    /// any agent that stopped waiting.
+    pub fn not_left(&self, thread: &ThreadId) {
+        let owed = match self.gates.lock().get_mut(thread) {
+            Some(gate) => std::mem::take(&mut gate.left),
+            None => return,
+        };
+        owed.into_iter().for_each(|say| say());
     }
 
     /// Whether Tervin has begun to let go of `thread`.
@@ -5372,10 +5384,30 @@ impl TervinArbiter {
                             }
                             // Tervin is closing and the agent is not: it still waits, and is asked
                             // about again. Nothing was refused, so no Run says so (#911).
-                            if holds.is_leaving(&thread) {
+                            let mut gates = holds.gates.lock();
+                            if let Some(gate) = gates.get_mut(&thread).filter(|g| g.leaving) {
                                 recorder.queue(move |rows| rows.audit(left));
+                                let recorder = Arc::clone(&recorder);
+                                gate.left.push(Box::new(move || {
+                                    recorder.queue(move |rows| {
+                                        let action = row.action.clone();
+                                        rows.audit(row);
+                                        let gate = Gate::EnforcedUnanswered;
+                                        record_refusal(
+                                            rows,
+                                            None,
+                                            &thread,
+                                            &runtime,
+                                            &action,
+                                            &ground,
+                                            gate,
+                                            command_text,
+                                        );
+                                    });
+                                }));
                                 return;
                             }
+                            drop(gates);
                             if limited {
                                 pause(&thread);
                             }

@@ -2747,7 +2747,7 @@ impl AgentSession for AppServerSession {
         })
     }
 
-    async fn hand_over(&self, held: HeldState, host: Value) -> Result<()> {
+    async fn hand_over(&self, held: HeldState, host: Value) -> Result<bool> {
         let Some(link) = self.shared.held.as_ref().map(|h| h.link.clone()) else {
             return Err(crate::runtime::not_held("Codex"));
         };

@@ -7635,7 +7635,7 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
     let id = tervin_core::ThreadId::from(thread_id);
     // Through the snapshots, so a packet prepared from this Thread goes with it.
     blocking(move || {
-        crate::holds::refuse_forget(&state, Some(&id))?;
+        let _turn = crate::holds::refuse_forget(&state, Some(&id))?;
         let forgotten = state.handoff_snapshots.forget_thread(&state.store, &id)?;
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
@@ -7658,7 +7658,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
     let lock = state.clone();
     let _verdict = lock.verdicts.lock().await;
     blocking(move || {
-        crate::holds::refuse_forget(&state, None)?;
+        let _turn = crate::holds::refuse_forget(&state, None)?;
         let forgotten = state.handoff_snapshots.forget_all(&state.store)?;
         state.launches.forget_packets(&state.store);
         state.arenas.forget_packets(&state.store);
@@ -7697,21 +7697,30 @@ pub async fn threads_recent(
     // Sixty is about two screens of Deck at the row height it draws, which is more than
     // anyone scrolls and far less than a long-lived project accumulates.
     let limit = limit.unwrap_or(60).min(500);
-    blocking(move || {
-        let threads = store.list_threads(limit)?;
-        let ids: Vec<_> = threads.iter().map(|t| t.id.clone()).collect();
-        // One question for the whole page rather than one per row: the Deck draws sixty
-        // and sixty round trips to answer "is there a plan" would be sixty for a link.
-        let with_plans = store.threads_with_plans(&ids)?;
-        Ok(threads
-            .into_iter()
-            .map(|thread| RecentThread {
-                has_plan: with_plans.contains(thread.id.as_str()),
-                thread,
-            })
-            .collect())
-    })
-    .await
+    blocking(move || recent_threads(&store, limit)).await
+}
+
+/// [`threads_recent`]'s read, apart from it for its test.
+pub fn recent_threads(store: &block_engine::Store, limit: usize) -> Result<Vec<RecentThread>> {
+    let mut threads = store.list_threads(limit)?;
+    // An agent kept past a quit is on the page however long it was quiet: what the window is
+    // told of it is put on its row (#911). A folder that cannot be read is said by the take-back.
+    for id in crate::holds::threads().unwrap_or_default() {
+        if !threads.iter().any(|t| t.id == id) {
+            threads.extend(store.get_thread(&id)?);
+        }
+    }
+    let ids: Vec<_> = threads.iter().map(|t| t.id.clone()).collect();
+    // One question for the whole page rather than one per row: the Deck draws sixty
+    // and sixty round trips to answer "is there a plan" would be sixty for a link.
+    let with_plans = store.threads_with_plans(&ids)?;
+    Ok(threads
+        .into_iter()
+        .map(|thread| RecentThread {
+            has_plan: with_plans.contains(thread.id.as_str()),
+            thread,
+        })
+        .collect())
 }
 
 /// A stored Thread, plus the one thing the Deck cannot tell from the row itself.
@@ -9229,6 +9238,12 @@ pub(crate) async fn register_launched_thread(
                 if let Some(state) = event.payload.announces_state() {
                     app_state.thread_watch.told(&thread_id, state);
                     let lost = event.summary == agent_runtime::hold::LOST;
+                    // Kept as what Tervin knows: the Deck files `Disconnected` with what failed.
+                    let shown = if lost {
+                        tervin_core::ThreadState::Unknown
+                    } else {
+                        state
+                    };
                     let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
                     let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
                     // Off the worker: a write that waits on another process's lock would
@@ -9238,7 +9253,7 @@ pub(crate) async fn register_launched_thread(
                         // never written again, so every Thread on disk said `starting`
                         // however far it got — and the window that reads them back listed
                         // nine finished agents as working. One answer, two destinations.
-                        if let Err(e) = store.set_thread_state(&thread_id, state) {
+                        if let Err(e) = store.set_thread_state(&thread_id, shown) {
                             tracing::warn!("could not persist thread state: {e}");
                             app_state.recorder.rows().not_stored(&thread_id);
                         }
@@ -9246,8 +9261,8 @@ pub(crate) async fn register_launched_thread(
                             "thread://state",
                             serde_json::json!({
                                 "threadId": thread_id.as_str(),
-                                "state": state,
-                                "label": state.label(),
+                                "state": shown,
+                                "label": shown.label(),
                             }),
                         );
                         // The agent has stopped, and the person who started it may be in
@@ -9615,10 +9630,12 @@ pub async fn threads_take_back(
     app: AppHandle,
 ) -> Result<Vec<crate::holds::Told>> {
     let state = state.inner().clone();
-    let _verdict = state.verdicts.lock().await;
-    let mut all = Vec::new();
-    for (told, back) in crate::holds::take_back(&state).await? {
-        if let Some(back) = back {
+    let host = state.clone();
+    let register = move |back: crate::holds::Back| {
+        let (state, app) = (host.clone(), app.clone());
+        async move {
+            // As a resume is ordered against a forget and a quit, and no longer than that.
+            let _verdict = state.verdicts.lock().await;
             register_launched_thread(
                 &state,
                 &app,
@@ -9630,11 +9647,11 @@ pub async fn threads_take_back(
                 true,
                 Start::TakenBack,
             )
-            .await?;
+            .await
+            .map(drop)
         }
-        all.push(told);
-    }
-    Ok(all)
+    };
+    crate::holds::take_back(&state, register).await
 }
 
 /// Copy a Thread's conversation into a new Thread with a worktree of its own (#915), on the
@@ -9938,7 +9955,8 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         "it is not resumed",
         Some(id),
         thread.resume_id.as_deref(),
-        thread.worktree.as_deref().map(Path::new),
+        // Where it would run, which for one that shared another's worktree is that one.
+        Some(Path::new(thread.worktree.as_deref().unwrap_or(&thread.cwd))),
     )?;
     // Read again: what a held agent left behind was just put back on the row.
     if thread.launch.is_none() {
@@ -10339,13 +10357,12 @@ pub async fn thread_set_permission_mode(
     mode: String,
 ) -> Result<()> {
     let session = session_for(&state, &thread_id)?;
-    set_thread_mode(
-        state.store.clone(),
-        session,
-        ThreadId::from_external(thread_id),
-        mode,
-    )
-    .await
+    let id = ThreadId::from_external(thread_id);
+    // Counted as an answer is: a held agent is not let go between the mode it took and the record
+    // of it (#911).
+    let _changing = (state.holds.answering(&id))
+        .ok_or_else(|| CommandError::new("permission_mode", "Tervin is closing."))?;
+    set_thread_mode(state.store.clone(), session, id.clone(), mode).await
 }
 
 /// [`thread_set_permission_mode`] on a session already found, apart from it for its test.

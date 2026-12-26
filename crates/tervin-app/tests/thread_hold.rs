@@ -30,6 +30,7 @@ impl Held {
             build: "this build".into(),
             socket: dir.path().join("a.sock"),
             unattended: hold::UNATTENDED,
+            recorded: None,
         };
         Self { dir, hold }
     }
@@ -219,6 +220,34 @@ async fn a_hand_over_the_holder_cannot_take_fails_and_does_not_hang() {
     // Nor is output it was not sent, or had already said it was done with, handed over.
     let refused = timeout(SOON, taken.link.detach(9, Value::Null)).await;
     assert!(refused.unwrap().is_err());
+}
+
+#[tokio::test]
+async fn a_hand_over_too_long_to_send_is_an_error_and_not_an_answer_that_was_lost() {
+    let held = Held::new();
+    held.start("read go").await;
+    let taken = held.take().await;
+    let long = Value::String("x".repeat(64 * 1024 * 1024));
+    assert!(taken.link.detach(0, long).await.is_err());
+}
+
+#[tokio::test]
+async fn an_agent_other_than_the_recorded_one_is_neither_taken_nor_stopped() {
+    let (mut one, other) = (Held::new(), Held::new());
+    one.start("read go").await;
+    other.start("read go").await;
+    let recorded = |(pid, welcome): (u32, hold::Welcome)| {
+        Some((hold::Process::read(pid).unwrap(), welcome.agent))
+    };
+    let (is, theirs) = (
+        recorded(hold::look(&one.hold).await.unwrap()),
+        recorded(hold::look(&other.hold).await.unwrap()),
+    );
+    one.hold.recorded = theirs;
+    assert!(hold::take(&one.hold).await.is_err());
+    assert!(hold::stop_unowned(&one.hold).await.is_err());
+    one.hold.recorded = is;
+    assert!(hold::take(&one.hold).await.is_ok());
 }
 
 #[tokio::test]

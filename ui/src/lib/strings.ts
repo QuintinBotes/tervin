@@ -3004,9 +3004,9 @@ export const STRINGS = {
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
   "settings.keepRunning.hint":
-    "Off until you turn it on. A new Codex Thread you start here in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends when Tervin closes, as now.",
+    "Off until you turn it on. A new Codex Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends with Tervin, as now.",
   "settings.keepRunning.asks":
-    "While Tervin is closed nothing is answered. What the agent asks waits, and is put to you when you open Tervin.",
+    "While Tervin is closed it answers nothing: what the agent asks waits, and is put to you when you open Tervin. What Codex does without asking goes on with nobody watching: commands its sandbox allows, and tools from your own MCP servers, which run outside that sandbox.",
   "settings.keepRunning.risk":
     "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
   "settings.keepRunning.limits":
