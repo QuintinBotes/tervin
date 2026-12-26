@@ -809,7 +809,7 @@ impl PendingOrigins {
     /// bound is the only thing this answers, and a queue depth on a surface would be a
     /// number the reader can do nothing about.
     #[cfg(test)]
-    fn waiting(&self) -> usize {
+    pub(crate) fn waiting(&self) -> usize {
         self.origins.lock().len()
     }
 }

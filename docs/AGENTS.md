@@ -1917,15 +1917,16 @@ project or your home, nothing else.
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text is sent with a Return. The allowed command is written after
+`--submit` is the one way outside text is run. The allowed command is written after
 the shell's own keys for clearing its line, so what the shell runs is the line the rules read rather than that line
 joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
 there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
 not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In zsh and bash this holds in vi mode and with
 your clearing keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
 not sent and the answer says why. In fish, Nushell and PowerShell in vi mode a line left
-there can still run with the one sent. In any shell your bindings on printable characters, such as `jj` in vi mode, act on the line sent as they do on
-your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
+there can still run with the one sent. In zsh and bash the line is handed to Tervin's shell integration and not typed, so your key bindings, `jj` in vi mode or
+Return among them, and `!!` do not change it; if a widget of yours does, nothing runs and the answer says so. In the other three your bindings
+act on the line as they do on your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval
@@ -1935,7 +1936,7 @@ is put to you, below.
 answer for that directory. Where a command is running, or the shell has not said where its prompt is
 (no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
 checked again immediately before the line is written. A prompt still being drawn is waited for, three
-seconds at most. A submit Tervin never answers exits 1 and prints `"submitted": null`: the line may
+seconds at most. A submit Tervin never answers, or whose shell did not say that it took the line, exits 1 and prints `"submitted": null`: the line may
 have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
 
@@ -2033,7 +2034,7 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
   sent, and how it ended cannot be told.
 - If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
   the line is not sent twice.
-- If Tervin does not answer the submit, it exits 1 and prints `"submitted": null`: the line may have
+- If Tervin does not answer the submit, or the shell did not say that it took the line, it exits 1 and prints `"submitted": null`: the line may have
   run. Exit 1 with nothing on stdout is the only one that says it has not.
 
 It returns nothing the command printed. It is a word of the command line only: a program that speaks

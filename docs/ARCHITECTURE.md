@@ -4394,7 +4394,11 @@ something that never ran. The default keys clear nothing in vi mode or when they
 Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
 the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
 plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
-because zsh 5.9 dies when a widget shortens the line under a vi operator. The other shells
+because zsh 5.9 dies when a widget shortens the line under a vi operator. Those two are not sent the command as typing either (#942):
+a second key's hook reads it from the terminal, with its length and a token, accepts it, and answers `clear=ran.<token>` or `refused.<token>`,
+which `taken` waits for. zsh accepts through the person's `accept-line`, because plugins hang on it, and compares the line in a
+`zle-line-finish` of its own, the last place a widget can change it. bash 3.2 lets no bound command write the line, so there the command is
+made readline's `comment-begin` and `insert-comment` accepts it. The other shells
 get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell
 reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
