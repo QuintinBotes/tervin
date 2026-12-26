@@ -76,9 +76,9 @@ lets anyone turn it on, waits for Q5.
   do instead, everywhere else.
 - [x] T011 [US3] The Deck's four sentences, the inspector, the Slack notice and the return notice, tested
   for the words SC-004 forbids. `events_from_before_the_quit_are_still_on_the_timeline_after_it`.
-- [ ] T012 [US1] e2e in the real window, `tests/e2e/thread-hold.e2e.ts`: start a scripted Codex turn, quit,
+- [x] T012 [US1] e2e in the real window, `tests/e2e/thread-hold.e2e.ts`: start a scripted Codex turn, quit,
   open again; same process id and start time, output complete, the waiting request on screen (SC-003).
-- [ ] T013 [US1] The same with the setting off: the agent is gone and the Thread reads as it does today.
+- [x] T013 [US1] The same with the setting off: the agent is gone and the Thread reads as it does today.
 - [x] T014 README's "A Thread does not survive the window", ARCHITECTURE.md, AGENTS.md (capability ledger,
   runtime table) and SECURITY.md (D5, in full), in the commits that make them true.
 - [ ] T015 Measure one holder's memory and the added time to launch. Record both in PERFORMANCE.md.

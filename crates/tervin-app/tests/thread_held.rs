@@ -1164,7 +1164,10 @@ async fn an_agent_is_not_written_down_as_held_while_history_is_being_deleted() {
     assert!(holds::threads().unwrap().is_empty());
     drop(deleting);
     let started = started.await.expect("the launch was refused");
-    assert_eq!(holds::threads().unwrap(), [started.thread_id.clone()]);
+    assert_eq!(
+        holds::threads().unwrap(),
+        std::slice::from_ref(&started.thread_id)
+    );
     started.launched.session.shutdown_and_wait().await.unwrap();
 }
 

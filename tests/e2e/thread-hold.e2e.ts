@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ask, openAgentsSurface, profileIdFor, selectAgentProfile } from "./agents";
+import { ask, chordFor, openAgentsSurface, profileIdFor } from "./agents";
 import { profileHome, quitApp, reopenApp, screenshotDir } from "./app";
 import { ipc, waitForWorkspace } from "./ipc";
 
@@ -46,30 +46,30 @@ async function eventually(what: string, holds: () => boolean | Promise<boolean>)
   await browser.waitUntil(async () => await holds(), { timeout: 60_000, timeoutMsg: what });
 }
 
-/** Write the profile, with the switch as `keep` has it, and wait until Tervin has read it. */
-async function profile(keep: boolean): Promise<void> {
-  const { profiles_path: file } = await ipc<{ profiles_path: string }>("agents_overview");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const id = profileIdFor(NAME);
-  fs.writeFileSync(
-    file,
-    `[[profile]]\nid = "${id}"\nname = "${NAME}"\nruntime_id = "codex"\n` +
-      `binary = "${path.join(HOME, "scripted", "codex")}"\nkeep_on_quit = ${keep}\n\n` +
-      `[profile.env]\nPEER_SCENARIO = "script"\nPEER_LOG = "${LOG}"\n`,
-  );
-  await eventually("Tervin never read the profile", async () => {
-    const { profiles } = await ipc<{ profiles: { id: string; keep_on_quit?: boolean }[] }>(
-      "agents_overview",
-    );
-    return profiles.some((p) => p.id === id && (p.keep_on_quit === true) === keep);
-  });
+interface Overview {
+  profiles: { id: string; keep_on_quit?: boolean }[];
+}
+
+const PROFILE = profileIdFor(NAME);
+const kept = async () =>
+  (await ipc<Overview>("agents_overview")).profiles.find((p) => p.id === PROFILE)?.keep_on_quit === true;
+
+/** Press the switch in Settings until it stands at `keep`, and wait until Tervin has it so. */
+async function setKept(keep: boolean): Promise<void> {
+  await browser.keys(chordFor("settings.open"));
+  await $('[data-testid="settings-surface"]').waitForDisplayed();
+  await $('[data-testid="settings-nav-agents"]').click();
+  const toggle = await $(`[role="switch"][aria-label="Keep ${NAME} running when Tervin closes"]`);
+  await toggle.waitForExist({ timeout: 60_000, timeoutMsg: "Settings offers no switch for the profile" });
+  await toggle.scrollIntoView();
+  if ((await toggle.getAttribute("aria-checked")) !== String(keep)) await toggle.click();
+  await eventually("Tervin never kept the switch", async () => (await kept()) === keep);
 }
 
 /** Start a Thread from the composer and answer with its row once its agent has a turn. */
 async function launch(prompt: string): Promise<Row> {
   fs.rmSync(LOG, { force: true });
   await openAgentsSurface();
-  await selectAgentProfile(NAME);
   await ask(prompt);
   let row: Row | undefined;
   await eventually("the Thread never started its turn", async () => {
@@ -135,10 +135,29 @@ describe("a Codex Thread and the window it was started in", function () {
       `#!/bin/sh\nexec ${python} "${path.join(dir, "peer.py")}" "$@"\n`,
     );
     fs.chmodSync(path.join(dir, "codex"), 0o755);
+    await ipc("agents_save_profiles", {
+      profiles: [
+        {
+          id: PROFILE,
+          name: NAME,
+          runtime_id: "codex",
+          binary: path.join(dir, "codex"),
+          args: [],
+          env: { PEER_SCENARIO: "script", PEER_LOG: LOG },
+          sensitive: false,
+        },
+      ],
+      defaultProfile: PROFILE,
+    });
+    // The window reads the profiles once, at its start, and starts a Thread with the default one.
+    await browser.execute(() => location.reload());
+    await waitForWorkspace();
   });
 
   it("goes on when Tervin quits, and what it asks waits for the window that opens next", async () => {
-    await profile(true);
+    // Off until it is turned on.
+    expect(await kept()).toBe(false);
+    await setKept(true);
     const row = await launch("keep this one going");
     const pid = agentPid();
     const since = started(pid);
@@ -179,7 +198,7 @@ describe("a Codex Thread and the window it was started in", function () {
   });
 
   it("ends with Tervin where the switch is off, and reads as it always has", async () => {
-    await profile(false);
+    await setKept(false);
     const row = await launch("let this one go");
     const pid = agentPid();
     const since = started(pid);

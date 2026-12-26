@@ -1252,7 +1252,9 @@ fn whole(project_root: &Path, member: Member) -> Option<Result<Dockerfile, Probl
     // is, and not an absence.
     // A folder that may not be looked in is no absence either: what it holds is not known (#911).
     use std::io::ErrorKind::{NotADirectory, NotFound};
-    if std::fs::symlink_metadata(&path).is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
+    if path
+        .symlink_metadata()
+        .is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
     {
         return None;
     }
