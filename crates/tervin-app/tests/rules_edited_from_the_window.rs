@@ -1492,6 +1492,16 @@ fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
         decided.detail.as_deref().unwrap().contains("Clean builds"),
         "{decided:?}"
     );
+
+    // Without its repository, neither the project's rules nor its directory here are known (#922).
+    std::fs::rename(&repo, ws.home.path().join("gone")).unwrap();
+    let (result, said, asked) = check("touch unplaced");
+    assert_eq!((result, asked), (GateResult::Unverified, 0), "{said}");
+    assert!(
+        said.starts_with("Not run. ") && said.contains("repository"),
+        "{said}"
+    );
+    assert!(!worktree.join("app/unplaced").exists() && !worktree.join("unplaced").exists());
 }
 
 /// A step is written only where it was decided, against a real zsh: not after the shell moved,
