@@ -2326,6 +2326,8 @@ impl AppState {
                 host: pane.builder.host().to_string(),
                 unplaced: crate::commands::Unplaced::of(&pane.builder),
                 shell: pane.builder.shell().map(str::to_string),
+                clear_key: pane.builder.line_clearing().0.map(str::to_string),
+                cleared: pane.builder.line_clearing().1,
             })
             .collect()
     }

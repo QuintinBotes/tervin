@@ -490,7 +490,8 @@ write each prompt mark, each command line and each finished command's status as 
 into the stream the command also writes to, and that stream is the only place Tervin learns that a
 command ended and how. So any program, any file a command prints and any directory name in a prompt
 could write the same bytes, and until issue #161 Tervin believed them. Each pane now has a secret of
-its own. The hook puts a value worked out from it on every mark, each value works once, and a mark
+its own. The hook puts a value worked out from it on every mark, each value works once (the end of a prompt again while it is the newest, or only the answer that the line is empty
+came after it, because an editor redraws its prompt), and a mark
 without one is output: it opens, closes and names nothing, on the host and in the window. This was
 observed on a real PTY with zsh, bash and fish 4.10.0
 (`a_program_that_prints_a_pass_does_not_finish_a_command`,
@@ -675,7 +676,7 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
-the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+the keys that clear the line, then the command, then the return Tervin appends after the rules have answered,
 so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
 (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
 `an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
@@ -683,10 +684,28 @@ typing: no shell tells Tervin what is in its editor, so it cannot know there is 
 A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
 Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
 ahead, before the prompt that reads it is drawn, is not seen.
-Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
-in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
-letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
-prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**In zsh and bash the line is cleared with a key of Tervin's own, in vi mode and with your own clearing keys rebound too** (#936).
+The hook binds it in the Emacs, vi insert and vi command keymaps, and in zsh's `main` (`ESC[7373~` in zsh; `^X^^` and `^X^_` in bash),
+looks at every prompt whether it is still there, and says so in a signed mark. Tervin presses it first and sends the
+command only when the shell answers, in a signed mark again, that its line is empty; the command goes with the key once more in the
+same write, and not at all if the pane has come to another prompt since. Where the shell does not answer within two seconds, as with a vi `/` search or bash's vi replace mode left open, the
+command is not sent, by either route, and the answer says why. Where the hook says the key is not there, nothing is written and the
+rules are not asked: a binding of yours is in its place, line editing is off, `main` in zsh is the vi command keymap, or
+the shell runs a hook from before this change. A binding of yours is not replaced, except that bash before 4.3 cannot list what
+`bind -x` bound, so one of those on these keys, or on `^X` alone in a vi keymap, is
+(`a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound`, in a real bash 3.2 and zsh 5.9; the bash keys
+were also tried by hand in bash 5.2, outside Tervin).
+Conceded: bash 3.2 shows a hook nothing of its line, so there the answer says that the clearing key was bound when it was pressed, and
+not what the line held. A key pressed between the answer and the command, milliseconds apart, is cleared with the rest, unless it opens a
+mode that takes every key, such as a search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
+gets the keys below.
+Conceded and not closed, in every shell: the command is typed, so your editor reads it as it reads your typing. A binding of yours on
+printable characters acts on it, and with `jj` bound to leave insert mode `echo jjabc` runs as `echo bc`, though the record names what was sent. With
+Return rebound the command stays at the prompt, though the answer says it was submitted.
+Conceded and not closed: fish, Nushell and PowerShell still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
+end-of-line and kill-line), with no answer asked for. In vi mode there, or with one of those rebound, a line left at the
+prompt can run with the one sent, or another in its place.
 
 **A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
 once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant

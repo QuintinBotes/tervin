@@ -25,7 +25,7 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, clearing, error, CtlDeps, PaneRow};
+use super::{audit, clear_line, error, CtlDeps, PaneRow};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -636,12 +636,13 @@ pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -
 /// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
 /// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
-    let not_sent = |why: String| {
-        let said = format!("Approved, but {why}. Nothing was sent.");
+    let not_sent_but = |why: String, sent: &str| {
+        let said = format!("Approved, but {why}. {sent}.");
         decided(&deps.store, &d.action, "denied", &said);
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
+    let not_sent = |why: String| not_sent_but(why, "Nothing was sent");
     let unfit = || {
         if let Some(why) = deps.nonces.retired() {
             return Some(why);
@@ -710,12 +711,6 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     if let Some(why) = unfit() {
         return not_sent(why);
     }
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-        return not_sent("its pane is closed".to_string());
-    };
-    let mut bytes = clearing(&pane).to_vec();
-    bytes.extend_from_slice(text.as_bytes());
-    bytes.push(b'\r');
     // Recorded and filed before the write, for `send_text`'s reason (#586).
     // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
     let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
@@ -725,15 +720,22 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
+    let emptied = match clear_line(deps, &d.pane_id, &d.cwd, &d.host) {
+        Ok(emptied) => emptied,
+        Err((why, sent)) => return not_sent_but(why, sent),
+    };
+    let mut bytes = emptied.keys.to_vec();
+    bytes.extend_from_slice(text.as_bytes());
+    bytes.push(b'\r');
     // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
     // two that fit one Block are claimed in the order the shell ran them (#666).
     let (wrote, withdrawn) = {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
-        if let Some(why) = unfit() {
+        if let Some(why) = unfit().or_else(|| emptied.gone(deps, &d.pane_id)) {
             drop(_order);
-            return not_sent(why);
+            return not_sent_but(why, emptied.sent);
         }
         let at = tervin_core::now();
         let dispatch = deps.dispatched(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
@@ -847,6 +849,8 @@ mod tests {
                     host: "local".to_string(),
                     unplaced: None,
                     shell: None,
+                    clear_key: None,
+                    cleared: 0,
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -935,6 +939,45 @@ mod tests {
             vec![b"\x18\x0b\x05\x15pwd\r".to_vec()]
         );
         assert_eq!(word(&deps, "r1"), json!("allowed"));
+    }
+
+    #[test]
+    fn a_line_emptied_at_a_prompt_that_was_left_is_not_sent_to_the_next_one() {
+        // #936: the shell answers, and the person's own Return brings another prompt before the
+        // command is written. The key can be gone there.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let answers = Arc::new(AtomicU64::new(0));
+            let (rows, was) = (Arc::clone(&deps.panes), Arc::clone(&answers));
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                rows[0].clear_key = Some("bash".to_string());
+                // Read once, and then the count is the next prompt's.
+                rows[0].cleared = was.swap(0, Ordering::SeqCst);
+                rows
+            });
+            let write = Arc::clone(&deps.pane_write);
+            deps.pane_write = Arc::new(move |pane, bytes| {
+                answers.store(1, Ordering::SeqCst);
+                write(pane, bytes)
+            });
+            let said = if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+                deps.asks.status("r1", None).unwrap().to_string()
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x").to_string()
+            };
+            assert!(
+                said.contains("another prompt") && said.contains("Only the keys"),
+                "{said}"
+            );
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes.len(), 1, "{writes:?}");
+            assert!(!writes[0].contains(&b'\r'), "{writes:?}");
+        }
     }
 
     #[test]
@@ -1214,6 +1257,8 @@ mod tests {
                 host: "local".to_string(),
                 unplaced: None,
                 shell: None,
+                clear_key: None,
+                cleared: 0,
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

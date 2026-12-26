@@ -869,7 +869,7 @@ Each choice there has a reason that a refactor could lose. `PtySession::spawn` m
 the daemon or in the window, whichever owns the pty, so it crosses no socket. The environment names a
 file and never holds the secret, because the kernel keeps a process's first environment readable. The
 signature covers a count, so a copy of an old mark is refused; the end-of-prompt mark alone may repeat, and only
-while it is the newest, because a line editor redraws its prompt. A signed payload with a control byte in
+while it is the newest (the hook's `clear=done` aside, which bash follows with its prompt), because a line editor redraws its prompt. A signed payload with a control byte in
 it is refused, since a program could open a sequence and let the shell's own mark finish it. The hash is
 HalfSipHash-2-4, because bash 3.2, zsh, fish, PowerShell and nushell can all compute it with
 builtins, and a process per prompt was not acceptable.
@@ -4321,8 +4321,12 @@ evaluated by the real `RulesEngine` as its own external actor, so the audit tabl
 attribute a script's command to the user or an agent. An allowed command is written after
 the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command joined to whatever was already at the prompt, and the record names
-something that never ran. zsh gets its kill-buffer first, since end of line at a line's end goes on to the
-next line of a pasted block; fish does not, since that key copies the line there. A half-typed line is lost to that rather than refused for, because no shell
+something that never ran. The default keys clear nothing in vi mode or when they are rebound, so the zsh and bash hooks bind a key of
+Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
+the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
+plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
+because zsh 5.9 dies when a widget shortens the line under a vi operator. The other shells
+get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell
 reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
 waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.

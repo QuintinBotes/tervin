@@ -821,7 +821,8 @@ fn a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it() {
 
 /// `program` as a pane opens it, with Tervin's integration and its Blocks told to `ctl` as
 /// `commands::handle_block_events` tells them. `None`, and said, where it is not installed.
-fn injected(ws: &Workspace, program: &str) -> Option<(PaneId, Arc<Mutex<String>>)> {
+/// `rc` is the person's own startup file, for bash and zsh.
+fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mutex<String>>)> {
     let on_path = std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()));
     if !on_path {
@@ -841,7 +842,8 @@ fn injected(ws: &Workspace, program: &str) -> Option<(PaneId, Arc<Mutex<String>>
     let cwd = cwd.display().to_string();
     // The shell's own startup files are the throwaway home's, so what is tried is the shell's
     // default line editor and not this machine's configuration of it.
-    std::fs::write(ws.home().join(".zshrc"), "").unwrap();
+    std::fs::write(ws.home().join(".zshrc"), rc).unwrap();
+    std::fs::write(ws.home().join(".bash_profile"), rc).unwrap();
     ws.state.open_pane(
         pane_id.clone(),
         PaneState {
@@ -911,7 +913,7 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
     for program in ["bash", "zsh", "fish", "pwsh", "nu"] {
         let ws = Workspace::open();
         let mut client = ws.serve();
-        let Some((pane_id, output)) = injected(&ws, program) else {
+        let Some((pane_id, output)) = injected(&ws, program, "") else {
             continue;
         };
         let submit = |client: &mut Client, line: &str| {
@@ -997,6 +999,168 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
             !seen.contains("JOIN-") && !seen.contains("DEC-"),
             "{program}: {seen}"
         );
+    }
+}
+
+/// #936: the keys a shell clears its line with are not there in vi mode or when they are rebound.
+/// Then too one line runs, sent at once or once approved, and where Tervin cannot have the line
+/// emptied nothing runs.
+#[test]
+fn a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound() {
+    let _lock = one_at_a_time();
+    // What the person typed, with the cursor between the two, and where its editor was left.
+    let left = "echo 'JOIN'-LEFT; ";
+    let right = "; echo 'JOIN'-RIGHT";
+    let back = |key: &str| format!("{left}{right}{}", key.repeat(right.len()));
+    let vi = format!("{left}{right}\x1b{}", "h".repeat(right.len() - 1));
+    let zsh_rebound = "bindkey -e; for k in '^E' '^U' '^K' '^X^K'; do bindkey $k self-insert; done";
+    let bash_rebound = r#"for k in e u k; do bind "\"\\C-$k\": self-insert"; done; bind '"\C-x\C-k": self-insert'"#;
+    let sent = true;
+    let rounds = [
+        ("zsh", "bindkey -v", format!("{vi}i"), sent),
+        ("zsh", "bindkey -v", vi.clone(), sent),
+        // A key that waits for the next one.
+        ("zsh", "bindkey -v", format!("{vi}d"), sent),
+        ("zsh", "bindkey -v", format!("{vi}i\x16"), sent),
+        // A plugin that throws every binding away, and one that starts each line in command mode.
+        (
+            "zsh",
+            "precmd() { bindkey -d; bindkey -v; }",
+            vi.clone(),
+            sent,
+        ),
+        (
+            "zsh",
+            "bindkey -v; zle-line-init() { zle -K vicmd; }; zle -N zle-line-init",
+            format!("i{vi}"),
+            sent,
+        ),
+        ("zsh", zsh_rebound, back("\x02"), sent),
+        // Left in a search, which takes every key.
+        ("zsh", "bindkey -v", format!("{vi}/"), false),
+        // The person's own binding, which is left to them.
+        (
+            "zsh",
+            "bindkey -v; bindkey '^[[7373~' beep",
+            vi.clone(),
+            false,
+        ),
+        (
+            "zsh",
+            "bindkey -v; bindkey -A vicmd main",
+            String::new(),
+            false,
+        ),
+        // An alias of theirs, and a widget of theirs whose name ends as zsh's own does.
+        ("zsh", "bindkey -e; alias zle=:", back("\x02"), sent),
+        (
+            "zsh",
+            "bindkey -v; zle -N my-undefined-key; bindkey '^[[7373~' my-undefined-key",
+            vi.clone(),
+            false,
+        ),
+        // Names of theirs, and a shell that ends at the first failure.
+        (
+            "zsh",
+            "bindkey -v; readonly map=1 found=1 clear=1 key=1 code=1",
+            vi.clone(),
+            sent,
+        ),
+        (
+            "bash",
+            "set -eu -o vi; readonly map=1 found=1 clear=1 key=1 code=1",
+            vi.clone(),
+            sent,
+        ),
+        // Something of theirs that runs after the hook looked, and takes the key.
+        (
+            "bash",
+            r#"r() { bind '"\C-x\C-^": end-of-line'; }; PROMPT_COMMAND=r"#,
+            back("\x02"),
+            false,
+        ),
+        (
+            "bash",
+            r#"bind '"\C-x\C-^": self-insert'"#,
+            back("\x02"),
+            false,
+        ),
+        ("bash", "set -o vi", format!("{vi}i"), sent),
+        ("bash", "set -o vi", vi.clone(), sent),
+        ("bash", "set -o vi", format!("{vi}d"), sent),
+        ("bash", "set -o vi", format!("{vi}i\x16"), sent),
+        ("bash", bash_rebound, back("\x02"), sent),
+        ("bash", "set -o vi", format!("{vi}/"), false),
+        (
+            "bash",
+            r#"set -o vi; bind -m vi-command '"\C-x": beginning-of-line'"#,
+            vi.clone(),
+            false,
+        ),
+        (
+            "bash",
+            r#"bind '"\C-x\C-^": beginning-of-line'"#,
+            back("\x02"),
+            false,
+        ),
+    ];
+    for (program, rc, keys, runs) in rounds {
+        // Both routes empty the line in one function, so the second is tried once for each shell and way out.
+        let both = rc.ends_with(" -v") || rc.ends_with(" vi");
+        let both = both && (keys == vi || keys.ends_with('/'));
+        for approved in [false, true].into_iter().filter(|held| !held || both) {
+            let at = format!("{program}, {rc:?}, {keys:?}, approved: {approved}");
+            let ws = Workspace::open();
+            if approved {
+                ask_about_asked(&ws);
+            }
+            let mut client = ws.serve();
+            let Some((pane_id, output)) = injected(&ws, program, rc) else {
+                continue;
+            };
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !ws
+                .state
+                .ctl_pane_rows()
+                .iter()
+                .any(|row| row.unplaced.is_none())
+            {
+                assert!(Instant::now() < deadline, "{at}: {}", snapshot(&output));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            // The mark comes a little before the editor that reads the keys.
+            std::thread::sleep(GRACE);
+            ws.state.pane_write(&pane_id, keys.as_bytes()).unwrap();
+            std::thread::sleep(GRACE);
+
+            let reply = submit_asked(&mut client, &pane_id, "agent-x");
+            let sent = if reply["held"] == json!(true) {
+                let id = reply["request_id"].as_str().unwrap();
+                assert_eq!(approve(&ws, id)["result"], json!("approved"), "{at}");
+                wait_for_state(&mut client, id, "allowed")["sent"] == json!(true)
+            } else {
+                reply["submitted"] == json!(true)
+            };
+            assert_eq!(sent, runs, "{at}: {reply}\n{}", snapshot(&output));
+            if runs {
+                wait_for_output(&output, ASKED_OUTPUT);
+            }
+            std::thread::sleep(GRACE);
+            let seen = snapshot(&output);
+            assert!(!seen.contains("JOIN-"), "{at}: it ran too:\n{seen}");
+            assert_eq!(seen.contains(ASKED_OUTPUT), runs, "{at}:\n{seen}");
+            // The answer mark and the prompt bash draws after it leave the pane reporting.
+            assert!(
+                ws.state
+                    .panes
+                    .read()
+                    .get(&pane_id)
+                    .unwrap()
+                    .builder
+                    .reports_commands(),
+                "{at}: {seen}"
+            );
+        }
     }
 }
 

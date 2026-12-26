@@ -139,6 +139,56 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
+# Whether the key below still empties the line in every keymap. Asked in one subshell, which a
+# readonly name of yours cannot stop.
+__tervin_clear_there() {
+  case "$(builtin bind -m emacs -q kill-whole-line; builtin bind -m vi-insert -q kill-whole-line
+    builtin bind -m vi-command -q vi-insertion-mode)" in
+    *'"\C-x\C-^"'*'"\C-x\C-^"'*'"\C-x\C-^"'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Say that the key has emptied the line (#936). bash 4 and later show the line here, and then it is
+# looked at. 3.2 does not, so there the key is looked at again: a `PROMPT_COMMAND` that runs after
+# ours can have taken it.
+__tervin_cleared() {
+  local __tervin_code=$?
+  if [[ -z "${READLINE_LINE:-}" ]] && __tervin_clear_there; then
+    __tervin_mark "7373;clear=done" 77
+  fi
+  return $__tervin_code
+}
+
+# Bind the keys for that, and say at every prompt whether they are in place. `^X^^` empties the
+# line, or leaves vi command mode, so that pressed again it empties it; `^X^_` answers. Two bytes,
+# because bash 3.2 cannot run a command from a longer sequence.
+#
+# A binding of yours on them, or in vi on `^X` alone, is left alone. bash before 4.3 cannot list what
+# `bind -x` bound, so that kind is not seen there.
+__tervin_clear_bound=""
+__tervin_report_clear() {
+  local __tervin_map __tervin_state=no
+  case ":${SHELLOPTS:-}:" in
+    *:emacs:*|*:vi:*)
+      if [[ -z "$__tervin_clear_bound" ]]; then
+        __tervin_clear_bound=1
+        if [[ -z "$(for __tervin_map in emacs vi-insert vi-command; do
+          builtin bind -m $__tervin_map -p; builtin bind -m $__tervin_map -s; builtin bind -m $__tervin_map -X
+        done 2>/dev/null | command grep '^"\\C-x\(\\C-[_^]\)\{0,1\}"' | command grep -v '^"\\C-x": self-insert$')" ]]; then
+          builtin bind -m emacs '"\C-x\C-^": kill-whole-line'
+          builtin bind -m vi-insert '"\C-x\C-^": kill-whole-line'
+          builtin bind -m vi-command '"\C-x\C-^": vi-insertion-mode'
+          for __tervin_map in emacs vi-insert vi-command; do
+            builtin bind -m $__tervin_map -x '"\C-x\C-_": __tervin_cleared'
+          done
+        fi
+      fi
+      if __tervin_clear_there; then __tervin_state=bash; fi ;;
+  esac
+  __tervin_mark "7373;clear=$__tervin_state" 77
+}
+
 # Is this command one of `PROMPT_COMMAND`'s own entries?
 #
 # **`__tervin_in_prompt` only covers our entry, and it is not the only one.** It is set
@@ -302,6 +352,7 @@ __tervin_precmd() {
   fi
   __tervin_report_cwd
   __tervin_report_git
+  __tervin_report_clear
   __tervin_mark "133;A" 65
   __tervin_sign 66
   __tervin_prompt_sig="$__tervin_sig"
