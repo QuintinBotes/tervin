@@ -75,6 +75,16 @@ marked superseded. Each entry below says what a person who used one of them does
   `--web`, a variable, a file to write to, a setting in front such as `GH_HOST=`, or anything else
   on the line Tervin does not read (#522).
 
+### A change to a setting can be put back
+
+- Settings, Advanced, Change history lists the last 50 changes to appearance, layout, readouts, how
+  much Tervin explains and keyboard shortcuts: what it was, what it became and when. Put back undoes
+  one, and that is a change in the list too. A setting that has changed again since is not
+  overwritten (#926).
+- Rules, permissions, external control, connectors, tokens and the other settings that guard
+  something are not recorded and are not put back from there. The section names what is left out. A
+  change made in `settings.toml` while Tervin is closed is not listed.
+
 ### bash records the command that ran
 
 - In bash, a command kept out of your history, by a leading space for one, was recorded under the

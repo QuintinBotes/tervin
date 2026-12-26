@@ -127,6 +127,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "sidecars", name: "Sidecars", line: t("settings.section.sidecars") },
     { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
     { id: "macos", name: "macOS", line: t("settings.section.macos") },
+    // #926: here because it covers Appearance, Readouts, Keyboard and how much is explained.
+    { id: "changes", name: t("settings.changes"), line: t("settings.changes.line") },
     { id: "about", name: "About", line: t("settings.section.about") },
   ],
 };

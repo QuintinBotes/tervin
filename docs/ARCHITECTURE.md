@@ -2451,6 +2451,15 @@ or change what an agent may do and the notification switches cannot be set from 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
+**The settings history covers the same three rows and nothing else** (#926). `ui/src/lib/settingshistory.ts`
+compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
+are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
+written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
+recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds against the Rust
+list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
+change back calls the setter its control calls, and only while the setting still holds what the row
+says it became.
+
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
 `session-manager/src/terminal_profile.rs` names one *terminal*: a program, its arguments, a
