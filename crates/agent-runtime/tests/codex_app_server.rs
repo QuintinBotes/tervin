@@ -267,10 +267,12 @@ def turn():
         method, extra = gate[scenario]
         params = {"threadId": "thr_1", "turnId": "turn_1", "itemId": "c9", "startedAtMs": 0}
         params.update(extra)
+        if scenario == "gate-deaf":
+            # Stops reading before it asks: an answer that came between the two would be
+            # taken by the pipe, and nobody would learn that it was never read.
+            os.close(0)
         send({"jsonrpc": "2.0", "id": 600, "method": method, "params": params})
         if scenario == "gate-deaf":
-            # Stops reading: Tervin's answer has nowhere to go.
-            os.close(0)
             import time
             time.sleep(10)
             sys.exit(0)
