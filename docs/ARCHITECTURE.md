@@ -1431,8 +1431,8 @@ it with its rule count or its problem (`project_rules::listed`, which puts nothi
 the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
-cut from it; an action that cannot be placed meets its denies and asks and
-never its allows. Its denies and asks are in force when it is read; its allows only while
+cut from it, a Task's check there included (#919); an action that cannot be placed meets its denies
+and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as

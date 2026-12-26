@@ -560,7 +560,7 @@ fn allowed(
 ) -> Result<(), (Gate, String)> {
     let thread = work.thread;
     let cwd = cwd.display().to_string();
-    let ctx = ActionContext {
+    let mut ctx = ActionContext {
         // So the request is drawn as this Thread's, and its line cannot be edited into one
         // that would be approved and not run.
         thread_id: thread.cloned(),
@@ -571,6 +571,12 @@ fn allowed(
         Some(task.project_root.clone()),
         std::env::var("HOME").ok().filter(|home| !home.is_empty()),
     );
+    // The worktree is the repository's work, whose rules it meets as a Thread's command there
+    // does (`AppState::ground_for`), the merge queue's with no Thread included (#919).
+    ctx.ground.repository = git_service::GitService::new()
+        .repo_root(Path::new(&task.project_root))
+        .map(|repo| repo.display().to_string());
+    crate::project_rules::meet(&host.rules, &host.recorder, &ctx.ground);
     let decided = |verdict, why: String| AuditRecord {
         detail: Some(why),
         ..audit_row(thread, "tervin", &gate.command, "decided", Some(verdict))

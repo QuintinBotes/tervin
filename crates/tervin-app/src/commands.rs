@@ -5057,7 +5057,7 @@ pub fn resolve_request(
                 .ground_of(&id)
                 .filter(|_| request.host == LOCAL_HOST)
             {
-                crate::project_rules::meet(state, &ground);
+                crate::project_rules::meet(&state.rules, &state.recorder, &ground);
             }
             refused = state.rules.resolve_denied(&id, &outcome);
         }

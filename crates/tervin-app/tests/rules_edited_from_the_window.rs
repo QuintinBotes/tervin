@@ -1374,3 +1374,122 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
     let remote = asked(Some(at.clone()));
     assert!(!clean_builds_decided(&remote), "{remote:?}");
 }
+
+/// A Task's check in its worktree meets the rules of its project as a Thread's command there
+/// does, for a project below its repository and never opened in the window (#919).
+#[test]
+fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    use tervin_work::{GateResult, ProjectGate, TaskStatus};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let git = git_service::GitService::new();
+    if !git.is_available() {
+        return;
+    }
+    let repo = ws.home.path().join("repo");
+    let project = repo.join("app");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("Makefile"), "build:\n\t@touch built\n").unwrap();
+    let ran = std::process::Command::new("sh")
+        .current_dir(&repo)
+        .args([
+            "-ec",
+            "git init -q -b main; git add .; git -c user.name=Fixture \
+             -c user.email=fixture@localhost -c commit.gpgsign=false commit -qm base",
+        ])
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    let worktree = ws.home.path().join("trees").join("t1");
+    std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+    git.add_worktree_from(&repo, &worktree, "task/t1", "HEAD")
+        .unwrap();
+    let worktree = std::fs::canonicalize(worktree).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    // Written after the worktree was cut, so only the project holds it.
+    std::fs::create_dir(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        format!(
+            "{PROJECT_FILE}  - name: No markers\n    match: exact\n    command: touch denied\n    effect: deny\n    reason: Kept clean.\n  - name: Ask first\n    match: exact\n    command: touch asked\n    effect: require_approval\n"
+        ),
+    )
+    .unwrap();
+
+    let key = project.display().to_string();
+    let board = &ws.state.work;
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "Checked".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let mut task = tervin_app::work::create_task(board, &key, &draft)
+        .unwrap()
+        .task;
+    task.worktree = Some(worktree.display().to_string());
+    task.branch = Some("task/t1".into());
+    task.thread_id = Some(tervin_core::ThreadId::new());
+    board.update_task(&task).unwrap();
+    tervin_app::work::move_task(board, &key, &task.id, TaskStatus::InProgress, None).unwrap();
+
+    let check = |command: &str| {
+        let known = board.project_gates(&key).unwrap();
+        let gate = ProjectGate {
+            name: "check".into(),
+            command: command.into(),
+        };
+        board.save_project_gates(&key, &known, &[gate]).unwrap();
+        let asked = Arc::new(Mutex::new(0));
+        let (count, state) = (asked.clone(), ws.state.clone());
+        let host = tervin_app::gates::Host {
+            board: board.clone(),
+            recorder: ws.state.recorder.clone(),
+            rules: ws.state.rules.clone(),
+            holds: ws.state.holds.clone(),
+            changed: Box::new(|| {}),
+            asked: Box::new(move |request| {
+                *count.lock().unwrap() += 1;
+                tervin_app::commands::resolve_request(
+                    &state,
+                    request.id.as_str(),
+                    rules_engine::ApprovalOutcome::Deny { reason: None },
+                    "user",
+                );
+            }),
+        };
+        tervin_app::gates::run(&host, &task.id).unwrap();
+        let ran = board.task_gates(&task.id).unwrap().remove(0);
+        let asked = *asked.lock().unwrap();
+        (ran.result, ran.said, asked)
+    };
+
+    // The first check here is what reads the project's file at all.
+    let (result, said, asked) = check("touch denied");
+    assert_eq!((result, asked), (GateResult::Unverified, 0), "{said}");
+    assert!(said.contains("Kept clean."), "{said}");
+    let (result, said, asked) = check("touch asked");
+    assert_eq!((result, asked), (GateResult::Unverified, 1), "{said}");
+    assert!(!worktree.join("app/denied").exists() && !worktree.join("app/asked").exists());
+
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let (result, said, _) = check("make build");
+    assert_eq!(result, GateResult::Pass, "{said}");
+    assert!(worktree.join("app/built").exists());
+    // The classifier lets this line through as well, so what is read is who decided.
+    let decided = ws
+        .audit()
+        .into_iter()
+        .rfind(|row| row.phase == "decided" && row.action == "make build")
+        .unwrap();
+    assert!(
+        decided.detail.as_deref().unwrap().contains("Clean builds"),
+        "{decided:?}"
+    );
+}

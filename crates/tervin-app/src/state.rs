@@ -2047,7 +2047,7 @@ impl AppState {
             ..Default::default()
         };
         // Whoever stands here meets the project's own rules, opened in the window or not (#620).
-        crate::project_rules::meet(self, &ground);
+        crate::project_rules::meet(&self.rules, &self.recorder, &ground);
         ground
     }
 
