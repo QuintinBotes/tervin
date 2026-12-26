@@ -93,7 +93,8 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
     (
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
-         claims a downloadable build opens none but the browser preview's guard.",
+         claims a downloadable build opens none but the browser preview's guard and the \
+         address that adds a secret.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -272,6 +273,8 @@ struct Site {
 /// The twenty-fifth is spec 020's queue: review-voice reads GitHub, on the press that asks it.
 /// The twenty-eighth is #928's check for a newer release: one `GET` of one fixed address, once a
 /// day while a switch that starts off is on, and on a press of Check now.
+/// The twenty-ninth is #916's address that adds a secret: it listens on loopback for the agent the
+/// person started, and sends a read to the one site they named.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -610,6 +613,17 @@ const OUTBOUND: &[Site] = &[
                   the commits since SCF's as a bundle of that one branch, with the summary, \
                   model, tool names and isolation the sheet showed. The lease's token is SCF's, \
                   held in memory for that lease and written nowhere.",
+    },
+    Site {
+        path: "crates/tervin-app/src/secret_address.rs",
+        constructs: &["reqwest", "TcpListener", "TcpStream", "connect_timeout"],
+        reaches: "the one site the person named for a secret in Settings, Agents, over HTTPS on \
+                  port 443, when an agent they started by hand asks its local address for \
+                  something: `GET` and `HEAD` only, no redirect followed, no proxy used, sent \
+                  once. The listener and the callers it takes are on `127.0.0.1`, and one that \
+                  does not hold the launch's stand-in is refused.",
+        carries: "the secret, in `Authorization`, and what the agent chose: the path, the query, \
+                  and five headers by name (`PASSED_ON`). No other header and no body.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -1078,7 +1092,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 29] = [
+    const NUMERAL: [&str; 30] = [
         "Zero",
         "One",
         "Two",
@@ -1108,6 +1122,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-six",
         "Twenty-seven",
         "Twenty-eight",
+        "Twenty-nine",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

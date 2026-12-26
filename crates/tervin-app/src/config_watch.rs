@@ -249,6 +249,10 @@ fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigRelo
                 *live = config;
             }
             drop(live);
+            if changed {
+                let profiles = state.profiles.read().clone();
+                state.secret_address.keep_if_unchanged(&profiles);
+            }
 
             if let Some(endpoints) = endpoints {
                 // The profiles above are in force the instant they are stored, because

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AcpRegistry, ChosenEntry, lineFor, nameOf, wordsOf, type Chosen } from "./acpregistry";
 import { CLIP, ITEM, LIST, LabelledInput, Mark, NOTE } from "./bodyparts";
+import { SecretAddressGroup } from "./secretaddress";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
@@ -287,6 +288,8 @@ export function AgentsSection() {
           session as it starts.
         </div>
       </Group>
+
+      <SecretAddressGroup />
 
       <RoutingRules />
 

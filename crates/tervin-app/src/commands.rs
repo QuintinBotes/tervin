@@ -6386,6 +6386,7 @@ pub fn add_acp_agent(
     config
         .save()
         .map_err(|e| CommandError::new("save_profiles", e))?;
+    state.secret_address.keep_if_unchanged(&config);
     *state.profiles.write() = config;
     Ok(runtime_id)
 }
@@ -6436,6 +6437,7 @@ fn added_acp_agent(
         args,
         env: Default::default(),
         secrets_from_env: Vec::new(),
+        secret_address: None,
         model: None,
         permission_mode: None,
         badge: None,
@@ -6675,6 +6677,7 @@ pub fn agents_save_profiles(
     let path = config
         .save()
         .map_err(|e| CommandError::new("save_profiles", e))?;
+    state.secret_address.keep_if_unchanged(&config);
     *state.profiles.write() = config;
     Ok(path.display().to_string())
 }
@@ -7802,6 +7805,11 @@ pub struct ThreadStartRequest {
     /// [`fork_request`] and never by the window.
     #[serde(skip)]
     pub fork_of: Option<ForkOf>,
+    /// Whether the person started this from the composer, which alone lets a profile's secret be
+    /// used (#916). Set by [`thread_start`] and never by the window, so a caller that says nothing
+    /// is refused.
+    #[serde(skip)]
+    pub by_hand: bool,
 }
 
 /// What a fork takes from its parent's record.
@@ -7831,9 +7839,15 @@ pub struct ThreadStartResponse {
 pub async fn thread_start(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
-    request: ThreadStartRequest,
+    mut request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
-    let resolved = resolve_launch(
+    // A trigger starts one with nobody at the keyboard.
+    request.by_hand = request.trigger_match.is_none();
+    let resolve = match request.by_hand {
+        true => resolve_launch_by_hand,
+        false => resolve_launch,
+    };
+    let resolved = resolve(
         &state,
         request.profile_id.as_deref(),
         request.model.as_deref(),
@@ -7854,7 +7868,22 @@ pub struct ResolvedLaunch {
 /// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
 /// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
 /// the runtime's argv. The window filters the same way; this is the check that holds.
+///
+/// A profile that uses a secret by a local address is refused: that is for a launch the person
+/// makes by hand, which is [`resolve_launch_by_hand`]'s (#916).
 pub fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
+    let resolved = resolve_launch_by_hand(state, profile_id, model, effort)?;
+    crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    Ok(resolved)
+}
+
+/// [`resolve_launch`] for the composer and for a Thread's own Resume.
+pub fn resolve_launch_by_hand(
     state: &AppState,
     profile_id: Option<&str>,
     model: Option<&str>,
@@ -8010,6 +8039,9 @@ pub async fn start_thread_agent(
         request.trigger_match,
         crate::state::MatchAct::StartThread,
     )?;
+    if !request.by_hand {
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -8125,6 +8157,10 @@ pub async fn start_thread_agent(
         config.effort = fork.launch.effort.clone();
     }
     let hold = continued.as_ref().and_then(|c| c.hold.clone());
+    if hold.is_some() {
+        // A Task's session, gone on with from the composer.
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
     if let Some(continued) = &continued {
         config.permission_mode = continued.permission_mode.clone();
     }
@@ -8172,13 +8208,18 @@ pub async fn start_thread_agent(
         _ => Ok(()),
     };
     // Asked again, because cutting a worktree takes a while.
-    let launched = match fork_holds.and_then(|()| {
+    let may = fork_holds.and_then(|()| {
         match_acts(
             state,
             request.trigger_match,
             crate::state::MatchAct::StartThread,
         )
-    }) {
+    });
+    let may = match may {
+        Ok(()) => state.secret_address.issue(profile, &mut config).await,
+        refused => refused,
+    };
+    let launched = match may {
         Err(refused) => Err(refused),
         Ok(()) => match (&request.resume_id, &continued) {
             (Some(id), Some(continued)) => {
@@ -8197,6 +8238,9 @@ pub async fn start_thread_agent(
                 .map_err(crate::work::launch_error),
         },
     };
+    if launched.is_err() {
+        state.secret_address.end(&thread_id);
+    }
     let (launched, unchecked) = match launched {
         Ok(launched) => launched,
         Err(mut e) if e.code == crate::work::PROCESS_UNCONFIRMED => {
@@ -8738,6 +8782,9 @@ pub(crate) async fn register_launched_thread(
             task_hold,
         },
     );
+    if let Some(registered) = state.threads.read().get(&thread_id) {
+        state.secret_address.attach(&thread_id, &registered.session);
+    }
     // Before `starting` goes, so a wait never reads the state of the agent before a resume.
     state.thread_watch.told(&thread_id, thread.state);
     state.starting.write().remove(&thread_id);
@@ -9056,6 +9103,11 @@ pub fn execution_identity(profile: &AgentProfile) -> String {
         profile.env,
         secrets,
     ]);
+    // Added only where there is one, so a Thread recorded before #916 still resumes.
+    let facts = match &profile.secret_address {
+        Some(route) => serde_json::json!([facts, route]),
+        None => facts,
+    };
     Sha256::digest(facts.to_string().as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -9132,12 +9184,15 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         thread,
         resolved,
         placement,
-        config,
+        mut config,
         resume_id,
         hold,
         task_hold,
     } = prepared;
     let held = hold.is_some();
+    if held {
+        crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    }
     if let Some(hold) = &hold {
         crate::work::refuse_beside(state, &hold.task, std::slice::from_ref(id)).await?;
     }
@@ -9153,6 +9208,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     let starts = placement.cwd().to_path_buf();
     state.starting.write().insert(id.clone(), starts);
     let refused = |e: CommandError| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         if held {
@@ -9162,10 +9218,16 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     };
     // Still held to its Role, and its Task to nobody else: it may yet act.
     let unseen = |said: String| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         CommandError::new(crate::work::PROCESS_UNCONFIRMED, said)
     };
+    // A new stand-in: one a program kept from the earlier launch is worth nothing.
+    let profile = &resolved.profile;
+    if let Err(e) = state.secret_address.issue(profile, &mut config).await {
+        return Err(refused(e));
+    }
     let launched = resolved
         .runtime
         .resume(&resume_id, config)
@@ -9380,6 +9442,7 @@ pub async fn fork_request(
             parent: thread.id,
             launch,
         }),
+        by_hand: false,
     };
     Ok((resolved, request))
 }
@@ -9584,7 +9647,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
-    let resolved = resolve_launch(
+    let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
         launch.model.as_deref(),
@@ -10652,6 +10715,7 @@ where
                     trigger_match: None,
                     read_only: false,
                     fork_of: None,
+                    by_hand: false,
                 }),
             )
         }
@@ -11222,6 +11286,8 @@ pub async fn thread_stop(
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
+    // Before anything is waited for: the process can take seconds to go.
+    state.secret_address.end(&id);
     let _verdict = state.verdicts.lock().await;
     // A Thread the person stopped is not offered back after a restart. Cleared first, and a
     // failure only logged, so a busy database never leaves a Stop half done.

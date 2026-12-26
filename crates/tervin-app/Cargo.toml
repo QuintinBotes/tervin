@@ -66,6 +66,9 @@ dirs = "6.0.0"
 # depends on, so the workspace lock file resolves one copy and this is a direct edge into
 # it rather than a new crate.
 sha2 = "0.11.0"
+# `src/secret_address.rs` reads what an agent sends its local address with the parser hyper
+# reads HTTP/1.1 with. Already locked through it, so this is an edge and no new crate.
+httparse = "1.10.1"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
 # The preview's guard asks for its password the way every proxy does, in base64.
@@ -205,3 +208,5 @@ session-manager = { workspace = true, features = ["sshd-fixture"] }
 # `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
 # the board's own file. The version and features `tervin-work` already locks.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# `tests/secret_address.rs` stands up a real HTTPS host. The version and the crypto reqwest locks.
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }

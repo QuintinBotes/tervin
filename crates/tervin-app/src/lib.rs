@@ -82,6 +82,7 @@ pub mod route_cli;
 pub mod routines;
 pub mod scf;
 pub mod scf_runner;
+pub mod secret_address;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
@@ -1645,6 +1646,10 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_deciding_hold,
             scf::scf_deciding_forget,
             scf::scf_deciding_held,
+            secret_address::secret_address_state,
+            secret_address::secret_address_set,
+            secret_address::secret_address_forget,
+            secret_address::secret_address_remove,
             scf::scf_approval,
             scf::scf_decide,
             scf::scf_start_sheet,
