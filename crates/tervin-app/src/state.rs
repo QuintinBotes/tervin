@@ -2028,17 +2028,35 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
-        let worktree = thread_id.and_then(|id| {
+        self.ground_in(thread_id.and_then(|id| self.place_of(id)), None, cwd)
+    }
+
+    /// The worktree Thread `id` works in, with the repository it was cut from.
+    fn place_of(&self, id: &ThreadId) -> Option<(PathBuf, PathBuf)> {
+        let worktree = {
             // Both read under the one guard: registration moves an entry from `placing` to
             // `worktrees`, and two separate reads could miss it in both (#625 review).
             let registered = self.worktrees.read();
             let found = registered.get(id).cloned();
             found.or_else(|| self.placing.read().get(id).cloned())
-        });
+        }?;
+        Some((worktree.path, worktree.repo))
+    }
+
+    /// Where an action at `cwd` stands, in `worktree` and the repository it was cut from where it
+    /// stands in one, and `held_to` the denies and asks of another place as well.
+    pub fn ground_in(
+        &self,
+        worktree: Option<(PathBuf, PathBuf)>,
+        held_to: Option<PathBuf>,
+        cwd: &str,
+    ) -> rules_engine::Ground {
+        let (worktree, repository) = worktree.unzip();
         let ground = rules_engine::Ground {
             cwd: cwd.to_string(),
-            repository: worktree.as_ref().map(|w| w.repo.display().to_string()),
-            worktree_root: worktree.map(|w| w.path.display().to_string()),
+            repository: repository.map(|repo| repo.display().to_string()),
+            worktree_root: worktree.map(|path| path.display().to_string()),
+            held_to,
             project_root: Some(self.project_root().display().to_string()),
             // Read per call rather than cached at startup. It is one `getenv`, and a
             // cached value would be wrong in the one case it matters: a process whose
@@ -2071,16 +2089,62 @@ impl AppState {
 
     /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
     /// a `cwd` inside a Thread's worktree stands where that Thread does (#620).
+    ///
+    /// After a restart Review is what fills that registry. Until it has, a line in a checkout
+    /// Tervin recorded cutting is held to the denies and asks of the project it was cut from
+    /// (#922), and gains nothing by it: only Review proves the directory is still that checkout.
     pub fn ground_at(&self, cwd: &str) -> rules_engine::Ground {
-        let here = std::fs::canonicalize(cwd).ok();
-        let thread = here.and_then(|here| {
-            self.worktrees
-                .read()
-                .iter()
-                .find(|(_, w)| here.starts_with(&w.path))
-                .map(|(id, _)| id.clone())
+        let Ok(here) = std::fs::canonicalize(cwd) else {
+            return self.ground_in(None, None, cwd);
+        };
+        let registered = self
+            .worktrees
+            .read()
+            .values()
+            .find(|w| here.starts_with(&w.path))
+            .map(|w| (w.path.clone(), w.repo.clone()));
+        let held_to = match registered {
+            Some(_) => None,
+            None => self.cut_from(&here),
+        };
+        self.ground_in(registered, held_to, cwd)
+    }
+
+    /// The place `here`, canonical, was in the project whose checkout it is in, by the row Tervin
+    /// recorded for that checkout: the Thread's, or the Task's once agent history is deleted.
+    fn cut_from(&self, here: &Path) -> Option<PathBuf> {
+        let cut_into = tervin_core::paths::worktrees_dir().canonicalize().ok()?;
+        let name = here.strip_prefix(&cut_into).ok()?.components().next()?;
+        let path = cut_into.join(name);
+        let id = ThreadId::from_external(name.as_os_str().to_str()?);
+        let recorded = |at: Option<&str>| at.is_some_and(|at| Path::new(at) == path);
+        let thread = self.store.get_thread(&id).unwrap_or_else(|e| {
+            tracing::warn!("the record of {id} could not be read: {e}");
+            None
         });
-        self.ground_for(thread.as_ref(), cwd)
+        let repo = thread
+            .filter(|thread| recorded(thread.worktree.as_deref()))
+            .and_then(|thread| PathBuf::from(thread.launch?.repo?).canonicalize().ok());
+        let repo = repo.or_else(|| {
+            let every = tervin_work::TaskFilter {
+                include_archived: true,
+                ..Default::default()
+            };
+            // Another Task this build cannot read says nothing of this one.
+            let (tasks, _) = self
+                .work
+                .tasks_naming_unreadable(&every)
+                .inspect_err(|e| tracing::warn!("the board could not be read for {id}: {e}"))
+                .ok()?;
+            let task = tasks.into_iter().find(|task| {
+                task.thread_id.as_ref() == Some(&id) && recorded(task.worktree.as_deref())
+            })?;
+            Path::new(&task.project_root)
+                .ancestors()
+                .find(|dir| dir.join(".git").exists())
+                .map(Path::to_path_buf)
+        })?;
+        Some(repo.join(here.strip_prefix(&path).ok()?))
     }
 
     /// Whether a project index walk has been asked for and not yet finished.
@@ -2202,6 +2266,7 @@ impl AppState {
                 supervisor_lost: pane.supervisor_lost.clone(),
                 window: pane.window.clone(),
                 host: pane.builder.host().to_string(),
+                unplaced: crate::commands::Unplaced::of(&pane.builder),
             })
             .collect()
     }

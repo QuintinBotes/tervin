@@ -29,9 +29,9 @@ const THEMES: readonly Theme[] = ["dark", "light"];
  * How many renderings the walk below compares: the one page, and each of its
  * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools,
  * Board rules joined Advanced in spec 012, Checks in spec 001, Skills in spec 038, Sidecars
- * in spec 041, Integrations in spec 015, and Routines in spec 030).
+ * in spec 041, Integrations in spec 015, Routines in spec 030, and Change history in #926).
  */
-const SECTION_COUNT = 22;
+const SECTION_COUNT = 23;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {

@@ -158,7 +158,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 ## Status
 
-> **v2.2.0 was the last published release.** The repository is private and built from source:
+> **v2.2.0 was the last published release.** The repository is public and built from source:
 > this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebrew and the
 > `.dmg` were removed on 2026-09-01. What you run is what is in your checkout; see Build from
 > source.

@@ -60,8 +60,8 @@ fn quitting_tervin_stops_a_running_partner_and_seals_its_run() {
         root,
         env: child_env(dir.path(), &bin, Some("codex")),
         partners_from: "STACK_PARTNERS is read from your login shell.".into(),
-        permit: Arc::new(|_: &str| Ok(Gate::EnforcedAllow)),
-        preview: Arc::new(|_: &str| None),
+        permit: Arc::new(|_, _| Ok(Gate::EnforcedAllow)),
+        preview: Arc::new(|_, _| None),
         changed: Arc::new(|| {}),
     });
     let draft = Draft {

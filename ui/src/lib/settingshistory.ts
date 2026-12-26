@@ -1,0 +1,171 @@
+/**
+ * What the settings history holds (#926): the last changes to the ordinary settings, each
+ * with what it was, what it became and when.
+ *
+ * ## Which settings
+ *
+ * The three rows `settings.toml` also holds: the appearance record, the disclosure level
+ * and the keybinding overrides. That file reads nothing that loosens what Tervin guards
+ * (`crates/tervin-app/src/settings_file.rs`), and the fields it keeps out are kept out here
+ * for the same reasons: putting one back would skip the question its own control asks.
+ * `settingsfile.test.ts` holds the two lists together. Every other setting (rules, grants,
+ * external control, connectors, tokens) is written somewhere this module never reads, so
+ * nothing of theirs can reach the history.
+ */
+
+import { DISCLOSURE_LEVELS, type DisclosureLevel } from "./disclosure";
+import type { BindingOverrides } from "./keymap";
+import type { Appearance, ReadoutSwitches } from "./store";
+import type { StringKey } from "./strings";
+
+/** `null` is a chord taken away; `undefined` is no override, so the default chord. */
+export type SettingValue = string | number | boolean | null | undefined;
+
+export interface SettingChange {
+  /** `appearance.<field>`, `readouts.<switch>`, `disclosure` or `keybindings.<action>`. */
+  setting: string;
+  before: SettingValue;
+  after: SettingValue;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+/**
+ * Fifty, because a setting is changed a few at a time, so fifty reaches back weeks, and
+ * because the whole list is one row written again on every change: about 5 KB at fifty.
+ */
+export const SETTINGS_HISTORY_CAP = 50;
+
+/**
+ * Two seconds, because a slider or a held zoom chord writes every step it passes, and one
+ * drag of the font size would otherwise be a dozen changes that pushed out a dozen others.
+ * The terminal font's field writes every letter typed, for the same result.
+ */
+export const ONE_ADJUSTMENT_MS = 2_000;
+
+/**
+ * Appearance fields with no history. The first three are `settings.toml`'s own refusals. The
+ * explorer is opened and closed by a chord all day, and would push out every real change.
+ */
+type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorerVisible";
+
+/** Every other field and its name. A field added to the record does not compile until it is placed. */
+export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
+  theme: "settings.theme",
+  terminalColours: "settings.terminalColours",
+  themeId: "settings.label.terminalPalette",
+  fontFamily: "settings.label.terminalFont",
+  fontSize: "settings.field.terminalFontSize",
+  lineHeight: "settings.field.terminalLineHeight",
+  ligatures: "settings.label.ligaturesInTheInterface",
+  gridLigatures: "settings.changes.name.gridLigatures",
+  inlineSuggestions: "settings.changes.name.inlineSuggestions",
+  suggestionAcceptKey: "settings.changes.name.suggestionAcceptKey",
+  graphemes: "settings.changes.name.graphemes",
+  cursorStyle: "settings.field.cursorStyle",
+  cursorBlink: "settings.label.blinkingCursor",
+  copyOnSelect: "settings.label.copyOnSelect",
+  visualBell: "settings.label.visualBell",
+  audibleBell: "settings.label.audibleBell",
+  blocksEnabled: "settings.changes.name.blocksEnabled",
+  scrollback: "settings.field.scrollbackLinesPerPane",
+  scrollOnInput: "settings.label.jumpToTheBottom",
+  wordSeparators: "settings.changes.name.wordSeparators",
+  screenReaderMode: "settings.label.announcing",
+  optionAsMeta: "settings.changes.name.optionAsMeta",
+  composerMode: "settings.label.promptEditing",
+  tabBarPosition: "settings.changes.name.tabBarPosition",
+  explorerSide: "settings.changes.name.explorerSide",
+  explorerShowHidden: "settings.changes.name.explorerShowHidden",
+  explorerShowIgnored: "settings.changes.name.explorerShowIgnored",
+  newButtonAction: "settings.changes.name.newButtonAction",
+  keyHints: "settings.label.keyboardHintBar",
+  inactivePaneDim: "settings.field.dimInactivePanes",
+};
+
+export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {
+  tokens: "settings.readout.tokens",
+  cost: "settings.readout.cost",
+  load: "settings.readout.load",
+  versions: "settings.readout.versions",
+};
+
+/** The chords that answer an agent or change what it may do: `settings.toml` refuses them too. */
+const GUARDED_CHORDS = ["agent.approve", "agent.mode"];
+
+export interface OrdinarySettings {
+  appearance: Appearance;
+  disclosure: DisclosureLevel;
+  keybindings: BindingOverrides;
+}
+
+/** Every setting the history covers, flat, as it stands. */
+export function ordinarySettings(s: OrdinarySettings): Map<string, SettingValue> {
+  const out = new Map<string, SettingValue>([["disclosure", s.disclosure]]);
+  for (const field of Object.keys(APPEARANCE_NAMES) as (keyof typeof APPEARANCE_NAMES)[]) {
+    out.set(`appearance.${field}`, s.appearance[field]);
+  }
+  for (const key of Object.keys(READOUT_NAMES) as (keyof ReadoutSwitches)[]) {
+    out.set(`readouts.${key}`, s.appearance.readouts[key]);
+  }
+  for (const [id, keys] of Object.entries(s.keybindings)) {
+    if (!GUARDED_CHORDS.includes(id)) out.set(`keybindings.${id}`, keys);
+  }
+  return out;
+}
+
+/** The history with what moved between two states added, newest first; the same array when nothing did. */
+export function withChanges(
+  history: SettingChange[],
+  from: OrdinarySettings,
+  to: OrdinarySettings,
+  at: number,
+): SettingChange[] {
+  const before = ordinarySettings(from);
+  const after = ordinarySettings(to);
+  let next = history;
+  for (const setting of new Set([...before.keys(), ...after.keys()])) {
+    const change = { setting, before: before.get(setting), after: after.get(setting), at };
+    if (change.before === change.after) continue;
+    const last = next[0];
+    // One adjustment still under way. Not when it arrives back where it began: a change put
+    // back straight away is a change of its own, and joined to the first it would be neither.
+    const joins =
+      last?.setting === setting &&
+      (typeof change.after === "number" || setting === "appearance.fontFamily") &&
+      last.after === change.before &&
+      last.before !== change.after &&
+      at - last.at < ONE_ADJUSTMENT_MS;
+    next = joins
+      ? [{ ...change, before: last.before }, ...next.slice(1)]
+      : [change, ...next].slice(0, SETTINGS_HISTORY_CAP);
+  }
+  return next;
+}
+
+/**
+ * The stored rows this build can read. One that names a setting not covered, or a value of
+ * another type than the setting's own, is left out: it would be put back into the store.
+ */
+export function historyFromStored(stored: unknown, now: OrdinarySettings): SettingChange[] {
+  if (!Array.isArray(stored)) return [];
+  const known = ordinarySettings(now);
+  return stored
+    .flatMap((row: unknown): SettingChange[] => {
+      if (typeof row !== "object" || row === null) return [];
+      const { setting, before, after, at } = row as Record<string, unknown>;
+      if (typeof setting !== "string" || typeof at !== "number") return [];
+      const fits = (value: unknown): value is SettingValue => {
+        if (setting === "disclosure") return (DISCLOSURE_LEVELS as readonly unknown[]).includes(value);
+        if (setting.startsWith("keybindings.")) {
+          return (
+            !GUARDED_CHORDS.includes(setting.slice("keybindings.".length)) &&
+            (value === undefined || value === null || typeof value === "string")
+          );
+        }
+        return known.has(setting) && typeof value === typeof known.get(setting);
+      };
+      return fits(before) && fits(after) ? [{ setting, before, after, at }] : [];
+    })
+    .slice(0, SETTINGS_HISTORY_CAP);
+}

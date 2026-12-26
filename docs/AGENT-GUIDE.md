@@ -37,8 +37,9 @@ and the name of the variable its token is read from. No token or `env` value is 
 ```
 
 One call submits the line, waits for it and prints one JSON object. `<id>` comes from `list-panes`,
-also for a pane `open-tab` asked the window for. Choose one whose shell is at a prompt, which no
-answer proves; your own pane is busy running you. Read the answer:
+also for a pane `open-tab` asked the window for. The pane has to be at a prompt whose directory
+Tervin knows, because the rules answer for that directory. Otherwise the line is refused and has not
+run (below). Do not submit to your own pane: it is busy running you. Read the answer:
 
 | The answer | What happened |
 | --- | --- |
@@ -55,11 +56,22 @@ also when the command failed. When it exits 1, read stdout:
 - `"submitted": true` and a `block_id`: it was sent, and only the wait failed. Do not send it again.
 - `"submitted": null`: Tervin did not answer, so the line may have run. Look in the pane first.
 
+A submit refused for its pane says which of these it was, and to try again is safe:
+
+| The pane | Do this |
+| --- | --- |
+| A command is running in it, yours included | Wait for that command, or use `open-tab` for a shell of your own. In your own pane, run the command yourself, as you run any other |
+| Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted | Use another pane |
+| It moved after the rules answered | Submit it again: it is decided for the new directory |
+
+To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
+which is put to the person unless a rule of theirs decides it.
+
 The two halves are verbs of their own:
 
 ```sh
-"$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" "cargo test"            # typed, not run
-"$TERVIN_BIN" ctl send-text --pane "$TERVIN_PANE" --submit "cargo test"   # run, if Tervin Rules allow it
+"$TERVIN_BIN" ctl send-text --pane <id> "cargo test"            # typed, not run
+"$TERVIN_BIN" ctl send-text --pane <id> --submit "cargo test"   # run, if Tervin Rules allow it
 "$TERVIN_BIN" ctl wait-block <block-id> --timeout 600
 ```
 
@@ -96,7 +108,7 @@ It answers what Tervin Rules would decide if you submitted that line in that pan
 or `deny`, the reason, the rule that decided (`rule`) or the classifier's check that asks
 (`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
 says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
-would refuse. It is what the person sees under Settings, Approvals, "Try a command", except that a
+would refuse for its words, and still answers for a busy pane, for the last directory its shell reported. It is what the person sees under Settings, Approvals, "Try a command", except that a
 write outside the open project asks only for you. Nothing is sent, held for
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
@@ -112,7 +124,8 @@ Then:
 ```
 
 It says whether the request is waiting, allowed (and whether it was sent), denied, expired after
-ten minutes, or withdrawn. `watch` also prints an `approval-answered` line when the person
+ten minutes, or withdrawn. `"sent": false` on an allowed one means it has not run, and `detail` says
+why: its pane was busy or had moved when the person approved it, for example. `watch` also prints an `approval-answered` line when the person
 answers. `answer <request-id> deny` refuses a held request; it is the only answer taken from
 outside.
 

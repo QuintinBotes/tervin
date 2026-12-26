@@ -3,7 +3,7 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01. See [Local formats and their stability](#local-formats-and-their-stability)
 > for what the readers accept and what is not yet a compatibility promise. This document
@@ -1431,7 +1431,10 @@ it with its rule count or its problem (`project_rules::listed`, which puts nothi
 the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
-cut from it, a Task's check there included (#919); an action that cannot be placed meets its denies
+cut from it, a Task's check there included (#919), and a partner's review of it (#922). Until Review
+has filled the registry after a restart, `AppState::ground_at` reads the row Tervin recorded for a
+checkout of its own and puts the place it was cut from in `Ground::held_to`, whose denies and asks an
+action meets and whose allows it does not (#922); an action that cannot be placed meets its denies
 and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
@@ -1741,6 +1744,17 @@ redirect or retry, ten seconds and 4 MiB, sent on the press of the button that n
 written nowhere. Choosing an entry fills the Add form at most, and only where the form can hold the
 whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
 the runner's version as the runner's and no gate until something has seen the agent.
+
+### A newer release is a notice, and off until somebody asks for it
+
+`tervin-app/src/newer_version.rs` (#928) asks GitHub for Tervin's latest published release and keeps
+three numbers of the answer. The switch, the time of the last request and what it found are one `kv`
+row that only its own commands write: `settings_set` refuses the key, because the switch is what lets
+a request leave. The row is claimed with `kv_swap` before anything is sent, so two processes on one
+database send one automatic request, and the answer is written only over that claim, so one that
+arrives after the switch went off is dropped. What is stored is the release's number and not the
+comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
+`v` and three numbers and a check that never finished are each "could not check", with the reason.
 
 ### A route names the rule that picked it, and picks only among the person's profiles
 
@@ -2450,6 +2464,15 @@ writes and grants, the paste history, whether pane output is saved to disk, the 
 or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
+
+**The settings history covers the same three rows and nothing else** (#926). `ui/src/lib/settingshistory.ts`
+compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
+are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
+written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
+recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds against the Rust
+list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
+change back calls the setter its control calls, and only while the setting still holds what the row
+says it became.
 
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
@@ -3638,8 +3661,8 @@ dispatch order, immediately before the bytes go. `standing` is the pane's place 
 whose shell reported its directory on the way there, with no command seen since; anything else is
 refused as not known. `rules_evaluate` waits up to fifteen seconds for that prompt, because a
 command's end reaches the runner before the directory its shell reports after it, and refuses at once
-where a command is running. `tervin ctl` compares its pane's last reported place (#630) and not
-`standing`. Not covered: a person's own Return between the check and the write, a bash
+where a command is running. A line `tervin ctl` submits, allowed at once or approved later, is held to
+the same `standing` in `ctl::ask::line_unfit`, under the same order (#922). Not covered: a person's own Return between the check and the write, a bash
 `PROMPT_COMMAND` that moves the shell after Tervin's hook has reported, and PowerShell, whose hook
 marks a command only once it has ended.
 
@@ -4441,7 +4464,7 @@ nothing, because an answer is given where the request can be read. The problem r
 daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
 A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
 holds the five surfaces that are not places, then Keyboard shortcuts, Documentation, Release
-notes, Report an issue, the version and the git identity, read through `useAbout` in
+notes, Report an issue, the version, a newer release where the check found one, and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
 `Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar under

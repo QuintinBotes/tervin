@@ -487,8 +487,8 @@ fn check(
         );
     }
     let project = Path::new(&task.project_root);
-    let cwd = match working_directory(work.worktree, project) {
-        Ok(cwd) => cwd,
+    let (cwd, repo) = match working_directory(work.worktree, project) {
+        Ok(place) => place,
         Err(why) => return unverified(format!("Not run. {why}")),
     };
     let record = |started, outcome, exit_code, held| {
@@ -497,7 +497,7 @@ fn check(
             tracing::warn!("a check could not be recorded in the ledger: {e}");
         }
     };
-    if let Err((held, why)) = allowed(host, task, gate, &cwd, work) {
+    if let Err((held, why)) = allowed(host, task, gate, &cwd, &repo, work) {
         record(tervin_core::now(), Outcome::Refused, None, held);
         if let Some(event) = crate::connect::gate_event(&held) {
             crate::connect::notify(
@@ -515,11 +515,15 @@ fn check(
     if !still_on(host, task, work) {
         return None;
     }
-    if working_directory(work.worktree, project).as_ref() != Ok(&cwd) {
-        return unverified(format!(
-            "Not run. {} changed while it waited.",
-            cwd.display()
-        ));
+    match working_directory(work.worktree, project) {
+        Ok(now) if now == (cwd.clone(), repo) => {}
+        Ok(_) => {
+            return unverified(format!(
+                "Not run. {} changed while it waited.",
+                cwd.display()
+            ))
+        }
+        Err(why) => return unverified(format!("Not run. {why}")),
     }
 
     let started = tervin_core::now();
@@ -556,6 +560,7 @@ fn allowed(
     task: &Task,
     gate: &ProjectGate,
     cwd: &Path,
+    repo: &Path,
     work: Work<'_>,
 ) -> Result<(), (Gate, String)> {
     let thread = work.thread;
@@ -573,9 +578,7 @@ fn allowed(
     );
     // The worktree is the repository's work, whose rules it meets as a Thread's command there
     // does (`AppState::ground_for`), the merge queue's with no Thread included (#919).
-    ctx.ground.repository = git_service::GitService::new()
-        .repo_root(Path::new(&task.project_root))
-        .map(|repo| repo.display().to_string());
+    ctx.ground.repository = Some(repo.display().to_string());
     crate::project_rules::meet(&host.rules, &host.recorder, &ctx.ground);
     let decided = |verdict, why: String| AuditRecord {
         detail: Some(why),
@@ -673,15 +676,37 @@ fn allowed(
 }
 
 /// The directory in a worktree that is the project, which is below it where the project is
-/// below its repository. Its links are resolved, and one that leads out of the worktree is
-/// refused: an agent could have put it there, and a check is for this Task's work.
-fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String> {
-    let below = git_service::GitService::new()
+/// below its repository, and that repository. Its links are resolved, and one that leads out of
+/// the worktree is refused: an agent could have put it there, and a check is for this Task's work.
+///
+/// One answer for where a line runs and for whose rules it meets, so where the repository is not
+/// found neither is guessed (#922).
+fn working_directory(worktree: &Path, project: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let lost = || {
+        format!(
+            "Git did not find the repository {} is in, so Tervin cannot tell which rules hold \
+             there.",
+            project.display()
+        )
+    };
+    let repo = git_service::GitService::new()
         .repo_root(project)
         .and_then(|repo| repo.canonicalize().ok())
-        .and_then(|repo| project.strip_prefix(repo).ok().map(Path::to_path_buf))
-        .filter(|below| !below.as_os_str().is_empty());
-    let at = below.map_or(worktree.to_path_buf(), |below| worktree.join(below));
+        .ok_or_else(lost)?;
+    // As it was recorded first: a link put where the project was does not move its checks. Resolved
+    // for one that was opened through a link.
+    let below = match project.strip_prefix(&repo) {
+        Ok(below) => below.to_path_buf(),
+        Err(_) => project
+            .canonicalize()
+            .ok()
+            .and_then(|real| real.strip_prefix(&repo).ok().map(Path::to_path_buf))
+            .ok_or_else(lost)?,
+    };
+    let at = match below.as_os_str().is_empty() {
+        true => worktree.to_path_buf(),
+        false => worktree.join(&below),
+    };
     let gone = |_| format!("{} is not there.", at.display());
     let (top, resolved) = (
         worktree.canonicalize().map_err(gone)?,
@@ -701,7 +726,7 @@ fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String>
         ));
     }
     match resolved.is_dir() {
-        true => Ok(resolved),
+        true => Ok((resolved, repo)),
         false => Err(format!("{} is not a directory.", at.display())),
     }
 }
@@ -859,7 +884,7 @@ mod tests {
         assert!(made.status.success(), "{made:?}");
         assert_eq!(
             working_directory(&worktree, &project),
-            Ok(worktree.join("ui"))
+            Ok((worktree.join("ui"), repo.clone()))
         );
         std::fs::remove_dir(worktree.join("ui")).unwrap();
         let gone = working_directory(&worktree, &project).unwrap_err();
@@ -873,6 +898,19 @@ mod tests {
         std::os::unix::fs::symlink("other", worktree.join("ui")).unwrap();
         let aside = working_directory(&worktree, &project).unwrap_err();
         assert!(aside.contains("is a link"), "{aside}");
+        // Nor is it another project's once a link stands where this one was (#922).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("ui")).unwrap();
+        std::fs::create_dir(repo.join("other")).unwrap();
+        std::fs::remove_dir(&project).unwrap();
+        std::os::unix::fs::symlink("other", &project).unwrap();
+        let (cwd, _) = working_directory(&worktree, &project).unwrap();
+        assert_eq!(cwd, worktree.join("ui"));
+        // One opened through a link outside its repository is where that link leads.
+        let opened = repo.with_file_name("opened");
+        std::os::unix::fs::symlink(repo.join("other"), &opened).unwrap();
+        let (cwd, _) = working_directory(&worktree, &opened).unwrap();
+        assert_eq!(cwd, worktree.join("other"));
     }
 
     #[test]

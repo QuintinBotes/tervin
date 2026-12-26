@@ -13,6 +13,8 @@
 //! between the test and the control socket. A shell has no portable Unix-socket client (`nc -U`
 //! is not on every Mac).
 
+#[path = "support/marks.rs"]
+mod marks;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -864,12 +866,13 @@ impl Project {
     fn open_shell(&self) -> (String, Arc<Mutex<String>>) {
         let pane_id = tervin_core::PaneId::new();
         let cwd = self.root().display().to_string();
-        let builder = block_engine::BlockBuilder::new(
+        let mut builder = block_engine::BlockBuilder::new(
             pane_id.clone(),
             tervin_core::SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
+        builder.consume(&marks::prompt_in(&pane_id, &cwd));
         self.state.open_pane(
             pane_id.clone(),
             tervin_app::state::PaneState {
