@@ -139,14 +139,31 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
-# Whether the key below still empties the line in every keymap. Asked in one subshell, which a
-# readonly name of yours cannot stop.
-__tervin_clear_there() {
+# Whether the keys below are still ours: the first empties the line in every keymap, and nothing of
+# yours is on one of them or on a longer sequence that begins with one, for which bash would wait.
+# Asked in subshells, which a readonly name of yours cannot stop.
+__tervin_keys_there() {
+  local __tervin_map __tervin_line
   case "$(builtin bind -m emacs -q kill-whole-line; builtin bind -m vi-insert -q kill-whole-line
     builtin bind -m vi-command -q vi-insertion-mode)" in
-    *'"\C-x\C-^"'*'"\C-x\C-^"'*'"\C-x\C-^"'*) return 0 ;;
+    *'"\C-x\C-^"'*'"\C-x\C-^"'*'"\C-x\C-^"'*) ;;
+    *) return 1 ;;
   esac
-  return 1
+  # What `bind -x` bound is not in these two, ours included.
+  case "$(for __tervin_map in emacs vi-insert vi-command; do
+    builtin bind -m $__tervin_map -p; builtin bind -m $__tervin_map -s
+  done 2>/dev/null)" in
+    *'"\C-x\C-'[]_@]*|*'"\C-x\C-^'[!\"]*) return 1 ;;
+  esac
+  # Nothing here before bash 4.3.
+  while IFS= builtin read -r __tervin_line; do
+    case "$__tervin_line" in
+      '"\C-x\C-]"'*__tervin_take*|'"\C-x\C-_"'*__tervin_cleared*) ;;
+      '"\C-x\C-'[]_^@]*) return 1 ;;
+    esac
+  done <<< "$(for __tervin_map in emacs vi-insert vi-command; do
+    builtin bind -m $__tervin_map -X
+  done 2>/dev/null)"
 }
 
 # Say that the key has emptied the line (#936). bash 4 and later show the line here, and then it is
@@ -154,7 +171,7 @@ __tervin_clear_there() {
 # ours can have taken it.
 __tervin_cleared() {
   local __tervin_code=$?
-  if [[ -z "${READLINE_LINE:-}" ]] && __tervin_clear_there; then
+  if [[ -z "${READLINE_LINE:-}" ]] && __tervin_keys_there; then
     __tervin_mark "7373;clear=done" 77
   fi
   return $__tervin_code
@@ -165,20 +182,30 @@ __tervin_cleared() {
 #
 # bash 4 lets a bound command write the line. 3.2 does not, so there it becomes the text that
 # `insert-comment` puts on the empty line and accepts. That drops blanks at the front, so a line
-# you hide from the history with one is hidden here.
+# your settings may hide from the history for one is hidden here.
 __tervin_take() {
   local __tervin_code=$? __tervin_text="" __tervin_token __tervin_line __tervin_rest __tervin_map
-  local __tervin_act=accept-line __tervin_state=refused
+  local __tervin_act=accept-line __tervin_state=ran
   IFS= builtin read -r -s -t 10 -d $'\036' __tervin_text || __tervin_text=""
   __tervin_token="${__tervin_text%% *}"
   case "$__tervin_token" in ''|*[!0-9a-f]*) return $__tervin_code ;; esac
   __tervin_text="${__tervin_text#* }"
   __tervin_line="${__tervin_text#* }"
-  if [[ -z "${READLINE_LINE:-}" ]] && __tervin_is_long "${__tervin_text%% *}" "$__tervin_line"; then
-    if [[ -z "$__tervin_line" ]] || ((BASH_VERSINFO[0] >= 4)); then
-      READLINE_LINE="$__tervin_line"
-      __tervin_state=ran
-    else
+  if [[ -n "${READLINE_LINE:-}" ]] || ! __tervin_is_long "${__tervin_text%% *}" "$__tervin_line"; then
+    __tervin_state=refused
+  elif [[ -n "$__tervin_line" ]] && ((BASH_VERSINFO[0] < 4)); then
+    case "${__tervin_line:0:1},${HISTCONTROL:-},${HISTIGNORE:+ignorespace}" in
+      ' ,'*ignorespace*|' ,'*ignoreboth*)
+        # Not `set +o history`, which bash puts back when this function ends. Tried in a subshell
+        # first, because a readonly one of yours would end this function.
+        if (HISTIGNORE='*') 2>/dev/null; then
+          __tervin_histignore="${HISTIGNORE-}" __tervin_history_was="${HISTIGNORE+set}."
+          HISTIGNORE='*'
+        else
+          __tervin_state=refused
+        fi ;;
+    esac
+    if [[ "$__tervin_state" == ran ]]; then
       __tervin_rest="$__tervin_line"
       while [[ "${__tervin_rest:0:1}" == ' ' ]]; do __tervin_rest="${__tervin_rest:1}"; done
       __tervin_comment="$(builtin bind -v)"
@@ -186,20 +213,16 @@ __tervin_take() {
       __tervin_comment="${__tervin_comment%%$'\n'*}"
       builtin bind "set comment-begin $__tervin_rest"
       case "$(builtin bind -v)" in
-        *"set comment-begin $__tervin_rest"$'\n'*) __tervin_act=insert-comment __tervin_state=ran ;;
-      esac
-      case "$__tervin_line,${HISTCONTROL:-}" in
-        ' '*,*ignorespace*|' '*,*ignoreboth*)
-          # Not `set +o history`, which bash puts back when this function ends.
-          __tervin_histignore="${HISTIGNORE-}" __tervin_history_was="${HISTIGNORE+set}."
-          HISTIGNORE='*' ;;
+        *"set comment-begin $__tervin_rest"$'\n'*) __tervin_act=insert-comment ;;
+        *) __tervin_state=refused ;;
       esac
     fi
-    # `!!` in it would become another line.
-    case $- in *H*) set +H; __tervin_bang_off=1 ;; esac
-  else
-    READLINE_LINE=""
   fi
+  if [[ "$__tervin_state" == refused ]]; then __tervin_line=""; fi
+  # An ordinary variable before bash 4, which would then be read back as the line.
+  if ((BASH_VERSINFO[0] >= 4)); then READLINE_LINE="$__tervin_line"; fi
+  # `!!` in it would become another line.
+  case $- in *H*) set +H; __tervin_bang_off=1 ;; esac
   __tervin_accepts=1
   for __tervin_map in emacs vi-insert vi-command; do
     builtin bind -m $__tervin_map "\"\\C-x\\C-@\": $__tervin_act"
@@ -212,26 +235,23 @@ __tervin_is_long() {
   [[ "${#2}" == "$1" ]]
 }
 
-# Give back what the line above was run with. The options when its command starts, and the rest,
-# which is what the key does, at the next prompt.
+# Give back what the line above was run with: when its command starts, so that what the command sets
+# stays, or at the next prompt where none did.
 __tervin_accepts="" __tervin_comment="" __tervin_bang_off="" __tervin_history_was="" __tervin_histignore=""
-__tervin_give_back_options() {
+__tervin_give_back() {
+  local __tervin_map
   if [[ -n "$__tervin_bang_off" ]]; then set -H; fi
+  if [[ -n "$__tervin_comment" ]]; then builtin bind "set comment-begin $__tervin_comment" || :; fi
+  if [[ -n "$__tervin_accepts" ]]; then
+    for __tervin_map in emacs vi-insert vi-command; do
+      builtin bind -m $__tervin_map -r '\C-x\C-@' || :
+    done
+  fi
   case "$__tervin_history_was" in
     set.) HISTIGNORE="$__tervin_histignore" ;;
     .) unset HISTIGNORE ;;
   esac
-  __tervin_bang_off="" __tervin_history_was=""
-}
-__tervin_give_back() {
-  local __tervin_map
-  __tervin_give_back_options
-  [[ -n "$__tervin_accepts" ]] || return 0
-  for __tervin_map in emacs vi-insert vi-command; do
-    builtin bind -m $__tervin_map -r '\C-x\C-@' || :
-  done
-  if [[ -n "$__tervin_comment" ]]; then builtin bind "set comment-begin $__tervin_comment" || :; fi
-  __tervin_accepts="" __tervin_comment=""
+  __tervin_bang_off="" __tervin_comment="" __tervin_accepts="" __tervin_history_was=""
 }
 
 # Bind the keys for that, and say at every prompt whether they are in place. `^X^^` empties the
@@ -250,7 +270,7 @@ __tervin_report_clear() {
         __tervin_clear_bound=1
         if [[ -z "$(for __tervin_map in emacs vi-insert vi-command; do
           builtin bind -m $__tervin_map -p; builtin bind -m $__tervin_map -s; builtin bind -m $__tervin_map -X
-        done 2>/dev/null | command grep '^"\\C-x\(\\C-[]_^@]\)\{0,1\}"' | command grep -v '^"\\C-x": self-insert$')" ]]; then
+        done 2>/dev/null | command grep '^"\\C-x\(\\C-[]_^@].*\)\{0,1\}"' | command grep -v '^"\\C-x": self-insert$')" ]]; then
           builtin bind -m emacs '"\C-x\C-^": kill-whole-line'
           builtin bind -m vi-insert '"\C-x\C-^": kill-whole-line'
           builtin bind -m vi-command '"\C-x\C-^": vi-insertion-mode'
@@ -260,7 +280,7 @@ __tervin_report_clear() {
           done
         fi
       fi
-      if __tervin_clear_there; then __tervin_state=bash-takes; fi ;;
+      if __tervin_keys_there; then __tervin_state=bash-takes; fi ;;
   esac
   __tervin_mark "7373;clear=$__tervin_state" 77
 }
@@ -347,7 +367,7 @@ __tervin_preexec() {
     esac
   fi
   [[ -z "$__tervin_line" ]] && __tervin_line="$BASH_COMMAND"
-  __tervin_give_back_options
+  __tervin_give_back
   __tervin_mark "7373;cmd=$(__tervin_b64 "$__tervin_line");shell=bash" 77
   __tervin_mark "133;C" 67
 }

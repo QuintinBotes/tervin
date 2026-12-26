@@ -356,30 +356,66 @@ enum Taken {
     Unknown,
 }
 
-const NOT_TAKEN: &str = "the shell did not get the command whole, or a widget of its own changed \
-     the line. Nothing ran";
+const NOT_TAKEN: &str = "the shell could not run exactly that line: it did not arrive whole, a \
+     widget of yours changed it, or a readonly variable of yours is in the way. Nothing ran";
 
 const UNKNOWN: &str = "the shell did not answer that it took the command, so Tervin cannot tell \
      whether it ran. Read the pane before you send it again";
 
-fn taken(deps: &CtlDeps, pane_id: &str, token: Option<&str>) -> Taken {
+/// What it has said by now.
+fn answered(deps: &CtlDeps, pane_id: &str, token: Option<&str>) -> Taken {
     let Some(token) = token else {
         return Taken::Ran;
     };
-    let until = std::time::Instant::now() + CLEARED_WITHIN;
-    loop {
-        let said = (deps.panes)()
-            .into_iter()
-            .find(|p| p.id == pane_id)
-            .and_then(|p| p.taken);
-        match said.as_deref().and_then(|said| said.split_once('.')) {
-            Some(("ran", of)) if of == token => return Taken::Ran,
-            Some((_, of)) if of == token => return Taken::Refused,
-            _ if std::time::Instant::now() >= until => return Taken::Unknown,
-            _ => std::thread::sleep(std::time::Duration::from_millis(5)),
-        }
+    let said = (deps.panes)()
+        .into_iter()
+        .find(|p| p.id == pane_id)
+        .and_then(|p| p.taken);
+    match said.as_deref().and_then(|said| said.split_once('.')) {
+        Some(("ran", of)) if of == token => Taken::Ran,
+        Some((_, of)) if of == token => Taken::Refused,
+        _ => Taken::Unknown,
     }
 }
+
+/// What it has said once it says something, or by the end of `wait`.
+fn taken(deps: &CtlDeps, pane_id: &str, token: Option<&str>, wait: std::time::Duration) -> Taken {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        let said = answered(deps, pane_id, token);
+        if said != Taken::Unknown || std::time::Instant::now() >= until {
+            return said;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Go on listening to a shell that has not said, for as long as the ledger could still take a Block
+/// for this submit's. One that says after all that it ran nothing gives up its claim to the next
+/// Block of the same line, which is whoever typed it.
+///
+/// shortcut: a line typed ahead of that answer can start before it is read here, milliseconds;
+/// settle it where the marks are read if somebody meets that.
+fn withdraw_if_refused_late(
+    deps: &CtlDeps,
+    pane_id: &str,
+    token: Option<String>,
+    dispatch: u64,
+    ticket: Option<u64>,
+) {
+    let (deps, pane_id) = (deps.clone(), pane_id.to_string());
+    std::thread::spawn(move || {
+        if taken(&deps, &pane_id, token.as_deref(), LISTENED_FOR) == Taken::Refused {
+            deps.origins.withdraw(dispatch);
+            if let Some(ticket) = ticket {
+                deps.blocks.withdraw(ticket);
+            }
+        }
+    });
+}
+
+/// Past the seconds a dispatch can be claimed for (`crate::origin`).
+const LISTENED_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -2931,8 +2967,20 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             };
             match wrote {
                 Ok(()) => {
-                    let taken = taken(deps, pane_id, token.as_deref());
-                    if taken == Taken::Refused {
+                    let mut said = taken(deps, pane_id, token.as_deref(), CLEARED_WITHIN);
+                    if said == Taken::Unknown {
+                        let (token, ticket) = (token.clone(), Some(ticket));
+                        withdraw_if_refused_late(deps, pane_id, token, dispatch, ticket);
+                    }
+                    let block = match said {
+                        Taken::Refused => None,
+                        _ => deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT),
+                    };
+                    // Said meanwhile, and then the Block is somebody else's of the same line.
+                    if said == Taken::Unknown {
+                        said = answered(deps, pane_id, token.as_deref());
+                    }
+                    if said == Taken::Refused {
                         deps.blocks.withdraw(ticket);
                         deps.origins.withdraw(dispatch);
                         let said = format!("Tervin Rules allowed the command, but {NOT_TAKEN}.");
@@ -2940,13 +2988,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                         return error(said);
                     }
                     // A Block of it settles what the shell did not say.
-                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                    match block {
                         Some(block_id) => json!({
                             "ok": true,
                             "submitted": true,
                             "block_id": block_id.as_str(),
                         }),
-                        None if taken == Taken::Unknown => {
+                        None if said == Taken::Unknown => {
                             // `null`, as the client says of a submit nobody answered.
                             json!({
                                 "ok": false,

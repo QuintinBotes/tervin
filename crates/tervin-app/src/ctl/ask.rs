@@ -25,7 +25,10 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, clear_line, error, taken, CtlDeps, PaneRow, Taken, NOT_TAKEN, UNKNOWN};
+use super::{
+    audit, clear_line, error, taken, withdraw_if_refused_late, CtlDeps, PaneRow, Taken,
+    CLEARED_WITHIN, NOT_TAKEN, UNKNOWN,
+};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -749,7 +752,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     };
     match wrote {
         Ok(()) => {
-            let said = match taken(deps, &d.pane_id, token.as_deref()) {
+            let said = match taken(deps, &d.pane_id, token.as_deref(), CLEARED_WITHIN) {
                 Taken::Ran => said,
                 Taken::Refused => {
                     deps.origins.withdraw(dispatch);
@@ -758,7 +761,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                         "Submit it again if it is still wanted",
                     );
                 }
-                Taken::Unknown => format!("{said} But {UNKNOWN}."),
+                Taken::Unknown => {
+                    withdraw_if_refused_late(deps, &d.pane_id, token, dispatch, None);
+                    format!("{said} But {UNKNOWN}.")
+                }
             };
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
@@ -1023,6 +1029,43 @@ mod tests {
             let sent = String::from_utf8_lossy(&writes[1]);
             assert!(sent.contains(" 3 pwd\u{1e}"), "{sent:?}");
             assert!(!sent.contains('\r'), "{sent:?}");
+        }
+    }
+
+    #[test]
+    fn a_late_refusal_gives_up_the_claim_to_the_next_block_of_that_line() {
+        // #942: whoever types the line next is not the tool.
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let (rows, seen) = (Arc::clone(&deps.panes), Arc::clone(&writes));
+            let refused = Arc::new(StdMutex::new(false));
+            let late = Arc::clone(&refused);
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                let seen = seen.lock().unwrap();
+                rows[0].clear_key = Some("bash-takes".to_string());
+                rows[0].cleared = seen.len() as u64;
+                if *late.lock().unwrap() {
+                    let sent = String::from_utf8_lossy(&seen[1]).into_owned();
+                    let token = sent.split(['\u{1d}', ' ']).nth(1).unwrap();
+                    rows[0].taken = Some(format!("refused.{token}"));
+                }
+                rows
+            });
+            if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x");
+            }
+            assert_eq!(deps.origins.waiting(), 1);
+            *refused.lock().unwrap() = true;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while deps.origins.waiting() > 0 {
+                assert!(std::time::Instant::now() < until, "approved: {approved}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         }
     }
 

@@ -143,7 +143,7 @@ __tervin_clear() {
   [[ -n "$BUFFER" ]] || __tervin_mark "7373;clear=done" 77
 }
 
-typeset -g __tervin_line="" __tervin_token="" __tervin_histchars="" __tervin_finishing=""
+typeset -gH +x __tervin_line="" __tervin_token="" __tervin_histchars="" __tervin_finishing=""
 
 # Read `<token> <bytes> <command>` from the terminal, where no binding of yours sees it. Not with
 # zsh's own `.bracketed-paste`, which was seen to end early when the bytes paused.
@@ -161,11 +161,10 @@ __tervin_read_line() {
   __tervin_line="${__tervin_text#* }"
   [[ "$CONTEXT" == start && "${#__tervin_line}" == "${__tervin_text%% *}" ]] || return 1
   # `!!` in it would become another line. zsh has read `banghist` for this line already, so it is
-  # the characters that go, for two that no command Tervin sends has in it.
-  if [[ -n "${histchars:-}" ]]; then
-    __tervin_histchars="$histchars"
-    histchars=$'\1\1'"${__tervin_histchars[3]}"
-  fi
+  # the characters that go, for two that no command Tervin sends has in it. Unset, zsh uses `!^#`.
+  [[ "${(t)histchars}" != *readonly* ]] || return 1
+  __tervin_histchars="${histchars+set}.${histchars-}"
+  histchars=$'\1\1'"${${histchars-!^#}[3]}"
 }
 
 # Run the one command that was decided on, and say whether it is what was accepted (#942). Typed,
@@ -173,6 +172,7 @@ __tervin_read_line() {
 __tervin_take() {
   if ! __tervin_read_line; then
     [[ -z "$__tervin_token" ]] || __tervin_mark "7373;clear=refused.$__tervin_token" 77
+    __tervin_line="" __tervin_token=""
     return 0
   fi
   BUFFER="$__tervin_line"
@@ -200,6 +200,7 @@ __tervin_finish() {
     BUFFER=""
     __tervin_mark "7373;clear=refused.$__tervin_token" 77
   fi
+  __tervin_line="" __tervin_token=""
 }
 
 # Whether you had one.
@@ -211,7 +212,10 @@ __tervin_give_back_finish() {
   builtin zle -D __tervin_your_finish
 }
 __tervin_give_back_histchars() {
-  [[ -z "$__tervin_histchars" ]] || histchars="$__tervin_histchars"
+  case "$__tervin_histchars" in
+    set.*) histchars="${__tervin_histchars#set.}" ;;
+    .) unset histchars ;;
+  esac
   __tervin_histchars=""
 }
 
@@ -225,6 +229,9 @@ __tervin_report_clear() {
       for __tervin_map in main emacs viins vicmd; do
         builtin bindkey -M $__tervin_map $'\033[7373~'
         builtin bindkey -M $__tervin_map $'\033[7374~'
+        # And a longer sequence that begins with one, for which zsh would wait.
+        builtin bindkey -M $__tervin_map -p $'\033[7373~'
+        builtin bindkey -M $__tervin_map -p $'\033[7374~'
       done } 2>/dev/null)
     [[ -n "$__tervin_found" ]] && __tervin_state=zsh-takes
     for __tervin_line in ${(f)__tervin_found}; do

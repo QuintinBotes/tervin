@@ -19,8 +19,8 @@ the emptying keys, a second key of its own, `<token> <bytes> <command>`, and an 
 - **The hook accepts the line.** zsh: the command goes in `BUFFER`, then the person's own `accept-line`, then `.accept-line`
   in case theirs did not. bash 4 and later: `READLINE_LINE`, then a key bound to `accept-line`. bash 3.2 has no
   `READLINE_LINE`; there the command becomes readline's `comment-begin` and the key is bound to `insert-comment`, which
-  puts it on the empty line and accepts it. bash binds that last key only once it has the whole command, and takes it away at
-  the next prompt, so pressed at any other time it does nothing.
+  puts it on the empty line and accepts it. bash binds that last key only once it has the whole command, and takes it away when
+  the command starts, so pressed at any other time it does nothing.
 - **What is accepted is looked at last.** zsh: a `zle-line-finish` of ours, there for this one line, runs the person's own
   and then compares. A line an `accept-line` or `zle-line-finish` of theirs changed is emptied and refused.
 - **History expansion is off for that line** (`histchars` in zsh, which reads `banghist` too early; `set +H` in bash) and put
@@ -52,6 +52,12 @@ An immediate submit and one approved later use the same two functions.
   does not have.
 - `marks.rs`: bash draws its prompt again after these answers too.
 - The client waits fourteen seconds, two more than before, for the second answer.
+
+## Changed after the review
+
+`review-round1.md` has the findings. The keys, and longer sequences that begin with one, are looked at at every prompt and
+before the answer; everything borrowed is given back when the command starts, so what the command sets stays; a readonly
+`HISTIGNORE` or `histchars` is refused; a late refusal takes back the submit's claim on the next Block.
 
 ## Checked first, on a pty
 

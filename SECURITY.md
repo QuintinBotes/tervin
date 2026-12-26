@@ -721,6 +721,12 @@ Without an answer in two seconds, and with no Block of that command, Tervin says
 (`a_shell_that_does_not_say_it_took_the_command_is_never_said_to_have_run_nothing`).
 Conceded: in bash the answer comes just before the line is accepted, by a key in the same write that is bound for that line only. bash 3.2 drops
 blanks at the front of the command; it runs without them, and stays out of the history where `HISTCONTROL` says such a line does.
+A readonly `histchars` in zsh, and in bash 3.2 a readonly `HISTIGNORE` where a leading blank has to be hidden, get a refusal and nothing run.
+The hook looks at every prompt, and again before it says the line is empty, whether its keys are still its own and no longer sequence of yours
+begins with one. Before 4.3 bash cannot list what `bind -x` bound, so a command you put on `^X^]` that way after the hook loaded is not seen: that
+command of yours runs, the decided one does not, and Tervin says that it cannot tell. A refusal that comes later than the two seconds is
+listened for during ten more, so that the same line typed by you is not taken for the submitted one
+(`a_late_refusal_does_not_hand_the_persons_own_line_to_the_submit`).
 Tried in zsh 5.9 and bash 3.2 through Tervin, and in bash 4.2, 4.4, 5.1 and 5.3 by hand.
 
 Conceded and not closed in fish, Nushell and PowerShell: there the command is typed, so your editor reads it as it reads your typing. A binding of
