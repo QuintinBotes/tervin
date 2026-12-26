@@ -26,6 +26,17 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
+### Your rules reach three places they missed
+
+- If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
+  names the rule, and records the refusal as its own.
+- A project's rules now cover a Task's checks, which run in the Task's own worktree.
+- A workflow or notebook step runs only in the directory it was approved for. If the pane has moved, is running
+  a command, or has not said where it is, the step stops and says so. Two cases are not seen: a `PROMPT_COMMAND`
+  in bash that changes directory after Tervin's hook, and a command still running in PowerShell.
+- A command whose shell was killed ends with its status unknown. It took the shell's own before.
+- Stopping a Thread waits for its agent to end before its worktree can go.
+
 ### For agents and scripts: run a command and wait, and a version to check
 
 - `tervin ctl run-command` runs one line in a pane and answers with how it ended. It meets the same rules as
