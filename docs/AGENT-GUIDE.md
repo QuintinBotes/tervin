@@ -82,6 +82,16 @@ and exit code, or says it was still running when the wait ran out. Ask again in 
 `list-blocks --pane <id>` lists a pane's recent commands. Nothing here gives you what a command
 printed. Run it so it writes to a file if you need that.
 
+To wait for an agent instead, name its Thread, from `list-threads` or `launch-task`:
+
+```sh
+"$TERVIN_BIN" ctl wait-thread <thread-id> --timeout 600
+```
+
+`outcome` is `idle` (it finished a turn), `needs_you`, `ended`, or `timed_out`. `not_reported` lists the
+ones this agent never tells Tervin about; do not wait for those. Asked straight after a prompt was
+sent, it can still answer for the turn before.
+
 To see a pane's screen, ask the person to attach it: right-click the pane and choose "Let an agent
 read this screen once". Then `read-screen --pane <id>` gives you that screen as lines, once, within
 five minutes. Without an attach it is refused and says so. It is never the scrollback.
@@ -223,6 +233,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
 | Press a key: Ctrl-C, Enter in a program, an arrow | `tervin ctl send-key` |
 | See how a command ended | `tervin ctl wait-block` |
+| See that an agent finished its turn, or is waiting for you | `tervin ctl wait-thread` |
 | Move between the commands of a pane | `tervin ctl list-blocks` |
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
 | Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10 (spec 040 T032). |

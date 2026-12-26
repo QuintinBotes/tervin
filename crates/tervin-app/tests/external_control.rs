@@ -2847,6 +2847,226 @@ fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
     assert!(stderr.contains("up to 600"), "{stderr}");
 }
 
+/// #923, with a real agent process: each of the three ends, the one already true, and none.
+#[test]
+fn wait_thread_says_which_a_thread_did_and_nothing_it_said_or_ran() {
+    use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+
+    let _lock = one_at_a_time();
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
+        return;
+    };
+    let ws = Workspace::open();
+    let project = tempfile::tempdir().expect("could not make a project");
+    let script = project.path().join("agent.py");
+    std::fs::write(&script, ASKING_AGENT).expect("could not write the agent");
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python.display().to_string(),
+        vec![
+            script.display().to_string(),
+            project.path().join("reply.json").display().to_string(),
+        ],
+    )
+    .with_arbiter(ws.state.arbiter().expect("the state wired no arbiter"));
+
+    let mut row = tervin_core::thread::Thread::new(
+        tervin_core::AgentIdentity::tervin(),
+        project.path().display().to_string(),
+        "SECRET TITLE",
+    );
+    row.state = tervin_core::ThreadState::Starting;
+    ws.state.store.upsert_thread(&row).unwrap();
+    let id = row.id.clone();
+    let mut client = ws.serve();
+    let wait = |client: &mut Client, timeout_s: u64| {
+        client.call(json!({
+            "verb": "wait-thread", "thread_id": id.as_str(), "timeout_s": timeout_s,
+        }))
+    };
+
+    let unwatched = wait(&mut client, 0);
+    assert_eq!(unwatched["ok"], json!(false), "{unwatched}");
+    assert!(
+        unwatched["error"]
+            .as_str()
+            .unwrap()
+            .contains("not watching"),
+        "{unwatched}"
+    );
+
+    let config = LaunchConfig::new(id.clone(), project.path().display().to_string())
+        .with_prompt("SECRET PROMPT");
+    let agents = tokio::runtime::Runtime::new().expect("could not start a runtime");
+    let launched = agents
+        .block_on(runtime.launch(config))
+        .expect("the agent did not start");
+    let session: Arc<dyn agent_runtime::runtime::AgentSession> = Arc::from(launched.session);
+    ws.state.threads.write().insert(
+        id.clone(),
+        tervin_app::state::ThreadRuntime {
+            session: Arc::clone(&session),
+            profile_id: "p".into(),
+            runtime_id: "test-acp".into(),
+            identity: row.agent.clone(),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: project.path().to_path_buf(),
+                reason: "a test".into(),
+            },
+            task_hold: None,
+        },
+    );
+    // As `register_launched_thread` tells it, which a source test in `thread_watch` holds.
+    let (watch, told, mut events) = (
+        Arc::clone(&ws.state.thread_watch),
+        id.clone(),
+        launched.events,
+    );
+    agents.spawn(async move {
+        while let Some(event) = events.recv().await {
+            if let Some(state) = event.payload.announces_state() {
+                watch.told(&told, state);
+            }
+        }
+    });
+
+    // Waiting before the command is held, or held already: the answer is the same.
+    let held = wait(&mut client, 10);
+    assert_eq!(held["outcome"], json!("needs_you"), "{held}");
+    assert_eq!(held["not_reported"], json!([]), "{held}");
+    let request = ws.state.rules.pending_requests()[0].id.clone();
+    assert_eq!(wait(&mut client, 0)["outcome"], json!("needs_you"));
+
+    let idle = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            tervin_app::commands::resolve_request(
+                &ws.state,
+                request.as_str(),
+                rules_engine::ApprovalOutcome::Deny { reason: None },
+                "the user",
+            );
+        });
+        // The request can still be held when this arrives, so it is asked until it is not.
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let answer = wait(&mut client, 10);
+            if answer["outcome"] != json!("needs_you") {
+                break answer;
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    assert_eq!(idle["outcome"], json!("idle"), "{idle}");
+    assert_eq!(idle["state"], json!("completed"), "{idle}");
+
+    let _ = agents.block_on(session.shutdown());
+    let deadline = Instant::now() + TIMEOUT;
+    let ended = loop {
+        let answer = wait(&mut client, 0);
+        if answer["outcome"] == json!("ended") {
+            break answer;
+        }
+        assert!(Instant::now() < deadline, "{answer}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    for answer in [&held, &idle, &ended] {
+        let mut fields: Vec<&String> = answer.as_object().unwrap().keys().collect();
+        fields.sort();
+        assert_eq!(
+            fields,
+            ["not_reported", "ok", "outcome", "state", "thread_id"]
+        );
+        assert!(!answer.to_string().contains("SECRET"), "{answer}");
+    }
+
+    // Recorded as over by an earlier run of Tervin, through the binary a script runs.
+    ws.state.threads.write().remove(&id);
+    ws.state
+        .store
+        .set_thread_state(&id, tervin_core::ThreadState::Completed)
+        .unwrap();
+    let (code, stdout, stderr) =
+        run_ctl(ws.home(), &["wait-thread", id.as_str(), "--timeout", "1"]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let piped: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(piped["outcome"], json!("ended"));
+
+    let unknown = client.call(json!({ "verb": "wait-thread", "thread_id": "thr_not_here" }));
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+    let too_long = wait(&mut client, 601);
+    assert_eq!(too_long["ok"], json!(false), "{too_long}");
+    // Not even its own word: a read leaves no row.
+    let rows = ws.state.store.recent_audit(1000).unwrap();
+    assert!(rows.iter().all(|row| !row.action.contains("wait-thread")));
+}
+
+/// What an agent's hook reports from `pane_id`, told on as `commands::handle_block_events` does.
+fn agent_in_pane(
+    ws: &Workspace,
+    pane_id: &PaneId,
+    event: terminal_core::AgentEvent,
+    query: Option<&str>,
+) -> tervin_core::ThreadId {
+    let activity = terminal_core::AgentActivity {
+        agent: "claude".into(),
+        event,
+        session_id: "s1".into(),
+        cwd: Some("/tmp".into()),
+        project: None,
+        query: query.map(str::to_string),
+        response: None,
+        transcript_path: None,
+        v: None,
+        plugin_version: None,
+    };
+    let state = &ws.state;
+    let observation = state.pane_agents.observe(&activity, pane_id, &state.store);
+    let (id, seen) = observation.state.expect("the hook said no state");
+    if let Some(thread) = observation.thread {
+        state.store.upsert_thread(&thread).unwrap();
+    }
+    state.thread_watch.told(&id, seen);
+    id
+}
+
+#[test]
+fn wait_thread_on_an_agent_seen_in_a_pane_says_what_its_shell_never_reports() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let seen = |event, query| agent_in_pane(&ws, &pane_id, event, query);
+    let id = seen(terminal_core::AgentEvent::SessionStart, None);
+    seen(terminal_core::AgentEvent::PromptSubmit, Some("SECRET"));
+    let wait = |client: &mut Client, timeout_s: u64| {
+        client.call(json!({
+            "verb": "wait-thread", "thread_id": id.as_str(), "timeout_s": timeout_s,
+        }))
+    };
+    let early = wait(&mut client, 0);
+    assert_eq!(early["outcome"], json!("timed_out"), "{early}");
+    assert_eq!(early["timed_out_after_s"], json!(0), "{early}");
+    assert_eq!(early["not_reported"], json!(["needs_you", "ended"]));
+    seen(terminal_core::AgentEvent::Stop, None);
+    assert_eq!(wait(&mut client, 10)["outcome"], json!("idle"));
+
+    // Out of sight is not over.
+    ws.state
+        .panes
+        .write()
+        .get_mut(&pane_id)
+        .unwrap()
+        .supervisor_lost = Some("gone".into());
+    let lost = wait(&mut client, 0);
+    assert_eq!(lost["ok"], json!(false), "{lost}");
+}
+
 #[test]
 fn list_blocks_names_a_panes_blocks_and_never_what_they_printed() {
     let _lock = one_at_a_time();
@@ -6602,6 +6822,20 @@ fn thread_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::A
         client.call(json!({ "verb": "list-threads" })),
     );
     answers.add("ctl list-runs", client.call(json!({ "verb": "list-runs" })));
+
+    let (pane_id, _output) = ws.open_shell();
+    let mut wait = |event, query| {
+        let id = agent_in_pane(ws, &pane_id, event, query);
+        client.call(json!({ "verb": "wait-thread", "thread_id": id.as_str(), "timeout_s": 0 }))
+    };
+    answers.add(
+        "ctl wait-thread",
+        wait(terminal_core::AgentEvent::SessionStart, None),
+    );
+    answers.add(
+        "ctl wait-thread, timed out",
+        wait(terminal_core::AgentEvent::PromptSubmit, Some("x")),
+    );
 }
 
 /// Every answer about a pane, its Blocks and a command sent to it.

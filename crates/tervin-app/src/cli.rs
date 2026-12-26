@@ -65,6 +65,8 @@ pub const VERB_DISCLOSURE: &str = "disclosure";
 pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 /// Wait for one Block to end and say how, read like `read-block` (#553).
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
+/// Wait for one Thread to finish its turn, need the person or end, read like `list-threads` (#923).
+pub const VERB_WAIT_THREAD: &str = "wait-thread";
 /// A pane's newest Blocks, without their output (#554).
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 /// A pane's screen, once each time the person attaches that pane (spec 040 T028).
@@ -123,6 +125,7 @@ pub const CTL_READING: &[&str] = &[
     VERB_READ_SCREEN,
     VERB_TRY_COMMAND,
     VERB_LIST_THREADS,
+    VERB_WAIT_THREAD,
     VERB_READ_THREAD,
     VERB_READ_PLAN,
     VERB_LIST_RUNS,
@@ -156,7 +159,7 @@ pub const PREVIEW_FLAG: &str = "--preview";
 pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
-/// How long `ctl wait-block` and `ctl run-command` wait, in seconds.
+/// How long `ctl wait-block`, `ctl run-command` and `ctl wait-thread` wait, in seconds.
 pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
@@ -494,6 +497,23 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "list the agent Threads this workspace knows as JSON, newest \
                        first: which runtime, what state each reached, where it is \
                        working, and whether it proposed a plan",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_THREAD,
+            flags: &[FlagSpec {
+                flag: TIMEOUT_FLAG,
+                value: "<seconds>",
+                required: false,
+                sentence: "how long to wait before answering that nothing had changed",
+                grammar: "a whole number up to 600; 60 when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "wait for one Thread to finish its turn, need the person or end, and \
+                       print, as JSON, which it was, or that the wait ran out first; also which \
+                       of these its agent does not report to Tervin",
         },
         VerbSpec {
             verb: VERB_READ_THREAD,
@@ -1984,6 +2004,7 @@ mod tests {
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
+                VERB_WAIT_THREAD,
                 VERB_READ_THREAD,
                 VERB_READ_PLAN,
                 VERB_LIST_RUNS,

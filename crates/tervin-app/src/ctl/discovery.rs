@@ -102,6 +102,11 @@ const LIMITS: &[(&str, &str)] = &[
         "Waits at most 600 seconds, and at most sixteen waits are answered at once.",
     ),
     (
+        "wait-thread",
+        "Waits at most 600 seconds, and shares wait-block's sixteen places. Only a Thread this \
+         run of Tervin launched or sees in a pane; not_reported names what its agent never says.",
+    ),
+    (
         "watch",
         "At most eight watchers at once. The connection takes nothing after the request: \
          closing your side, or sending more, ends the watch.",

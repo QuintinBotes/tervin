@@ -1599,6 +1599,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
+                        state.thread_watch.told(thread_id, *thread_state);
                         let _ = app.emit(
                             "thread://state",
                             serde_json::json!({
@@ -8711,6 +8712,8 @@ pub(crate) async fn register_launched_thread(
             task_hold,
         },
     );
+    // Before `starting` goes, so a wait never reads the state of the agent before a resume.
+    state.thread_watch.told(&thread_id, thread.state);
     state.starting.write().remove(&thread_id);
 
     let persistence_problem = {
@@ -8843,6 +8846,7 @@ pub(crate) async fn register_launched_thread(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
+                    app_state.thread_watch.told(&thread_id, state);
                     let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
                     let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
                     // Off the worker: a write that waits on another process's lock would

@@ -9481,6 +9481,7 @@ mod tests {
             "tervin ctl list-blocks --pane p1",
             "tervin ctl try-command 'git push --force'",
             "tervin ctl list-threads",
+            "tervin ctl wait-thread t1 --timeout 30",
             "tervin ctl disclosure",
             "cat ~/.tmux.conf",
             "cat ~/.config/tmux/tmux.conf",

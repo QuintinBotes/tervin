@@ -4259,7 +4259,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -4292,7 +4292,7 @@ chain walked to the process Tervin started in a pane, and both read again after 
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,
+Ten more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `wait-thread`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
@@ -4301,6 +4301,14 @@ seen starting and ending, with their output cleared, for `read-block`, `wait-blo
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554). `run-command`
 (#913) is the client sending `send-text` with `submit` and then `wait-block`, so the socket has one
 way to submit; ctl's exit code stays its own and the command's is only in the answer.
+
+`tervin-app/src/thread_watch.rs` is the same kind of record for Threads, for `wait-thread` (#923). A row
+says only what a Thread was last recorded as, and a turn can end and the next begin between two reads
+of it, so every state told to the window is told here too, and the newest one that ends a wait is kept
+with its number. What no event says, that a process has gone or that a request or form is held, is asked
+again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
+adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
+`ended`, for the reason `pane://supervisor-lost` is not an exit.
 
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject

@@ -414,6 +414,11 @@ pub struct CtlDeps {
     /// Blocks seen starting and finishing, so a submit can name the Block it started and
     /// `wait-block` can answer before the row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// What each Thread was last seen doing, and what can be said of its agent now, for
+    /// `wait-thread` (#923).
+    pub threads: Arc<crate::thread_watch::ThreadWatch>,
+    pub followed:
+        Arc<dyn Fn(&tervin_core::ThreadId) -> crate::thread_watch::Followed + Send + Sync>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
     /// Called for a `denied` result and for nothing else: an `unknown` answer decided
@@ -550,6 +555,11 @@ impl CtlDeps {
             open_tab,
             origins: Arc::clone(&state.origins),
             blocks: Arc::clone(&state.blocks),
+            threads: Arc::clone(&state.thread_watch),
+            followed: {
+                let state = Arc::clone(state);
+                Arc::new(move |thread| state.ctl_followed(thread))
+            },
             deny: Arc::new(move |request_id, actor| {
                 let reason = socket_denial_reason(actor);
                 crate::commands::resolve_request(
@@ -856,6 +866,11 @@ enum Request {
     },
     WaitBlock {
         block_id: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+    },
+    WaitThread {
+        thread_id: String,
         #[serde(default)]
         timeout_s: Option<u64>,
     },
@@ -1631,6 +1646,10 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             block_id,
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
+        Request::WaitThread {
+            thread_id,
+            timeout_s,
+        } => wait_thread(deps, &thread_id, timeout_s),
         Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
         Request::TryCommand {
             command,
@@ -2145,6 +2164,64 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
         "ended_at": block.ended_at,
         "duration_ms": block.duration_ms,
     })
+}
+
+/// Wait for a Thread to finish its turn, need the person or end, and say which (#923).
+///
+/// A read, like `list-threads`, whose state words it uses: no title, message or command.
+fn wait_thread(deps: &CtlDeps, thread_id: &str, timeout_s: Option<u64>) -> Value {
+    use crate::thread_watch::Outcome;
+    let timeout_s = timeout_s.unwrap_or(DEFAULT_WAIT_S);
+    if timeout_s > MOST_WAIT_S {
+        return error(format!(
+            "`{}` waits at most {MOST_WAIT_S} seconds; ask again to wait longer.",
+            crate::cli::VERB_WAIT_THREAD
+        ));
+    }
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    let stored = match deps.store.get_thread(&id) {
+        Ok(Some(thread)) => thread.state,
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    };
+    // With no place to wait in, a state already true is still answered.
+    let slot = deps.blocks.wait_slot();
+    let wait = std::time::Duration::from_secs(if slot.is_some() { timeout_s } else { 0 });
+    let Some(waited) = deps.threads.wait(&id, wait, || (deps.followed)(&id)) else {
+        // Over in an earlier run of Tervin. `disconnected` is a stream lost, which an SCF run
+        // still being read says too, so it is not an end.
+        if stored.is_terminal() && stored != tervin_core::ThreadState::Disconnected {
+            return json!({
+                "ok": true,
+                "thread_id": thread_id,
+                "outcome": Outcome::Ended.word(),
+                "state": stored,
+                "not_reported": [],
+            });
+        }
+        return error(format!(
+            "Thread {thread_id} is recorded as `{}` and Tervin is not watching its agent, so \
+             nothing would say when that changes.",
+            stored.label()
+        ));
+    };
+    if waited.outcome == Outcome::TimedOut && slot.is_none() {
+        return error(format!(
+            "Tervin is already answering {} waits; ask again when one ends.",
+            crate::block_watch::MOST_WAITS
+        ));
+    }
+    let mut answer = json!({
+        "ok": true,
+        "thread_id": thread_id,
+        "outcome": waited.outcome.word(),
+        "state": waited.state.unwrap_or(stored),
+        "not_reported": waited.not_reported,
+    });
+    if waited.outcome == Outcome::TimedOut {
+        answer["timed_out_after_s"] = json!(timeout_s);
+    }
+    answer
 }
 
 /// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
@@ -2827,7 +2904,11 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_READ_BLOCK
             )));
         }
-        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_block_request(&rest[1..]) {
+        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_request(&rest[1..], &WAIT_BLOCK) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_THREAD) => match wait_request(&rest[1..], &WAIT_THREAD) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -3527,36 +3608,45 @@ fn wait_seconds(value: Option<&String>) -> Result<u64, String> {
         })
 }
 
-/// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
-fn wait_block_request(rest: &[String]) -> Result<Value, String> {
-    let mut block: Option<&str> = None;
+/// A waiting verb: its word, the field its one operand is sent as, and what to say without one.
+struct WaitVerb {
+    verb: &'static str,
+    field: &'static str,
+    needs: &'static str,
+}
+
+const WAIT_BLOCK: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_BLOCK,
+    field: "block_id",
+    needs: "needs a Block id, as `send-text` --submit or `list-blocks` prints one",
+};
+
+const WAIT_THREAD: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_THREAD,
+    field: "thread_id",
+    needs: "needs a Thread id, as `list-threads` prints one",
+};
+
+/// What a waiting verb's remaining words ask for. Anything else is refused by name.
+fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
+    let mut id: Option<&str> = None;
     let mut timeout_s = DEFAULT_WAIT_S;
     let mut words = rest.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::TIMEOUT_FLAG {
             timeout_s = wait_seconds(words.next())?;
-        } else if block.is_none() && !word.starts_with('-') {
-            block = Some(word);
+        } else if id.is_none() && !word.starts_with('-') {
+            id = Some(word);
         } else {
-            return Err(format!(
-                "`{word}` is not something `{}` takes",
-                crate::cli::VERB_WAIT_BLOCK
-            ));
+            return Err(format!("`{word}` is not something `{}` takes", wait.verb));
         }
     }
-    let Some(block) = block else {
-        return Err(format!(
-            "`{}` needs a Block id, as `{}` --submit or `{}` prints one",
-            crate::cli::VERB_WAIT_BLOCK,
-            crate::cli::VERB_SEND_TEXT,
-            crate::cli::VERB_LIST_BLOCKS
-        ));
+    let Some(id) = id else {
+        return Err(format!("`{}` {}", wait.verb, wait.needs));
     };
-    Ok(json!({
-        "verb": crate::cli::VERB_WAIT_BLOCK,
-        "block_id": block,
-        "timeout_s": timeout_s,
-    }))
+    let mut request = json!({ "verb": wait.verb, "timeout_s": timeout_s });
+    request[wait.field] = json!(id);
+    Ok(request)
 }
 
 /// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
@@ -3787,6 +3877,8 @@ mod tests {
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            threads: Arc::default(),
+            followed: Arc::new(|_| crate::thread_watch::Followed::No),
             nonces: Nonces::default(),
             deny: Arc::new(move |id, actor| {
                 seen.lock()

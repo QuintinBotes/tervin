@@ -1772,7 +1772,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-six verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-seven verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1823,6 +1823,7 @@ tervin ctl browser-act click <selector> --document <n>
 tervin ctl browser-read screenshot [--preview <n>]
 
 tervin ctl list-threads
+tervin ctl wait-thread <thread-id> [--timeout <seconds>]
 tervin ctl read-thread <thread-id>
 tervin ctl read-plan <thread-id>
 tervin ctl list-runs [--thread <thread-id>]
@@ -1865,10 +1866,10 @@ for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** `send-text`, `run-command` and `open-tab` reach a pane or a window, so `--submit` goes through
-Tervin Rules and the rest are held to the picker rule. The five below it answer and never
+Tervin Rules and the rest are held to the picker rule. The six below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
-Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
+Thread is holding: `list-approvals` reads them like the six above, and `answer` refuses
 one, and can do nothing else (below). `request-status` reads how a command of yours that
 Tervin put to you ended (below).
 
@@ -1946,7 +1947,8 @@ UUID and says nothing about the command.
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a
 separate takeover action, and the caller asks `request-status` rather than reading the
-Ledger. Polling is the only way to wait: there is no blocking wait verb.
+Ledger. Polling is the only way to wait for a request: `wait-block` and `wait-thread` wait for a
+command and an agent.
 
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
@@ -1965,7 +1967,7 @@ tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, s
 
 `wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
 at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
-longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the six below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
 
@@ -2006,6 +2008,27 @@ keeps the expansion back. It refuses what `send-text` would refuse. It is the an
 person gets from Settings' "Try a command", except that a write outside the open project asks here
 and not there: that check is about what an agent does. It also reads and never acts: no request is held, no
 grant is used up and no audit row is written, so a later rule or grant can change the answer.
+
+`wait-thread` waits for an agent rather than a command, and says which of three things its Thread did:
+
+```sh
+$ tervin ctl wait-thread "$thread" --timeout 300
+{"ok":true,"thread_id":"thr_…","outcome":"idle","state":"completed","not_reported":[]}
+```
+
+- `outcome` is `idle` (it finished a turn, `state` saying whether as `completed`, `failed`, `interrupted`
+  or `idle`), `needs_you` (a request or a form of its is held, or it asked a question), `ended` (its agent
+  is gone), or `timed_out`, with how long it waited: none of them happened, and nothing was stopped.
+- One already true when you ask is answered at once. So a wait asked straight after you gave the agent a
+  prompt can still answer for the turn before, until its runtime says the new one began.
+- `not_reported` names the outcomes this agent never tells Tervin, so that waiting for them can only time
+  out. An agent seen in a pane says when a turn starts and ends: not that it is asking you something,
+  nor that it exited while its pane stays open. A chat with a local model reports `needs_you` at the end of
+  every turn and never `idle`. A runtime with no approvals Tervin can see never reports `needs_you`.
+- A Thread this run of Tervin neither launched nor sees in a pane is refused, unless it is recorded as over;
+  so is an SCF run, and one in a pane whose background service was lost, which is not said to have ended.
+- It takes no approval, writes no audit row, gives no title, message or command, and shares `wait-block`'s
+  bounds: 60 seconds unless you say, 600 at most, sixteen waits at once.
 
 ### Keys
 

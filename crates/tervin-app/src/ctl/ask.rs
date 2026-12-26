@@ -855,6 +855,8 @@ mod tests {
             open_tab: Arc::new(|_| {}),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            threads: Arc::default(),
+            followed: Arc::new(|_| crate::thread_watch::Followed::No),
             nonces: super::super::Nonces::default(),
             deny: Arc::new(|_, _| json!({ "result": "unknown" })),
             resolved: Arc::new(|_, _| {}),

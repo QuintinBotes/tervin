@@ -90,6 +90,7 @@ pub mod state;
 pub mod system_load;
 pub mod tasks;
 pub mod terminfo;
+pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;

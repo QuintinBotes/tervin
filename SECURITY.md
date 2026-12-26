@@ -627,7 +627,9 @@ grant and writes no audit row of its own; the one row it can cause is `project_r
 the line stands in a project whose policy file was not read yet and its rules are put in force, as
 they would be for any request there (#620). It refuses what `send-text` would refuse (a secure-input pane, a
 control character), and for a line an alias changed it gives the decision without the expansion; a Block still running is answered from memory, where
-it is held with its output cleared, and the database has its row once it ends. None of the three
+it is held with its output cleared, and the database has its row once it ends. `wait-thread` (#923) answers
+with one of `list-threads`' state words and which of three things happened, and no title, message or command
+(`wait_thread_says_which_a_thread_did_and_nothing_it_said_or_ran`). None of the Block reads
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
 start times.
