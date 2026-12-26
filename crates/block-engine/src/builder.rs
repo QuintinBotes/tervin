@@ -614,6 +614,9 @@ impl BlockBuilder {
 
     /// The pane's process exited. Close any open Block rather than leaving it
     /// running forever.
+    ///
+    /// `exit_code` is the shell's. The open command's own end was not seen, so its Block closes
+    /// with no status, unless the command was the shell's own end.
     pub fn on_session_end(&mut self, exit_code: Option<i32>) -> Vec<BlockEvent> {
         let mut events = Vec::new();
         // A pane that never opened a Block — one launched as `ssh host` — reaches the
@@ -621,7 +624,8 @@ impl BlockBuilder {
         // line has to be matched. Harmless when a Block is open: `finish_command`
         // flushes too, and the second flush finds an empty buffer.
         self.flush_triggers(&mut events);
-        if self.current.is_some() {
+        if let Some(flight) = &self.current {
+            let exit_code = exit_code.filter(|_| ends_the_shell(&flight.block.command));
             self.finish_command(exit_code, &mut events);
         }
         self.phase = Phase::Unsynced;
@@ -1196,6 +1200,16 @@ impl BlockBuilder {
     }
 }
 
+/// Whether `command` is one line that ends the shell with its own status: `exit 3`, or an
+/// `exec` that takes the shell's place. Anything joined to it could be what was running.
+fn ends_the_shell(command: &str) -> bool {
+    !command.contains([';', '&', '|', '\n'])
+        && matches!(
+            command.split_whitespace().next(),
+            Some("exit" | "logout" | "exec")
+        )
+}
+
 /// How many bytes at the end of `inline` are a last line that a carriage return
 /// overwrote with nothing but spaces, which a terminal shows as nothing.
 ///
@@ -1616,6 +1630,36 @@ mod tests {
             .unwrap();
         assert_eq!(finished.status, BlockStatus::Unknown);
         assert_eq!(finished.exit_code, None);
+    }
+
+    #[test]
+    fn the_shells_own_status_is_a_commands_only_when_the_command_ended_the_shell() {
+        for (command, expected) in [
+            ("sleep 30", None),
+            ("exec 2>&1; sleep 30", None),
+            ("exit 1", Some(1)),
+            ("exec cargo test", Some(1)),
+        ] {
+            let (mut b, pane) = builder();
+            b.consume(&chunk(
+                &pane,
+                format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(command)).as_bytes(),
+            ));
+            let closed = b
+                .on_session_end(Some(1))
+                .into_iter()
+                .find_map(|e| match e {
+                    BlockEvent::Finished(b) => Some(b),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(closed.exit_code, expected, "{command}");
+            assert_eq!(
+                closed.status,
+                BlockStatus::from_exit_code(expected),
+                "{command}"
+            );
+        }
     }
 
     #[test]
