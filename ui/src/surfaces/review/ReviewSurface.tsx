@@ -10,6 +10,7 @@
 import { useEffect } from "react";
 import * as api from "../../lib/api";
 import { Button } from "../../components/ui/button";
+import { HostNote } from "../../components/HostNote";
 import { PartnerSheet } from "../../components/PartnerSheet";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
@@ -93,6 +94,7 @@ function Changes() {
       }
       top={
         <>
+          <HostNote of="review" />
           <VerdictBar verdict={review.verdict} status={map.status}
             // Only of the chosen Task's own checkout, which choosing it puts on screen, and not of
             // Orbit's candidate, which is a commit that session never saw.

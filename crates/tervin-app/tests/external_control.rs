@@ -1663,6 +1663,86 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
     assert_eq!(row["window"], json!("main"), "{row}");
 }
 
+/// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
+/// that draws a tmux session, which is what a shell kept on a host is.
+#[test]
+fn a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so() {
+    let Some(tmux) = tervin_core::binaries::locate("tmux")
+        .path()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return;
+    };
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("sock");
+    let server = |args: &[&str]| {
+        std::process::Command::new(&tmux)
+            .arg("-S")
+            .arg(&socket)
+            .args(["-f", "/dev/null"])
+            .args(args)
+            .env_remove("TMUX")
+            .output()
+            .unwrap()
+    };
+    server(&["new-session", "-d", "-s", "kept", "/bin/sh"]);
+    let attached = ws
+        .state
+        .tmux_cc
+        .attach_with(
+            session_manager::tmux_control::Attach {
+                session: "kept".into(),
+                socket: Some(socket.clone()),
+                config: Some("/dev/null".into()),
+                binary: Some(tmux.clone()),
+                ..Default::default()
+            },
+            80,
+            24,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+    let pane = PaneId::from_external(attached.panes[0].pane_id.clone());
+
+    let mut client = ws.serve();
+    let listed = client.call(json!({"verb": "list-panes"}));
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    assert!(!listed.to_string().contains(pane.as_str()), "{listed}");
+    for submit in [false, true] {
+        let refused = client.call(json!({
+            "verb": "send-text", "pane_id": pane.as_str(), "text": "echo from-a-tool",
+            "submit": submit, "tool": "external-control-test",
+        }));
+        assert_eq!(refused["ok"], json!(false), "{refused}");
+        let why = refused["error"].as_str().unwrap_or_default();
+        assert!(why.contains(pane.as_str()), "{refused}");
+    }
+
+    // The step runner and a trigger's steps both ask where the pane stands first.
+    let step = tervin_app::commands::await_step_place(&ws.state, &pane).unwrap_err();
+    assert_eq!(step.code, "step_tmux_pane");
+    assert!(
+        step.message.contains("Nothing was sent"),
+        "{}",
+        step.message
+    );
+
+    // What the person types still reaches it, so the pane was there to be written to.
+    ws.state
+        .pane_write(&pane, b"echo typed-$((40+2))\r")
+        .unwrap();
+    let screen = || String::from_utf8_lossy(&server(&["capture-pane", "-p"]).stdout).into_owned();
+    let until = Instant::now() + TIMEOUT;
+    while !screen().contains("typed-42") {
+        assert!(Instant::now() < until, "{}", screen());
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(!screen().contains("from-a-tool"), "{}", screen());
+    server(&["kill-server"]);
+}
+
 #[test]
 fn tervin_ctl_send_text_fills_without_running_and_submit_routes_through_the_gate() {
     let _lock = one_at_a_time();

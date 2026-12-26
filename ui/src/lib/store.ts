@@ -99,6 +99,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 // here is a literal at its call site, which is where the tree still keeps its copy —
 // these two are in the catalogue because they are the reports the honesty rule requires
 // about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
+import { hostLost } from "./hostpane";
 import { t } from "./strings";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
@@ -566,7 +567,11 @@ export interface Pane {
    * shell wearing a tmux pane's title. The session itself survives under tmux, and
    * Connections is where it is attached again.
    */
-  tmuxCc?: { connectionId: string };
+  tmuxCc?: {
+    connectionId: string;
+    /** The tmux session of a shell kept on a host (spec 057), which is what Reconnect names. */
+    kept?: string;
+  };
 }
 
 /**
@@ -4615,6 +4620,17 @@ interface WorkspaceActions {
    * that knows.
    */
   tmuxConnections: Record<string, { session: string }>;
+  /** The kept shells being reached now, by session: one press is one connection. */
+  reachingShells: readonly string[];
+  /**
+   * Reconnect to a shell kept on `alias` (spec 057), in place of the panes that lost it. One
+   * already connected here is shown instead. `grid` is the size it will be drawn at.
+   */
+  reconnectShell: (
+    alias: string,
+    session: string,
+    grid: { cols: number; rows: number },
+  ) => Promise<void>;
   /**
    * Build the workspace half of a control-mode attach: a tab per tmux window, a
    * split per pane, in the shape `tmux_cc_attach` reported.
@@ -4625,9 +4641,10 @@ interface WorkspaceActions {
    * id the attach minted as its own id, so the ordinary write path reaches it with
    * no translation.
    *
-   * `alias` is the host a Task's session is on, and absent for a tmux on this machine.
+   * `alias` is the host the session is on, and absent for a tmux on this machine. `kept` says
+   * it is a shell kept there rather than a Task's run.
    */
-  attachTmuxAsTabs: (attached: api.TmuxCcAttached, alias?: string) => void;
+  attachTmuxAsTabs: (attached: api.TmuxCcAttached, alias?: string, kept?: boolean) => void;
   /**
    * Apply one `tmuxcc://event` to the workspace.
    *
@@ -5692,6 +5709,9 @@ function reportHeld(
 export function planReadyNotice(): string {
   return t("app.notice.planReady");
 }
+
+/** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
+const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
@@ -9574,7 +9594,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     );
   },
 
-  attachTmuxAsTabs: (attached, alias) => {
+  reachingShells: [],
+
+  reconnectShell: async (alias, session, grid) => {
+    if (get().reachingShells.includes(session)) return;
+    const keptIn = () =>
+      Object.values(get().panes).filter((pane) => pane.tmuxCc?.kept === session);
+    const drawn = keptIn().find((pane) => !pane.supervisorLost);
+    if (drawn) {
+      const tab = get().tabs.find((one) => one.root && listPanes(one.root).includes(drawn.id));
+      if (tab) set({ activeTabId: tab.id });
+      return;
+    }
+    set((s) => ({ reachingShells: [...s.reachingShells, session] }));
+    try {
+      const back = await api.remoteShellReconnect(session, grid.cols, grid.rows);
+      const lost = keptIn();
+      if (back.attached) {
+        get().attachTmuxAsTabs(back.attached, alias, true);
+        // After the new ones, so the tab that is shown is theirs.
+        for (const pane of lost) get().removePane(pane.id);
+      } else {
+        for (const pane of lost) get().markPaneSupervisorLost(pane.id, back.report);
+      }
+      if (back.heard !== "live") get().pushNotice(back.report);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+    } finally {
+      set((s) => ({ reachingShells: s.reachingShells.filter((one) => one !== session) }));
+    }
+  },
+
+  attachTmuxAsTabs: (attached, alias, kept) => {
     const byWindow = new Map<string, api.TmuxCcPane[]>();
     for (const pane of attached.panes) {
       byWindow.set(pane.window, [...(byWindow.get(pane.window) ?? []), pane]);
@@ -9611,7 +9662,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           exited: false,
           exitCode: null,
           bell: false,
-          tmuxCc: { connectionId: attached.connectionId },
+          tmuxCc: {
+            connectionId: attached.connectionId,
+            ...(kept ? { kept: attached.session } : {}),
+          },
           // Its directory is the host's, whatever this machine keeps at the same path (#933).
           ...(alias ? { remote: true, sshProfile: alias } : {}),
           // Said at creation because it will never be said by a signal: nothing
@@ -9653,6 +9707,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [attached.connectionId]: { session: attached.session },
       },
     }));
+    const ended = endedUnheld.get(attached.connectionId);
+    if (ended) {
+      endedUnheld.delete(attached.connectionId);
+      get().handleTmuxCcEvent({ ...ended, paneIds: attached.panes.map((p) => p.paneId) });
+    }
   },
 
   handleTmuxCcEvent: (event) => {
@@ -9674,11 +9733,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       case "windowClose": {
         // An observation, not an inference: tmux watched the window's panes end and
         // said so, which is what makes closing the tab honest.
-        const tab = get().tabs.find(
-          (t) =>
-            t.tmuxCc?.connectionId === event.connectionId && t.tmuxCc.window === event.window,
-        );
-        if (tab) get().closeTab(tab.id);
+        // Its panes and not the tab: a shell of this Mac's can have been split in beside them.
+        for (const paneId of event.paneIds) if (get().panes[paneId]) get().removePane(paneId);
         break;
       }
       case "windowAdd":
@@ -9689,18 +9745,33 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         );
         break;
       case "ended": {
+        // Every window hears this. One that holds no such connection drew none of it, or is still
+        // being handed it, so it keeps the event for `attachTmuxAsTabs` and says nothing.
+        if (!(event.connectionId in get().tmuxConnections)) {
+          endedUnheld.set(event.connectionId, event);
+          break;
+        }
         // Control mode ended; nothing about the processes was observed. Each pane
         // gets the supervisor-lost claim — the one that gates writes without
         // claiming an exit — and the strip on it says where to attach again.
         const reason =
           "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+        const host = event.paneIds
+          .map((id) => get().panes[id])
+          .find((pane) => pane?.remote)?.sshProfile;
         for (const paneId of event.paneIds) {
-          get().markPaneSupervisorLost(paneId, reason);
+          get().markPaneSupervisorLost(paneId, host ? hostLost(host, event) : reason);
         }
         set((s) => {
           const { [event.connectionId]: _gone, ...rest } = s.tmuxConnections;
           return { tmuxConnections: rest };
         });
+        // Nothing here was drawing it: a pane closed by hand, or an attach that failed and said so.
+        if (event.paneIds.length === 0) break;
+        if (host) {
+          get().pushNotice(hostLost(host, event));
+          break;
+        }
         get().pushNotice(
           `Control mode to ${session} ended. The session and everything in it keeps ` +
             "running under tmux; attach again from Connections.",

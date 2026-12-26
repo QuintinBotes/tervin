@@ -79,6 +79,9 @@
 //! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
+//! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
+//! written into the script the person reads and never opened here.
+//!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
 //!
@@ -2130,6 +2133,10 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    // What a trigger asked for is Tervin's line, whether or not it named a dispatch.
+    if trigger_match.is_some() && state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
     // Before the match is counted: a step refused for where its pane stands ran nothing.
     if let Some(id) = origin {
         still_there(&state, &pane, state.origins.decided_for(id))?;
@@ -2211,19 +2218,27 @@ impl Unplaced {
 
 /// Why `pane`, which this process records no shell for, cannot have a line decided in it.
 fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
-    let why = if state.tmux_cc.holds(pane.as_str()) {
-        "This is a pane of a tmux session attached in control mode. Tervin records no commands \
-         there and cannot tell which directory its prompt is in, so it cannot decide a line for \
-         it. Use a pane Tervin opened itself."
-            .to_string()
-    } else {
-        format!("No pane {pane} in this window.")
-    };
-    CommandError::new("no_pane", why)
+    match state.tmux_cc.holds(pane.as_str()) {
+        true => tmux_pane(),
+        false => CommandError::new("no_pane", format!("No pane {pane} in this window.")),
+    }
+}
+
+/// Tervin puts no line of its own in a tmux pane (spec 057, FR-009): which machine and directory
+/// it would run in is not known, so no rule can be asked about it.
+fn tmux_pane() -> CommandError {
+    CommandError::new(
+        "step_tmux_pane",
+        "This pane draws a tmux session, where Tervin cannot tell which machine or directory a \
+         line would run in, so it runs none there itself. Nothing was sent.",
+    )
 }
 
 /// The host and directory a step written to `pane` now would run in, or why that is not known.
 fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
+    if state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
     let panes = state.panes.read();
     let builder = &panes
         .get(pane)
@@ -2376,6 +2391,94 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
             .map_err(|e| CommandError::new("tmux_cc_detach", e))
     })
     .await
+}
+
+// ============================================================ a shell kept on a host
+
+use crate::remote::shell::{self, Kept, Sheet};
+
+/// Where a kept shell's connection says what it did, as every control-mode one does.
+fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
+    Arc::new(move |event| {
+        let _ = app.emit("tmuxcc://event", &event);
+    })
+}
+
+/// The shells kept on hosts (spec 057, `remote/shell.rs`). Contacts none of them.
+#[tauri::command]
+pub async fn remote_shells(state: State<'_, Arc<AppState>>) -> Result<Vec<Kept>> {
+    let state = state.inner().clone();
+    blocking(move || shell::list(&state.store)).await
+}
+
+/// The sheet for a shell on `alias` in `folder`: what Open would send. Connects to nothing.
+#[tauri::command]
+pub async fn remote_shell_preview(alias: String, folder: String) -> Result<Sheet> {
+    blocking(move || shell::sheet(&alias, &folder, &shell::ssh())).await
+}
+
+/// Make the shell a sheet showed, and connect to it.
+#[tauri::command]
+pub async fn remote_shell_open(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    shown: Sheet,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::open(
+            store,
+            cc,
+            &shown,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// Reconnect to one kept shell: one press, one host.
+#[tauri::command]
+pub async fn remote_shell_reconnect(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    session: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::reconnect(
+            store,
+            cc,
+            &session,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// End a kept shell on its host, and say what tmux there answered.
+#[tauri::command]
+pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || shell::end(&state.store, &session, &shell::ssh())).await
+}
+
+/// Take a kept shell off the list. Contacts no host and ends nothing there.
+#[tauri::command]
+pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || shell::forget(&state.store, &session)).await
 }
 
 // ============================================================ blocks
@@ -13320,6 +13423,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
+    (crate::remote::shell::KEPT_KEY, "remote_shell_open"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (

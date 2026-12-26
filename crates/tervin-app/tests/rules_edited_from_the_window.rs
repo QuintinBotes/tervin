@@ -1919,10 +1919,9 @@ fn a_step_in_a_tmux_control_mode_pane_is_refused_for_what_it_is() {
     // Before anything is asserted, so a failure leaves no server behind.
     run(&["kill-server"]);
     for why in refused.unwrap() {
-        assert_eq!(why.code, "no_pane");
+        assert_eq!(why.code, "step_tmux_pane");
         assert!(
-            why.message
-                .contains("tmux session attached in control mode"),
+            why.message.contains("This pane draws a tmux session"),
             "{why:?}"
         );
     }

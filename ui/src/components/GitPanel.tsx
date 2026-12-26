@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
 import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
@@ -25,7 +26,12 @@ export function GitPanel() {
   }, []);
 
   if (!git) {
-    return <div data-slot="empty" className="tv max-w-[62ch] p-6 text-sm text-muted-foreground">This project is not a git repository.</div>;
+    return (
+      <>
+        <HostNote of="git" />
+        <div data-slot="empty" className="tv max-w-[62ch] p-6 text-sm text-muted-foreground">This project is not a git repository.</div>
+      </>
+    );
   }
 
   const groups: [string, api.FileStatus[]][] = [
@@ -37,6 +43,7 @@ export function GitPanel() {
 
   return (
     <div className="tv flex min-h-0 min-w-0 flex-col bg-background text-foreground">
+      <HostNote of="git" />
       {/* The panel inset, so the branch, the group headers and the paths under them all
           start on the same edge as the `Repository` label in the header above. */}
       <div className="border-b px-4 py-3">

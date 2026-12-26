@@ -455,6 +455,9 @@ const OUTBOUND: &[Site] = &[
                   their own `~/.ssh/config`, once per press of Launch, Reconnect, Resume, \
                   an approval of that Task or Merge next where the queue lands it (spec 045), through `tmux_control::host_command`. \
                   Never at startup, on a preview, on a card being drawn or on a timer. \
+                  And for `remote/shell.rs` (spec 057), from a host's row in Connections, once \
+                  per press of Open, Reconnect or End on a shell kept there, on a connection \
+                  of its own with every forwarding off. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
                   machine's known-hosts files.",
@@ -467,7 +470,10 @@ const OUTBOUND: &[Site] = &[
                   fetch, `git status --porcelain` on that worktree. After an approval, \
                   `tmux list-panes`, `git rev-parse --verify HEAD`, `git status \
                   --porcelain --ignored` and `git worktree remove` (never `--force`) on that \
-                  worktree. Before every connection after a launch, the host keys held here \
+                  worktree. For a kept shell: at Open, `'sh' '-s'` and the script its sheet \
+                  showed, holding the folder and session name; then, and at Reconnect, the \
+                  control-mode attach; at End, `tmux kill-session` on that name. \
+                  Before every connection after a launch or an Open, the host keys held here \
                   are compared with those recorded, which is local. \
                   No key, no environment variable, no file from this machine.",
     },

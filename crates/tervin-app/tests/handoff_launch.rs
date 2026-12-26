@@ -821,7 +821,7 @@ fn a_task_is_not_launched_on_a_host_beside_a_session_of_it_that_went_on() {
         });
         let ssh = tervin_app::remote::Ssh {
             config: Some("/dev/null".into()),
-            wait: None,
+            ..Default::default()
         };
         f.agents
             .block_on(work::launch_on_host(f.state.clone(), next, ssh))

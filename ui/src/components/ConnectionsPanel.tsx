@@ -48,6 +48,7 @@ import {
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { KeptShells, KeptShellSheet } from "./KeptShells";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 import { Badge } from "@/components/ui/badge";
@@ -116,6 +117,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   // Never assumed: rows are drawn from this answer alone, so a chip cannot outlive the
   // process it describes by more than one poll.
   const [forwardRuns, setForwardRuns] = useState<Record<string, api.ForwardRun>>({});
+  // The host whose sheet for a shell that stays is open, and how often Open was pressed.
+  const [keeping, setKeeping] = useState<string | null>(null);
+  const [tried, setTried] = useState(0);
 
   async function refreshForwards() {
     try {
@@ -268,20 +272,23 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   }
 
   /**
-   * Attach a tmux session in control mode: a tab per window, a split per pane.
-   *
-   * The size stated to tmux is the active pane's real grid when one exists — the
+   * The size stated to tmux: the active pane's real grid when one exists — the
    * closest measurement this window has of what it is about to draw into. 80×24 is
    * the fallback because it is tmux's own sizing when no client states anything, so
    * a window with no pane yet changes nothing rather than inventing a size.
    */
+  function drawnGrid(): { cols: number; rows: number } {
+    const state = useWorkspace.getState();
+    const activePane = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+    return (activePane && paneGrid(activePane)) || { cols: 80, rows: 24 };
+  }
+
+  /** Attach a tmux session in control mode: a tab per window, a split per pane. */
   async function attachAsTabs(session: string) {
     setBusy(true);
     const before = paneCount();
     try {
-      const state = useWorkspace.getState();
-      const activePane = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
-      const grid = (activePane && paneGrid(activePane)) || { cols: 80, rows: 24 };
+      const grid = drawnGrid();
       const attached = await api.tmuxCcAttach(session, grid.cols, grid.rows);
       s.attachTmuxAsTabs(attached);
     } catch (e) {
@@ -550,6 +557,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         history
                       </Button>
                     )}
+                    <Button
+                      size="xs" variant="ghost"
+                      title={t("keptShell.open.why")}
+                      disabled={busy}
+                      onClick={() => setKeeping(host.alias)}
+                    >
+                      {t("keptShell.open")}
+                    </Button>
                     {/* Two reasons to be dim and they are not the same one: this host is
                         being probed, or a connection is opening somewhere in the panel.
                         The label carries the first; the second is the row's condition
@@ -570,6 +585,18 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
                 disabled={busy}
               />
+              {keeping === host.alias && (
+                <KeptShellSheet
+                  alias={host.alias}
+                  grid={drawnGrid}
+                  onClose={() => setKeeping(null)}
+                  onTried={() => setTried((n) => n + 1)}
+                  onOpened={() => {
+                    setKeeping(null);
+                    if (editing) s.setSurface("terminal");
+                  }}
+                />
+              )}
               {forwards.length > 0 && (
                 <HostForwards
                   alias={host.alias}
@@ -595,6 +622,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           </div>
         )}
       </Group>
+
+      <KeptShells
+        grid={drawnGrid}
+        tried={tried}
+        onShown={() => {
+          if (editing) s.setSurface("terminal");
+        }}
+      />
 
       {/* The group is drawn for a session to attach to, and also for a reason there is
           none. `unsupported` is the answer where tmux did not resolve — and the same

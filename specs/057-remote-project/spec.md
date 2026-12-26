@@ -2,8 +2,8 @@
 
 **Feature Branch**: `design-spaces-remote` (cut from `origin/v3-p4-models` at `3f571fb8`)
 **Created**: 2026-12-26
-**Status**: Draft. Documents only; nothing is built, nothing was run, and it has had no security review. The
-security review comes before any code, the first slice included.
+**Status**: Approved by the owner on 2026-12-26 with the recommended answers to Q1 to Q9. Slice 1 is built, see
+[plan.md](plan.md) and [tasks.md](tasks.md); slices 2 to 5 are not.
 **Input**: issue #931: "Open a whole project on a remote machine." What cmux does is read from its shipped
 guide, not tried, and no code was copied.
 
@@ -163,7 +163,8 @@ The person agrees on a sheet, before anything is sent, that shows:
 
 1. the alias, what `ssh` resolves it to, and the host key's fingerprint;
 2. the exact command line and the exact script, byte for byte, as 045's preview does (`remote.rs:1565`);
-3. the sentence: "Creates one tmux session on `<host>`. Installs nothing. It keeps running until you end it."
+3. the sentence: "Creates one tmux session on `<host>`. Installs nothing. It keeps running until you end it.",
+   and that it ends too if the host restarts or ends the person's processes when they sign out.
 
 Open sends those bytes and no others. A changed host key shows the sheet again.
 
