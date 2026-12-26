@@ -1,0 +1,163 @@
+diff --git a/crates/tervin-app/src/commands.rs b/crates/tervin-app/src/commands.rs
+index 5957cb56..bd79fa52 100644
+--- a/crates/tervin-app/src/commands.rs
++++ b/crates/tervin-app/src/commands.rs
+@@ -25159,3 +25159,22 @@ mod off_the_loop_tests {
+         assert!(said.contains("recording a Thread's state failed"), "{said}");
+     }
+ }
++
++/// The throwaway collection `tests/e2e/idle-panes.e2e.ts` asks for (#927). Not product code:
++/// a private WebKit call made for its own tests, and a web page is offered none.
++#[tauri::command]
++pub fn idle_probe_collect(window: tauri::WebviewWindow) -> std::result::Result<(), String> {
++    window
++        .with_webview(|webview| {
++            use objc2::msg_send;
++            use objc2::runtime::AnyObject;
++            // SAFETY: `inner` is this window's live WKWebView and this runs on the main thread.
++            unsafe {
++                let view = &*webview.inner().cast::<AnyObject>();
++                let configuration: *mut AnyObject = msg_send![view, configuration];
++                let pool: *mut AnyObject = msg_send![configuration, processPool];
++                let _: () = msg_send![pool, _garbageCollectJavaScriptObjectsForTesting];
++            }
++        })
++        .map_err(|e| e.to_string())
++}
+diff --git a/crates/tervin-app/src/lib.rs b/crates/tervin-app/src/lib.rs
+index d693edb3..7b750770 100644
+--- a/crates/tervin-app/src/lib.rs
++++ b/crates/tervin-app/src/lib.rs
+@@ -1395,6 +1395,7 @@ pub fn run() -> anyhow::Result<()> {
+             Ok(())
+         })
+         .invoke_handler(tauri::generate_handler![
++            commands::idle_probe_collect,
+             // terminal
+             commands::pty_spawn,
+             commands::pty_attach,
+diff --git a/ui/src/components/PaneTree.tsx b/ui/src/components/PaneTree.tsx
+index 94948ee5..1585ffed 100644
+--- a/ui/src/components/PaneTree.tsx
++++ b/ui/src/components/PaneTree.tsx
+@@ -39,7 +39,8 @@ import { beginAxisDrag } from "../lib/drag";
+ import { beginPointerDrag } from "../lib/reorder";
+ import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
+ import { programStatusWords, t } from "../lib/strings";
+-import { TerminalPane } from "./TerminalPane";
++import { useSyncExternalStore } from "react";
++import { idleProbe, TerminalPane } from "./TerminalPane";
+ 
+ interface Props {
+   node: PaneNode;
+@@ -174,6 +175,10 @@ function PaneLeaf({
+   // only route left is closing the tab — which is a worse sentence to write than none,
+   // and a chord that closes nothing is worse than both.
+   const closeChord = useKeymap().keysFor("pane.close");
++  const asleep = useSyncExternalStore(
++    (l) => (idleProbe.listeners.add(l), () => idleProbe.listeners.delete(l)),
++    () => idleProbe.asleep.has(paneId),
++  );
+ 
+   return (
+     <div
+@@ -247,7 +252,7 @@ function PaneLeaf({
+           <span className="text-xs font-medium text-muted-foreground">remote</span>
+         </div>
+       )}
+-      <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
++      {!asleep && <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />}
+       {exited && (
+         <div
+           data-slot="pane-bar"
+diff --git a/ui/src/components/TerminalPane.tsx b/ui/src/components/TerminalPane.tsx
+index 8ea65bfa..a00dd341 100644
+--- a/ui/src/components/TerminalPane.tsx
++++ b/ui/src/components/TerminalPane.tsx
+@@ -4201,11 +4201,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
+             // The pane keeps drawing, through xterm's built-in renderer — so what it is
+             // using has changed and Settings must stop saying WebGL. Read back out of
+             // the map rather than closed over, because `handles` is built below this.
++            idleProbe.webgl.delete(paneId);
+             const live = handlesByPane.get(paneId);
+             if (live) live.renderer = "dom";
+           });
+           term.loadAddon(webgl);
+           attached = "webgl";
++          idleProbe.webgl.set(paneId, webgl);
+         } catch {
+           // The DOM renderer stays active: slower, still correct. There is no rung
+           // between the two since xterm.js 6.0.0, which published no canvas addon.
+@@ -6445,12 +6447,21 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
+       handles.images.dispose();
+       // The mark has nothing left to protect once the pane is gone.
+       endPaneMove(paneId);
+-      if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
++      if (handles.backendPaneId && !idleProbe.asleep.has(paneId))
++        void api.ptyClose(handles.backendPaneId).catch(() => {});
+       // The close above kills the shell, and the `pane://exited` that follows arrives
+       // after this listener is gone. Nothing this pane started is still observable.
+       clearRunningBlocks(paneId);
+       handlesByPane.delete(paneId);
+-      term.dispose();
++      if (idleProbe.asleep.has(paneId)) {
++        // The pty's channel keeps this closure, and so the terminal: empty it first.
++        term.options.scrollback = 0;
++        term.reset();
++        const h = handles as unknown as Record<string, unknown>;
++        term.dispose();
++        for (const k of ["term", "fit", "history", "search", "serialize", "images", "marks"]) h[k] = null;
++        (term as unknown) = null;
++      } else term.dispose();
+       // Belt and braces: dispose is not guaranteed to detach the element.
+       host.replaceChildren();
+     };
+@@ -8492,3 +8503,47 @@ function applyAppearance(
+ }
+ 
+ export type { IViewportRange };
++
++/** The throwaway release `tests/e2e/idle-panes.e2e.ts` measures (#927). Not product code. */
++export const idleProbe = {
++  webgl: new Map<string, WebglAddon>(),
++  asleep: new Set<string>(),
++  listeners: new Set<() => void>(),
++  info: () =>
++    [...handlesByPane].map(([id, h]) => ({
++      id,
++      renderer: h.renderer,
++      cols: h.term.cols,
++      rows: h.term.rows,
++      grid: h.term.buffer.normal.length,
++      cards: h.history.cards().length,
++      cardRows: h.history.cards().reduce((n, c) => n + c.lines.length + c.prompt.length, 0),
++    })),
++  dropRenderer(ids: string[]) {
++    for (const id of ids) {
++      idleProbe.webgl.get(id)?.dispose();
++      idleProbe.webgl.delete(id);
++      const h = handlesByPane.get(id);
++      if (h) h.renderer = "dom";
++    }
++  },
++  /** Everything a pane draws, as text in the host's database. Nothing is released by it. */
++  async save(ids: string[]) {
++    let chars = 0;
++    for (const id of ids) {
++      const body = serialisePane(id, 1_000_000) ?? "";
++      chars += body.length;
++      await api.scrollbackSave(`idle-${id}`, null, null, null, body);
++    }
++    return chars;
++  },
++  /** Unmount the pane's terminal and let go of it, with its pseudo-terminal left open. */
++  sleep(ids: string[]) {
++    for (const id of ids) {
++      idleProbe.asleep.add(id);
++      idleProbe.webgl.delete(id);
++    }
++    for (const l of idleProbe.listeners) l();
++  },
++};
++(window as unknown as { __tervinIdle: typeof idleProbe }).__tervinIdle = idleProbe;
