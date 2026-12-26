@@ -11,23 +11,24 @@
  * `startStepRun`, which is what submits, so the lines are put to Tervin Rules one at a time.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
-import { installSequence, type InstallSequence } from "../../lib/hostinstall";
+import { activateSequence, installSequence, type InstallSequence } from "../../lib/hostinstall";
 import { describeStepRun, livePorts, startStepRun } from "../../lib/steprunner";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { stepPaneAccess } from "../../components/TerminalPane";
 import { StackSection } from "./stack";
 
-const HOST_NAME: Record<api.PluginHost, string> = { claude: "Claude", codex: "Codex" };
-const HOSTS: api.PluginHost[] = ["claude", "codex"];
+const HOST_NAME: Record<api.PluginHost, string> = { claude: "Claude", codex: "Codex", muse: "Muse" };
+const HOSTS: api.PluginHost[] = ["claude", "codex", "muse"];
 
 function absence(host: api.PluginHost, answer: api.HostAnswer): string | null {
   const binary = host;
+  const command = host === "muse" ? "muse plugins list" : `${host} plugin list`;
   switch (answer.kind) {
     case "listed":
       return null;
@@ -38,28 +39,54 @@ function absence(host: api.PluginHost, answer: api.HostAnswer): string | null {
     case "unproven":
       return t("settings.hostPlugins.unproven", { binary, reason: answer.reason });
     case "failed":
-      return t("settings.hostPlugins.failed", { binary, reason: answer.reason });
+      return t("settings.hostPlugins.failed", { command, reason: answer.reason });
     case "timed_out":
-      return t("settings.hostPlugins.timedOut", { binary });
+      return t("settings.hostPlugins.timedOut", { command });
   }
 }
 
 function cellLine(cell: api.PluginCell): string {
   const vars = { host: HOST_NAME[cell.host], version: cell.version };
   const head = cell.enabled ? t("settings.hostPlugins.cell", vars) : t("settings.hostPlugins.cellDisabled", vars);
-  return cell.marketplace ? head + t("settings.hostPlugins.from", { marketplace: cell.marketplace }) : head;
+  const from = cell.marketplace ? t("settings.hostPlugins.from", { marketplace: cell.marketplace }) : "";
+  return head + from + (cell.family ? t("settings.hostPlugins.family", { family: cell.family }) : "");
 }
 
-/** The sequences a row offers: one per host that answered and does not list the plugin. */
-function offers(row: api.HostPluginRow, read: api.HostPlugins): Array<{ host: api.PluginHost; sequence: InstallSequence }> {
-  return HOSTS.flatMap((host) => {
+type OfferKind = "install" | "activate";
+interface Offer {
+  host: api.PluginHost;
+  kind: OfferKind;
+  sequence: InstallSequence;
+  /** What the lines rest on that they do not show themselves. */
+  note: string | null;
+}
+
+/**
+ * The sequences a row offers: an install per host that answered and does not list the plugin,
+ * and on Muse the approval of what it holds for review.
+ */
+function offers(row: api.HostPluginRow, read: api.HostPlugins): Offer[] {
+  return HOSTS.flatMap((host): Offer[] => {
+    const held = host === "muse" ? row.cells.flatMap((c) => c.review) : [];
+    const activate = activateSequence(row.name, held);
+    if (activate) {
+      return [{ host, kind: "activate", sequence: activate, note: t("settings.hostPlugins.museActivate") }];
+    }
     const report = read.hosts.find((h) => h.host === host);
     const answered = report?.answer.kind === "listed" || report?.answer.kind === "no_plugins";
     if (!report || !answered || row.cells.some((c) => c.host === host)) return [];
     const from = row.cells.find((c) => c.host !== host && c.source_url && c.marketplace);
     if (!from?.source_url || !from.marketplace) return [];
-    const sequence = installSequence(row.name, host, { marketplace: from.marketplace, url: from.source_url });
-    return sequence ? [{ host, sequence }] : [];
+    const source = { marketplace: from.marketplace, url: from.source_url };
+    const sequence = installSequence(row.name, host, source, read.muse_marketplaces);
+    if (!sequence) return [];
+    const note =
+      host === "codex"
+        ? t("settings.hostPlugins.codexTrust")
+        : host === "muse"
+          ? t("settings.hostPlugins.museTrust")
+          : null;
+    return [{ host, kind: "install", sequence, note }];
   });
 }
 
@@ -67,7 +94,7 @@ export function HostPluginRows() {
   const [read, setRead] = useState<api.HostPlugins | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   /** The offer whose lines are listed. Drawn from the current answer, never kept from an old one. */
-  const [asking, setAsking] = useState<{ row: string; host: api.PluginHost } | null>(null);
+  const [asking, setAsking] = useState<{ row: string; host: api.PluginHost; kind: OfferKind } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -76,20 +103,30 @@ export function HostPluginRows() {
   const busy = running || refreshing || (s.stepRun !== null && s.stepRun.outcome === null);
   const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
 
+  const asked = useRef(0);
   const load = useCallback(() => {
+    // An answer for the project before this one must not be drawn over this one's.
+    const mine = ++asked.current;
+    const current = () => mine === asked.current;
     setRefreshing(true);
     void api
       .hostPlugins()
       .then(
         (r) => {
+          if (!current()) return;
           setRead(r);
           setUnread(null);
         },
-        (e) => setUnread(describeError(e)),
+        (e) => current() && setUnread(describeError(e)),
       )
-      .finally(() => setRefreshing(false));
+      .finally(() => current() && setRefreshing(false));
   }, []);
-  useEffect(load, [load]);
+  // Muse's skills are the open project's.
+  const project = s.environment?.project_root;
+  useEffect(() => {
+    setRead(null);
+    load();
+  }, [load, project]);
 
   function run(sequence: InstallSequence) {
     if (!paneId) {
@@ -135,6 +172,25 @@ export function HostPluginRows() {
           </SettingsNote>
         );
       })}
+      {read.hosts.some((h) => h.host === "codex" && (h.answer.kind === "listed" || h.answer.kind === "no_plugins")) && (
+        <SettingsNote testId="host-plugins-codex-remote">{t("settings.hostPlugins.codexRemote")}</SettingsNote>
+      )}
+      {read.muse_marketplaces === null &&
+        read.hosts.some((h) => h.host === "muse" && (h.answer.kind === "listed" || h.answer.kind === "no_plugins")) && (
+          <SettingsNote testId="host-plugins-muse-marketplaces">{t("settings.hostPlugins.museMarketplaces")}</SettingsNote>
+        )}
+      {read.muse_skills && (
+        <SettingsNote testId="host-plugins-muse-skills">
+          {[
+            ...(read.muse_skills.names.length > 0
+              ? [t("settings.hostPlugins.museSkills", { names: read.muse_skills.names.join(", ") })]
+              : read.muse_skills.said.length === 0
+                ? [t("settings.hostPlugins.museSkillsNone")]
+                : []),
+            ...read.muse_skills.said.map((said) => t("settings.hostPlugins.museSaid", { said })),
+          ].join(" ")}
+        </SettingsNote>
+      )}
       {read.rows.map((row) => (
         <div key={row.name} data-testid={`host-plugin-${row.name}`}>
           <SettingsRow
@@ -153,6 +209,14 @@ export function HostPluginRows() {
                       {t("settings.hostPlugins.skills", { host: HOST_NAME[cell.host], names: cell.skills.join(", ") })}
                     </span>
                   ))}
+                {row.cells
+                  .flatMap((cell) => cell.review)
+                  .map((held) => (
+                    // Its line breaks are part of what a command does, so they are kept.
+                    <span key={held.id} data-testid="host-plugin-held" className="block break-all whitespace-pre-wrap">
+                      {t("settings.hostPlugins.held", { runs: held.runs })}
+                    </span>
+                  ))}
               </>
             }
           >
@@ -161,7 +225,7 @@ export function HostPluginRows() {
                 {t("settings.hostPlugins.disabled")}
               </Badge>
             )}
-            {offers(row, read).map(({ host }) => (
+            {offers(row, read).map(({ host, kind }) => (
               <Button
                 key={host}
                 variant="outline"
@@ -169,10 +233,12 @@ export function HostPluginRows() {
                 disabled={busy}
                 onClick={() => {
                   setOutcome(null);
-                  setAsking({ row: row.name, host });
+                  setAsking({ row: row.name, host, kind });
                 }}
               >
-                {t("settings.hostPlugins.install", { host: HOST_NAME[host] })}
+                {kind === "activate"
+                  ? t("settings.hostPlugins.activate")
+                  : t("settings.hostPlugins.install", { host: HOST_NAME[host] })}
               </Button>
             ))}
           </SettingsRow>
@@ -182,7 +248,10 @@ export function HostPluginRows() {
             <SettingsNote testId="host-plugin-unknot-pane">{t("settings.hostPlugins.unknotPane")}</SettingsNote>
           )}
           {(() => {
-            const offer = asking?.row === row.name ? offers(row, read).find((o) => o.host === asking.host) : undefined;
+            const offer =
+              asking?.row === row.name
+                ? offers(row, read).find((o) => o.host === asking.host && o.kind === asking.kind)
+                : undefined;
             if (!offer) return null;
             return (
               <div data-testid="host-install-consent" className="flex min-w-0 flex-col gap-2 pb-3 text-xs">
@@ -194,9 +263,7 @@ export function HostPluginRows() {
                     </li>
                   ))}
                 </ol>
-                {offer.host === "codex" && (
-                  <span className="text-muted-foreground">{t("settings.hostPlugins.codexTrust")}</span>
-                )}
+                {offer.note && <span className="text-muted-foreground">{offer.note}</span>}
                 <div className="flex gap-2">
                   <Button size="sm" disabled={busy} onClick={() => run(offer.sequence)}>
                     {t("settings.hostPlugins.run")}

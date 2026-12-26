@@ -2129,15 +2129,18 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 
 ### A host's plugins are what the host says
 
-`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
-`codex plugin list --json`, with `claude plugin marketplace list --json` for where a Claude
-marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
-the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
-bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name
-under the `skills/` of the install path a host reports, and nothing under it is opened. Nothing in
-it writes: installing on a host is `ui/src/lib/hostinstall.ts` composing a sequence the person
-reads in full and runs through the steprunner, and `hostinstall.scan.test.ts` holds that no other
-file names a host's install verb. Muse's half waits until Muse is installed.
+`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from the plugin list each of `claude`,
+`codex` and `muse` prints as JSON, with Claude's and Muse's marketplace lists for where a marketplace
+came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
+came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
+`HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
+which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
+gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
+declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
+answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is
+`ui/src/lib/hostinstall.ts` composing a sequence the person reads in full and runs through the
+steprunner, and `hostinstall.scan.test.ts` holds that no other file names a host's install verb.
 
 ### The hook client is the same binary
 

@@ -1015,6 +1015,7 @@ export interface InstructionFile {
  */
 export type Readership =
   | { readership: "native"; evidence: string }
+  | { readership: "after_trust"; evidence: string }
   | { readership: "ignored"; evidence?: string }
   | { readership: "injectable" }
   | { readership: "unknown" };
@@ -3830,8 +3831,8 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
-/** An agent host whose plugin list Tervin reads (spec 004). Muse waits until it is installed. */
-export type PluginHost = "claude" | "codex";
+/** An agent host whose plugin list Tervin reads (spec 004). */
+export type PluginHost = "claude" | "codex" | "muse";
 
 /** What one host answered as a whole, from `host_plugins::HostAnswer`. */
 export type HostAnswer =
@@ -3855,8 +3856,20 @@ export interface PluginCell {
   marketplace: string | null;
   /** The git URL the marketplace came from, when the host names one. */
   source_url: string | null;
-  /** Directory names under the install path's `skills/`. */
+  /** The names Muse gives, or the directory names under the install path's `skills/`. */
   skills: string[];
+  /** The manifest family Muse read the plugin as. */
+  family: string | null;
+  /** Hooks and MCP servers Muse holds until they are approved. */
+  review: HeldCapability[];
+}
+
+/** The id Muse approves by, and what approving it lets run. */
+export interface HeldCapability {
+  id: string;
+  /** The definition `runs` was read from. */
+  hash: string;
+  runs: string;
 }
 
 export interface HostPluginRow {
@@ -3867,6 +3880,10 @@ export interface HostPluginRow {
 export interface HostPlugins {
   hosts: HostReport[];
   rows: HostPluginRow[];
+  /** Null where Muse did not say which it has. */
+  muse_marketplaces: Array<{ name: string; url: string | null }> | null;
+  /** Muse's skills for the open project, and its own words where it skipped them. */
+  muse_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }

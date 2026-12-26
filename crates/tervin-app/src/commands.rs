@@ -6108,11 +6108,14 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
 
 /// Settings, Agent tools: what each agent host says it has installed (spec 004, US3).
 ///
-/// Writes nothing and reads no file contents: two `list --json` commands per host, each
-/// bounded by `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
+/// Writes nothing and reads no file contents: each host's own `--json` lists, each bounded by
+/// `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
 #[tauri::command]
-pub async fn host_plugins() -> Result<crate::host_plugins::HostPlugins> {
-    blocking(|| Ok(crate::host_plugins::read())).await
+pub async fn host_plugins(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::host_plugins::HostPlugins> {
+    let project = state.project_root();
+    blocking(move || Ok(crate::host_plugins::read_for(Some(&project)))).await
 }
 
 /// Settings, Model providers: one row per provider (spec 009).

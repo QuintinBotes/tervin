@@ -16,10 +16,10 @@ const URL = "https://github.com/QuintinBotes/claude-plugins.git";
 
 function read(codexHas: boolean): api.HostPlugins {
   const cells: api.PluginCell[] = [
-    { host: "claude", version: "0.4.1", enabled: true, marketplace: "quintinbotes", source_url: URL, skills: [] },
+    { host: "claude", version: "0.4.1", enabled: true, marketplace: "quintinbotes", source_url: URL, skills: [], family: null, review: [] },
   ];
   if (codexHas) {
-    cells.push({ host: "codex", version: "0.4.1", enabled: true, marketplace: "quintinbotes", source_url: null, skills: [] });
+    cells.push({ host: "codex", version: "0.4.1", enabled: true, marketplace: "quintinbotes", source_url: null, skills: [], family: null, review: [] });
   }
   return {
     hosts: [
@@ -27,10 +27,13 @@ function read(codexHas: boolean): api.HostPlugins {
       { host: "codex", answer: { kind: "listed" } },
     ],
     rows: [{ name: "orbit", cells }],
+    muse_marketplaces: [],
+    muse_skills: null,
     read_at: "2026-12-17T09:41:07Z",
   };
 }
 
+const HASH = `sha256:${"0f".repeat(32)}`;
 const LINES = [`codex plugin marketplace add ${URL}`, "codex plugin add orbit@quintinbotes"];
 
 let finish: (outcome: steprunner.StepRunOutcome) => void = () => {};
@@ -141,5 +144,53 @@ describe("install on a host", () => {
     expect((install as HTMLButtonElement).disabled).toBe(true);
     await act(async () => answerAgain(read(true)));
     expect(within(view.getByTestId("host-plugin-orbit")).queryByRole("button", { name: "Install on Codex" })).toBeNull();
+  });
+
+  async function openOnMuse(over: Partial<api.HostPlugins>, button: string) {
+    const base = read(false);
+    vi.spyOn(api, "hostPlugins").mockResolvedValue({
+      ...base,
+      hosts: [...base.hosts, { host: "muse", answer: { kind: "listed" } }],
+      ...over,
+    });
+    const view = render(<HostPluginRows />);
+    const row = await view.findByTestId("host-plugin-orbit");
+    fireEvent.click(within(row).getByRole("button", { name: button }));
+    return view;
+  }
+
+  it("the_git_url_is_on_screen_even_where_muse_has_the_marketplace_and_the_add_is_left_out", async () => {
+    const view = await openOnMuse(
+      { muse_marketplaces: [{ name: "quintinbotes", url: URL }] },
+      "Install on Muse",
+    );
+    const consent = view.getByTestId("host-install-consent");
+    const shown = within(consent).getAllByTestId("host-install-line").map((l) => l.textContent);
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toContain(URL.replaceAll(".", "\\."));
+    expect(shown[1]).toBe("muse plugins install orbit@quintinbotes");
+  });
+
+  it("activate_on_muse_sends_the_approve_lines_listed_and_shows_what_each_runs", async () => {
+    const held = [{ id: "plugin:orbit:hook:h1", hash: HASH, runs: "PreToolUse: node guard.mjs" }];
+    const cell: api.PluginCell = {
+      host: "muse",
+      version: "0.4.1",
+      enabled: true,
+      marketplace: null,
+      source_url: null,
+      skills: [],
+      family: "claude-compatible",
+      review: held,
+    };
+    const view = await openOnMuse({ rows: [{ name: "orbit", cells: [cell] }] }, "Activate on Muse");
+    expect(view.getByTestId("host-plugin-held").textContent).toContain("PreToolUse: node guard.mjs");
+    expect(started).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: "Run" }));
+    const request = started.mock.calls[0][0] as steprunner.StepRunRequest;
+    expect(request.steps.map((s) => s.command)).toEqual([
+      `muse plugins inspect orbit --json | grep -F ${HASH}`,
+      "muse plugins approve plugin:orbit:hook:h1",
+    ]);
   });
 });

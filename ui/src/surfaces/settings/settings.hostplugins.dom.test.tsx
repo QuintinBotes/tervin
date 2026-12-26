@@ -5,8 +5,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, within } from "@testing-library/react";
 import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 import { HostPluginRows } from "./hostplugins";
 import { SettingsSurface } from "./SettingsSurface";
 
@@ -20,6 +21,8 @@ function cell(over: Partial<api.PluginCell> = {}): api.PluginCell {
     marketplace: "quintinbotes",
     source_url: URL,
     skills: [],
+    family: null,
+    review: [],
     ...over,
   };
 }
@@ -29,11 +32,13 @@ function answer(
   hosts: Partial<Record<api.PluginHost, api.HostAnswer>> = {},
 ): api.HostPlugins {
   return {
-    hosts: (["claude", "codex"] as const).map((host) => ({
+    hosts: (["claude", "codex", "muse"] as const).map((host) => ({
       host,
       answer: hosts[host] ?? { kind: "listed" },
     })),
     rows,
+    muse_marketplaces: [],
+    muse_skills: null,
     read_at: "2026-12-17T09:41:07Z",
   };
 }
@@ -96,6 +101,50 @@ describe("host plugin rows", () => {
       "Claude 0.5.1, disabled from quintinbotes",
     );
     expect(within(row).getByTestId("host-plugin-disabled").textContent).toBe("Disabled");
+  });
+
+  it("a_muse_cell_names_its_family_and_what_muse_holds_with_what_it_runs", async () => {
+    const review = [{ id: "plugin:probe:hook:h1", hash: "", runs: "SessionStart: echo one\necho two" }];
+    const view = await draw(
+      answer([{ name: "probe", cells: [cell({ host: "muse", version: "0.0.2", family: "claude-compatible", review })] }]),
+    );
+    expect(view.getByTestId("host-plugin-cell").textContent).toBe(
+      "Muse 0.0.2 from quintinbotes, read as claude-compatible",
+    );
+    expect(view.getByTestId("host-plugin-held").textContent).toBe(
+      "Muse holds this until you approve it. SessionStart: echo one\necho two",
+    );
+    expect(view.getByTestId("host-plugin-held").className).toContain("whitespace-pre-wrap");
+  });
+
+  it("the_skills_of_the_project_before_this_one_are_never_drawn_as_this_ones", async () => {
+    const of = (name: string) => ({ ...answer([]), muse_skills: { names: [name], said: [] } });
+    const waiting: Array<(r: api.HostPlugins) => void> = [];
+    vi.spyOn(api, "hostPlugins").mockImplementation(() => new Promise((resolve) => waiting.push(resolve)));
+    const open = (project_root: string) =>
+      act(() => useWorkspace.setState({ environment: { project_root } as ReturnType<typeof useWorkspace.getState>["environment"] }));
+    open("/a");
+    const view = render(<HostPluginRows />);
+    open("/b");
+    expect(waiting).toHaveLength(2);
+    await act(async () => waiting[1]!(of("b-only")));
+    await act(async () => waiting[0]!(of("a-only")));
+    expect(view.getByTestId("host-plugins-muse-skills").textContent).toBe("Muse's skills in this project: b-only");
+    act(() => useWorkspace.setState({ environment: null }));
+  });
+
+  it("an_untrusted_workspace_is_said_in_muses_words_and_never_as_no_skills", async () => {
+    const said = "project skills skipped because workspace is untrusted";
+    const view = await draw({ ...answer([]), muse_skills: { names: [], said: [said] } });
+    expect(view.getByTestId("host-plugins-muse-skills").textContent).toBe(`Muse says: ${said}`);
+  });
+
+  it("the_plugins_codex_keeps_at_openai_are_said_to_be_missing_only_where_codex_answered", async () => {
+    const answered = await draw(answer([]));
+    expect(answered.queryByTestId("host-plugins-codex-remote")).not.toBeNull();
+    cleanup();
+    const silent = await draw(answer([], { codex: { kind: "timed_out" } }));
+    expect(silent.queryByTestId("host-plugins-codex-remote")).toBeNull();
   });
 
   it("a_plugin_with_no_git_source_has_no_control_that_writes", async () => {
