@@ -109,6 +109,103 @@ describe("a session on another host (#933)", () => {
   });
 });
 
+describe("a shell kept on a host (spec 057)", () => {
+  const LOST = { kind: "ended" as const, connectionId: "cc_1", paneIds: ["pane_a"] };
+  const one = (connectionId: string, paneId: string): api.TmuxCcAttached => ({
+    connectionId,
+    session: "tervin-0123456789ab",
+    windows: [{ id: "@0", name: "bash", active: true }],
+    panes: [{ ...attached().panes[0]!, paneId }],
+  });
+
+  it("a_lost_connection_names_the_host_and_the_time_and_claims_nothing_about_the_shell", () => {
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_1", "pane_a"), "build-box", true);
+    useWorkspace.getState().handleTmuxCcEvent({
+      ...LOST,
+      reason: "the host's own words: your shell exited",
+      lastHeardAt: "2026-12-26T14:02:00Z",
+    });
+    const pane = useWorkspace.getState().panes["pane_a"]!;
+    expect(pane.exited).toBe(false);
+    expect(pane.supervisorLost).toMatch(
+      /^Not connected to build-box\. Last heard at .+\. Tervin cannot see that shell now\.$/,
+    );
+    const said = JSON.stringify([pane.supervisorLost, useWorkspace.getState().notices]);
+    expect(said).not.toMatch(/exited|ended|finished|running/);
+  });
+
+  it("a_window_that_never_held_the_connection_says_nothing_of_its_end", () => {
+    useWorkspace.getState().handleTmuxCcEvent({ ...LOST, connectionId: "cc_other", reason: null });
+    expect(useWorkspace.getState().notices).toEqual([]);
+  });
+
+  it("a_connection_that_ended_before_its_panes_were_drawn_is_drawn_as_lost", () => {
+    useWorkspace.getState().handleTmuxCcEvent({ ...LOST, connectionId: "cc_9", paneIds: [], reason: null });
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_9", "pane_q"), "build-box", true);
+    const s = useWorkspace.getState();
+    expect(s.panes["pane_q"]!.supervisorLost).toContain("Not connected to build-box");
+    expect(s.tmuxConnections).toEqual({});
+  });
+
+  it("a_window_closed_on_the_host_takes_its_own_pane_and_not_a_local_one_beside_it", () => {
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_1", "pane_a"), "build-box", true);
+    const tab = useWorkspace.getState().tabs[0]!;
+    const local = { ...useWorkspace.getState().panes["pane_a"]!, id: "pane_local", title: "Shell", remote: undefined, sshProfile: undefined, tmuxCc: undefined };
+    useWorkspace.setState((s) => ({
+      panes: { ...s.panes, pane_local: local },
+      tabs: [{ ...tab, title: "named by the host", root: { type: "split" as const, id: "split_1", direction: "row" as const, sizes: [0.5, 0.5], children: [{ type: "leaf" as const, id: "l1", paneId: "pane_a" }, { type: "leaf" as const, id: "l2", paneId: "pane_local" }] } }],
+    }));
+    expect(buildSnapshot(useWorkspace.getState(), "2026-12-26T14:00:00Z").tabs[0]!.title).toBe("Shell");
+    useWorkspace.getState().handleTmuxCcEvent({ kind: "windowClose", connectionId: "cc_1", window: "@0", paneIds: ["pane_a"] });
+    expect(Object.keys(useWorkspace.getState().panes)).toEqual(["pane_local"]);
+    expect(useWorkspace.getState().tabs).toHaveLength(1);
+  });
+
+  it("a_connection_tervin_cut_for_an_endless_line_says_so", () => {
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_1", "pane_a"), "build-box", true);
+    const reason = "Tervin closed the connection: tmux sent a line longer than 1 MiB";
+    useWorkspace.getState().handleTmuxCcEvent({ ...LOST, reason });
+    expect(useWorkspace.getState().panes["pane_a"]!.supervisorLost).toContain(reason);
+  });
+
+  it("reconnect_is_one_connection_per_press_and_replaces_the_pane_that_lost_it", async () => {
+    useWorkspace.setState({ reachingShells: [] });
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_1", "pane_a"), "build-box", true);
+    useWorkspace.getState().handleTmuxCcEvent({ ...LOST, reason: null });
+    const asked = vi
+      .spyOn(api, "remoteShellReconnect")
+      .mockResolvedValue({ heard: "live", report: "", attached: one("cc_2", "pane_z") });
+    const press = () =>
+      useWorkspace
+        .getState()
+        .reconnectShell("build-box", "tervin-0123456789ab", { cols: 80, rows: 24 });
+    await Promise.all([press(), press()]);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(Object.keys(useWorkspace.getState().panes)).toEqual(["pane_z"]);
+    // Connected here already: shown, and not reached a second time.
+    await press();
+    expect(asked).toHaveBeenCalledTimes(1);
+    asked.mockRestore();
+  });
+
+  it("a_reconnect_that_found_no_session_keeps_the_pane_and_says_what_tmux_said", async () => {
+    useWorkspace.setState({ reachingShells: [] });
+    useWorkspace.getState().attachTmuxAsTabs(one("cc_1", "pane_a"), "build-box", true);
+    useWorkspace.getState().handleTmuxCcEvent({ ...LOST, reason: null });
+    const report = "The session is no longer on build-box; no exit was observed.";
+    const asked = vi
+      .spyOn(api, "remoteShellReconnect")
+      .mockResolvedValue({ heard: "missing", report, attached: null } as api.RemoteReconnected);
+    await useWorkspace
+      .getState()
+      .reconnectShell("build-box", "tervin-0123456789ab", { cols: 80, rows: 24 });
+    const pane = useWorkspace.getState().panes["pane_a"]!;
+    expect(pane.supervisorLost).toBe(report);
+    expect(pane.exited).toBe(false);
+    asked.mockRestore();
+  });
+});
+
 describe("what the tmux side does on its own", () => {
   it("a_window_renamed_in_tmux_renames_its_tab_unless_the_user_pinned_a_name", () => {
     useWorkspace.getState().attachTmuxAsTabs(attached());

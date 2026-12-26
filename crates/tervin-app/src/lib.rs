@@ -82,6 +82,7 @@ pub mod route_cli;
 pub mod routines;
 pub mod scf;
 pub mod scf_runner;
+pub mod secret_address;
 pub mod settings_file;
 pub mod sidecar;
 mod sleepy_mode;
@@ -1411,6 +1412,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
+            // a shell kept on a host
+            commands::remote_shells,
+            commands::remote_shell_preview,
+            commands::remote_shell_open,
+            commands::remote_shell_reconnect,
+            commands::remote_shell_end,
+            commands::remote_shell_forget,
             // blocks
             commands::blocks_query,
             commands::block_get,
@@ -1632,6 +1640,9 @@ pub fn run() -> anyhow::Result<()> {
             work::gate_answer,
             work::merge_queue::merge_queue_list,
             work::merge_queue::merge_queue_next,
+            work::merge_queue::merge_set_look,
+            work::merge_queue::merge_set_make,
+            work::merge_queue::merge_set_break,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,
@@ -1645,6 +1656,10 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_deciding_hold,
             scf::scf_deciding_forget,
             scf::scf_deciding_held,
+            secret_address::secret_address_state,
+            secret_address::secret_address_set,
+            secret_address::secret_address_forget,
+            secret_address::secret_address_remove,
             scf::scf_approval,
             scf::scf_decide,
             scf::scf_start_sheet,

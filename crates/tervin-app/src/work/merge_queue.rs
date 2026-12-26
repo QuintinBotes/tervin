@@ -15,8 +15,12 @@
 //! target to it by a fast-forward or not at all. The row holds that commit before the checks start,
 //! so a merge is known to have landed by the target holding it, and by nothing else.
 //!
+//! Tasks a person chose to merge together are [`set`]'s: they take one turn, once each is approved.
+//!
 //! [`merge_queue_list`] and [`merge_queue_next`] take nothing: which worktree is written is the
 //! first row's Task's own.
+
+pub mod set;
 
 use super::{
     arena, cleanup_approved, destination, forget_removed_checkout, hold_task, hook_changed,
@@ -75,14 +79,18 @@ fn board_error(e: WorkError) -> CommandError {
     CommandError::new("merge_queue", e)
 }
 
-/// The one lock every merge into `repo` holds, whichever of its worktrees is the project.
-fn hold(board: &Board, git: &GitService, repo: &Path) -> Result<Held> {
+/// One name for a repository, whichever of its worktrees is the project.
+fn repo_id(git: &GitService, repo: &Path) -> String {
     let shared = git.common_dir(repo).unwrap_or_else(|| repo.to_path_buf());
-    let id: String = sha2::Sha256::digest(shared.to_string_lossy().as_bytes())
+    sha2::Sha256::digest(shared.to_string_lossy().as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect();
-    gates::hold(board, &format!("merge-{id}"))
+        .collect()
+}
+
+/// The one lock every merge into `repo` holds.
+fn hold(board: &Board, git: &GitService, repo: &Path) -> Result<Held> {
+    gates::hold(board, &format!("merge-{}", repo_id(git, repo)))
         .map_err(|e| CommandError::new("merge_queue", format!("The merge could not start: {e}")))
 }
 
@@ -273,7 +281,21 @@ pub(super) async fn admit(
     );
     let (note, runtime, shown) = (note.map(str::to_owned), runtime.to_owned(), shown.cloned());
     blocking(move || {
-        let now = |target, held| Ok(Admitted::Now { target, held });
+        let in_set = || {
+            let sets = board.merge_sets(&task.project_root).map_err(board_error)?;
+            let mut tasks = sets.iter().flat_map(|set| &set.tasks);
+            Ok::<_, CommandError>(tasks.any(|(of, _)| *of == task.id))
+        };
+        let now = |target, held| match in_set()? {
+            true => Err(CommandError::new(
+                "verdict_checkout",
+                format!("{} is in a set that merges together, and it has no branch here to wait with. Take the set apart under Merge queue to approve it on its own.", task.key),
+            )),
+            false => Ok(Admitted::Now { target, held }),
+        };
+        if cut.is_some() && in_set()? {
+            return now(None, None);
+        }
         // Neither case has a branch to queue, and the squash says what is wrong with each.
         let Some(repo) = git.repo_root(&root) else {
             return now(None, None);
@@ -288,7 +310,9 @@ pub(super) async fn admit(
             .merge_queue(&project_key(&root))
             .map_err(board_error)?;
         let own = rows.iter().find(|row| row.task_id == task.id);
-        let first = rows.first().is_none_or(|row| row.task_id == task.id);
+        let first = rows
+            .first()
+            .is_none_or(|row| row.task_id == task.id || row.waits);
         if let Some(operation) = own.and_then(|_| {
             git.status(Path::new(path.as_ref()?))
                 .ok()?
@@ -319,7 +343,8 @@ pub(super) async fn admit(
         if cut.is_some() && own.is_some() && matches!(held, Held::Elsewhere) {
             return Err(busy());
         }
-        if first {
+        // Read under the lock a set is made under, so none is made of it before it has merged.
+        if first && !in_set()? {
             let up_to_date = git.contains(&repo, &tip, &target);
             let waiting = cut.as_ref().and(waiting.as_ref());
             match held {
@@ -412,6 +437,8 @@ pub struct Ended {
 /// A row that is ready to be squashed.
 struct Ready {
     merge: VerdictMerge,
+    /// The one commit that is checked and lands.
+    commit: String,
     target: String,
     onto: String,
     /// The branch as it was before it was made one commit, which is where a step that does not
@@ -424,9 +451,8 @@ struct Ready {
 }
 
 impl Ready {
-    /// The one commit that is checked and lands.
     fn commit(&self) -> &str {
-        &self.merge.source_tip
+        &self.commit
     }
 }
 
@@ -471,6 +497,12 @@ pub async fn step(
     let Some((_held, repo, row, task, alone)) = begun else {
         return Ok(None);
     };
+    if row.set.is_some() {
+        (checks.changed)();
+        return set::step(host, checks, find, &id, &repo, row, started)
+            .await
+            .map(Some);
+    }
     // An earlier step's answer was about the tree as it was then.
     SAID.lock().remove(&row.task_id);
     (checks.changed)();
@@ -492,13 +524,8 @@ pub async fn step(
         Err(e) => (false, format!("{key} is not merged. {}", e.why)),
     };
     if merged {
-        // Its row is gone, so this is the last place that can say it.
-        let tools = SAID.lock().remove(&row.task_id);
-        if let Some(words) = tools.as_ref().and_then(|tools| tools.voice.as_ref()) {
-            said = format!("{said} review-voice: {words}.");
-        }
-        if let Some(words) = tools.and_then(|tools| tools.breaker) {
-            said = format!("{said} circuit-breaker, asked before the rebase: {words}.");
+        if let Some(words) = tools_said(&row.task_id) {
+            said = format!("{said} {words}");
         }
     }
     let Err(stopped) = done else {
@@ -547,6 +574,18 @@ pub async fn step(
     })
     .await?;
     Ok(Some(Ended { key, merged, said }))
+}
+
+/// What the tools said of a Task that is merged. Its row is gone, so this is the last place that
+/// can say it.
+fn tools_said(task: &TaskId) -> Option<String> {
+    let tools = SAID.lock().remove(task)?;
+    let voice = tools.voice.map(|words| format!("review-voice: {words}."));
+    let breaker = tools
+        .breaker
+        .map(|words| format!("circuit-breaker, asked before the merge: {words}."));
+    let words: Vec<String> = voice.into_iter().chain(breaker).collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 /// One row of the Ledger for a step (`ledger.rs`, the fifteenth moment).
@@ -757,14 +796,23 @@ fn recovered(git: &GitService, repo: &Path, row: &QueuedMerge, own: &Placed) -> 
     if !landed(git, repo, row) {
         return None;
     }
+    let commit = row.landing.clone()?;
+    // Without one there is nothing to clean up, and still a merge to record.
+    let branch = own.task.branch.clone().unwrap_or_default();
+    // A set that was taken apart since leaves each branch at what was approved.
+    let at = git.resolve_commit(repo, &format!("refs/heads/{branch}"));
+    let source_tip = match at.is_ok_and(|at| at == row.tip) {
+        true => row.tip.clone(),
+        false => commit.clone(),
+    };
     Some(Ready {
         merge: VerdictMerge {
             repo: repo.to_path_buf(),
             path: own.task.worktree.as_ref().map(PathBuf::from),
-            // Without one there is nothing to clean up, and still a merge to record.
-            branch: own.task.branch.clone().unwrap_or_default(),
-            source_tip: row.landing.clone()?,
+            branch,
+            source_tip,
         },
+        commit,
         target: row.target.clone(),
         onto: row.onto.clone().unwrap_or_default(),
         tip: row.tip.clone(),
@@ -880,7 +928,7 @@ fn stands(
             Some(PullRequestState::Open | PullRequestState::Merged)
         )
     {
-        board.leave_merge_queue(step).map_err(stop)?;
+        board.leave_merge_queue(step, &task.id).map_err(stop)?;
         return Err("It has a pull request now, so its approval was taken out of the queue. Approve it again from Review.".into());
     }
     let project = Path::new(&task.project_root);
@@ -1122,8 +1170,9 @@ fn prepare(
             repo: repo.to_path_buf(),
             path: Some(PathBuf::from(path)),
             branch,
-            source_tip: commit,
+            source_tip: commit.clone(),
         },
+        commit,
         target,
         onto,
         tip,
@@ -1332,24 +1381,27 @@ fn land(
             } else if let (Some(_), Some(path)) = (&ready.candidate, &ready.merge.path) {
                 orbit::forget_made(path);
             }
-            // A run on a host leaves its worktree there until the merge has landed here (spec 045).
             // As it was approved, or as this step rebased it.
-            let holds = |commit: &str| {
-                [&row.tip, &ready.tip]
-                    .iter()
-                    .any(|tip| git.contains(&ready.merge.repo, tip, commit))
-            };
-            if let Err(e) =
-                crate::remote::after_merge(board, id, &crate::remote::Ssh::default(), holds)
-            {
-                left.push(format!(
-                    "Its cleanup on its host is incomplete: {}",
-                    e.message
-                ));
-            }
+            let tips = [&row.tip, &ready.tip];
+            left.extend(on_its_host(git, board, &ready.merge.repo, id, &tips));
             Ok(Some(left.join(" ")).filter(|left| !left.is_empty()))
         }
     }
+}
+
+/// A run on a host leaves its worktree there until the merge has landed here (spec 045). The answer
+/// is why it is still there.
+fn on_its_host(
+    git: &GitService,
+    board: &Board,
+    repo: &Path,
+    id: &TaskId,
+    tips: &[&String],
+) -> Option<String> {
+    let holds = |commit: &str| tips.iter().any(|tip| git.contains(repo, tip, commit));
+    crate::remote::after_merge(board, id, &crate::remote::Ssh::default(), holds)
+        .err()
+        .map(|e| format!("Its cleanup on its host is incomplete: {}", e.message))
 }
 
 /// Land the checked commit, last of all, so what the checks passed on is what the target holds.
@@ -1410,11 +1462,16 @@ pub struct QueueRow {
     pub lane: Option<String>,
     /// Whether it is Orbit's candidate, which an approval given again checks again.
     pub candidate: bool,
+    /// The set it merges with.
+    pub set: Option<String>,
+    /// Whether another Task of that set is not approved yet.
+    pub waits: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct QueueView {
     pub rows: Vec<QueueRow>,
+    pub sets: Vec<set::SetView>,
     /// How many checks this project has, which each merge from the queue runs.
     pub checks: usize,
 }
@@ -1459,7 +1516,9 @@ pub fn list_queue(
     orbit_dir: &Path,
 ) -> Result<QueueView> {
     let project = project_key(root);
-    let rows = as_they_are(board, git, root)?
+    let rows = as_they_are(board, git, root)?;
+    let sets = set::views(board, &project, &rows)?;
+    let rows = rows
         .into_iter()
         .map(|row| {
             let task = task_row(board, &project, &row.task_id)?;
@@ -1496,12 +1555,15 @@ pub fn list_queue(
                 state: row.state,
                 reason: row.reason,
                 target: row.target,
+                set: row.set,
+                waits: row.waits,
                 checks,
             })
         })
         .collect::<Result<_>>()?;
     Ok(QueueView {
         rows,
+        sets,
         checks: board.project_gates(&project).map_err(board_error)?.len(),
     })
 }
@@ -1531,6 +1593,7 @@ pub async fn merge_queue_next(
     let refused = match view.rows.first() {
         None => Some("Nothing is queued."),
         Some(row) if row.state == MergeState::Merging => Some("A merge is already running."),
+        Some(row) if row.waits => Some("What is queued waits for the rest of its set."),
         Some(_) => None,
     };
     if let Some(why) = refused {
@@ -1550,8 +1613,11 @@ pub(super) fn start_if_first(state: &Arc<AppState>, app: &tauri::AppHandle, task
         .work
         .merge_queue(&task.project_root)
         .is_ok_and(|rows| {
-            rows.first()
-                .is_some_and(|row| row.task_id == task.id && row.state == MergeState::Queued)
+            let own = rows.iter().find(|row| row.task_id == task.id);
+            rows.first().zip(own).is_some_and(|(row, own)| {
+                let mine = row.task_id == task.id || (row.set.is_some() && row.set == own.set);
+                mine && !row.waits && own.state == MergeState::Queued
+            })
         });
     if first {
         start(state, app, PathBuf::from(&task.project_root));
@@ -1577,4 +1643,33 @@ fn start(state: &Arc<AppState>, app: &tauri::AppHandle, root: PathBuf) {
             Err(e) => emit(Some(e.message)),
         }
     });
+}
+
+/// What Tervin sees of Tasks a person might merge together. It changes nothing.
+#[tauri::command]
+pub async fn merge_set_look(
+    state: State<'_, Arc<AppState>>,
+    tasks: Vec<TaskId>,
+) -> Result<set::SetLook> {
+    let host = verdict_host(state.inner());
+    let (board, git, root, orbit) = (host.board, host.git, host.root, host.orbit);
+    blocking(move || set::look(&board, &git, &root, &orbit, &tasks)).await
+}
+
+/// Merge these Tasks only together.
+#[tauri::command]
+pub async fn merge_set_make(state: State<'_, Arc<AppState>>, tasks: Vec<TaskId>) -> Result<()> {
+    let host = verdict_host(state.inner());
+    let _serial = host.serial.lock().await;
+    let (board, git, root, orbit) = (host.board, host.git, host.root, host.orbit);
+    blocking(move || set::make(&board, &git, &root, &orbit, &tasks)).await
+}
+
+/// Take a set apart. Its approvals stand, and each merges on its own.
+#[tauri::command]
+pub async fn merge_set_break(state: State<'_, Arc<AppState>>, set: String) -> Result<()> {
+    let host = verdict_host(state.inner());
+    let _serial = host.serial.lock().await;
+    let (board, git, root) = (host.board, host.git, host.root);
+    blocking(move || set::take_apart(&board, &git, &root, &set)).await
 }

@@ -933,7 +933,7 @@ pub(crate) fn standing(
     let read = short(&last.head);
     Ok(match last.head == approved {
         true => {
-            format!("its review of the approved commit {read}{part}, before the rebase, {raised}")
+            format!("its review of the approved commit {read}{part}, before the merge, {raised}")
         }
         false => format!(
             "its review of {read}{part}, which the rebase made of the approved commit {}, {raised}",

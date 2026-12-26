@@ -1,0 +1,11 @@
+{
+  "skills": [],
+  "diagnostics": [
+    {
+      "code": "project-skills-untrusted",
+      "message": "project skills skipped because workspace is untrusted",
+      "scope": "project",
+      "path": ".agents/skills"
+    }
+  ]
+}

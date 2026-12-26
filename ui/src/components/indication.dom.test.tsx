@@ -448,6 +448,19 @@ describe("Tervin Rules in Settings", () => {
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
   });
 
+  it("an_audit_log_not_read_yet_never_claims_nothing_was_recorded", async () => {
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
+    let answer!: (rows: api.AuditRecord[]) => void;
+    vi.spyOn(api, "auditRecent").mockReturnValue(new Promise((done) => { answer = done; }));
+
+    const view = await rulesSection();
+
+    expect(view.container.textContent).not.toContain("No audit entry");
+    expect(view.container.textContent).toContain("Reading the audit log");
+    answer([]);
+    await waitFor(() => expect(view.container.textContent).toContain("No audit entry"));
+  });
+
   it("a_decision_that_could_not_be_saved_is_said_even_when_the_log_cannot_be_read", async () => {
     // #441. Said whether or not the log can be read: what kept it out may keep it shut.
     const row = (id: string, decision: string, unrecorded: string) => ({
@@ -490,7 +503,7 @@ describe("Tervin Rules in Settings", () => {
     expect(view.queryByTestId("rules-unread")).toBeNull();
     expect(view.queryByTestId("audit-unread")).toBeNull();
     expect(view.queryByTestId("audit-unsaved")).toBeNull();
-    expect(view.container.textContent).toContain("No audit entry");
+    await waitFor(() => expect(view.container.textContent).toContain("No audit entry"));
   });
 });
 

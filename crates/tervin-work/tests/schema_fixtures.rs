@@ -37,6 +37,7 @@ const FIXTURES: &[(i64, &str)] = &[
     (23, "v23.sqlite3"),
     (24, "v24.sqlite3"),
     (25, "v25.sqlite3"),
+    (26, "v26.sqlite3"),
     // Last, so a failure here does not hide the others: it reads no `verdicts.head`, which
     // step 6 adds and a file this build already stamped 6 never runs.
     (6, "v6-factory.sqlite3"),
@@ -433,6 +434,13 @@ fn every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows
             } else {
                 vec![]
             },
+            "{name}"
+        );
+        // Step 26 adds the sets table empty; v26 holds the first two Tasks in one set.
+        let sets = store.merge_sets(PROJECT).unwrap();
+        assert_eq!(
+            sets.iter().map(|set| set.tasks.len()).collect::<Vec<_>>(),
+            if version >= 26 { vec![2] } else { vec![] },
             "{name}"
         );
         // Step 11 adds the issues table empty; v11 holds one closed issue on the first Task.

@@ -5,10 +5,10 @@
 //! other verdict, removes the row in that verdict's own transaction.
 
 use super::{
-    add_column_if_missing, findings, parse_ts, rfc3339, task_row, unwire, wire, writing, Result,
-    Store, WorkError,
+    add_column_if_missing, findings, mint_id, parse_ts, project_gates, rfc3339, settle, task_row,
+    unwire, wire, writing, Result, Store, WorkError,
 };
-use crate::model::{KeptFinding, MergeState, QueuedMerge, Task};
+use crate::model::{KeptFinding, MergeSet, MergeState, ProjectGate, QueuedMerge, Task};
 use crate::status::TaskStatus;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tervin_core::{TaskId, Timestamp, Verdict};
@@ -58,6 +58,21 @@ pub(super) fn base_step(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "verdicts", "base", "TEXT")
 }
 
+/// The schema step for #829: the Tasks a person chose to merge together. No foreign key: a deleted
+/// Task has to stay a member, or its set would land fewer than were chosen.
+pub(super) fn set_step(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS merge_set_tasks (
+            task_id      TEXT PRIMARY KEY,
+            set_id       TEXT NOT NULL,
+            project_root TEXT NOT NULL,
+            -- As it was when the set was made, for a Task that is gone.
+            key          TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
 fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
     let task_id: String = row.get("task_id")?;
     let at = |column: &'static str| -> Result<Option<Timestamp>> {
@@ -90,14 +105,27 @@ fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
         )?,
         started_at: at("started_at")?,
         stopped_at: at("stopped_at")?,
+        set: row.get("set_id")?,
+        waits: row.get("waits")?,
         task_id: TaskId::from_external(task_id),
     })
 }
 
+/// A set takes its turn at its newest approval, which is when it was whole, and one that is not
+/// whole is behind everything that could merge. Its Tasks are in the order they were chosen, which
+/// is the order Review tried.
 fn read(conn: &Connection, project_root: &str) -> Result<Vec<QueuedMerge>> {
     let mut stmt = conn.prepare(
-        "SELECT q.* FROM merge_queue q JOIN tasks t ON t.id = q.task_id
-          WHERE t.project_root = ?1 ORDER BY q.position",
+        "SELECT q.*, m.set_id, EXISTS (
+                    SELECT 1 FROM merge_set_tasks o WHERE o.set_id = m.set_id
+                       AND o.task_id NOT IN (SELECT task_id FROM merge_queue)) AS waits
+           FROM merge_queue q JOIN tasks t ON t.id = q.task_id
+           LEFT JOIN merge_set_tasks m ON m.task_id = q.task_id
+          WHERE t.project_root = ?1
+          ORDER BY waits, COALESCE((
+                    SELECT MAX(p.position) FROM merge_queue p
+                      JOIN merge_set_tasks o ON o.task_id = p.task_id
+                     WHERE o.set_id = m.set_id), q.position), COALESCE(m.rowid, q.position)",
     )?;
     let rows = stmt.query_map([project_root], |row| Ok(row_of(row)))?;
     rows.collect::<std::result::Result<Vec<_>, _>>()?
@@ -215,9 +243,9 @@ impl Store {
         Ok(())
     }
 
-    /// Give the first of a project's queue to `step`, as it stood before. The caller holds the
-    /// repository's merge lock, so a row still marked `merging` belongs to a step that ended
-    /// with its process, and is taken over.
+    /// Give the first of a project's queue to `step`, as it stood before, with every other row of
+    /// its set. The caller holds the repository's merge lock, so a row still marked `merging`
+    /// belongs to a step that ended with its process, and is taken over.
     pub fn begin_merge(
         &self,
         project_root: &str,
@@ -226,18 +254,21 @@ impl Store {
     ) -> Result<Option<QueuedMerge>> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let Some(head) = read(&tx, project_root)?.into_iter().next() else {
+        let first = read(&tx, project_root)?.into_iter().next();
+        let Some(head) = first.filter(|row| !row.waits) else {
             return Ok(None);
         };
         tx.execute(
             "UPDATE merge_queue SET state = ?2, step = ?3, reason = NULL, started_at = ?4,
                 stopped_at = NULL
-              WHERE task_id = ?1",
+              WHERE task_id = ?1
+                 OR task_id IN (SELECT task_id FROM merge_set_tasks WHERE set_id = ?5)",
             params![
                 head.task_id.as_str(),
                 wire(MergeState::Merging)?,
                 step,
-                rfc3339(&at)
+                rfc3339(&at),
+                head.set
             ],
         )?;
         tx.commit()?;
@@ -297,11 +328,14 @@ impl Store {
         Ok(())
     }
 
-    /// Take `step`'s row out of the queue without a verdict.
-    pub fn leave_merge_queue(&self, step: &str) -> Result<()> {
+    /// Take `task`'s row, where `step` holds it, out of the queue without a verdict.
+    pub fn leave_merge_queue(&self, step: &str, task: &TaskId) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        tx.execute("DELETE FROM merge_queue WHERE step = ?1", [step])?;
+        tx.execute(
+            "DELETE FROM merge_queue WHERE step = ?1 AND task_id = ?2",
+            [step, task.as_str()],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -329,6 +363,159 @@ impl Store {
             Some(step),
             |tx, task| before_commit(task, findings::of(tx, &task.id)),
         )
+    }
+
+    /// Put `tasks` in one set, which then lands whole or not at all. The caller holds the
+    /// repository's merge lock, so no step is part way through a row of one of them.
+    pub fn make_merge_set(&self, project_root: &str, tasks: &[Task]) -> Result<String> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let id = mint_id("set");
+        for task in tasks {
+            if task_row(&tx, &task.id)? != *task {
+                return Err(WorkError::Invalid(format!(
+                    "{} changed while the set was made. Look at them again.",
+                    task.key
+                )));
+            }
+            let added = tx.execute(
+                "INSERT OR IGNORE INTO merge_set_tasks (task_id, set_id, project_root, key)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![task.id.as_str(), id, project_root, task.key],
+            )?;
+            if added != 1 {
+                return Err(WorkError::Invalid(format!(
+                    "{} is in a set already. Take that one apart first.",
+                    task.key
+                )));
+            }
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Take a set apart. Its approvals stay, and each merges on its own.
+    pub fn break_merge_set(&self, project_root: &str, set: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        tx.execute(
+            "DELETE FROM merge_set_tasks WHERE set_id = ?1 AND project_root = ?2",
+            [set, project_root],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A project's sets, each with its Tasks in the order they were chosen.
+    pub fn merge_sets(&self, project_root: &str) -> Result<Vec<MergeSet>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT set_id, task_id, key FROM merge_set_tasks WHERE project_root = ?1
+              ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([project_root], |row| {
+            Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
+        })?;
+        let mut sets: Vec<MergeSet> = Vec::new();
+        for row in rows {
+            let (id, task, key): (String, String, String) = row?;
+            let task = (TaskId::from_external(task), key);
+            match sets.iter_mut().find(|set| set.id == id) {
+                Some(set) => set.tasks.push(task),
+                None => sets.push(MergeSet {
+                    id,
+                    tasks: vec![task],
+                }),
+            }
+        }
+        Ok(sets)
+    }
+
+    /// [`Self::note_merge`] for a whole set at once: each Task with the commit its approval is of,
+    /// where that leaves the target, and the commit made of it. `onto` is cleared, because no
+    /// branch was put anywhere.
+    pub fn note_merge_set(
+        &self,
+        step: &str,
+        made: &[(TaskId, String, String, String)],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        for (task, tip, base, landing) in made {
+            let changed = tx.execute(
+                "UPDATE merge_queue SET tip = ?3, base = ?4, landing = ?5, onto = NULL,
+                    settling = NULL
+                  WHERE step = ?1 AND task_id = ?2",
+                params![step, task.as_str(), tip, base, landing],
+            )?;
+            if changed != 1 {
+                return Err(gone());
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// [`Self::land_merge`] for a whole set: every member's verdict, or none. `before_commit` runs
+    /// once, after every row is written, with each Task's findings in the order of `members`.
+    /// Refused where they are not a whole set, or the project's checks are not `checked` any more.
+    pub fn land_merge_set(
+        &self,
+        members: &[(&Task, Option<&str>)],
+        checked: Option<&[ProjectGate]>,
+        step: &str,
+        at: Timestamp,
+        before_commit: impl FnOnce(Vec<Result<Vec<KeptFinding>>>) -> Result<()>,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let Some((first, _)) = members.first() else {
+            return Err(gone());
+        };
+        if let Some(checked) = checked {
+            if project_gates(&tx, &first.project_root)? != checked {
+                return Err(WorkError::Invalid(
+                    "The project's checks changed since they ran. Merge next runs them again."
+                        .into(),
+                ));
+            }
+        }
+        let set: Option<String> = tx
+            .query_row(
+                "SELECT set_id FROM merge_set_tasks WHERE task_id = ?1",
+                [first.id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        for (task, note) in members {
+            settle(
+                &tx,
+                task,
+                None,
+                Verdict::Approve,
+                *note,
+                false,
+                at,
+                true,
+                Some(step),
+            )?;
+            tx.execute(
+                "DELETE FROM merge_set_tasks WHERE task_id = ?1",
+                [task.id.as_str()],
+            )?;
+        }
+        let left: i64 = tx.query_row(
+            "SELECT count(*) FROM merge_set_tasks WHERE set_id = ?1",
+            [&set],
+            |row| row.get(0),
+        )?;
+        if set.is_none() || left > 0 {
+            return Err(gone());
+        }
+        let findings = members.iter().map(|(task, _)| findings::of(&tx, &task.id));
+        before_commit(findings.collect())?;
+        tx.commit()?;
+        Ok(())
     }
 }
 
@@ -576,5 +763,87 @@ mod tests {
         let moved = store.move_task(&a.id, TaskStatus::Done, &MoveActor::Person, None, now);
         assert!(moved.unwrap_err().to_string().contains("merge queue"));
         assert_eq!(store.merge_queue("/p").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_set_that_is_not_whole_is_behind_every_row_that_could_merge() {
+        let (_dir, store) = board();
+        let (a, b, c) = (task(&store, "A"), task(&store, "B"), task(&store, "C"));
+        let now = tervin_core::now();
+        store.make_merge_set("/p", &[a.clone(), b.clone()]).unwrap();
+        for t in [&a, &c] {
+            store
+                .queue_merge(t, &at(None, "x", "1"), false, now)
+                .unwrap();
+        }
+        let order = |store: &Store| -> Vec<(TaskId, bool)> {
+            let rows = store.merge_queue("/p").unwrap();
+            rows.into_iter().map(|r| (r.task_id, r.waits)).collect()
+        };
+        assert_eq!(order(&store), [(c.id.clone(), false), (a.id.clone(), true)]);
+        store
+            .queue_merge(&b, &at(None, "x", "1"), false, now)
+            .unwrap();
+        // Whole only now, so it is behind what was approved before that.
+        let (a, b, c) = (a.id, b.id, c.id);
+        assert_eq!(order(&store), [(c.clone(), false), (a, false), (b, false)]);
+        assert_eq!(
+            store.begin_merge("/p", "s", now).unwrap().unwrap().task_id,
+            c
+        );
+    }
+
+    #[test]
+    fn a_set_is_recorded_whole_or_not_at_all() {
+        let (_dir, store) = board();
+        let (a, b) = (task(&store, "A"), task(&store, "B"));
+        let now = tervin_core::now();
+        store.make_merge_set("/p", &[a.clone(), b.clone()]).unwrap();
+        for t in [&a, &b] {
+            store
+                .queue_merge(t, &at(None, "x", "1"), false, now)
+                .unwrap();
+        }
+        store.begin_merge("/p", "s", now).unwrap().unwrap();
+        // The second is given another answer meanwhile, after which the first is not Done either.
+        store
+            .decide_verdict(&b, None, Verdict::SendBack, Some("no"), false, now, |_| {
+                Ok(())
+            })
+            .unwrap();
+        let members = [(&a, None), (&b, None)];
+        let landed = store.land_merge_set(&members, None, "s", now, |_| panic!("merged"));
+        assert!(landed.is_err());
+        // Nor what is left of it on its own.
+        let landed = store.land_merge_set(&members[..1], None, "s", now, |_| panic!("merged"));
+        assert!(landed.is_err());
+        assert!(store.verdicts(&a.id).unwrap().is_empty());
+        assert_eq!(
+            store.task(&a.id).unwrap().unwrap().status,
+            TaskStatus::InReview
+        );
+        assert_eq!(store.merge_sets("/p").unwrap()[0].tasks.len(), 2);
+    }
+
+    #[test]
+    fn a_set_does_not_land_on_checks_that_are_no_longer_the_projects() {
+        let (_dir, store) = board();
+        let (a, b) = (task(&store, "A"), task(&store, "B"));
+        let now = tervin_core::now();
+        store.make_merge_set("/p", &[a.clone(), b.clone()]).unwrap();
+        for t in [&a, &b] {
+            store
+                .queue_merge(t, &at(None, "x", "1"), false, now)
+                .unwrap();
+        }
+        store.begin_merge("/p", "s", now).unwrap().unwrap();
+        let ran = [ProjectGate {
+            name: "check".into(),
+            command: "true".into(),
+        }];
+        let members = [(&a, None), (&b, None)];
+        let landed = store.land_merge_set(&members, Some(&ran), "s", now, |_| panic!("merged"));
+        let said = landed.unwrap_err().to_string();
+        assert!(said.contains("checks changed"), "{said}");
     }
 }

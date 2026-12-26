@@ -130,6 +130,49 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
+# Empty the line whatever keymap or cursor it is in, and say so, for Tervin to put the one line
+# that was decided on there (#936). Not in a continuation, whose first half is out of reach.
+__tervin_clear() {
+  emulate -L zsh
+  [[ "$CONTEXT" == start ]] || return 0
+  # Not `BUFFER=""`: after a vi operator that waits for its motion (`d`), zsh copies the old line
+  # back over the shorter one, and zsh 5.9 was seen to die of it.
+  builtin zle .kill-buffer
+  REGION_ACTIVE=0
+  builtin zle -K main
+  [[ -n "$BUFFER" ]] || __tervin_mark "7373;clear=done" 77
+}
+
+# Bind the key for that, and say at every prompt whether it is in place: a plugin can throw it
+# away, or make the vi command keymap `main`. A binding of yours is left alone.
+__tervin_report_clear() {
+  emulate -L zsh
+  local __tervin_map __tervin_line __tervin_found="" __tervin_state=no __tervin_free=""
+  if [[ -o zle ]]; then
+    __tervin_found=$({ builtin bindkey -lL main
+      for __tervin_map in main emacs viins vicmd; do
+        builtin bindkey -M $__tervin_map $'\033[7373~'
+      done } 2>/dev/null)
+    [[ -n "$__tervin_found" ]] && __tervin_state=zsh
+    for __tervin_line in ${(f)__tervin_found}; do
+      case "$__tervin_line" in
+        *'" undefined-key') __tervin_free=1 ;;
+        *'" __tervin_clear') ;;
+        'bindkey -A vicmd main') __tervin_state=no; break ;;
+        bindkey\ *) ;;
+        *) __tervin_state=no; break ;;
+      esac
+    done
+    if [[ -n "$__tervin_free" && "$__tervin_state" == zsh ]]; then
+      builtin zle -N __tervin_clear
+      for __tervin_map in main emacs viins vicmd; do
+        builtin bindkey -M $__tervin_map $'\033[7373~' __tervin_clear || __tervin_state=no
+      done
+    fi
+  fi
+  __tervin_mark "7373;clear=$__tervin_state" 77
+}
+
 # Runs after a command is accepted, before it executes. $1 is the command line.
 __tervin_preexec() {
   __tervin_executing=1
@@ -147,6 +190,7 @@ __tervin_precmd() {
   fi
   __tervin_report_cwd
   __tervin_report_git
+  __tervin_report_clear
   __tervin_mark "133;A" 65
   # Put the end-of-prompt marker back if the prompt no longer has one.
   #

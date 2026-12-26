@@ -1,5 +1,5 @@
-//! What each host says is installed, read through fixture CLIs named `claude` and `codex`
-//! (spec 004, US3). The fixtures are real executables on a test PATH, so these are real
+//! What each host says is installed, read through fixture CLIs named `claude`, `codex` and
+//! `muse` (spec 004, US3). The fixtures are real executables on a test PATH, so these are real
 //! subprocesses with real exit codes, real standard error and a real hang.
 
 use std::ffi::OsString;
@@ -25,7 +25,7 @@ fn on_path(dirs: &[PathBuf]) -> impl Fn(Host) -> Located {
 }
 
 fn read(dirs: &[PathBuf]) -> HostPlugins {
-    host_plugins::read_with(&on_path(dirs), Duration::from_secs(10))
+    host_plugins::read_with(&on_path(dirs), Duration::from_secs(10), None)
 }
 
 fn answer(read: &HostPlugins, host: Host) -> &HostAnswer {
@@ -52,6 +52,7 @@ fn the_rows_equal_the_union_of_what_each_host_listed_with_the_host_each_cell_cam
     let read = read(&[fixtures("listed")]);
     assert_eq!(answer(&read, Host::Claude), &HostAnswer::Listed);
     assert_eq!(answer(&read, Host::Codex), &HostAnswer::Listed);
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::Listed);
 
     let names: Vec<&str> = read.rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(
@@ -62,12 +63,14 @@ fn the_rows_equal_the_union_of_what_each_host_listed_with_the_host_each_cell_cam
             "godot",
             "orbit",
             "pdf",
+            "probe",
+            "probe-two",
             "review-voice",
             "stack",
             "unknot",
             "visualize",
         ],
-        "one row per name either host listed, and nothing else"
+        "one row per name any host listed, and nothing else"
     );
 
     let both = cells(&read, "review-voice");
@@ -93,6 +96,192 @@ fn a_plugin_from_two_marketplaces_names_the_marketplace_in_each_cell() {
             (Host::Codex, Some("openai-curated-remote")),
         ]
     );
+}
+
+#[test]
+fn a_muse_cell_carries_what_muse_said_and_the_marketplace_its_folder_matches() {
+    let read = read(&[fixtures("listed")]);
+    let probe = cells(&read, "probe-two")[0].clone();
+    assert_eq!(probe.host, Host::Muse);
+    assert_eq!(probe.version, "0.0.2");
+    assert!(probe.enabled);
+    assert_eq!(probe.family.as_deref(), Some("claude-compatible"));
+    assert_eq!(probe.marketplace.as_deref(), Some("team"));
+    assert_eq!(
+        probe.source_url.as_deref(),
+        Some("https://example.org/team/plugins.git")
+    );
+    assert_eq!(probe.skills, ["hello"]);
+    assert_eq!(
+        probe.install_path, None,
+        "the readers of an install path would find a second copy of Claude's plugin"
+    );
+    assert!(!cells(&read, "probe")[0].enabled);
+    let had: Vec<_> = read
+        .muse_marketplaces
+        .iter()
+        .flatten()
+        .map(|m| (m.name.as_str(), m.url.as_deref()))
+        .collect();
+    assert_eq!(
+        had,
+        [("team", Some("https://example.org/team/plugins.git"))]
+    );
+}
+
+/// As Settings reads: with a project, which is when Muse is asked what waits for review.
+fn read_for_settings(dirs: &[PathBuf]) -> HostPlugins {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    host_plugins::read_with(
+        &on_path(dirs),
+        Duration::from_secs(10),
+        Some(project.path()),
+    )
+}
+
+#[test]
+fn only_what_muse_says_is_waiting_for_review_is_offered_for_it_with_what_it_runs() {
+    // probe-two declares a hook, approved, and an MCP server, not. The list alone prints both.
+    let settings = read_for_settings(&[fixtures("listed")]);
+    let held: Vec<(&str, &str)> = cells(&settings, "probe-two")[0]
+        .review
+        .iter()
+        .map(|c| (c.id.as_str(), c.runs.as_str()))
+        .collect();
+    assert_eq!(
+        held,
+        [(
+            "plugin:probe-two:mcp_server:srv",
+            r#"MCP server: ["node","${CLAUDE_PLUGIN_ROOT}/x.mjs"]"#
+        )]
+    );
+    assert!(
+        cells(&settings, "probe")[0].review.is_empty(),
+        "Muse asks for no review of a disabled plugin's hook"
+    );
+    let another_reader = read(&[fixtures("listed")]);
+    assert!(
+        cells(&another_reader, "probe-two")[0].review.is_empty(),
+        "only Settings asks"
+    );
+}
+
+/// A `muse` that lists what the fixture lists and answers `inspect` with `inspect`.
+fn muse_inspecting(inspect: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write_script(
+        dir.path(),
+        "muse",
+        &format!(
+            "case \"$*\" in \"plugins list --json\") cat '{}' ;; \"plugins inspect\"*) {inspect} ;; *) exit 1 ;; esac",
+            fixtures("listed").join("muse-plugin-list.json").display()
+        ),
+    );
+    dir
+}
+
+#[test]
+fn a_muse_plugin_whose_review_state_was_not_read_offers_nothing_to_approve() {
+    let dir = muse_inspecting("exit 1");
+    let read = read_for_settings(&[dir.path().to_path_buf()]);
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::Listed);
+    assert!(cells(&read, "probe-two")[0].review.is_empty());
+    assert_eq!(
+        read.muse_marketplaces, None,
+        "a marketplace list that failed is not an empty one"
+    );
+}
+
+#[test]
+fn what_is_approved_and_what_it_runs_come_from_one_answer() {
+    // Review finding 1: the plugin changed between the list and `inspect`. The list still says
+    // `node x.mjs`; the hash belongs to what `inspect` says.
+    let changed = std::fs::read_to_string(fixtures("listed").join("muse-inspect-probe-two.json"))
+        .unwrap()
+        .replace("x.mjs", "changed.mjs")
+        .replace("sha256:09ee", "sha256:aaaa");
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), changed).unwrap();
+    let dir = muse_inspecting(&format!("cat '{}'", file.path().display()));
+    let read = read_for_settings(&[dir.path().to_path_buf()]);
+    let held = &cells(&read, "probe-two")[0].review[0];
+    assert!(held.runs.contains("changed.mjs"), "{}", held.runs);
+    assert!(held.hash.starts_with("sha256:aaaa"), "{}", held.hash);
+}
+
+#[test]
+fn a_slow_list_and_a_hanging_inspect_cost_one_bound_and_not_two() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write_script(
+        dir.path(),
+        "muse",
+        &format!(
+            "case \"$*\" in \"plugins list --json\") sleep 2; cat '{}' ;; *) exec sleep 30 ;; esac",
+            fixtures("listed").join("muse-plugin-list.json").display()
+        ),
+    );
+    let started = Instant::now();
+    let read = host_plugins::read_with(
+        &on_path(&[dir.path().to_path_buf()]),
+        Duration::from_secs(4),
+        Some(dir.path()),
+    );
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::Listed);
+    assert!(
+        started.elapsed() < Duration::from_millis(5500),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_skills_answer_without_a_list_is_not_read_as_no_skills() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write_script(
+        dir.path(),
+        "muse",
+        "case \"$*\" in \"plugins list --json\") echo '{\"plugins\":[]}' ;; *) echo '{}' ;; esac",
+    );
+    let skills = read_for_settings(&[dir.path().to_path_buf()])
+        .muse_skills
+        .expect("Muse was asked");
+    assert_eq!(
+        skills.said,
+        ["`muse skills list` printed a list Tervin cannot read"]
+    );
+}
+
+#[test]
+fn an_untrusted_workspace_is_muses_own_sentence_and_not_an_empty_list() {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    let read = |project| {
+        host_plugins::read_with(
+            &on_path(&[fixtures("listed")]),
+            Duration::from_secs(10),
+            project,
+        )
+    };
+    let skills = read(Some(project.path()))
+        .muse_skills
+        .expect("Muse answered");
+    assert!(skills.names.is_empty());
+    assert_eq!(
+        skills.said,
+        ["project skills skipped because workspace is untrusted"]
+    );
+    assert_eq!(read(None).muse_skills, None);
+}
+
+#[test]
+fn muse_is_never_started_with_its_update_check_on() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write_script(
+        dir.path(),
+        "muse",
+        "[ \"$MUSE_NO_AUTO_UPDATE\" = 1 ] || { echo updating >&2; exit 7; }; echo '{\"plugins\":[]}'",
+    );
+    let read = read(&[dir.path().to_path_buf()]);
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::NoPlugins);
 }
 
 #[test]
@@ -154,7 +343,7 @@ fn a_codex_source_that_codex_does_not_call_git_names_no_url() {
 #[test]
 fn a_host_that_exits_non_zero_gives_its_first_stderr_line_and_no_row_says_none_installed() {
     let read = read(&[fixtures("failing")]);
-    for host in [Host::Claude, Host::Codex] {
+    for host in Host::ALL {
         assert_eq!(
             answer(&read, host),
             &HostAnswer::Failed {
@@ -171,6 +360,7 @@ fn a_host_missing_from_the_path_gives_the_located_sentence() {
     let read = read(&[nowhere.path().to_path_buf()]);
     assert_eq!(answer(&read, Host::Claude), &HostAnswer::NotInstalled);
     assert_eq!(answer(&read, Host::Codex), &HostAnswer::NotInstalled);
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::NotInstalled);
 }
 
 #[test]
@@ -178,8 +368,8 @@ fn an_unproven_host_is_never_reported_not_installed() {
     let unproven = |_: Host| Located::Unproven {
         reason: "the login shell did not answer".to_string(),
     };
-    let read = host_plugins::read_with(&unproven, Duration::from_secs(10));
-    for host in [Host::Claude, Host::Codex] {
+    let read = host_plugins::read_with(&unproven, Duration::from_secs(10), None);
+    for host in Host::ALL {
         assert_eq!(
             answer(&read, host),
             &HostAnswer::Unproven {
@@ -193,10 +383,15 @@ fn an_unproven_host_is_never_reported_not_installed() {
 fn a_list_that_hangs_reads_did_not_answer_in_10_s() {
     assert_eq!(host_plugins::HOST_LIST_TIMEOUT, Duration::from_secs(10));
     let started = Instant::now();
-    let read = host_plugins::read_with(&on_path(&[fixtures("hanging")]), Duration::from_secs(1));
+    let read = host_plugins::read_with(
+        &on_path(&[fixtures("hanging")]),
+        Duration::from_secs(1),
+        None,
+    );
     assert_eq!(answer(&read, Host::Claude), &HostAnswer::TimedOut);
     assert_eq!(answer(&read, Host::Codex), &HostAnswer::TimedOut);
-    // The hosts are read side by side, so two hangs cost one bound and not four.
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::TimedOut);
+    // The hosts are read side by side, so three hangs cost one bound and not three.
     assert!(
         started.elapsed() < Duration::from_secs(4),
         "took {:?}",
@@ -209,6 +404,7 @@ fn an_empty_list_reads_reports_no_plugins() {
     let read = read(&[fixtures("empty")]);
     assert_eq!(answer(&read, Host::Claude), &HostAnswer::NoPlugins);
     assert_eq!(answer(&read, Host::Codex), &HostAnswer::NoPlugins);
+    assert_eq!(answer(&read, Host::Muse), &HostAnswer::NoPlugins);
     assert!(read.rows.is_empty());
 }
 
@@ -280,8 +476,9 @@ fn the_rows_equal_what_the_installed_hosts_say() {
     let read = host_plugins::read_with(
         &|h: Host| binaries::locate(h.binary()),
         host_plugins::HOST_LIST_TIMEOUT,
+        None,
     );
-    for host in [Host::Claude, Host::Codex] {
+    for host in Host::ALL {
         let Some(path) = binaries::locate(host.binary())
             .path()
             .map(Path::to_path_buf)
@@ -293,13 +490,15 @@ fn the_rows_equal_what_the_installed_hosts_say() {
             continue;
         };
         let out = std::process::Command::new(path)
-            .args(["plugin", "list", "--json"])
+            .args(host.list_args())
+            .env("MUSE_NO_AUTO_UPDATE", "1")
             .output()
             .expect("the host ran");
         let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
         let listed = match host {
             Host::Claude => doc.as_array().cloned().unwrap_or_default(),
             Host::Codex => doc["installed"].as_array().cloned().unwrap_or_default(),
+            Host::Muse => doc["plugins"].as_array().cloned().unwrap_or_default(),
         };
         let cells = read
             .rows

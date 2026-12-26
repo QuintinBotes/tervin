@@ -24,8 +24,8 @@
  * carries no number on purpose.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { answerStillReaches, useWorkspace } from "../lib/store";
 import { ApprovalSheet } from "./ApprovalSheet";
@@ -277,6 +277,42 @@ describe("Whether an answer can still reach the agent", () => {
     const said = container.querySelector('[data-testid="approval-too-late"]');
     expect(said, "an expired hold said nothing").not.toBeNull();
     expect(said?.textContent ?? "").toContain("stopped waiting");
+  });
+
+  it("the_top_of_the_sheet_stops_saying_a_refusal_refuses_once_the_deadline_has_passed", () => {
+    const top = (holds_until: string | null) => {
+      useWorkspace.setState({ pendingApprovals: [held(holds_until)], notices: [] });
+      const { container, unmount } = render(<ApprovalSheet />);
+      const said = container.textContent ?? "";
+      const gate = container.querySelector('[data-testid="approval-gate"]')?.textContent;
+      unmount();
+      return { said, gate };
+    };
+    const open = top(new Date(Date.now() + 60_000).toISOString());
+    expect(open.said).toContain("Refusing actually refuses");
+    expect(open.gate).toBe("can be stopped");
+
+    const past = top(new Date(Date.now() - 60_000).toISOString());
+    expect(past.said).not.toContain("Refusing actually refuses");
+    expect(past.said).toContain("its deadline has passed");
+    expect(past.gate).toBe("cannot be stopped");
+  });
+
+  it("a_sheet_left_open_past_the_deadline_says_so_without_anything_else_changing", () => {
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({
+        pendingApprovals: [held(new Date(Date.now() + 3_000).toISOString())],
+        notices: [],
+      });
+      const { container } = render(<ApprovalSheet />);
+      expect(container.textContent).toContain("Refusing actually refuses");
+      act(() => void vi.advanceTimersByTime(3_010));
+      expect(container.textContent).not.toContain("Refusing actually refuses");
+      expect(container.textContent).toContain("stopped waiting");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an_expired_request_keeps_its_buttons_because_the_decision_is_still_worth_taking", () => {

@@ -2507,8 +2507,15 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
     for probe in posix_and_fish_probes() {
         let mut live = Live::open(&probe);
         for setting in match probe.shell {
-            Shell::Zsh => &["setopt nounset", "readonly r=100 m=1 a=2"][..],
-            Shell::Bash => &["set -u", "readonly r=100 m=1 a=2", "set -T"][..],
+            Shell::Zsh => &[
+                "setopt nounset",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1",
+            ][..],
+            Shell::Bash => &[
+                "set -u",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1",
+                "set -T",
+            ][..],
             _ => continue,
         } {
             live.run(setting);
@@ -2524,6 +2531,8 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
                             ShellSignal::Meta { .. },
                             ShellSignal::CommandExecuted,
                             ShellSignal::CommandFinished { exit_code: Some(1) },
+                            // Whether the line can be emptied (#936).
+                            ShellSignal::Meta { .. },
                             ShellSignal::PromptStart,
                             ShellSignal::PromptEnd,
                         ]

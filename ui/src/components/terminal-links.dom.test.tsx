@@ -111,3 +111,31 @@ describe("Opening a relative path from a pane", () => {
     );
   });
 });
+
+describe("an address on another machine (spec 057)", () => {
+  it("localhost_printed_by_a_shell_on_a_host_opens_nothing_on_this_mac", async () => {
+    const opener = vi.fn();
+    vi.doMock("@tauri-apps/plugin-opener", () => ({ openUrl: opener }));
+    const s = useWorkspace.getState();
+    useWorkspace.setState({
+      notices: [],
+      panes: {
+        [PANE]: {
+          ...s.panes[PANE]!,
+          remote: true,
+          sshProfile: "build-box",
+          tmuxCc: { connectionId: "cc_1", kept: "tervin-0123456789ab" },
+        },
+      },
+    });
+    const link = (text: string) => ({ ...widgetLink(), kind: "url" as const, text });
+    for (const own of ["http://localhost:5173/", "http://127.0.0.1:80/", "http://[::1]:3000/", "http://localhost.:5173/", "http://[::ffff:127.0.0.1]:8080/"]) {
+      await activateLink(link(own), PANE);
+    }
+    expect(opener).not.toHaveBeenCalled();
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("localhost is build-box");
+    await activateLink(link("https://example.com/"), PANE);
+    expect(opener).toHaveBeenCalledExactlyOnceWith("https://example.com/");
+    vi.doUnmock("@tauri-apps/plugin-opener");
+  });
+});

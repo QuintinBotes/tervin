@@ -91,8 +91,9 @@ use crate::daemon::protocol::{
 };
 use crate::daemon::screen::{Screen, ScreenReplay};
 use crate::osc::{PendingMarker, PrivateMode};
-use crate::pty::{PtyChunk, PtyError, PtyEvent, PtySession};
+use crate::pty::{PositionedSignal, PtyChunk, PtyError, PtyEvent, PtySession};
 use crate::registry::TerminalRegistry;
+use crate::signals::ShellSignal;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
@@ -611,6 +612,16 @@ impl Supervisor {
                 let _ = self.resize_held(&pane_id, backlog, size);
             }
             let sent = replay(client, &pane_id, backlog);
+            let printed = backlog.secret_printed.then(|| PtyChunk {
+                signals: vec![PositionedSignal {
+                    start: Some(0),
+                    end: 0,
+                    signal: ShellSignal::SecretPrinted,
+                }],
+                color_scheme_updates: backlog.color_scheme_updates,
+                alternate_screen: backlog.alternate_screen,
+                ..PtyChunk::plain(pane_id.clone(), Vec::new())
+            });
             client.send_control(&ControlMessage::Replayed {
                 pane_id,
                 bytes: sent.bytes,
@@ -618,6 +629,12 @@ impl Supervisor {
                 alternate_screen: sent.alternate_screen,
                 size: backlog.size,
             });
+            // Said once, to whoever was watching then, and true for as long as the pane lives: a
+            // window that attaches later would wait for marks that never count (#161). After the
+            // boundary, because it is about the pane now.
+            if let Some(chunk) = printed {
+                push_chunk(client, &chunk);
+            }
             // The first live bytes, though they were written before the attach: the rest
             // of the sequence they open is still to come, and a window that treats a
             // replay differently from live output has to have both halves on one side.
@@ -1001,6 +1018,8 @@ pub(super) struct Backlog {
     size: (u16, u16),
     /// Whether the program is reading input it does not echo.
     secure_input: bool,
+    /// The shell printed the secret it signs its marks with, so none of them counts any more.
+    secret_printed: bool,
     /// The exit has been handled, and nothing more will be said about this pane.
     ended: bool,
     /// Whether the program had asked for colour-scheme reports at the last chunk.
@@ -1025,6 +1044,7 @@ impl Backlog {
             screen: Screen::new(cols, rows),
             size: (cols, rows),
             secure_input: false,
+            secret_printed: false,
             ended: false,
             color_scheme_updates: false,
             in_marker: false,
@@ -1041,6 +1061,10 @@ impl Backlog {
         self.screen.feed(&chunk.bytes);
         self.color_scheme_updates = chunk.color_scheme_updates;
         self.in_marker = chunk.pending_marker != PendingMarker::None;
+        self.secret_printed |= chunk
+            .signals
+            .iter()
+            .any(|at| at.signal == ShellSignal::SecretPrinted);
         let bytes = chunk.bytes.len();
         // Read from the mode changes rather than inferred from the end state,
         // because a chunk that enters *and* leaves the alternate screen ends where

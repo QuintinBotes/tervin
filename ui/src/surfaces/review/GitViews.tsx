@@ -4,6 +4,7 @@
  */
 
 import type { ReactNode } from "react";
+import { HostNote } from "../../components/HostNote";
 import { Button } from "../../components/ui/button";
 import { LaunchpadRows } from "../../design/tervin/Launchpad";
 import { PageHeader } from "../../design/tervin/PageHeader";
@@ -26,6 +27,7 @@ function View({ title, onRefresh, children }: { title: string; onRefresh: () => 
         </PageHeader>
       }
     >
+      <HostNote of="review" />
       {children}
     </GitPage>
   );

@@ -1,0 +1,2217 @@
+{
+ "note": "Extract of `muse schema generate-json-schema` from Muse Code 1.5.5 (1.5.5-R11585.1), stable surface: the params of each method Tervin sends or reads, with references resolved.",
+ "params": {
+  "approval/decide": {
+   "properties": {
+    "approvalId": {
+     "type": [
+      "string"
+     ]
+    },
+    "choiceId": {
+     "type": [
+      "string"
+     ]
+    },
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "feedback": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "requirementId": {
+     "properties": {
+      "approvalId": {
+       "type": [
+        "string"
+       ]
+      },
+      "sourceIndex": {
+       "type": [
+        "integer"
+       ]
+      }
+     },
+     "required": [
+      "approvalId",
+      "sourceIndex"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "approvalId",
+    "choiceId",
+    "commandId",
+    "requirementId",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "approval/request": {
+   "properties": {
+    "approvalId": {
+     "type": [
+      "string"
+     ]
+    },
+    "availableChoices": {
+     "items": {
+      "properties": {
+       "acceptsFeedback": {
+        "type": [
+         "boolean"
+        ]
+       },
+       "choiceId": {
+        "type": [
+         "string"
+        ]
+       },
+       "decision": {
+        "enum": [
+         "approved",
+         "approvedForSession",
+         "approvedPolicyAmendment",
+         "denied",
+         "deniedPolicyAmendment",
+         "timedOut",
+         "abort"
+        ],
+        "type": [
+         "string"
+        ]
+       },
+       "label": {
+        "type": [
+         "string"
+        ]
+       },
+       "rulePreview": {
+        "type": [
+         "string"
+        ]
+       },
+       "scope": {
+        "enum": [
+         "once",
+         "session",
+         "localPersistent"
+        ],
+        "type": [
+         "string"
+        ]
+       }
+      },
+      "required": [
+       "choiceId",
+       "decision",
+       "label",
+       "scope"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "cuaCardFacts": {
+     "properties": {
+      "browser": {
+       "properties": {
+        "firstUse": {
+         "type": [
+          "boolean"
+         ]
+        },
+        "name": {
+         "type": [
+          "string"
+         ]
+        },
+        "windowConsent": {
+         "type": [
+          "boolean"
+         ]
+        }
+       },
+       "required": [
+        "name"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "data": {
+       "items": {
+        "properties": {
+         "kind": {
+          "type": [
+           "string"
+          ]
+         },
+         "mask": {
+          "properties": {
+           "chars": {
+            "type": [
+             "integer"
+            ]
+           },
+           "last4": {
+            "type": [
+             "string"
+            ]
+           },
+           "prefix": {
+            "type": [
+             "string"
+            ]
+           }
+          },
+          "required": [],
+          "type": [
+           "object"
+          ]
+         },
+         "secretKind": {
+          "type": [
+           "string"
+          ]
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "type": [
+         "object"
+        ]
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "page": {
+       "properties": {
+        "host": {
+         "type": [
+          "string"
+         ]
+        },
+        "hostAscii": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "host",
+        "hostAscii"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "steps": {
+       "items": {
+        "properties": {
+         "action": {
+          "type": [
+           "string"
+          ]
+         },
+         "chord": {
+          "type": [
+           "string"
+          ]
+         },
+         "effect": {
+          "type": [
+           "string"
+          ]
+         },
+         "kind": {
+          "type": [
+           "string"
+          ]
+         },
+         "label": {
+          "type": [
+           "string"
+          ]
+         },
+         "point": {
+          "properties": {
+           "x": {
+            "type": [
+             "integer"
+            ]
+           },
+           "y": {
+            "type": [
+             "integer"
+            ]
+           }
+          },
+          "required": [
+           "x",
+           "y"
+          ],
+          "type": [
+           "object"
+          ]
+         },
+         "roleWord": {
+          "type": [
+           "string"
+          ]
+         },
+         "step": {
+          "type": [
+           "integer"
+          ]
+         }
+        },
+        "required": [
+         "action",
+         "effect",
+         "kind",
+         "step"
+        ],
+        "type": [
+         "object"
+        ]
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "windowTitle": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [],
+     "type": [
+      "object"
+     ]
+    },
+    "currentRequirementId": {
+     "properties": {
+      "approvalId": {
+       "type": [
+        "string"
+       ]
+      },
+      "sourceIndex": {
+       "type": [
+        "integer"
+       ]
+      }
+     },
+     "required": [
+      "approvalId",
+      "sourceIndex"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "itemId": {
+     "type": [
+      "string"
+     ]
+    },
+    "judgeEscalated": {
+     "type": [
+      "boolean"
+     ]
+    },
+    "protectedWrite": {
+     "type": [
+      "boolean"
+     ]
+    },
+    "rawArgs": {
+     "type": [
+      "string"
+     ]
+    },
+    "reviewerReason": {
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "sourceRange": {
+     "properties": {
+      "first": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "last": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "stream": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "kind"
+       ],
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [
+      "first",
+      "last",
+      "stream"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "subagentOrigin": {
+     "properties": {
+      "childRunId": {
+       "type": [
+        "string"
+       ]
+      },
+      "childSessionId": {
+       "type": [
+        "string"
+       ]
+      },
+      "subagentId": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "childRunId",
+      "childSessionId",
+      "subagentId"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "subject": {
+     "properties": {
+      "access": {
+       "type": [
+        "string"
+       ]
+      },
+      "command": {
+       "type": [
+        "string"
+       ]
+      },
+      "holder": {
+       "properties": {
+        "acquiredAt": {
+         "type": [
+          "string"
+         ]
+        },
+        "lastActivityAt": {
+         "type": [
+          "string"
+         ]
+        },
+        "sessionLabel": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "acquiredAt",
+        "lastActivityAt",
+        "sessionLabel"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "host": {
+       "type": [
+        "string"
+       ]
+      },
+      "kind": {
+       "type": [
+        "string"
+       ]
+      },
+      "origin": {
+       "properties": {
+        "command": {
+         "type": [
+          "string"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string"
+         ]
+        },
+        "url": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "kind"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "path": {
+       "type": [
+        "string"
+       ]
+      },
+      "port": {
+       "type": [
+        "integer"
+       ]
+      },
+      "protocol": {
+       "type": [
+        "string"
+       ]
+      },
+      "stages": {
+       "items": {
+        "properties": {
+         "argv": {
+          "items": {
+           "type": [
+            "string"
+           ]
+          },
+          "type": [
+           "array"
+          ]
+         },
+         "argvComplete": {
+          "type": [
+           "boolean"
+          ]
+         },
+         "position": {
+          "type": [
+           "integer"
+          ]
+         },
+         "requirementId": {
+          "properties": {
+           "approvalId": {
+            "type": [
+             "string"
+            ]
+           },
+           "sourceIndex": {
+            "type": [
+             "integer"
+            ]
+           }
+          },
+          "required": [
+           "approvalId",
+           "sourceIndex"
+          ],
+          "type": [
+           "object"
+          ]
+         },
+         "resolution": {
+          "properties": {
+           "argvPrefix": {
+            "items": {
+             "type": [
+              "string"
+             ]
+            },
+            "type": [
+             "array"
+            ]
+           },
+           "diagnostic": {
+            "type": [
+             "string"
+            ]
+           },
+           "kind": {
+            "type": [
+             "string"
+            ]
+           }
+          },
+          "required": [
+           "kind"
+          ],
+          "type": [
+           "object"
+          ]
+         },
+         "suggestedPrefix": {
+          "properties": {
+           "argvPrefix": {
+            "items": {
+             "type": [
+              "string"
+             ]
+            },
+            "type": [
+             "array"
+            ]
+           },
+           "label": {
+            "type": [
+             "string"
+            ]
+           }
+          },
+          "required": [
+           "argvPrefix",
+           "label"
+          ],
+          "type": [
+           "object"
+          ]
+         },
+         "totalStages": {
+          "type": [
+           "integer"
+          ]
+         }
+        },
+        "required": [
+         "argv",
+         "argvComplete",
+         "position",
+         "requirementId",
+         "resolution",
+         "totalStages"
+        ],
+        "type": [
+         "object"
+        ]
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "target": {
+       "type": [
+        "string"
+       ]
+      },
+      "toolName": {
+       "type": [
+        "string"
+       ]
+      },
+      "workspaceRoot": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "kind"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "taskId": {
+     "type": [
+      "string"
+     ]
+    },
+    "toolCallId": {
+     "type": [
+      "string"
+     ]
+    },
+    "toolName": {
+     "type": [
+      "string"
+     ]
+    },
+    "turnId": {
+     "type": [
+      "string"
+     ]
+    },
+    "viewCursor": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "approvalId",
+    "availableChoices",
+    "currentRequirementId",
+    "itemId",
+    "judgeEscalated",
+    "protectedWrite",
+    "rawArgs",
+    "sessionId",
+    "sourceRange",
+    "subject",
+    "taskId",
+    "toolCallId",
+    "toolName",
+    "turnId",
+    "viewCursor"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "approval/resolved": {
+   "properties": {
+    "abortReason": {
+     "type": [
+      "string"
+     ]
+    },
+    "amendment": {
+     "properties": {
+      "durability": {
+       "enum": [
+        "session",
+        "localPersistent"
+       ],
+       "type": [
+        "string"
+       ]
+      },
+      "rulePreview": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "durability",
+      "rulePreview"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "approvalId": {
+     "type": [
+      "string"
+     ]
+    },
+    "decidedAt": {
+     "type": [
+      "string"
+     ]
+    },
+    "decidedByCommandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "decision": {
+     "enum": [
+      "approved",
+      "approvedForSession",
+      "approvedPolicyAmendment",
+      "denied",
+      "deniedPolicyAmendment",
+      "timedOut",
+      "abort"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "itemId": {
+     "type": [
+      "string"
+     ]
+    },
+    "policyResult": {
+     "enum": [
+      "allow",
+      "deny"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "resolvedBy": {
+     "enum": [
+      "user",
+      "policy",
+      "llmJudge"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "sourceRange": {
+     "properties": {
+      "first": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "last": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "stream": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "kind"
+       ],
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [
+      "first",
+      "last",
+      "stream"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "stageEvidence": {
+     "items": {
+      "properties": {
+       "argv": {
+        "items": {
+         "type": [
+          "string"
+         ]
+        },
+        "type": [
+         "array"
+        ]
+       },
+       "position": {
+        "type": [
+         "integer"
+        ]
+       },
+       "requirementId": {
+        "properties": {
+         "approvalId": {
+          "type": [
+           "string"
+          ]
+         },
+         "sourceIndex": {
+          "type": [
+           "integer"
+          ]
+         }
+        },
+        "required": [
+         "approvalId",
+         "sourceIndex"
+        ],
+        "type": [
+         "object"
+        ]
+       },
+       "resolution": {
+        "properties": {
+         "argvPrefix": {
+          "items": {
+           "type": [
+            "string"
+           ]
+          },
+          "type": [
+           "array"
+          ]
+         },
+         "diagnostic": {
+          "type": [
+           "string"
+          ]
+         },
+         "kind": {
+          "type": [
+           "string"
+          ]
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "type": [
+         "object"
+        ]
+       },
+       "totalStages": {
+        "type": [
+         "integer"
+        ]
+       }
+      },
+      "required": [
+       "argv",
+       "position",
+       "requirementId",
+       "resolution",
+       "totalStages"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "subagentOrigin": {
+     "properties": {
+      "childRunId": {
+       "type": [
+        "string"
+       ]
+      },
+      "childSessionId": {
+       "type": [
+        "string"
+       ]
+      },
+      "subagentId": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "childRunId",
+      "childSessionId",
+      "subagentId"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "turnId": {
+     "type": [
+      "string"
+     ]
+    },
+    "viewCursor": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "approvalId",
+    "decision",
+    "itemId",
+    "policyResult",
+    "resolvedBy",
+    "sessionId",
+    "sourceRange",
+    "stageEvidence",
+    "turnId",
+    "viewCursor"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "initialize": {
+   "properties": {
+    "capabilities": {
+     "properties": {
+      "experimentalApi": {
+       "type": [
+        "boolean"
+       ]
+      },
+      "optOutNotificationMethods": {
+       "items": {
+        "type": [
+         "string"
+        ]
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "requestedCapabilities": {
+       "items": {
+        "type": [
+         "string"
+        ]
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "userInputDialogs": {
+       "type": [
+        "boolean"
+       ]
+      }
+     },
+     "required": [],
+     "type": [
+      "object"
+     ]
+    },
+    "clientInfo": {
+     "properties": {
+      "name": {
+       "type": [
+        "string"
+       ]
+      },
+      "title": {
+       "type": [
+        "string"
+       ]
+      },
+      "version": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "name",
+      "version"
+     ],
+     "type": [
+      "object"
+     ]
+    }
+   },
+   "required": [
+    "clientInfo"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "model/list": {
+   "properties": {
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [],
+   "type": [
+    "object"
+   ]
+  },
+  "session/resume": {
+   "properties": {
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "config": {
+     "properties": {
+      "developerPrompt": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mcpServers": {
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [],
+     "type": [
+      "object"
+     ]
+    },
+    "cursor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "excludeItems": {
+     "type": [
+      "boolean"
+     ]
+    },
+    "history": {
+     "enum": [
+      "auto",
+      "inline",
+      "snapshot",
+      "anchored"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "modelId": {
+     "type": [
+      "string"
+     ]
+    },
+    "permissionProfile": {
+     "type": [
+      "string"
+     ]
+    },
+    "recoveryMode": {
+     "enum": [
+      "on",
+      "off"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "commandId",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "session/setApprovalMode": {
+   "properties": {
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "mode": {
+     "enum": [
+      "allowAll",
+      "promptUnmatched",
+      "onRequest",
+      "denyUnmatched"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "commandId",
+    "mode",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "session/start": {
+   "properties": {
+    "approvalMode": {},
+    "clear": {
+     "type": [
+      "boolean"
+     ]
+    },
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "config": {
+     "properties": {
+      "developerPrompt": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mcpServers": {
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [],
+     "type": [
+      "object"
+     ]
+    },
+    "modelId": {
+     "type": [
+      "string"
+     ]
+    },
+    "permissionProfile": {
+     "type": [
+      "string"
+     ]
+    },
+    "previousSessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "providerId": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "recoveryMode": {
+     "enum": [
+      "on",
+      "off"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "spawnedBy": {
+     "properties": {
+      "parentSessionId": {
+       "type": [
+        "string"
+       ]
+      },
+      "project": {
+       "type": [
+        "string"
+       ]
+      },
+      "thread": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "parentSessionId"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "workspaceRoot": {
+     "type": [
+      "string"
+     ]
+    },
+    "workspaceRoots": {
+     "items": {
+      "type": [
+       "string"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "commandId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "skill/list": {
+   "properties": {
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "turn/interrupt": {
+   "properties": {
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "retract": {
+     "type": [
+      "boolean"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "turnId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "commandId",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "turn/start": {
+   "properties": {
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "displayText": {
+     "type": [
+      "string"
+     ]
+    },
+    "ifBusy": {
+     "enum": [
+      "queue",
+      "steer",
+      "replace"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "input": {
+     "items": {
+      "properties": {
+       "arguments": {
+        "type": [
+         "string"
+        ]
+       },
+       "base64Data": {
+        "type": [
+         "string"
+        ]
+       },
+       "height": {
+        "type": [
+         "integer"
+        ]
+       },
+       "mediaType": {
+        "type": [
+         "string"
+        ]
+       },
+       "selector": {
+        "type": [
+         "string"
+        ]
+       },
+       "source": {
+        "enum": [
+         "bundled",
+         "user",
+         "project",
+         "plugin"
+        ],
+        "type": [
+         "string"
+        ]
+       },
+       "text": {
+        "type": [
+         "string"
+        ]
+       },
+       "type": {
+        "enum": [
+         "text",
+         "image",
+         "skill",
+         "video"
+        ],
+        "type": [
+         "string"
+        ]
+       },
+       "uploadId": {
+        "type": [
+         "string"
+        ]
+       },
+       "width": {
+        "type": [
+         "integer"
+        ]
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "reasoningEffort": {
+     "enum": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "userShell": {
+     "properties": {
+      "commandText": {
+       "type": [
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "commandText"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "workspaceRoots": {
+     "items": {
+      "type": [
+       "string"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "commandId",
+    "input",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "turn/steer": {
+   "properties": {
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "expectedTurnId": {
+     "type": [
+      "string"
+     ]
+    },
+    "input": {
+     "items": {
+      "properties": {
+       "arguments": {
+        "type": [
+         "string"
+        ]
+       },
+       "base64Data": {
+        "type": [
+         "string"
+        ]
+       },
+       "height": {
+        "type": [
+         "integer"
+        ]
+       },
+       "mediaType": {
+        "type": [
+         "string"
+        ]
+       },
+       "selector": {
+        "type": [
+         "string"
+        ]
+       },
+       "source": {
+        "enum": [
+         "bundled",
+         "user",
+         "project",
+         "plugin"
+        ],
+        "type": [
+         "string"
+        ]
+       },
+       "text": {
+        "type": [
+         "string"
+        ]
+       },
+       "type": {
+        "enum": [
+         "text",
+         "image",
+         "skill",
+         "video"
+        ],
+        "type": [
+         "string"
+        ]
+       },
+       "uploadId": {
+        "type": [
+         "string"
+        ]
+       },
+       "width": {
+        "type": [
+         "integer"
+        ]
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "reasoningEffort": {
+     "enum": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "commandId",
+    "expectedTurnId",
+    "input",
+    "sessionId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "userInput/answer": {
+   "properties": {
+    "answers": {
+     "items": {
+      "properties": {
+       "freeText": {
+        "type": [
+         "string"
+        ]
+       },
+       "note": {
+        "type": [
+         "string"
+        ]
+       },
+       "questionId": {
+        "type": [
+         "string"
+        ]
+       },
+       "selectedLabel": {
+        "type": [
+         "string"
+        ]
+       },
+       "selectedLabels": {
+        "items": {
+         "type": [
+          "string"
+         ]
+        },
+        "type": [
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "questionId"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "commandId": {
+     "type": [
+      "string"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "userInputId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "answers",
+    "commandId",
+    "sessionId",
+    "userInputId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "userInput/engaged": {
+   "properties": {
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "userInputId": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "sessionId",
+    "userInputId"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "userInput/request": {
+   "properties": {
+    "autoResolutionMs": {
+     "type": [
+      "integer"
+     ]
+    },
+    "itemId": {
+     "type": [
+      "string"
+     ]
+    },
+    "questions": {
+     "items": {
+      "properties": {
+       "header": {
+        "type": [
+         "string"
+        ]
+       },
+       "id": {
+        "type": [
+         "string"
+        ]
+       },
+       "options": {
+        "items": {
+         "properties": {
+          "description": {
+           "type": [
+            "string"
+           ]
+          },
+          "label": {
+           "type": [
+            "string"
+           ]
+          },
+          "preview": {
+           "properties": {
+            "content": {
+             "type": [
+              "string"
+             ]
+            },
+            "format": {
+             "type": [
+              "string"
+             ]
+            }
+           },
+           "required": [
+            "content",
+            "format"
+           ],
+           "type": [
+            "object"
+           ]
+          }
+         },
+         "required": [
+          "label"
+         ],
+         "type": [
+          "object"
+         ]
+        },
+        "type": [
+         "array"
+        ]
+       },
+       "question": {
+        "type": [
+         "string"
+        ]
+       },
+       "selection": {
+        "properties": {
+         "maxSelections": {
+          "type": [
+           "integer"
+          ]
+         },
+         "minSelections": {
+          "type": [
+           "integer"
+          ]
+         },
+         "mode": {
+          "enum": [
+           "single",
+           "multiple"
+          ],
+          "type": [
+           "string"
+          ]
+         }
+        },
+        "required": [
+         "mode"
+        ],
+        "type": [
+         "object"
+        ]
+       }
+      },
+      "required": [
+       "header",
+       "id",
+       "options",
+       "question",
+       "selection"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "sourceRange": {
+     "properties": {
+      "first": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "last": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "stream": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "kind"
+       ],
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [
+      "first",
+      "last",
+      "stream"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "toolCallId": {
+     "type": [
+      "string"
+     ]
+    },
+    "toolName": {
+     "type": [
+      "string"
+     ]
+    },
+    "turnId": {
+     "type": [
+      "string"
+     ]
+    },
+    "userInputId": {
+     "type": [
+      "string"
+     ]
+    },
+    "viewCursor": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "itemId",
+    "questions",
+    "sessionId",
+    "toolCallId",
+    "toolName",
+    "turnId",
+    "userInputId",
+    "viewCursor"
+   ],
+   "type": [
+    "object"
+   ]
+  },
+  "userInput/settled": {
+   "properties": {
+    "answers": {
+     "items": {
+      "properties": {
+       "freeText": {
+        "type": [
+         "string"
+        ]
+       },
+       "note": {
+        "type": [
+         "string"
+        ]
+       },
+       "questionId": {
+        "type": [
+         "string"
+        ]
+       },
+       "selectedLabel": {
+        "type": [
+         "string"
+        ]
+       },
+       "selectedLabels": {
+        "items": {
+         "type": [
+          "string"
+         ]
+        },
+        "type": [
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "questionId"
+      ],
+      "type": [
+       "object"
+      ]
+     },
+     "type": [
+      "array"
+     ]
+    },
+    "clarification": {},
+    "decidedAt": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "decidedByCommandId": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "outcome": {
+     "enum": [
+      "answered",
+      "cancelled",
+      "interrupted",
+      "clarified",
+      "timedOut",
+      "aborted"
+     ],
+     "type": [
+      "string"
+     ]
+    },
+    "reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sessionId": {
+     "type": [
+      "string"
+     ]
+    },
+    "sourceRange": {
+     "properties": {
+      "first": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "last": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "sequence": {
+         "type": [
+          "integer"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "sequence"
+       ],
+       "type": [
+        "object"
+       ]
+      },
+      "stream": {
+       "properties": {
+        "id": {
+         "type": [
+          "string"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "kind"
+       ],
+       "type": [
+        "object"
+       ]
+      }
+     },
+     "required": [
+      "first",
+      "last",
+      "stream"
+     ],
+     "type": [
+      "object"
+     ]
+    },
+    "userInputId": {
+     "type": [
+      "string"
+     ]
+    },
+    "viewCursor": {
+     "type": [
+      "string"
+     ]
+    }
+   },
+   "required": [
+    "answers",
+    "clarification",
+    "decidedAt",
+    "decidedByCommandId",
+    "outcome",
+    "reason",
+    "sessionId",
+    "sourceRange",
+    "userInputId",
+    "viewCursor"
+   ],
+   "type": [
+    "object"
+   ]
+  }
+ },
+ "schemaSha256": "505923a36cdfbeff1c6c5eafd27f99ebbf94a91664408021bf927f2908d905f5"
+}

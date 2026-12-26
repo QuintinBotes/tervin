@@ -15,7 +15,6 @@ parking_lot.workspace = true
 uuid.workspace = true
 regex.workspace = true
 shell-words.workspace = true
-tracing.workspace = true
 # `repository.rs` only: `statfs` for `MNT_LOCAL`, and the `O_NOFOLLOW | O_NONBLOCK` open.
 libc = "0.2"
 

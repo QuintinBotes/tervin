@@ -1,0 +1,68 @@
+{
+  "record": {
+    "id": "probe",
+    "display_name": null,
+    "version": "0.0.1",
+    "description": "probe",
+    "manifest_family": "claude-compatible",
+    "enabled": false,
+    "trust": "user-local",
+    "source": {
+      "provenance": "marketplace-user-added",
+      "path": "/Users/dev/.local/share/muse/plugins/marketplaces/team/source/plugins/probe"
+    },
+    "installed_at": "2026-12-26T16:02:23.443801Z",
+    "updated_at": null,
+    "manifest_sha256": "sha256:3cd504960ca1a442528ce3552db539617f44ccffb9cbdbf849d257c0a5867d4a",
+    "package_sha256": "sha256:7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3",
+    "cache_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe/7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3/package"
+  },
+  "warning": "third-party plugin: hooks require review before activation; skills are active without review while the plugin is enabled",
+  "plugin": {
+    "id": "probe",
+    "display_name": null,
+    "version": "0.0.1",
+    "description": "probe",
+    "manifest_family": "claude-compatible",
+    "capabilities": {
+      "skills": [
+        {
+          "id": "hello",
+          "path": "skills/hello/SKILL.md",
+          "source_path": "/Users/dev/.local/share/muse/plugins/cache/local/probe/7736fb7612464d863e1d8ceea7d86f9a975ff0acf007a24ad9f3bd5279f3f8b3/package/skills/hello/SKILL.md",
+          "enabled_default": null
+        }
+      ],
+      "hooks": [
+        {
+          "id": "hook-cc43255130d3f498",
+          "event": "SessionStart",
+          "matcher": null,
+          "command": [
+            "echo \"${CLAUDE_PLUGIN_ROOT}\""
+          ],
+          "shell_command": "echo \"${CLAUDE_PLUGIN_ROOT}\"",
+          "source_path": null,
+          "source_relative_path": "hooks/hooks.json",
+          "timeout_ms": null,
+          "async": false,
+          "compatibility_name": null
+        }
+      ],
+      "mcp_servers": [],
+      "commands": [],
+      "reminders": [],
+      "session_providers": []
+    }
+  },
+  "valid": true,
+  "active": false,
+  "active_scope": "installed-plugin",
+  "diagnostics": [],
+  "effective_capabilities_scope": "plugin-capability-snapshot",
+  "effective_capabilities": [],
+  "capability_diagnostics": [],
+  "agent_inventory_status": "empty",
+  "agent_inventory": [],
+  "runtime_capabilities": []
+}

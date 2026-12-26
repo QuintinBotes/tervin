@@ -104,6 +104,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -693,6 +694,8 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
           {t("explorer.refresh")}
         </Button>
       </div>
+
+      <HostNote of="files" />
 
       {/* Its own row rather than a control in the header. The header is already five
           items wide at a column that floors at 180px, and a field that shares a line with

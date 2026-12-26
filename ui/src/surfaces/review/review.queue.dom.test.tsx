@@ -8,6 +8,7 @@ import { ReviewSurface } from "./ReviewSurface";
 vi.mock("../../lib/api", async (load) => ({
   ...await load<typeof import("../../lib/api")>(),
   gateList: vi.fn(), taskVerdict: vi.fn(), prStatus: vi.fn(), mergeQueueList: vi.fn(), mergeQueueNext: vi.fn(), on: vi.fn(),
+  mergeSetLook: vi.fn(), mergeSetMake: vi.fn(), mergeSetBreak: vi.fn(),
 }));
 
 const heard = new Map<string, Set<(payload: never) => void>>();
@@ -27,14 +28,15 @@ const review = (id: string, seen: Partial<api.GateReview> = {}): api.GateReview 
   runtime_name: null, runtime_source: null, tests: null, tests_command: null, ...seen,
 });
 const row = (id: string, over: Partial<api.MergeQueueRow> = {}): api.MergeQueueRow => ({
-  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], breaker: null, voice: null, lane: null, candidate: false, ...over,
+  task_id: id, key: id, title: `Review ${id}`, state: "queued", reason: null, target: "main", checks: [], breaker: null, voice: null, lane: null, candidate: false,
+  set: null, waits: false, ...over,
 });
 const check = (over: Partial<api.TaskGate>): api.TaskGate => ({
   position: 0, name: "tests", command: "pnpm test", result: "pass", said: "exit 0", output: "", at: "2026-12-22T00:00:00Z", ...over,
 });
 
-async function section(rows: api.MergeQueueRow[], checks = 0) {
-  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows, checks });
+async function section(rows: api.MergeQueueRow[], checks = 0, sets: api.MergeSet[] = []) {
+  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows, checks, sets });
   const view = render(<ReviewSurface />);
   const queue = within(await view.findByRole("region", { name: "Merge queue" }));
   await waitFor(() => expect(queue.queryByText("Reading the merge queue.")).toBeNull());
@@ -83,7 +85,7 @@ it("a_queued_task_says_what_it_is_behind_and_which_file_both_touch", async () =>
 
 it("merge_next_starts_the_first_and_is_off_while_one_merges", async () => {
   const { queue, next } = await section([row("T-1")]);
-  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows: [row("T-1", { state: "merging" })], checks: 0 });
+  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows: [row("T-1", { state: "merging" })], checks: 0, sets: [] });
   fireEvent.click(next()!);
   await waitFor(() => expect(api.mergeQueueNext).toHaveBeenCalledTimes(1));
   await queue.findByText("Merging");
@@ -108,7 +110,7 @@ it("what_circuit_breaker_said_is_a_line_of_its_own_and_an_unknown_is_not_drawn_a
     state: "merging", breaker: "honestly unverified: reproduction, and the report says so",
   }), row("T-2")]);
   expect(queue.getByText(
-    "circuit-breaker, asked before the rebase: honestly unverified: reproduction, and the report says so.")).toBeTruthy();
+    "circuit-breaker, asked before the merge: honestly unverified: reproduction, and the report says so.")).toBeTruthy();
   expect(queue.getAllByText(/circuit-breaker/)).toHaveLength(1);
 });
 
@@ -135,7 +137,7 @@ it("a_stopped_row_whose_checks_were_run_again_since_still_says_approve_skips_the
 
 it("a_finished_step_reads_the_queue_and_the_pending_verdicts_again", async () => {
   const { queue } = await section([row("T-1")]);
-  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows: [], checks: 0 });
+  vi.mocked(api.mergeQueueList).mockResolvedValue({ rows: [], checks: 0, sets: [] });
   const before = vi.mocked(api.gateList).mock.calls.length;
   await say("T-1 is merged into main.");
   await queue.findByText(/^Nothing is queued/);
@@ -198,4 +200,59 @@ it("a_stopped_candidate_of_orbits_is_not_said_to_merge_without_its_checks", asyn
   const { queue } = await section([row("T-1", { state: "stopped", reason: "A check failed.", candidate: true })], 1);
   expect(queue.getByText(/starts again from Orbit's candidate, and these checks run again/)).toBeTruthy();
   expect(queue.queryByText(/without these checks/)).toBeNull();
+});
+
+const seen = (over: Partial<api.MergeSetLook> = {}): api.MergeSetLook => ({
+  target: "main", dependencies: [], shared: [], conflict: null, uncommitted: [], ...over,
+});
+
+it("a_set_is_made_only_of_the_tasks_looked_at_and_is_never_called_independent", async () => {
+  vi.mocked(api.mergeSetLook).mockResolvedValue(seen());
+  vi.mocked(api.mergeSetMake).mockResolvedValue(undefined);
+  vi.mocked(api.gateList).mockResolvedValue([review("T-1"), review("T-2"), review("T-3")]);
+  const { queue } = await section([]);
+  const look = () => queue.getByRole("button", { name: "Look" }) as HTMLButtonElement;
+  fireEvent.click(await queue.findByRole("checkbox", { name: "T-1: Review T-1" }));
+  expect(look().disabled).toBe(true);
+  fireEvent.click(queue.getByRole("checkbox", { name: "T-2: Review T-2" }));
+  fireEvent.click(look());
+  await queue.findByText(/^Not seen to overlap/);
+  expect(queue.getByText(/^The Board records no direct dependency/)).toBeTruthy();
+  const claims = queue.getByRole("status").textContent ?? "";
+  expect(claims).not.toMatch(/independent/i);
+  // Another choice was not looked at.
+  fireEvent.click(queue.getByRole("checkbox", { name: "T-3: Review T-3" }));
+  expect(queue.queryByRole("button", { name: "Make a set" })).toBeNull();
+  fireEvent.click(queue.getByRole("checkbox", { name: "T-3: Review T-3" }));
+  fireEvent.click(queue.getByRole("button", { name: "Make a set" }));
+  await waitFor(() => expect(api.mergeSetMake).toHaveBeenCalledWith(["T-1", "T-2"]));
+});
+
+it("a_look_names_what_overlaps_what_waits_and_what_did_not_merge", async () => {
+  vi.mocked(api.mergeSetLook).mockResolvedValue(seen({
+    dependencies: [{ key: "T-2", waits_on: "T-1" }], shared: [{ path: "src/pay.rs", keys: ["T-1", "T-2"] }],
+    conflict: { key: "T-2", after: ["T-1"], files: ["src/pay.rs"] }, uncommitted: ["T-1"],
+  }));
+  const { queue } = await section([]);
+  for (const id of ["T-1", "T-2"]) fireEvent.click(await queue.findByRole("checkbox", { name: `${id}: Review ${id}` }));
+  fireEvent.click(queue.getByRole("button", { name: "Look" }));
+  await queue.findByText("The Board records that T-2 waits on T-1.");
+  expect(queue.getByText("T-1, T-2 each changed src/pay.rs.")).toBeTruthy();
+  expect(queue.getByText(/^Tried at .+, T-2 did not merge after main, T-1: conflict in src\/pay\.rs\.$/)).toBeTruthy();
+  expect(queue.getByText("Not in that trial: changes no commit holds, on T-1.")).toBeTruthy();
+  expect(queue.queryByText(/^Not seen to overlap/)).toBeNull();
+});
+
+it("an_approved_task_says_which_of_its_set_it_waits_for_and_the_set_can_be_taken_apart", async () => {
+  vi.mocked(api.mergeSetBreak).mockResolvedValue(undefined);
+  const { queue, next } = await section([row("T-1", { set: "s", waits: true })], 0, [{ id: "s", tasks: [
+    { task_id: "T-1", key: "T-1", approved: true, status: "in_review" },
+    { task_id: "T-2", key: "T-2", approved: false, status: "in_review" },
+    { task_id: "T-3", key: "T-3", approved: false, status: null },
+  ] }]);
+  expect(queue.getByText("Approved. Waits for T-2, T-3 of its set.")).toBeTruthy();
+  expect(queue.getByText("T-3: deleted from the Board")).toBeTruthy();
+  expect(next()!.disabled).toBe(true);
+  fireEvent.click(queue.getByRole("button", { name: "Take apart: T-1, T-2, T-3" }));
+  await waitFor(() => expect(api.mergeSetBreak).toHaveBeenCalledWith("s"));
 });

@@ -1,18 +1,22 @@
 //! What each agent host says it has installed (spec 004, US3).
 //!
-//! The rows are the union of `claude plugin list --json` and `codex plugin list --json`,
-//! keyed by plugin name, and each cell says which host it came from. A cell exists only
-//! because a host listed the plugin: Tervin infers nothing from a marketplace or a folder.
-//! Muse's half waits until the owner installs Muse (spec decision 003).
+//! The rows are the union of `claude plugin list --json`, `codex plugin list --json` and
+//! `muse plugins list --json`, keyed by plugin name, and each cell says which host it came
+//! from. A cell exists only because a host listed the plugin: Tervin infers nothing from a
+//! marketplace or a folder.
 //!
-//! Nothing here writes. The only verbs spawned are those lists and `claude plugin marketplace
-//! list --json`, never `--available`, which reads marketplaces over the network. Skills are the
-//! directory names under the `skills/` of the install path a host reports, read with
-//! `read_dir` and never opened, as `agent_runtime::instructions` reads names and never
-//! contents.
+//! Nothing here writes. The verbs spawned are those lists, Claude's and Muse's `marketplace
+//! list --json`, and for Muse `plugins inspect <id> --json`, the one place it says which hooks
+//! and MCP servers wait for the person's review, and `skills list`. Never `--available`, which
+//! reads marketplaces over the network. Skills are the names a host gives, or the directory
+//! names under the `skills/` of the install path it reports, read with `read_dir` and never
+//! opened, as `agent_runtime::instructions` reads names and never contents.
+//!
+//! What a host sends while it answers is the host's own: Codex asks chatgpt.com which of its
+//! plugins the account has (SECURITY.md).
 
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tervin_core::binaries::{self, Located, RunFailure};
@@ -28,6 +32,10 @@ pub const HOST_LIST_TIMEOUT: Duration = Duration::from_secs(10);
 /// is not a plugin list.
 const LIST_OUTPUT_LIMIT: u64 = 4 * 1024 * 1024;
 
+/// `muse plugins inspect` runs at once. Each is a process of its own and answers in under a tenth
+/// of a second; the list says how many there are, so the list does not get to start them all.
+const INSPECT_AT_ONCE: usize = 4;
+
 /// Enough skills for any plugin; a directory holding more is not read further.
 const SKILLS_LIMIT: usize = 200;
 
@@ -36,15 +44,41 @@ const SKILLS_LIMIT: usize = 200;
 pub enum Host {
     Claude,
     Codex,
+    Muse,
 }
 
 impl Host {
-    pub const ALL: [Host; 2] = [Host::Claude, Host::Codex];
+    pub const ALL: [Host; 3] = [Host::Claude, Host::Codex, Host::Muse];
 
     pub fn binary(self) -> &'static str {
         match self {
             Host::Claude => "claude",
             Host::Codex => "codex",
+            Host::Muse => "muse",
+        }
+    }
+
+    /// The arguments of the host's plugin list.
+    ///
+    /// Codex's names a feature to leave off. With it on, 0.180.0 also asks OpenAI for its whole
+    /// remote catalogue, and on 2026-12-26 that did not answer in two minutes, so every read
+    /// here ended in "did not answer". Without it the list came in about a second and leaves out
+    /// the plugins Codex keeps at OpenAI, which Settings says.
+    pub fn list_args(self) -> &'static [&'static str] {
+        match self {
+            Host::Claude => &["plugin", "list", "--json"],
+            Host::Codex => &["plugin", "list", "--disable", "remote_plugin", "--json"],
+            Host::Muse => &["plugins", "list", "--json"],
+        }
+    }
+
+    /// The arguments of the list that says where a marketplace came from, where the plugin
+    /// list does not say it itself.
+    fn marketplace_args(self) -> Option<&'static [&'static str]> {
+        match self {
+            Host::Claude => Some(&["plugin", "marketplace", "list", "--json"]),
+            Host::Codex => None,
+            Host::Muse => Some(&["plugins", "marketplace", "list", "--json"]),
         }
     }
 }
@@ -83,10 +117,43 @@ pub struct PluginCell {
     /// The git URL the marketplace came from, when the host names one.
     pub source_url: Option<String>,
     pub skills: Vec<String>,
+    /// The manifest family Muse read the plugin as; the other hosts name none.
+    pub family: Option<String>,
+    /// What Muse holds back until the person reviews it.
+    pub review: Vec<HeldCapability>,
     /// Where the host says the plugin is, for spec 026's stack scripts. Not sent to the window,
     /// which has no use for a path it cannot run.
     #[serde(skip)]
     pub install_path: Option<String>,
+}
+
+/// A hook or MCP server Muse will not run until it is approved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HeldCapability {
+    /// Muse's own name for it, which is what its approve verb takes.
+    pub id: String,
+    /// The definition `runs` was read from, so an approval can check it is still that one.
+    pub hash: String,
+    /// What it would run, so nobody approves a name.
+    pub runs: String,
+}
+
+/// A marketplace a host has, and the git URL it came from where the host names one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Marketplace {
+    pub name: String,
+    pub url: Option<String>,
+    /// The folder the host keeps it in, which is how Muse's plugin list points at it.
+    #[serde(skip)]
+    folder: Option<PathBuf>,
+}
+
+/// Muse's skills for the open project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MuseSkills {
+    pub names: Vec<String>,
+    /// Muse's own diagnostics, or why there is no answer.
+    pub said: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -99,32 +166,41 @@ pub struct HostPluginRow {
 pub struct HostPlugins {
     pub hosts: Vec<HostReport>,
     pub rows: Vec<HostPluginRow>,
+    /// Muse refuses to add a marketplace whose name it has, so an install has to know. `None`
+    /// where Muse did not say.
+    pub muse_marketplaces: Option<Vec<Marketplace>>,
+    /// `None` where no project was asked about or Muse gave no plugin list.
+    pub muse_skills: Option<MuseSkills>,
     /// When the hosts were read, RFC 3339.
     pub read_at: String,
 }
 
-/// Read every host, each through `locate`, each list bounded by `limit`.
+/// Read every host, each through `locate`, each list bounded by `limit`, and Muse's skills for
+/// `project` where one is named.
 ///
 /// The hosts, and each host's two lists, are read side by side, so hosts that hang cost one
 /// bound and not one each.
-pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> HostPlugins {
-    let read = std::thread::scope(|scope| {
+pub fn read_with(
+    locate: &(dyn Fn(Host) -> Located + Sync),
+    limit: Duration,
+    project: Option<&Path>,
+) -> HostPlugins {
+    let mut read = std::thread::scope(|scope| {
         let running: Vec<_> = Host::ALL
             .into_iter()
-            .map(|host| scope.spawn(move || read_host(host, locate(host), limit)))
+            .map(|host| scope.spawn(move || read_host(host, locate(host), limit, project)))
             .collect();
         running
             .into_iter()
             .zip(Host::ALL)
             .map(|(thread, host)| {
-                thread.join().unwrap_or_else(|_| HostRead {
-                    report: HostReport {
+                thread.join().unwrap_or_else(|_| {
+                    HostRead::new(
                         host,
-                        answer: HostAnswer::Failed {
+                        HostAnswer::Failed {
                             reason: "Tervin's reader stopped".to_string(),
                         },
-                    },
-                    cells: Vec::new(),
+                    )
                 })
             })
             .collect::<Vec<_>>()
@@ -145,7 +221,13 @@ pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> 
         row.cells
             .sort_by(|a, b| (a.host, &a.marketplace).cmp(&(b.host, &b.marketplace)));
     }
+    let muse = read.iter_mut().find(|r| r.report.host == Host::Muse);
+    let (muse_marketplaces, muse_skills) = muse
+        .map(|r| (std::mem::take(&mut r.marketplaces), r.skills.take()))
+        .unwrap_or_default();
     HostPlugins {
+        muse_marketplaces,
+        muse_skills,
         hosts: read.into_iter().map(|r| r.report).collect(),
         rows,
         read_at: tervin_core::now().to_rfc3339(),
@@ -158,78 +240,117 @@ pub fn read_with(locate: &(dyn Fn(Host) -> Located + Sync), limit: Duration) -> 
 /// nothing but the hosts' lists. Before the probe has answered, a host off Tervin's own PATH
 /// is `Unproven`, never absent.
 pub fn read() -> HostPlugins {
+    read_for(None)
+}
+
+/// [`read`], with Muse's skills for the open project.
+pub fn read_for(project: Option<&Path>) -> HostPlugins {
     read_with(
         &|host| binaries::locate_without_probe(host.binary()),
         HOST_LIST_TIMEOUT,
+        project,
     )
 }
 
 struct HostRead {
     report: HostReport,
     cells: Vec<(String, PluginCell)>,
+    marketplaces: Option<Vec<Marketplace>>,
+    skills: Option<MuseSkills>,
 }
 
-fn read_host(host: Host, located: Located, limit: Duration) -> HostRead {
-    let answered = |answer| HostRead {
-        report: HostReport { host, answer },
-        cells: Vec::new(),
-    };
+impl HostRead {
+    fn new(host: Host, answer: HostAnswer) -> Self {
+        Self {
+            report: HostReport { host, answer },
+            cells: Vec::new(),
+            marketplaces: None,
+            skills: None,
+        }
+    }
+}
+
+fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Path>) -> HostRead {
+    let deadline = Instant::now() + limit;
+    let answered = |answer| HostRead::new(host, answer);
     let binary = match located {
         Located::OnPath(path) | Located::OnLoginPath(path) => path,
         Located::NotInstalled => return answered(HostAnswer::NotInstalled),
         Located::Unproven { reason } => return answered(HostAnswer::Unproven { reason }),
     };
 
-    // Claude's plugin list does not say where a marketplace came from; its marketplace list
-    // does. Codex's plugin list says it itself.
-    let (plugins, marketplaces) = std::thread::scope(|scope| {
-        let marketplaces = (host == Host::Claude).then(|| {
-            scope.spawn(|| list(&binary, &["plugin", "marketplace", "list", "--json"], limit))
-        });
-        let plugins = list(&binary, &["plugin", "list", "--json"], limit);
-        let marketplaces = marketplaces.and_then(|thread| thread.join().ok());
-        (plugins, marketplaces)
+    let (plugins, marketplaces, skills) = std::thread::scope(|scope| {
+        let marketplaces = host
+            .marketplace_args()
+            .map(|args| scope.spawn(|| list(&binary, args, limit)));
+        let skills = project
+            .filter(|_| host == Host::Muse)
+            .map(|project| scope.spawn(|| muse_skills(&binary, project, limit)));
+        let plugins = list(&binary, host.list_args(), limit);
+        (
+            plugins,
+            marketplaces.and_then(|thread| thread.join().ok()),
+            skills.and_then(|thread| thread.join().ok()),
+        )
     });
     // Only where a marketplace came from; when it fails the plugins are still what the host
     // said, and no cell offers a URL.
     let marketplaces = marketplaces
         .and_then(Result::ok)
-        .map(|doc| claude_marketplaces(&doc))
-        .unwrap_or_default();
+        .and_then(|doc| match host {
+            Host::Muse => muse_marketplaces(&doc),
+            _ => Some(claude_marketplaces(&doc)),
+        });
+    let known = marketplaces.as_deref().unwrap_or_default();
 
     let doc = match plugins {
         Ok(doc) => doc,
         Err(answer) => return answered(answer),
     };
     let listed = match host {
-        Host::Claude => claude_plugins(&doc, &marketplaces),
+        Host::Claude => claude_plugins(&doc, known),
         Host::Codex => codex_plugins(&doc),
+        Host::Muse => muse_plugins(&doc, known),
     };
-    let Some(cells) = listed else {
+    let Some(mut cells) = listed else {
         return answered(HostAnswer::Failed {
             reason: format!(
-                "`{} plugin list --json` printed a list Tervin cannot read",
-                host.binary()
+                "`{} {}` printed a list Tervin cannot read",
+                host.binary(),
+                host.list_args().join(" ")
             ),
         });
     };
+    // Only for Settings, the one reader that offers an approval.
+    if host == Host::Muse && project.is_some() {
+        for (id, held) in waiting_for_review(&binary, &declaring(&doc), deadline) {
+            for (_, cell) in cells.iter_mut().filter(|(name, _)| *name == id) {
+                cell.review = held.clone();
+            }
+        }
+    }
+    let answer = if cells.is_empty() {
+        HostAnswer::NoPlugins
+    } else {
+        HostAnswer::Listed
+    };
     HostRead {
-        report: HostReport {
-            host,
-            answer: if cells.is_empty() {
-                HostAnswer::NoPlugins
-            } else {
-                HostAnswer::Listed
-            },
-        },
         cells,
+        marketplaces,
+        skills,
+        ..answered(answer)
     }
 }
 
 /// Run one list command and parse its JSON, or say why there is no list.
 fn list(binary: &Path, args: &[&str], limit: Duration) -> Result<serde_json::Value, HostAnswer> {
     let mut command = std::process::Command::new(binary);
-    command.args(args).stdin(std::process::Stdio::null());
+    let (no_update, on) = agent_runtime::muse::NO_AUTO_UPDATE;
+    command
+        .args(args)
+        // Muse's launcher otherwise looks for an update on any invocation; the others ignore it.
+        .env(no_update, on)
+        .stdin(std::process::Stdio::null());
     let (status, stdout, stderr) =
         match binaries::run_bounded_keeping_stderr(&mut command, limit, LIST_OUTPUT_LIMIT) {
             Ok(ran) => ran,
@@ -262,7 +383,7 @@ fn list(binary: &Path, args: &[&str], limit: Duration) -> Result<serde_json::Val
 
 /// `claude plugin marketplace list --json`: `[{ name, source, repo? }]`. Only a `github`
 /// source is turned into a URL; it is the only kind observed (2.1.351).
-fn claude_marketplaces(doc: &serde_json::Value) -> Vec<(String, Option<String>)> {
+fn claude_marketplaces(doc: &serde_json::Value) -> Vec<Marketplace> {
     doc.as_array()
         .into_iter()
         .flatten()
@@ -272,7 +393,11 @@ fn claude_marketplaces(doc: &serde_json::Value) -> Vec<(String, Option<String>)>
                 .then(|| m["repo"].as_str())
                 .flatten()
                 .map(|repo| format!("https://github.com/{repo}.git"));
-            Some((name, url))
+            Some(Marketplace {
+                name,
+                url,
+                folder: None,
+            })
         })
         .collect()
 }
@@ -281,7 +406,7 @@ fn claude_marketplaces(doc: &serde_json::Value) -> Vec<(String, Option<String>)>
 /// installPath? }]`, as 2.1.351 prints it.
 fn claude_plugins(
     doc: &serde_json::Value,
-    marketplaces: &[(String, Option<String>)],
+    marketplaces: &[Marketplace],
 ) -> Option<Vec<(String, PluginCell)>> {
     doc.as_array()?
         .iter()
@@ -293,8 +418,8 @@ fn claude_plugins(
             };
             let source_url = marketplaces
                 .iter()
-                .find(|(m, _)| Some(m) == marketplace.as_ref())
-                .and_then(|(_, url)| url.clone());
+                .find(|m| Some(&m.name) == marketplace.as_ref())
+                .and_then(|m| m.url.clone());
             let skills = p["installPath"]
                 .as_str()
                 .map(|path| skill_names(Path::new(path)))
@@ -308,6 +433,8 @@ fn claude_plugins(
                     marketplace,
                     source_url,
                     skills,
+                    family: None,
+                    review: Vec::new(),
                     install_path: p["installPath"].as_str().map(str::to_string),
                 },
             ))
@@ -341,11 +468,227 @@ fn codex_plugins(doc: &serde_json::Value) -> Option<Vec<(String, PluginCell)>> {
                     marketplace: p["marketplaceName"].as_str().map(str::to_string),
                     source_url,
                     skills: Vec::new(),
+                    family: None,
+                    review: Vec::new(),
                     install_path: None,
                 },
             ))
         })
         .collect()
+}
+
+/// `muse plugins marketplace list --json`: `{ marketplaces: [{ name, source: { kind, path },
+/// snapshot_path }] }`, as 1.5.5 prints it. A git source's `path` is the address it was added
+/// from. An entry Tervin cannot read makes the whole answer unknown: an install would meet it.
+fn muse_marketplaces(doc: &serde_json::Value) -> Option<Vec<Marketplace>> {
+    doc["marketplaces"]
+        .as_array()?
+        .iter()
+        .map(|m| {
+            Some(Marketplace {
+                name: m["name"].as_str()?.to_string(),
+                url: (m["source"]["kind"].as_str() == Some("git"))
+                    .then(|| m["source"]["path"].as_str())
+                    .flatten()
+                    .filter(|path| path.starts_with("https://"))
+                    .map(str::to_string),
+                folder: m["snapshot_path"]
+                    .as_str()
+                    .and_then(|path| Path::new(path).parent())
+                    .map(Path::to_path_buf),
+            })
+        })
+        .collect()
+}
+
+/// `muse plugins list --json`: `{ plugins: [{ record: { id, version, manifest_family, enabled,
+/// source: { path } }, plugin: { capabilities } }] }`, as 1.5.5 prints it.
+///
+/// Muse's plugin list does not name the marketplace. Its `source.path` is inside the folder
+/// its marketplace list gives for one, and only that match names it.
+fn muse_plugins(
+    doc: &serde_json::Value,
+    marketplaces: &[Marketplace],
+) -> Option<Vec<(String, PluginCell)>> {
+    doc["plugins"]
+        .as_array()?
+        .iter()
+        .map(|p| {
+            let record = &p["record"];
+            let capabilities = &p["plugin"]["capabilities"];
+            let marketplace = record["source"]["path"].as_str().and_then(|path| {
+                marketplaces.iter().find(|m| {
+                    m.folder
+                        .as_ref()
+                        .is_some_and(|folder| Path::new(path).starts_with(folder))
+                })
+            });
+            let ids = |kind: &str| {
+                capabilities[kind]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c["id"].as_str().map(str::to_string))
+            };
+            let mut skills: Vec<String> = ids("skills").take(SKILLS_LIMIT).collect();
+            skills.sort();
+            let id = record["id"].as_str()?;
+            Some((
+                id.to_string(),
+                PluginCell {
+                    host: Host::Muse,
+                    version: record["version"].as_str().unwrap_or("").to_string(),
+                    enabled: record["enabled"].as_bool()?,
+                    marketplace: marketplace.map(|m| m.name.clone()),
+                    source_url: marketplace.and_then(|m| m.url.clone()),
+                    skills,
+                    family: record["manifest_family"].as_str().map(str::to_string),
+                    review: Vec::new(),
+                    // Not `cache_path`: the readers of an install path run what Claude has
+                    // installed, and a second copy would make each of them ask which.
+                    install_path: None,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The plugins in Muse's list that declare a hook or an MCP server.
+///
+/// An id that Muse would read as an option is left out: it goes to `inspect` as an argument.
+fn declaring(doc: &serde_json::Value) -> Vec<String> {
+    let any = |p: &serde_json::Value, kind: &str| {
+        p["plugin"]["capabilities"][kind]
+            .as_array()
+            .is_some_and(|c| !c.is_empty())
+    };
+    doc["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| any(p, "hooks") || any(p, "mcp_servers"))
+        .filter_map(|p| p["record"]["id"].as_str())
+        .filter(|id| !id.starts_with('-'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Ask Muse what waits for the person's review in each of `plugins`, until `deadline`.
+///
+/// The list prints the same hooks before and after they are approved; `plugins inspect` is what
+/// carries a status. A plugin whose answer did not come in time has no entry, so nothing is
+/// offered for approval on a guess.
+fn waiting_for_review(
+    binary: &Path,
+    plugins: &[String],
+    deadline: Instant,
+) -> Vec<(String, Vec<HeldCapability>)> {
+    let mut found = Vec::new();
+    for some in plugins.chunks(INSPECT_AT_ONCE) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        std::thread::scope(|scope| {
+            let running: Vec<_> = some
+                .iter()
+                .map(|id| {
+                    scope.spawn(move || {
+                        let doc = list(binary, &["plugins", "inspect", id, "--json"], left).ok()?;
+                        Some((id.clone(), held(&doc)))
+                    })
+                })
+                .collect();
+            found.extend(running.into_iter().filter_map(|t| t.join().ok().flatten()));
+        });
+    }
+    found
+}
+
+/// The hooks and MCP servers one `muse plugins inspect` answer says wait for review, each with
+/// what it runs and the hash of that definition, all from the one answer.
+fn held(doc: &serde_json::Value) -> Vec<HeldCapability> {
+    let declared = |kind: &str, id: &str| {
+        doc["plugin"]["capabilities"][kind]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["id"].as_str() == Some(id))
+    };
+    // The arguments as JSON: joined with spaces, `a b` and `a`, `b` would read the same.
+    let argv = |c: &serde_json::Value| c["command"].is_array().then(|| c["command"].to_string());
+    doc["runtime_capabilities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["status"].as_str() == Some("review_needed"))
+        .filter_map(|c| {
+            let candidate = &c["candidate"];
+            let id = candidate["capability_id"].as_str()?;
+            let runs = match candidate["kind"].as_str()? {
+                "hook" => {
+                    let hook = declared("hooks", id)?;
+                    let command = hook["shell_command"].as_str().map(str::to_string);
+                    let event = hook["event"].as_str().unwrap_or("hook");
+                    format!("{event}: {}", command.or_else(|| argv(hook))?)
+                }
+                "mcp_server" => {
+                    let server = declared("mcp_servers", id)?;
+                    let url = server["url"].as_str().map(str::to_string);
+                    format!("MCP server: {}", url.or_else(|| argv(server))?)
+                }
+                _ => return None,
+            };
+            Some(HeldCapability {
+                id: candidate["stable_id"].as_str()?.to_string(),
+                hash: candidate["definition_hash"].as_str()?.to_string(),
+                runs,
+            })
+        })
+        .collect()
+}
+
+/// `muse skills list --workspace <project> --json`: the project's skills by name, and Muse's
+/// own sentence where it skipped them. Never `--trust-workspace`: trusting is the person's.
+fn muse_skills(binary: &Path, project: &Path, limit: Duration) -> MuseSkills {
+    let project = project.to_string_lossy();
+    let args = [
+        "skills",
+        "list",
+        "--source",
+        "project",
+        "--workspace",
+        &project,
+        "--json",
+    ];
+    match list(binary, &args, limit) {
+        Ok(doc) if !doc["skills"].is_array() => MuseSkills {
+            names: Vec::new(),
+            said: vec!["`muse skills list` printed a list Tervin cannot read".to_string()],
+        },
+        Ok(doc) => {
+            let texts = |list: &str, field: &str| -> Vec<String> {
+                doc[list]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v[field].as_str().map(str::to_string))
+                    .take(SKILLS_LIMIT)
+                    .collect()
+            };
+            MuseSkills {
+                names: texts("skills", "name"),
+                said: texts("diagnostics", "message"),
+            }
+        }
+        Err(answer) => MuseSkills {
+            names: Vec::new(),
+            said: vec![match answer {
+                HostAnswer::Failed { reason } => format!("`muse skills list` failed: {reason}"),
+                _ => format!("`muse skills list` did not answer in {} s", limit.as_secs()),
+            }],
+        },
+    }
 }
 
 /// The directory names under `<install>/skills`, sorted. Nothing under them is opened.
