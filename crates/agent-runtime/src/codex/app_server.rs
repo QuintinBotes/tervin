@@ -1260,7 +1260,7 @@ async fn watch_held(
     if let Some(reader) = reader {
         let _ = reader.await;
     }
-    const LOST: &str = "Tervin lost the process holding this agent and did not see the agent end.";
+    use crate::hold::LOST;
     let _ = reaped.send(Some(match &end {
         End::Exited(ended) if ended.left => Err(format!(
             "the agent ended, and something it started (process group {}) is still running or could not be checked",
@@ -2393,6 +2393,19 @@ fn gate_capabilities(
          with a new id (codex-cli 0.169.0). What the copy remembers has not been observed: no \
          live run has read it back or sent it a prompt.",
     );
+    caps.hold = if crate::hold::SUPPORTED {
+        CapabilityLevel::partial(
+            "Codex goes on when Tervin closes if its profile says so, for a new Thread you start \
+             in the composer in a worktree of its own. Nothing it asks is answered until you open \
+             Tervin again. Exercised against Tervin's test peer; no real Codex turn has been \
+             seen to go on this way.",
+        )
+    } else {
+        CapabilityLevel::unsupported(
+            "Tervin can keep an agent running only on macOS, where it can tell which program asks \
+             for it. Resume the Thread when you open Tervin again.",
+        )
+    };
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.
     caps.concurrent_turns = CapabilityLevel::partial(

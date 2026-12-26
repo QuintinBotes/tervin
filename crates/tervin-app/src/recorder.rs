@@ -10,6 +10,7 @@
 //! either may write a request's next row and the queue is what keeps them in the order they
 //! were decided. Whoever must wait for a row waits for the job that writes it.
 
+use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -37,6 +38,8 @@ pub const QUIT_WAIT: Duration = Duration::from_secs(5);
 pub struct Rows {
     pub store: Arc<Store>,
     unrecorded: Mutex<Vec<AuditRecord>>,
+    /// Threads something was not stored of since launch. Never cleared: what is missing stays so.
+    unstored: Mutex<HashSet<ThreadId>>,
 }
 
 impl Rows {
@@ -74,9 +77,23 @@ impl Rows {
                 let mut unrecorded = self.unrecorded.lock();
                 unrecorded.insert(0, row);
                 unrecorded.truncate(MOST_UNRECORDED);
+                if let Some(thread) = &thread_id {
+                    self.not_stored(thread);
+                }
                 Err(e.to_string())
             }
         }
+    }
+
+    /// Note that a row of `thread` (an event, a Block, a Run, an audit row) was not stored, so its
+    /// agent is not left to go on past a quit (#911).
+    pub fn not_stored(&self, thread: &ThreadId) {
+        self.unstored.lock().insert(thread.clone());
+    }
+
+    /// Whether anything of `thread` was not stored since launch.
+    pub fn has_unstored(&self, thread: &ThreadId) -> bool {
+        self.unstored.lock().contains(thread)
     }
 
     /// The rows SQLite refused since launch, newest first.
@@ -166,6 +183,7 @@ impl Recorder {
         let rows = Arc::new(Rows {
             store,
             unrecorded: Mutex::default(),
+            unstored: Mutex::default(),
         });
         let (jobs, queue) = mpsc::channel::<Job>();
         let writer = Arc::clone(&rows);

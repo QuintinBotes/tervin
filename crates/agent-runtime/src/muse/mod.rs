@@ -155,6 +155,10 @@ pub fn capabilities() -> Capabilities {
             "Tervin has not seen Muse Code copy a conversation. \
              Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
         ),
+        hold: CapabilityLevel::unsupported(
+            "Tervin keeps only Codex running when it closes, not Muse Code yet. Resume the Thread \
+             when you open Tervin again.",
+        ),
         tool_events: unobserved("Muse reports each tool call as a transcript item."),
         file_edits: unobserved("Muse reports each file change as an item's patch summary."),
         native_permission_bridge: CapabilityLevel::partial(

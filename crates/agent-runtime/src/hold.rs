@@ -37,6 +37,10 @@ pub const UNATTENDED: Duration = Duration::from_secs(24 * 60 * 60);
 /// longer one is refused, which ends the agent rather than cutting what it said.
 pub(crate) const MAX_FRAME: usize = 64 * 1024 * 1024;
 
+/// The summary of the one event that says a holder is gone, which the app tells it by:
+/// `Disconnected` alone is also what a runtime closing its own session becomes.
+pub const LOST: &str = "Tervin lost the process holding this agent and did not see the agent end.";
+
 /// How long the holder has to say its agent started: a process start on a loaded machine.
 const READY: Duration = Duration::from_secs(15);
 

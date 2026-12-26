@@ -42,6 +42,7 @@ pub mod drive;
 pub mod gates;
 pub mod grill;
 pub mod handoff_snapshots;
+pub mod holds;
 pub mod host_plugins;
 pub mod hotkey;
 pub mod impact;
@@ -1575,6 +1576,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_list,
             commands::thread_stop,
             commands::thread_resume,
+            commands::threads_take_back,
             commands::thread_fork,
             commands::thread_worktrees,
             commands::threads_recent,
@@ -1821,6 +1823,12 @@ pub fn run() -> anyhow::Result<()> {
         // Here rather than in a `Drop` because the registry is process-global and the
         // run loop is the only thing that observes the process ending at all.
         if matches!(event, tauri::RunEvent::Exit) {
+            // First, while everything these agents' rows are written with is still there (#911).
+            let going_on =
+                tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));
+            if going_on > 0 {
+                tracing::info!("left {going_on} agent(s) running on the way out");
+            }
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");

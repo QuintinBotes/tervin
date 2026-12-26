@@ -148,6 +148,10 @@ pub struct AgentProfile {
     /// launch; [`Self::resolved_env`] does not, so nothing here hands the agent anything for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_address: Option<SecretAddress>,
+    /// Whether an agent started by hand under this profile goes on when Tervin's window closes
+    /// (#911). The app decides which launches can; absent is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_on_quit: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -174,6 +178,7 @@ impl AgentProfile {
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
             secret_address: None,
+            keep_on_quit: false,
             model: None,
             permission_mode: None,
             badge: None,
@@ -222,6 +227,7 @@ impl AgentProfile {
             // adapter; see [`crate::registry::RuntimeRegistry::apply_saved_endpoints`].
             secrets_from_env: Vec::new(),
             secret_address: None,
+            keep_on_quit: false,
             model: None,
             permission_mode: None,
             badge: None,
@@ -789,6 +795,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
             secret_address: None,
+            keep_on_quit: false,
             model: None,
             permission_mode: None,
             badge: None,
@@ -818,6 +825,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
                     env: BTreeMap::new(),
                     secrets_from_env: Vec::new(),
                     secret_address: None,
+                    keep_on_quit: false,
                     model: None,
                     permission_mode: None,
                     badge: None,
@@ -947,6 +955,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             env,
             secrets_from_env,
             secret_address: None,
+            keep_on_quit: false,
             model: None,
             permission_mode: None,
             badge,
@@ -1002,6 +1011,7 @@ fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
                 env,
                 secrets_from_env: Vec::new(),
                 secret_address: None,
+                keep_on_quit: false,
                 model: None,
                 permission_mode: None,
                 badge: Some(suffix.to_string()),

@@ -1360,6 +1360,8 @@ pub struct AppState {
     /// failed, a toggle mid-session — and "is the socket live" has to be answered
     /// from what is actually running. See [`crate::ctl`].
     pub ctl: Mutex<Option<crate::ctl::CtlServer>>,
+    /// The agents that go on when this window closes. See [`crate::holds`].
+    pub held: crate::holds::Held,
 }
 
 /// Refuse to start over a database a newer Tervin wrote, having written nothing: each file
@@ -1430,8 +1432,14 @@ impl AppState {
         // Tervin performs is the prune immediately below.
         let tasks = crate::tasks::Tasks::new();
         let handoff_snapshots = crate::handoff_snapshots::HandoffSnapshots::default();
-        if retention > 0 {
-            match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention) {
+        // An agent another Tervin left running comes back to its record, however old that is (#911).
+        let held = crate::holds::threads();
+        if let Err(e) = &held {
+            notices.push(format!("No old agent history was deleted: {e}"));
+        }
+        if let (true, Ok(held)) = (retention > 0, held) {
+            match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention, &held)
+            {
                 Ok(0) => {}
                 Ok(removed) => {
                     tracing::info!("pruned {removed} agent events older than {retention} days")
@@ -1581,6 +1589,7 @@ impl AppState {
         crate::work::arena::settle_abandoned(&work);
         crate::remote::settle_cut_short(&work, &store);
         let state = Arc::new(Self {
+            held: crate::holds::Held::default(),
             holds: Arc::default(),
             thread_forms: Arc::default(),
             launch_terms: Arc::default(),
@@ -3385,6 +3394,22 @@ fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::P
     rules
 }
 
+/// Read the rules saved in Settings again and put them in force, so what another Tervin saved is
+/// met, or say which could not be read (#911). The projects' own stay as they are.
+pub fn read_rules_again(store: &Store, rules: &RulesEngine) -> Result<(), String> {
+    // Read inside the edit, so a rule saved here meanwhile is not taken out by an older read.
+    rules.edit_rules(|set| {
+        let mut problems = Vec::new();
+        let mut next = stored_rules(store, &mut problems);
+        if !problems.is_empty() {
+            return Err(problems.join(" "));
+        }
+        next.extend((set.drain(..)).filter(|r| r.source == rules_engine::RuleSource::Project));
+        *set = next;
+        Ok(())
+    })
+}
+
 /// What the user has said about this project's `.tervin/`, if anything.
 ///
 /// There is no `Declined` variant, and that is deliberate: a withdrawal deletes the
@@ -3889,6 +3914,30 @@ pub struct Holds {
     /// Tells the window to read the pending set. Set once at startup, and never where there is no
     /// window.
     tell: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Threads held past a quit whose answers are being counted, or refused (#911).
+    gates: Mutex<HashMap<ThreadId, AnswerGate>>,
+}
+
+/// Answers to one held Thread's requests on their way to its agent, and whether Tervin has begun
+/// to let go of it, from when none may start.
+#[derive(Default)]
+struct AnswerGate {
+    answering: usize,
+    leaving: bool,
+}
+
+/// One answer on its way, counted until it is dropped.
+pub struct Answering<'a> {
+    holds: &'a Holds,
+    thread: ThreadId,
+}
+
+impl Drop for Answering<'_> {
+    fn drop(&mut self) {
+        if let Some(gate) = self.holds.gates.lock().get_mut(&self.thread) {
+            gate.answering -= 1;
+        }
+    }
 }
 
 /// An approval's grant, put in force once its agent is known to have heard it, and the row that
@@ -3925,6 +3974,7 @@ impl Default for Holds {
             waiting: Mutex::default(),
             owed: Mutex::new(Some(HashMap::new())),
             tell: std::sync::OnceLock::new(),
+            gates: Mutex::default(),
         }
     }
 }
@@ -3936,6 +3986,37 @@ impl Waiter {
 }
 
 impl Holds {
+    /// Begin an answer to a request of `thread`, or `None` once Tervin is letting go of it: that
+    /// answer would be sent by a window that is closing, or never.
+    pub fn answering(&self, thread: &ThreadId) -> Option<Answering<'_>> {
+        let mut gates = self.gates.lock();
+        let gate = gates.entry(thread.clone()).or_default();
+        if gate.leaving {
+            return None;
+        }
+        gate.answering += 1;
+        Some(Answering {
+            holds: self,
+            thread: thread.clone(),
+        })
+    }
+
+    /// Take no more answers for `thread`, and wait for those that began to have been sent.
+    pub async fn leave(&self, thread: &ThreadId) {
+        self.gates.lock().entry(thread.clone()).or_default().leaving = true;
+        while (self.gates.lock().get(thread)).is_some_and(|gate| gate.answering > 0) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Whether Tervin has begun to let go of `thread`.
+    pub fn is_leaving(&self, thread: &ThreadId) -> bool {
+        self.gates
+            .lock()
+            .get(thread)
+            .is_some_and(|gate| gate.leaving)
+    }
+
     /// What tells the window that a request is held. The first one given is kept. It is called
     /// inside the decision, so it has to return at once.
     pub fn set_tell(&self, tell: impl Fn() + Send + Sync + 'static) {
@@ -4504,7 +4585,7 @@ type LimitReader = Arc<dyn Fn(&ThreadId) -> Option<rules_engine::LimitReached> +
     reason = "`ledger::record_refusal`'s, and whether the text is a command"
 )]
 fn record_refusal(
-    store: &Store,
+    rows: &crate::recorder::Rows,
     audit: Option<&str>,
     thread_id: &ThreadId,
     runtime_id: &str,
@@ -4514,7 +4595,7 @@ fn record_refusal(
     command_text: bool,
 ) {
     if let Err(e) = crate::ledger::record_refusal(
-        store,
+        &rows.store,
         crate::ledger::refused_id(audit),
         thread_id,
         runtime_id,
@@ -4524,6 +4605,7 @@ fn record_refusal(
         gate,
     ) {
         tracing::warn!("a refusal could not be recorded in the ledger: {e}");
+        rows.not_stored(thread_id);
     }
     // After the row, so a refusal that reaches no channel is still in the Ledger.
     if let Some(event) = crate::connect::gate_event(&gate) {
@@ -4561,6 +4643,11 @@ impl PermissionArbiter for TervinArbiter {
         self.decide_with(request, Some(delivered)).await
     }
 }
+
+/// What the audit log says of a request that was open when Tervin let go of a held agent (#911).
+pub const LEFT_WAITING: &str = "left_waiting";
+const LEFT_WAITING_DETAIL: &str = "Tervin closed before anyone answered, so nothing was decided. \
+     The agent was left waiting.";
 
 const DELIVERED_REFUSAL: &str = "This refusal was passed on to the agent's runtime, which does \
      not report what it did with it, so the Ledger does not record that it stopped anything.";
@@ -4849,7 +4936,7 @@ impl TervinArbiter {
                 let action = row.action.clone();
                 let audit = rows.record(row).ok();
                 record_refusal(
-                    &rows.store,
+                    rows,
                     audit.as_deref(),
                     &thread_id,
                     &runtime_id,
@@ -4885,7 +4972,7 @@ impl TervinArbiter {
                     };
                     match delivery {
                         Delivery::Stopped => record_refusal(
-                            &rows.store,
+                            rows,
                             denied.get().map(String::as_str),
                             &thread_id,
                             &runtime_id,
@@ -5246,6 +5333,10 @@ impl TervinArbiter {
                             )),
                             ..decided("unanswered")
                         };
+                        let left = AuditRecord {
+                            detail: Some(LEFT_WAITING_DETAIL.to_string()),
+                            ..decided(LEFT_WAITING)
+                        };
                         move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
@@ -5279,6 +5370,12 @@ impl TervinArbiter {
                                 }
                                 _ => {}
                             }
+                            // Tervin is closing and the agent is not: it still waits, and is asked
+                            // about again. Nothing was refused, so no Run says so (#911).
+                            if holds.is_leaving(&thread) {
+                                recorder.queue(move |rows| rows.audit(left));
+                                return;
+                            }
                             if limited {
                                 pause(&thread);
                             }
@@ -5292,7 +5389,7 @@ impl TervinArbiter {
                                 rows.audit(row);
                                 let gate = Gate::EnforcedUnanswered;
                                 record_refusal(
-                                    &rows.store,
+                                    rows,
                                     None,
                                     &thread,
                                     &runtime,
@@ -5349,7 +5446,7 @@ impl TervinArbiter {
                                 let (ground, action) = (ground.clone(), action.clone());
                                 self.recorder.queue(move |rows| {
                                     record_refusal(
-                                        &rows.store,
+                                        rows,
                                         row.get().map(String::as_str),
                                         &thread_id,
                                         &runtime_id,

@@ -428,6 +428,34 @@ pub fn answer(
 /// Nothing is taken out here, whether the file dropped a rule, went away or can no longer be
 /// used: that is [`reload`]'s, which the window shows.
 pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Ground) {
+    for root in &roots(rules, ground) {
+        if let Some(within) = root.to_str() {
+            put_in_force_first(rules, recorder, root, within);
+        }
+    }
+}
+
+/// [`meet`], or why a file it would have read cannot be: a rule in it may deny the action, and
+/// nobody can say (#911).
+pub fn meet_all(
+    rules: &RulesEngine,
+    recorder: &Recorder,
+    ground: &rules_engine::Ground,
+) -> Result<(), String> {
+    for root in roots(rules, ground) {
+        if let Some(Err(why)) = listed(&root) {
+            return Err(format!("{}: {why}", root.display()));
+        }
+    }
+    meet(rules, recorder, ground);
+    Ok(())
+}
+
+/// Every directory whose rules file speaks for an action standing at `ground`.
+fn roots(
+    rules: &RulesEngine,
+    ground: &rules_engine::Ground,
+) -> std::collections::BTreeSet<PathBuf> {
     let here = std::fs::canonicalize(&ground.cwd).ok();
     let mapped = here.as_deref().and_then(|here| mapped_place(ground, here));
     // Never the home directory or above it: a project lives below them.
@@ -464,11 +492,7 @@ pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Gro
             }
         }
     }
-    for root in &roots {
-        if let Some(within) = root.to_str() {
-            put_in_force_first(rules, recorder, root, within);
-        }
-    }
+    roots
 }
 
 /// Where `here`, canonical, stands in the repository a Thread's worktree holding it was cut

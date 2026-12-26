@@ -107,6 +107,8 @@ pub struct Capabilities {
     /// fork and that nobody has watched make one is `Unsupported` here, because `is_usable`
     /// is what offers the control.
     pub fork: CapabilityLevel,
+    /// Whether an agent goes on when Tervin's window closes, and is taken back when it opens (#911).
+    pub hold: CapabilityLevel,
     pub tool_events: CapabilityLevel,
     pub file_edits: CapabilityLevel,
     /// Whether Tervin can gate the runtime's actions *before* they execute.
@@ -177,6 +179,7 @@ impl Capabilities {
             plan_mode: CapabilityLevel::Unknown,
             resume: CapabilityLevel::Unknown,
             fork: CapabilityLevel::Unknown,
+            hold: CapabilityLevel::Unknown,
             tool_events: CapabilityLevel::Unknown,
             file_edits: CapabilityLevel::Unknown,
             native_permission_bridge: CapabilityLevel::Unknown,
@@ -209,6 +212,10 @@ impl Capabilities {
             fork: CapabilityLevel::unsupported(
                 "No adapter for this command, so Tervin cannot copy its conversation. Open \
                  another pane and start it again there.",
+            ),
+            hold: CapabilityLevel::unsupported(
+                "No adapter for this command. `tervin daemon start` keeps the programs in panes \
+                 running when the window closes.",
             ),
             tool_events: no_adapter(),
             file_edits: CapabilityLevel::partial(
@@ -254,6 +261,7 @@ impl Capabilities {
             ("Plan mode", &self.plan_mode),
             ("Resume", &self.resume),
             ("Fork", &self.fork),
+            ("Keeps running when Tervin closes", &self.hold),
             ("Tool events", &self.tool_events),
             ("File edits", &self.file_edits),
             ("Permission bridge", &self.native_permission_bridge),

@@ -1,0 +1,1007 @@
+//! Agents that go on when Tervin's window closes, as the app sees them (spec 056, #911).
+//!
+//! [`agent_runtime::hold`] keeps one agent's pipes in a process of its own. What is here decides
+//! which agent gets one, writes down where it is, lets go of it at a quit, and takes it back when
+//! Tervin opens again. Three things hold throughout:
+//!
+//! - **Nothing is answered with no window open.** What the agent asked waits, and is asked again.
+//! - **An agent whose record is not whole is not let go.** It is ended, as every agent is today.
+//! - **What was not seen is not said.** A holder that is gone is lost, never an ending, and no
+//!   process is signalled by an id alone.
+//!
+//! The record on disk is one file a Thread, readable by its owner alone. It names processes, paths
+//! and ids. It holds no title, prompt, output, environment or secret: what the agent said is in
+//! the store, and what it was in the middle of is in its holder's memory.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use agent_runtime::hold::{self, Hold, Now, Process};
+use agent_runtime::runtime::{AgentRuntime, AgentSession, LaunchConfig, LaunchedSession};
+use agent_runtime::AgentProfile;
+use block_engine::Store;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use tervin_core::thread::{LaunchRecord, Thread};
+use tervin_core::ThreadId;
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+use crate::commands::{blocking, CommandError, Result, ThreadPlacement, ThreadStartRequest};
+use crate::state::{AppState, ThreadWorktree};
+
+/// Where one held agent is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Record {
+    pub thread_id: ThreadId,
+    pub runtime_id: String,
+    pub profile_id: String,
+    /// The runtime's own id for the conversation, which nothing else may go on with meanwhile.
+    pub session: String,
+    pub worktree: PathBuf,
+    pub build: String,
+    pub tervin: PathBuf,
+    pub client: PathBuf,
+    pub socket: PathBuf,
+    pub holder: Process,
+    pub agent: Process,
+    /// The Thread's launch record while no Tervin has it, moved off its row so that a Tervin that
+    /// knows nothing of this file cannot resume it. Its presence says a hand-over was begun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchRecord>,
+    /// Why the last Tervin ended the agent rather than let it go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_handed: Option<String>,
+}
+
+/// What a record's processes are now.
+#[derive(Debug, PartialEq)]
+enum At {
+    /// Its holder is there.
+    Held,
+    /// Neither is there, nor anything in the agent's process group.
+    Gone,
+    /// Its holder is not, and the agent is.
+    Alone,
+    Unknown(String),
+}
+
+impl Record {
+    fn hold(&self) -> Hold {
+        Hold {
+            tervin: self.tervin.clone(),
+            client: self.client.clone(),
+            build: self.build.clone(),
+            socket: self.socket.clone(),
+            unattended: hold::UNATTENDED,
+        }
+    }
+
+    fn at(&self) -> At {
+        match self.holder.now() {
+            Now::Running => At::Held,
+            Now::Unknown(why) => At::Unknown(why),
+            Now::Gone => agent_at(&self.agent),
+        }
+    }
+
+    /// Write it down, on disk before this returns.
+    pub fn write(&self) -> std::io::Result<()> {
+        tervin_core::paths::create_private_dir(&dir())?;
+        let text = serde_json::to_vec_pretty(self)?;
+        tervin_core::paths::write_private(&path(&self.thread_id), text)
+    }
+}
+
+/// Whether the agent, or anything it started in its own process group, is still there.
+fn agent_at(agent: &Process) -> At {
+    match agent.now() {
+        Now::Running => return At::Alone,
+        Now::Unknown(why) => return At::Unknown(why),
+        Now::Gone => {}
+    }
+    // A process with that id now is another one, which the kernel gives no id that still names a
+    // group: so the group is gone too.
+    if Process::read(agent.pid).is_ok() {
+        return At::Gone;
+    }
+    // Signal 0 asks and sends nothing.
+    let asked = unsafe { libc::kill(-(agent.pid as libc::pid_t), 0) };
+    match asked {
+        0 => At::Unknown("something it started is still running".into()),
+        _ => match std::io::Error::last_os_error() {
+            e if e.raw_os_error() == Some(libc::ESRCH) => At::Gone,
+            e => At::Unknown(format!("its process group could not be read: {e}")),
+        },
+    }
+}
+
+fn dir() -> PathBuf {
+    tervin_core::paths::data_dir().join("holds")
+}
+
+fn path(thread: &ThreadId) -> PathBuf {
+    dir().join(format!("{}.json", thread.as_str()))
+}
+
+/// Every record, by the Thread its file is named after: one that cannot be read still speaks for
+/// that Thread. `Err` where the folder cannot be read, which nothing may take for none.
+fn records() -> std::result::Result<Vec<(ThreadId, std::result::Result<Record, String>)>, String> {
+    let listed = match std::fs::read_dir(dir()) {
+        Ok(listed) => listed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("the agents kept running could not be listed: {e}")),
+    };
+    let mut found = Vec::new();
+    for entry in listed {
+        let at = entry
+            .map_err(|e| format!("the agents kept running could not be listed: {e}"))?
+            .path();
+        if at.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Some(name) = at.file_stem().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let thread = ThreadId::from_external(name);
+        match read(&thread) {
+            Ok(None) => {}
+            Ok(Some(record)) => found.push((thread, Ok(record))),
+            Err(why) => found.push((thread, Err(why))),
+        }
+    }
+    Ok(found)
+}
+
+fn read(thread: &ThreadId) -> std::result::Result<Option<Record>, String> {
+    let text = match std::fs::read(path(thread)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let record: Record = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+    if &record.thread_id != thread {
+        return Err("it names another Thread".into());
+    }
+    Ok(Some(record))
+}
+
+fn remove(thread: &ThreadId) -> std::result::Result<(), String> {
+    match std::fs::remove_file(path(thread)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// The Threads with a record, which a prune keeps the rows of.
+pub fn threads() -> std::result::Result<Vec<ThreadId>, String> {
+    Ok(records()?.into_iter().map(|(id, _)| id).collect())
+}
+
+/// The agent of `record` is gone: give its Thread back what a Resume reads, and drop the record.
+/// The record goes last, so a crash between the two leaves both.
+fn settle(store: &Store, record: &Record) -> std::result::Result<(), String> {
+    if let Some(launch) = &record.launch {
+        let row = store
+            .get_thread(&record.thread_id)
+            .map_err(|e| e.to_string())?;
+        if row.is_some_and(|row| row.launch.is_none()) {
+            store
+                .set_thread_launch(&record.thread_id, Some(launch))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    remove(&record.thread_id)
+}
+
+// ------------------------------------------------------------------ what this window has
+
+/// The held agents this window has.
+pub struct Held {
+    entries: Mutex<HashMap<ThreadId, Arc<Entry>>>,
+    build: String,
+    /// The program a holder runs, which is this one.
+    tervin: Mutex<PathBuf>,
+}
+
+struct Entry {
+    record: Mutex<Record>,
+    /// Whether every event this window will read of it has been read and stored.
+    drained: watch::Sender<bool>,
+}
+
+fn this_program() -> PathBuf {
+    let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin"));
+    program.canonicalize().unwrap_or(program)
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        let program = this_program();
+        // The version alone is the same for every build made between two releases, and what one of
+        // them wrote another cannot be relied on to read.
+        let stamp = std::fs::metadata(&program).ok().and_then(|m| {
+            let at = m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH);
+            Some(format!("{}-{}", at.ok()?.as_nanos(), m.len()))
+        });
+        Self {
+            entries: Mutex::default(),
+            build: format!(
+                "{}-{}",
+                env!("CARGO_PKG_VERSION"),
+                stamp.unwrap_or_else(|| "unread".into())
+            ),
+            tervin: Mutex::new(program),
+        }
+    }
+}
+
+impl Held {
+    /// Hold agents with another program than this one: a test's own binary is no holder.
+    pub fn through(&self, tervin: PathBuf) {
+        *self.tervin.lock() = tervin;
+    }
+
+    pub fn has(&self, thread: &ThreadId) -> bool {
+        self.entries.lock().contains_key(thread)
+    }
+
+    fn keep(&self, record: Record) {
+        self.entries.lock().insert(
+            record.thread_id.clone(),
+            Arc::new(Entry {
+                record: Mutex::new(record),
+                drained: watch::channel(false).0,
+            }),
+        );
+    }
+
+    fn entry(&self, thread: &ThreadId) -> Option<Arc<Entry>> {
+        self.entries.lock().get(thread).cloned()
+    }
+
+    fn drop_entry(&self, thread: &ThreadId) {
+        self.entries.lock().remove(thread);
+    }
+}
+
+// ------------------------------------------------------------------ what may be held
+
+/// Why a profile may not be kept running: its secret's address is Tervin's own, and ends with it.
+pub fn refuse_secret(profile: &AgentProfile) -> Result<()> {
+    if profile.keep_on_quit && profile.secret_address.is_some() {
+        return Err(CommandError::new(
+            "hold_secret",
+            format!(
+                "Profile `{}` uses a secret by a local address, and that address closes with \
+                 Tervin, so its agent cannot go on without it. Turn one of the two off in \
+                 Settings, Agents.",
+                profile.name
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// [`refuse_secret`], and a runtime that cannot be held, for a profile about to be saved.
+pub fn refuse_profile(state: &AppState, profile: &AgentProfile) -> Result<()> {
+    refuse_secret(profile)?;
+    if !profile.keep_on_quit {
+        return Ok(());
+    }
+    let runtime = state.agents.read().get(&profile.runtime_id);
+    let why = match runtime.map(|r| r.capabilities().hold) {
+        Some(level) if level.is_usable() => return Ok(()),
+        Some(level) => level.note().unwrap_or_default().to_string(),
+        None => "Tervin has no adapter for it, so it runs in a pane.".into(),
+    };
+    Err(CommandError::new(
+        "hold_unsupported",
+        format!("Profile `{}` cannot be kept running: {why}", profile.name),
+    ))
+}
+
+const ENDS_WITH_TERVIN: &str = "This agent ends when Tervin closes, although its profile says to \
+     keep it running:";
+
+/// What a Resume says under a profile that asks for its agents to be kept.
+pub const NOT_RESUMED: &str = "This agent ends when Tervin closes, although its profile says to \
+     keep it running: only a new Thread is kept, not one that was resumed.";
+
+/// How this launch is to be held; `Err` is that it is not, with the sentence for a person who
+/// asked for it.
+pub fn wanted(
+    state: &AppState,
+    profile: &AgentProfile,
+    runtime: &dyn AgentRuntime,
+    request: &ThreadStartRequest,
+    placement: &ThreadPlacement,
+    thread: &ThreadId,
+) -> std::result::Result<Hold, Option<String>> {
+    if !profile.keep_on_quit || !request.by_hand {
+        return Err(None);
+    }
+    let no = |why: &str| Err(Some(format!("{ENDS_WITH_TERVIN} {why}")));
+    let level = runtime.capabilities().hold;
+    if !level.is_usable() {
+        return no(level.note().unwrap_or_default());
+    }
+    if request.resume_id.is_some() {
+        return no("only a new Thread is kept, not one that goes on with an earlier session.");
+    }
+    if placement.worktree().is_none() {
+        return no("it works in your own files, and only a Thread in its own worktree is kept.");
+    }
+    // Hexadecimal after its prefix, and inside the name a socket has room for.
+    let id = thread.as_str().rsplit('_').next().unwrap_or_default();
+    let short: String = id.chars().take(12).collect();
+    Ok(Hold {
+        tervin: state.held.tervin.lock().clone(),
+        client: this_program(),
+        build: state.held.build.clone(),
+        socket: tervin_core::paths::socket_dir().join(format!("a-{short}.sock")),
+        unattended: hold::UNATTENDED,
+    })
+}
+
+/// Write down a held agent, before it is sent anything. `Ok(Some(..))` is one that is not held
+/// although it was asked to be, and why. An error is an agent to be ended: nobody would find it.
+pub async fn begin(
+    state: &AppState,
+    profile: &AgentProfile,
+    worktree: &ThreadWorktree,
+    thread: &ThreadId,
+    session: &dyn AgentSession,
+    hold: Hold,
+) -> std::result::Result<Option<String>, String> {
+    let Some(agent) = session.held() else {
+        return Ok(Some(format!(
+            "{ENDS_WITH_TERVIN} it was not started over `codex app-server`, which is the only \
+             way Tervin can keep it."
+        )));
+    };
+    let (holder, welcome) = hold::look(&hold).await?;
+    if welcome.agent != agent {
+        return Err("another agent is held under its name".into());
+    }
+    let record = Record {
+        thread_id: thread.clone(),
+        runtime_id: profile.runtime_id.clone(),
+        profile_id: profile.id.clone(),
+        session: (session.session_metadata().resume_id)
+            .ok_or("its runtime gave no id for the session")?,
+        worktree: worktree.path.clone(),
+        build: hold.build,
+        tervin: hold.tervin,
+        client: hold.client,
+        socket: hold.socket,
+        holder: Process::read(holder)?,
+        agent,
+        launch: None,
+        not_handed: None,
+    };
+    let written = record.clone();
+    tokio::task::spawn_blocking(move || written.write())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("where it is could not be written down: {e}"))?;
+    state.held.keep(record);
+    Ok(None)
+}
+
+/// Forget what [`begin`] wrote, for a launch that failed after it and whose agent is ended.
+pub fn abandon(state: &AppState, thread: &ThreadId) {
+    if let Some(entry) = state.held.entry(thread) {
+        let agent = entry.record.lock().agent.clone();
+        if agent_at(&agent) == At::Gone {
+            state.held.drop_entry(thread);
+            let _ = remove(thread);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ who may touch one
+
+/// Refuse `what` where a held agent may still be on `thread`, on `session` or in `folder` and is
+/// not this window's. **Blocking**: the store and the process table.
+pub fn refuse(
+    state: &AppState,
+    what: &str,
+    thread: Option<&ThreadId>,
+    session: Option<&str>,
+    folder: Option<&Path>,
+) -> Result<()> {
+    let unread = |why: String| CommandError::new("thread_held", format!("{why}, so {what}."));
+    let ran_as: Vec<ThreadId> = match session {
+        Some(session) => state.store.threads_of_session(session)?,
+        None => Vec::new(),
+    }
+    .into_iter()
+    .map(|t| t.id)
+    .collect();
+    let folder = folder.map(|f| f.canonicalize().unwrap_or_else(|_| f.to_path_buf()));
+    for (id, record) in records().map_err(unread)? {
+        // A worktree is named after its Thread, which a record that cannot be read still is.
+        let inside = |folder: &PathBuf| match &record {
+            Ok(record) => {
+                let own = record.worktree.canonicalize();
+                folder.starts_with(own.as_ref().unwrap_or(&record.worktree))
+            }
+            Err(_) => folder.iter().any(|part| part == id.as_str()),
+        };
+        let theirs = thread == Some(&id)
+            || ran_as.contains(&id)
+            || (record
+                .as_ref()
+                .is_ok_and(|r| Some(r.session.as_str()) == session))
+            || folder.as_ref().is_some_and(inside);
+        if theirs && !state.threads.read().contains_key(&id) {
+            still_there(&state.store, &record, what)?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuse to delete the record of `thread`, or of any, while a held agent may come back to it:
+/// this window's too.
+pub fn refuse_forget(state: &AppState, thread: Option<&ThreadId>) -> Result<()> {
+    let what = "its history is not deleted";
+    let records = records().map_err(|why| {
+        CommandError::new("thread_held", format!("{why}, so nothing was deleted."))
+    })?;
+    for (id, record) in records {
+        if thread.is_none_or(|t| t == &id) {
+            still_there(&state.store, &record, what)?;
+        }
+    }
+    Ok(())
+}
+
+/// Why the worktree or files of `thread` are not to be touched, if a held agent may be in them.
+pub fn holding(thread: &ThreadId) -> Option<String> {
+    let what = "its files are left as they are";
+    match read(thread) {
+        Ok(None) => None,
+        Ok(Some(record)) => said_of(&record.at(), &record, what),
+        Err(why) => Some(unreadable(&why, what)),
+    }
+}
+
+fn unreadable(why: &str, what: &str) -> String {
+    format!(
+        "Tervin kept an agent running here and cannot read where it is ({why}), so {what}. It may \
+         still be running."
+    )
+}
+
+fn said_of(at: &At, record: &Record, what: &str) -> Option<String> {
+    let agent = record.agent.pid;
+    match at {
+        At::Gone => None,
+        At::Held => Some(format!(
+            "The agent of this Thread is kept running (process {agent}), so {what}. Stop the \
+             Thread first, or go on with it in the Tervin that has it."
+        )),
+        At::Alone => Some(format!(
+            "What held this Thread's agent is gone and the agent, process {agent}, is still \
+             running, so {what}. End that process first."
+        )),
+        At::Unknown(why) => Some(format!(
+            "Tervin could not tell whether this Thread's agent (process {agent}) is still running \
+             ({why}), so {what}."
+        )),
+    }
+}
+
+fn still_there(
+    store: &Store,
+    record: &std::result::Result<Record, String>,
+    what: &str,
+) -> Result<()> {
+    let refused = |said: String| Err(CommandError::new("thread_held", said));
+    let record = match record {
+        Ok(record) => record,
+        Err(why) => return refused(unreadable(why, what)),
+    };
+    if let Some(said) = said_of(&record.at(), record, what) {
+        return refused(said);
+    }
+    settle(store, record).or_else(|why| refused(unreadable(&why, what)))
+}
+
+// ------------------------------------------------------------------ an answer
+
+/// Whether an approval of what a held agent asked may be given now: the rules it would meet are
+/// read again, those another Tervin saved included, and each must be readable.
+pub fn rules_now(
+    state: &AppState,
+    ground: Option<&rules_engine::Ground>,
+) -> std::result::Result<(), String> {
+    crate::state::read_rules_again(&state.store, &state.rules)?;
+    if let Some(ground) = ground {
+        crate::project_rules::meet_all(&state.rules, &state.recorder, ground)?;
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ letting go
+
+/// Let go of every held agent, side by side, within `within` in all. One that cannot be let go
+/// with its record whole is ended, as an agent that is not held is, and the next window is told
+/// why. How many go on.
+pub async fn quit(state: &Arc<AppState>, within: Duration) -> usize {
+    let held: Vec<_> = {
+        let entries = state.held.entries.lock();
+        entries
+            .iter()
+            .map(|(id, e)| (id.clone(), e.clone()))
+            .collect()
+    };
+    if held.is_empty() {
+        return 0;
+    }
+    // The last fifth is for ending what could not be let go.
+    let by = Instant::now() + within * 4 / 5;
+    let ended_by = Instant::now() + within;
+    // A Stop or a Resume under way ends first, or this gives up on the hand-over.
+    let alone = tokio::time::timeout_at(by, state.verdicts.lock()).await;
+    let free = alone.is_ok();
+    let mut going = tokio::task::JoinSet::new();
+    for (id, entry) in held {
+        let state = state.clone();
+        going.spawn(async move {
+            let let_go = match free {
+                true => let_go(&state, &id, &entry, by).await,
+                false => Err("Tervin was still busy with another Thread".into()),
+            };
+            let Err(why) = let_go else { return true };
+            tracing::warn!("a held agent was not let go: {why}");
+            let record = {
+                let mut record = entry.record.lock();
+                record.not_handed = Some(why);
+                record.clone()
+            };
+            let written = tokio::task::spawn_blocking(move || record.write());
+            let session = state.threads.read().get(&id).map(|t| t.session.clone());
+            let _ = tokio::time::timeout_at(ended_by, async {
+                if let Ok(Err(e)) = written.await {
+                    tracing::warn!("why it was not let go could not be written down: {e}");
+                }
+                if let Some(session) = session {
+                    let _ = session.shutdown_and_wait().await;
+                }
+            })
+            .await;
+            false
+        });
+    }
+    let mut go_on = 0;
+    while let Some(done) = going.join_next().await {
+        go_on += usize::from(done.unwrap_or(false));
+    }
+    go_on
+}
+
+/// `Ok` from the moment the hand-over itself is sent: from there its holder decides, and the next
+/// window asks it.
+async fn let_go(
+    state: &Arc<AppState>,
+    id: &ThreadId,
+    entry: &Entry,
+    by: Instant,
+) -> std::result::Result<(), String> {
+    let session = (state.threads.read().get(id).map(|t| t.session.clone()))
+        .ok_or("this window has no session for it")?;
+    let ready = async {
+        // Each answer already given is sent first, and none is taken after.
+        state.holds.leave(id).await;
+        let kept = session.detach().await.map_err(|e| e.to_string())?;
+        // Read to its end by the drain, which stores as it reads.
+        let mut drained = entry.drained.subscribe();
+        let _ = drained.wait_for(|drained| *drained).await;
+        // Every row queued before this one has been attempted once it runs.
+        let _ = state.recorder.attempted(|_| ()).await;
+        if state.recorder.rows().has_unstored(id) {
+            return Err("something it did could not be stored".to_string());
+        }
+        let carried = state.agent_blocks.carry(id);
+        let host = serde_json::to_value(carried).map_err(|e| e.to_string())?;
+        let (store, id, mut record) =
+            (state.store.clone(), id.clone(), entry.record.lock().clone());
+        let record = tokio::task::spawn_blocking(move || {
+            let row = store.get_thread(&id).map_err(|e| e.to_string())?;
+            record.launch = row.ok_or("its Thread is not in the record")?.launch;
+            if record.launch.is_none() {
+                return Err("how it was launched is not on record".to_string());
+            }
+            record.write().map_err(|e| e.to_string())?;
+            store
+                .set_thread_launch(&id, None)
+                .map_err(|e| e.to_string())?;
+            Ok(record)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        *entry.record.lock() = record;
+        Ok((kept, host))
+    };
+    let (kept, host) = tokio::time::timeout_at(by, ready)
+        .await
+        .unwrap_or_else(|_| Err("it took too long to store what it had done".into()))?;
+    // An answer that was lost is not a refusal, so nothing here ends the agent.
+    match tokio::time::timeout_at(by, session.hand_over(kept, host)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::warn!("a held agent was let go and its holder did not say so: {e}"),
+        Err(_) => tracing::warn!("a held agent was let go and its holder has not said so"),
+    }
+    Ok(())
+}
+
+/// Every event of `thread` this window will read has been read and stored.
+pub fn drained(state: &AppState, thread: &ThreadId) {
+    if let Some(entry) = state.held.entry(thread) {
+        entry.drained.send_replace(true);
+        // Not at a quit, where the agent goes on; and where it does not, the record says why.
+        if !state.holds.is_leaving(thread) {
+            stopped(state, thread);
+        }
+    }
+}
+
+/// Drop the record of this window's `thread` if its agent is seen to be gone.
+pub fn stopped(state: &AppState, thread: &ThreadId) {
+    let Some(entry) = state.held.entry(thread) else {
+        return;
+    };
+    let record = entry.record.lock().clone();
+    if agent_at(&record.agent) == At::Gone {
+        state.held.drop_entry(thread);
+        if let Err(e) = remove(thread) {
+            tracing::warn!("the record of an agent that ended could not be removed: {e}");
+        }
+    }
+}
+
+// ------------------------------------------------------------------ coming back
+
+/// Where a held Thread stands, for the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    /// This window has it, and it went on meanwhile.
+    Back,
+    /// It was not let go at the last quit, and is not running.
+    Ended,
+    /// What held it is gone. Nothing saw the agent end.
+    Lost,
+    OtherTervin,
+    OtherBuild,
+    /// Left where it is, for the reason said.
+    Kept,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Told {
+    pub thread_id: ThreadId,
+    pub standing: Standing,
+    pub said: String,
+    /// Whether Stop may end it from here.
+    pub can_stop: bool,
+}
+
+/// An agent taken back and not yet registered.
+pub struct Back {
+    pub thread: Thread,
+    pub profile: AgentProfile,
+    pub placement: ThreadPlacement,
+    pub launched: LaunchedSession,
+}
+
+/// What a lost holder leaves, said of the agent it held. Never that it ended.
+pub fn lost(state: &AppState, thread: &ThreadId) -> Option<Told> {
+    let entry = state.held.entry(thread)?;
+    let record = entry.record.lock().clone();
+    Some(told_lost(&record, &agent_at(&record.agent)))
+}
+
+fn told_lost(record: &Record, agent: &At) -> Told {
+    let pid = record.agent.pid;
+    let said = match agent {
+        At::Alone | At::Held => format!(
+            "Lost: what held this agent is gone, and the agent is still running as process {pid}. \
+             Tervin cannot reach it, and does not end a process it no longer holds. End it \
+             yourself before you go on with this Thread."
+        ),
+        At::Gone => "Lost: what held this agent is gone, and the agent is not running. Tervin did \
+             not see what became of it."
+            .into(),
+        At::Unknown(why) => format!(
+            "Lost: what held this agent is gone, and Tervin could not tell whether the agent \
+             (process {pid}) is still running: {why}."
+        ),
+    };
+    Told {
+        thread_id: record.thread_id.clone(),
+        standing: Standing::Lost,
+        said,
+        can_stop: false,
+    }
+}
+
+/// Look for every agent an earlier Tervin left running, and take back those that are this one's.
+/// Asked again it answers for what is not back yet. The caller holds `state.verdicts`.
+pub async fn take_back(state: &Arc<AppState>) -> Result<Vec<(Told, Option<Back>)>> {
+    let records =
+        blocking(|| records().map_err(|why| CommandError::new("holds_unreadable", why))).await?;
+    let mut all = Vec::new();
+    for (id, record) in records {
+        if state.threads.read().contains_key(&id) {
+            continue;
+        }
+        let told = |standing, said: String, can_stop| Told {
+            thread_id: id.clone(),
+            standing,
+            said,
+            can_stop,
+        };
+        all.push(match record {
+            Err(why) => (
+                told(
+                    Standing::Kept,
+                    unreadable(&why, "it is left as it is"),
+                    false,
+                ),
+                None,
+            ),
+            Ok(record) => match one(state, &record).await {
+                Ok(Some(back)) => {
+                    let said = "This agent went on while Tervin was closed.".to_string();
+                    (told(Standing::Back, said, true), Some(back))
+                }
+                Ok(None) => match gone(state, record).await {
+                    Some(told) => (told, None),
+                    None => continue,
+                },
+                Err((standing, why)) => {
+                    let stops = standing != Standing::OtherTervin;
+                    (told(standing, why, stops), None)
+                }
+            },
+        });
+    }
+    Ok(all)
+}
+
+/// What is said of a record whose holder is not there.
+async fn gone(state: &AppState, record: Record) -> Option<Told> {
+    let store = state.store.clone();
+    let agent = record.agent.clone();
+    let at = tokio::task::spawn_blocking(move || agent_at(&agent))
+        .await
+        .unwrap_or_else(|e| At::Unknown(e.to_string()));
+    let mut told = told_lost(&record, &at);
+    if at == At::Gone {
+        told.said = match (&record.not_handed, &record.launch) {
+            (Some(why), _) => format!("Tervin ended this agent when it closed: {why}."),
+            // Never let go: its holder ends an agent whose Tervin goes without a word.
+            (None, None) => "Tervin closed without letting this agent go on, and it is no longer \
+                 running."
+                .into(),
+            (None, Some(_)) => told.said,
+        };
+        if record.not_handed.is_some() || record.launch.is_none() {
+            told.standing = Standing::Ended;
+        }
+        let settled = tokio::task::spawn_blocking(move || settle(&store, &record)).await;
+        if let Ok(Err(why)) = settled {
+            told.said.push_str(&format!(
+                " What a Resume needs could not be written back: {why}."
+            ));
+        }
+    }
+    Some(told)
+}
+
+/// Take one agent back. `Ok(None)` is one whose holder is not there. An error leaves the agent
+/// as it was, held and unanswered.
+async fn one(
+    state: &Arc<AppState>,
+    record: &Record,
+) -> std::result::Result<Option<Back>, (Standing, String)> {
+    let id = &record.thread_id;
+    let kept = |why: String| {
+        (
+            Standing::Kept,
+            format!("{why} Its agent is left as it was."),
+        )
+    };
+    match record.at() {
+        At::Held => {}
+        At::Unknown(why) => {
+            return Err(kept(format!(
+                "Tervin could not tell what became of this agent: {why}."
+            )))
+        }
+        At::Gone | At::Alone => return Ok(None),
+    }
+    let mut hold = record.hold();
+    let (holder, welcome) = hold::look(&hold)
+        .await
+        .map_err(|why| kept(format!("This agent could not be reached: {why}.")))?;
+    if holder != record.holder.pid || welcome.agent != record.agent {
+        return Err(kept(
+            "Another process answers for this agent than the one Tervin started.".into(),
+        ));
+    }
+    if let Some(owner) = welcome.owned_by {
+        return Err((
+            Standing::OtherTervin,
+            format!("Another Tervin (process {owner}) has this agent. Go on with it there."),
+        ));
+    }
+    if welcome.build != state.held.build {
+        return Err((
+            Standing::OtherBuild,
+            "Held by another build of Tervin. That build can go on with it; this one can only \
+             stop it."
+                .into(),
+        ));
+    }
+    hold.build = welcome.build;
+
+    let (host, stored) = (state.clone(), record.clone());
+    let found = blocking(move || {
+        let id = &stored.thread_id;
+        let thread = (host.store.get_thread(id)?).ok_or_else(|| {
+            CommandError::new("no_such_thread", "This Thread is not in Tervin's record.")
+        })?;
+        let launch =
+            (stored.launch.clone().or_else(|| thread.launch.clone())).ok_or_else(|| {
+                CommandError::new(
+                    "hold_unrecorded",
+                    "How this agent was launched is not on record.",
+                )
+            })?;
+        let placement = crate::commands::resume_placement(&host.git, &thread, &launch)?;
+        Ok((thread, launch, placement))
+    });
+    let (thread, launch, placement) = found.await.map_err(|e| kept(e.message))?;
+    let runtime = state.agents.read().get(&record.runtime_id);
+    let Some(runtime) = runtime else {
+        return Err(kept(format!(
+            "Tervin has no adapter for `{}`.",
+            record.runtime_id
+        )));
+    };
+
+    // Before the agent is read, because what it asked is decided against both.
+    if let Some(worktree) = placement.worktree() {
+        (state.placing.write()).insert(id.clone(), worktree.clone());
+    }
+    let cwd = placement.cwd().to_path_buf();
+    state.starting.write().insert(id.clone(), cwd.clone());
+    let undo = || {
+        state.starting.write().remove(id);
+        state.placing.write().remove(id);
+        state.held.drop_entry(id);
+    };
+    let (host, thread_id, at) = (state.clone(), id.clone(), cwd.display().to_string());
+    let rules = tokio::task::spawn_blocking(move || {
+        let ground = host.ground_for(Some(&thread_id), &at);
+        rules_now(&host, Some(&ground))
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    if let Err(why) = rules {
+        undo();
+        return Err(kept(format!(
+            "The rules this agent is held to could not be read: {}.",
+            why.trim_end_matches('.')
+        )));
+    }
+
+    state.held.keep(Record {
+        not_handed: None,
+        ..record.clone()
+    });
+    let mut config = LaunchConfig::new(id.clone(), cwd.display().to_string());
+    config.project = launch.project.clone();
+    config.model = launch.model.clone();
+    config.task_title = Some(thread.task_title.clone());
+    config.hold = Some(hold);
+    let (launched, host) = match runtime.take_back(config).await {
+        Ok(taken) => taken,
+        Err(e) => {
+            undo();
+            return Err(kept(format!("This agent could not be taken back: {e}.")));
+        }
+    };
+    let rows = state.recorder.rows();
+    match serde_json::from_value(host) {
+        Ok(carried) => state.agent_blocks.restore(id, carried),
+        Err(e) => {
+            tracing::warn!("a held agent's commands in flight could not be read: {e}");
+            rows.not_stored(id);
+        }
+    }
+    // The row before the file, so a crash between the two leaves the launch record in both.
+    let (store, entry) = (state.store.clone(), state.held.entry(id));
+    let written = tokio::task::spawn_blocking(move || {
+        let Some(entry) = entry else { return Ok(()) };
+        let record = entry.record.lock().clone();
+        (store.set_thread_launch(&record.thread_id, Some(&launch))).map_err(|e| e.to_string())?;
+        let record = Record {
+            launch: None,
+            ..record
+        };
+        record.write().map_err(|e| e.to_string())?;
+        *entry.record.lock() = record;
+        Ok::<_, String>(())
+    });
+    if let Err(why) = written.await.unwrap_or_else(|e| Err(e.to_string())) {
+        tracing::warn!("a held agent taken back could not be written down: {why}");
+        rows.not_stored(id);
+    }
+    let profile = state.profile(Some(&record.profile_id)).unwrap_or_else(|| {
+        // Since deleted. The agent runs as what it was, and is only named here.
+        AgentProfile {
+            id: record.profile_id.clone(),
+            name: thread.agent.display_name.clone(),
+            runtime_id: record.runtime_id.clone(),
+            ..AgentProfile::default_claude()
+        }
+    });
+    Ok(Some(Back {
+        thread,
+        profile,
+        placement,
+        launched,
+    }))
+}
+
+// ------------------------------------------------------------------ Stop
+
+/// Stop a held agent this window does not have, or cannot reach: any build's, but never one another
+/// Tervin has open, which its holder refuses. `Ok` where there is nothing held, or where Stop goes
+/// on as for any other Thread.
+pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
+    let refused = |said: String| CommandError::new("thread_stop", said);
+    let id = thread.clone();
+    let found = blocking(move || {
+        let record = read(&id).map_err(|why| {
+            CommandError::new("thread_stop", unreadable(&why, "it is not stopped"))
+        })?;
+        Ok(record.map(|record| {
+            let at = record.at();
+            (record, at)
+        }))
+    });
+    let Some((record, at)) = found.await? else {
+        return Ok(());
+    };
+    match at {
+        At::Held if state.held.has(thread) => return Ok(()),
+        At::Held => {
+            let ended = hold::stop_unowned(&record.hold())
+                .await
+                .map_err(|why| refused(format!("This agent was not stopped: {why}.")))?;
+            if ended.left {
+                return Err(refused(format!(
+                    "The agent ended, and something it started (process group {}) is still \
+                     running or could not be checked. Its worktree is kept.",
+                    record.agent.pid
+                )));
+            }
+        }
+        At::Gone => {
+            // Nothing is left to end, and its session here would answer that it lost it.
+            state.threads.write().remove(thread);
+        }
+        At::Alone | At::Unknown(_) => return Err(refused(told_lost(&record, &at).said)),
+    }
+    state.held.drop_entry(thread);
+    let id = thread.clone();
+    blocking(move || remove(&id).map_err(|e| CommandError::new("thread_stop", e))).await
+}

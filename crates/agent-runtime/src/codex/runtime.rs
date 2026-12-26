@@ -267,6 +267,10 @@ pub fn codex_capabilities() -> Capabilities {
              as an app-server, or use Copy context bundle in the Thread's menu and paste it into \
              a new Thread.",
         ),
+        hold: CapabilityLevel::unsupported(
+            "Each turn of `codex exec` is a process of its own, which ends with Tervin. Run Codex \
+             as an app-server.",
+        ),
         // Observed: the two `codex_*_starts_each_command_in_a_fresh_shell` runs (live, codex-cli
         // 0.169.0, 2026-11-16) read each command Codex ran from this stream, on both transports.
         tool_events: CapabilityLevel::Supported,

@@ -186,10 +186,11 @@ impl HandoffSnapshots {
         store: &Store,
         days: u32,
         sessions: &RwLock<HashMap<ThreadId, R>>,
+        also: &[ThreadId],
     ) -> Result<usize, StoreError> {
         let mut held = self.guard();
         let sessions = sessions.read();
-        let ids: Vec<ThreadId> = sessions.keys().cloned().collect();
+        let ids: Vec<ThreadId> = sessions.keys().chain(also).cloned().collect();
         let (removed, threads) = store.prune_events_reporting(days, &ids)?;
         for thread in &threads {
             held.0.forget(thread);

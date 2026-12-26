@@ -407,6 +407,10 @@ impl LocalModelRuntime {
                 "This is a model endpoint, not an agent: it edits no files, so there is nothing \
                  for a second worktree to hold. Start another Thread.",
             ),
+            hold: CapabilityLevel::unsupported(
+                "This is a model endpoint: an answer it is giving ends when Tervin closes. Ask \
+                 again when you open Tervin.",
+            ),
             tool_events: cannot_act(),
             file_edits: cannot_act(),
             native_permission_bridge: CapabilityLevel::unsupported(
