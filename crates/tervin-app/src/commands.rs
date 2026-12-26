@@ -1538,6 +1538,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // thread it goes.
                 let state = state.clone();
                 let app = app.clone();
+                // Taken here, in the order the pane said them: two of these threads can finish
+                // in the other one.
+                let order = state.thread_watch.order();
                 std::thread::spawn(move || {
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
@@ -1599,7 +1602,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
-                        state.thread_watch.told(thread_id, *thread_state);
+                        state.thread_watch.told_in(order, thread_id, *thread_state);
                         let _ = app.emit(
                             "thread://state",
                             serde_json::json!({
@@ -2183,7 +2186,8 @@ fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)
 pub enum Unplaced {
     /// A command is running, which can move the shell before the line is read.
     Busy,
-    /// Its shell has not said which directory the prompt it is at, or is drawing, is in.
+    /// Its shell has not said which directory the prompt it is at, or is drawing, is in, or it
+    /// was given a Return and is waiting for the rest of that line.
     Unknown,
 }
 
@@ -2213,8 +2217,9 @@ fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
         ),
         Some(Unplaced::Unknown) => CommandError::new(
             STEP_PLACE_UNKNOWN,
-            "This pane's shell has not said which directory its prompt is in, so Tervin cannot \
-             tell where the step would run. Press Return there, then start it again.",
+            "This pane's shell has not said which directory its prompt is in, or is waiting for \
+             the rest of a line, so Tervin cannot tell where the step would run. Finish that line \
+             or press Ctrl-C there, then start it again.",
         ),
     })
 }

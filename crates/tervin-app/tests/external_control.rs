@@ -177,6 +177,18 @@ impl Workspace {
         self.open_pane(vec!["-c".to_string(), script.to_string()])
     }
 
+    /// The pane's shell draws its prompt again, which `/bin/sh` marks nothing for.
+    fn prompted(&self, pane_id: &PaneId) {
+        let cwd = std::env::temp_dir().display().to_string();
+        self.state
+            .panes
+            .write()
+            .get_mut(pane_id)
+            .unwrap()
+            .builder
+            .consume(&marks::prompt_in(pane_id, &cwd));
+    }
+
     fn open_pane(&self, args: Vec<String>) -> (PaneId, Arc<Mutex<String>>) {
         let pane_id = PaneId::new();
         let cwd = std::env::temp_dir().display().to_string();
@@ -918,15 +930,29 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
             );
         }
 
-        for (at, round) in [("both", 11), ("right", 22)] {
+        for (at, round) in [("both", 11), ("right", 22), ("lines", 33)] {
             // Written through the pane's own door, as the person's keys are. Backwards one
             // character at a time (^B), which every one of these shells binds by default.
-            let (before, after) = match at {
-                "both" => ("echo 'JOIN'-LEFT; ", format!("; echo 'JOIN'-RIGHT{round}")),
-                _ => ("", format!("; echo 'JOIN'-RIGHT{round}")),
+            let after = format!("; echo 'JOIN'-RIGHT{round}");
+            let mut keys = match at {
+                "both" => format!("echo 'JOIN'-LEFT; {after}"),
+                "right" => after.clone(),
+                // Three lines at one prompt, recalled from history, with the cursor at the end of
+                // the first: end of line goes on to the second from there (review round 1).
+                _ if program != "zsh" => continue,
+                _ => {
+                    let rest = format!("\n: a\n: b{after}");
+                    let quoted = rest.replace('\'', "\\'").replace('\n', "\\n");
+                    let kept = format!("print -s \"echo 'JOIN'-FIRST\"$'{quoted}'");
+                    let kept = format!("{kept}\r");
+                    ws.state.pane_write(&pane_id, kept.as_bytes()).unwrap();
+                    std::thread::sleep(GRACE);
+                    format!("\x10{}", "\x02".repeat(rest.len()))
+                }
             };
-            let mut keys = format!("{before}{after}");
-            keys.extend(std::iter::repeat_n('\x02', after.len()));
+            if at != "lines" {
+                keys.extend(std::iter::repeat_n('\x02', after.len()));
+            }
             ws.state.pane_write(&pane_id, keys.as_bytes()).unwrap();
             wait_for_output(&output, &format!("-RIGHT{round}"));
             std::thread::sleep(GRACE);
@@ -953,6 +979,24 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
                 "{program}, {at}: it ran too:\n{seen}"
             );
         }
+
+        // An unfinished line is not in the editor any more, so nothing clears it: nothing is
+        // sent until the person ends it. The prompt it is typed at is waited for: a Return
+        // typed ahead of one is not seen (`BlockBuilder::return_written`).
+        std::thread::sleep(GRACE);
+        ws.state
+            .pane_write(&pane_id, b"echo 'JOIN'-OVER &&\r")
+            .unwrap();
+        let refused = submit(&mut client, "echo 'DEC'-IDED");
+        assert_eq!(refused["ok"], json!(false), "{program}: {refused}");
+        ws.state.pane_write(&pane_id, b"\x03").unwrap();
+        let sent = submit(&mut client, "true");
+        assert_eq!(sent["submitted"], json!(true), "{program}: {sent}");
+        let seen = snapshot(&output);
+        assert!(
+            !seen.contains("JOIN-") && !seen.contains("DEC-"),
+            "{program}: {seen}"
+        );
     }
 }
 
@@ -3063,8 +3107,18 @@ fn wait_thread_on_an_agent_seen_in_a_pane_says_what_its_shell_never_reports() {
         .get_mut(&pane_id)
         .unwrap()
         .supervisor_lost = Some("gone".into());
+    // Nor is it where its row says a turn completed, as one that began elsewhere and was resumed
+    // here can (review round 1).
+    ws.state
+        .store
+        .set_thread_state(&id, tervin_core::ThreadState::Completed)
+        .unwrap();
     let lost = wait(&mut client, 0);
     assert_eq!(lost["ok"], json!(false), "{lost}");
+    assert!(
+        lost["error"].as_str().unwrap().contains("lost sight"),
+        "{lost}"
+    );
 }
 
 #[test]
@@ -3295,10 +3349,10 @@ fn a_keyed_request_whose_answer_was_lost_is_answered_again_and_not_done_again() 
     let ws = Workspace::open();
     let (pane_id, output) = ws.open_shell();
     let mut client = ws.serve();
-    let request = json!({
-        "verb": "send-text", "pane_id": pane_id.as_str(), "submit": true, "key": "job-1",
+    let request = json!({ "verb": "keyed", "key": "job-1", "request": {
+        "verb": "send-text", "pane_id": pane_id.as_str(), "submit": true,
         "text": "printf 'keyed %s\\n' once",
-    });
+    }});
 
     let mut lost = Client::connect();
     lost.write
@@ -3328,7 +3382,7 @@ fn a_keyed_request_whose_answer_was_lost_is_answered_again_and_not_done_again() 
     assert_eq!(snapshot(&output).matches("keyed once").count(), 1);
 
     let mut other = request.clone();
-    other["text"] = json!("printf 'keyed %s\\n' twice");
+    other["request"]["text"] = json!("printf 'keyed %s\\n' twice");
     let other = client.call(other);
     assert_eq!(other["ok"], json!(false), "{other}");
     std::thread::sleep(GRACE);
@@ -3348,7 +3402,9 @@ fn a_keyed_request_whose_answer_was_lost_is_answered_again_and_not_done_again() 
         && !row.detail.as_deref().unwrap_or_default().contains("printf")));
 
     // A reading verb takes none, and a key that is not one is refused before anything is done.
-    let read = client.call(json!({ "verb": "list-panes", "key": "job-1" }));
+    let read = client.call(json!({
+        "verb": "keyed", "key": "job-1", "request": { "verb": "list-panes" },
+    }));
     assert_eq!(read["ok"], json!(false), "{read}");
     let mut spaced = request.clone();
     spaced["key"] = json!("two words");
@@ -3375,10 +3431,10 @@ fn a_repeat_of_a_held_request_names_the_same_request_and_approves_nothing() {
     let (pane_id, output) = ws.open_shell();
     ask_about_asked(&ws);
     let mut client = ws.serve();
-    let request = json!({
+    let request = json!({ "verb": "keyed", "key": "k", "request": {
         "verb": "send-text", "pane_id": pane_id.as_str(), "text": ASKED, "submit": true,
-        "tool": "agent-x", "key": "k",
-    });
+        "tool": "agent-x",
+    }});
     let first = client.call(request.clone());
     assert_eq!(first["held"], json!(true), "{first}");
     for _ in 0..3 {
@@ -6492,6 +6548,7 @@ fn run_reported(
     ended: Option<Option<i32>>,
 ) -> (Option<i32>, String, String) {
     let timeout = if ended.is_some() { "10" } else { "0" };
+    ws.prompted(pane_id);
     std::thread::scope(|scope| {
         scope.spawn(|| {
             wait_for_output(output, printed);
@@ -6576,6 +6633,7 @@ fn run_command_answers_with_how_it_ended_and_never_exits_with_the_commands_own_s
     assert!(reply.get("exit_code").is_none(), "{reply}");
 
     // `/bin/sh` announces nothing, so with nobody standing in for it no Block is seen.
+    ws.prompted(&pane_id);
     let (code, stdout, stderr) = run_ctl(
         ws.home(),
         &["run-command", "--pane", pane_id.as_str(), "true"],
@@ -7023,7 +7081,9 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
     });
     assert!(submitted["block_id"].is_string(), "{submitted}");
     answers.add("ctl send-text, submitted", submitted);
+    ws.prompted(&pane_id);
     answers.add("ctl send-text, submitted", send("true", true));
+    ws.prompted(&pane_id);
     ask_about_asked(ws);
     let held = send(ASKED, true);
     assert_eq!(held["held"], json!(true), "{held}");
@@ -7077,6 +7137,7 @@ fn run_command_answers(ws: &Workspace, answers: &mut contract::Answers) {
         ("ctl run-command, held", ASKED),
         ("ctl run-command, no Block", "true"),
     ] {
+        ws.prompted(&pane_id);
         let words = ["run-command", "--pane", pane_id.as_str(), command];
         let (code, stdout, stderr) = run_ctl(ws.home(), &words);
         assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");

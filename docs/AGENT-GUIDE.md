@@ -62,7 +62,7 @@ A submit refused for its pane says which of these it was, and to try again is sa
 | The pane | Do this |
 | --- | --- |
 | A command is running in it, yours included | Wait for that command, or use `open-tab` for a shell of your own. In your own pane, run the command yourself, as you run any other |
-| Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted | Use another pane |
+| Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted. Or it is waiting for the rest of an unfinished line, such as one ending in `&&` | Use another pane |
 | It moved after the rules answered | Submit it again: it is decided for the new directory |
 
 To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
@@ -73,7 +73,7 @@ key straight after the verb. The same request with the same key gives the first 
 `"repeated": true`, and does nothing more; `"in_progress": true` means the first is not answered yet. Use a new
 key for each thing you want done, also to try again after a refusal. Every acting verb takes one except
 `browser-act`, `browser-read` and `contribute`. Keys are your pane's, last an hour, and are lost when Tervin
-restarts: after that a repeat can act twice.
+restarts or external control is switched off: after that a repeat can act twice.
 
 The two halves are verbs of their own:
 
@@ -96,7 +96,7 @@ To wait for an agent instead, name its Thread, from `list-threads` or `launch-ta
 ```
 
 `outcome` is `idle` (it finished a turn), `needs_you`, `ended`, or `timed_out`. `not_reported` lists the
-ones this agent never tells Tervin about; do not wait for those. Asked straight after a prompt was
+ones this agent does not ordinarily report; do not wait for those. Asked straight after a prompt was
 sent, it can still answer for the turn before.
 
 To see a pane's screen, ask the person to attach it: right-click the pane and choose "Let an agent

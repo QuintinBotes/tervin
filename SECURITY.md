@@ -652,12 +652,15 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
-end-of-line and kill-line, then the command, then the return Tervin appends after the rules have answered,
-so what runs is the line that was judged, with text left and right of the cursor gone
+the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
 (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
 `an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
 typing: no shell tells Tervin what is in its editor, so it cannot know there is one to refuse for (#936).
-Conceded and not closed: the two bytes are the default Emacs-style key bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
+A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
+Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
+ahead, before the prompt that reads it is drawn, is not seen.
+Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
 in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
 letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
 prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.

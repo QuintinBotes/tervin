@@ -347,7 +347,7 @@ const KEY: FlagSpec = FlagSpec {
     sentence: "a name of your own for this one request, given straight after the verb; asked \
                again with it, Tervin gives the first answer and does nothing more",
     grammar: "1 to 128 printable ASCII characters, no space; kept for an hour, for this pane, \
-              until Tervin restarts",
+              until Tervin restarts or external control goes off",
 };
 const KEY_AND_PANE: &[FlagSpec] = &[KEY, PANE];
 
@@ -535,7 +535,7 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "wait for one Thread to finish its turn, need the person or end, and \
                        print, as JSON, which it was, or that the wait ran out first; also which \
-                       of these its agent does not report to Tervin",
+                       of these its agent does not ordinarily report to Tervin",
         },
         VerbSpec {
             verb: VERB_READ_THREAD,

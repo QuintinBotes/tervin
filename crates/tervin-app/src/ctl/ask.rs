@@ -25,7 +25,7 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, error, CtlDeps, PaneRow, CLEAR_LINE};
+use super::{audit, clearing, error, CtlDeps, PaneRow};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -710,8 +710,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     if let Some(why) = unfit() {
         return not_sent(why);
     }
-    let mut bytes = Vec::with_capacity(text.len() + 3);
-    bytes.extend_from_slice(&CLEAR_LINE);
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
+        return not_sent("its pane is closed".to_string());
+    };
+    let mut bytes = clearing(&pane).to_vec();
     bytes.extend_from_slice(text.as_bytes());
     bytes.push(b'\r');
     // Recorded and filed before the write, for `send_text`'s reason (#586).
@@ -844,6 +846,7 @@ mod tests {
                     window: "main".to_string(),
                     host: "local".to_string(),
                     unplaced: None,
+                    shell: None,
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -927,7 +930,10 @@ mod tests {
             &delivery("/work/a"),
             later(),
         );
-        assert_eq!(*writes.lock().unwrap(), vec![b"\x05\x15pwd\r".to_vec()]);
+        assert_eq!(
+            *writes.lock().unwrap(),
+            vec![b"\x18\x0b\x05\x15pwd\r".to_vec()]
+        );
         assert_eq!(word(&deps, "r1"), json!("allowed"));
     }
 
@@ -1207,6 +1213,7 @@ mod tests {
                 window: "main".to_string(),
                 host: "local".to_string(),
                 unplaced: None,
+                shell: None,
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

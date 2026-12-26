@@ -2172,6 +2172,12 @@ impl AppState {
     /// method means one place the precedence is decided, instead of three commands
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        // Before the write, so that the prompt or command it brings is seen after it.
+        if data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) {
+            if let Some(pane) = self.panes.write().get_mut(pane_id) {
+                pane.builder.return_written();
+            }
+        }
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
@@ -2240,15 +2246,17 @@ impl AppState {
     /// What can be said now of the agent of a Thread, for `ctl wait-thread` (#923).
     pub fn ctl_followed(&self, thread: &ThreadId) -> crate::thread_watch::Followed {
         use crate::thread_watch::Followed;
+        // Before `threads`: a launch is put there and then taken out of here, so the other order
+        // could find it in neither.
+        if self.starting.read().contains_key(thread) {
+            return Followed::Starting;
+        }
         // Taken out of the lock, which a launch waits on.
         let session = self
             .threads
             .read()
             .get(thread)
             .map(|runtime| Arc::clone(&runtime.session));
-        if self.starting.read().contains_key(thread) {
-            return Followed::Starting;
-        }
         if let Some(session) = session {
             let capabilities = session.capabilities();
             return Followed::Live {
@@ -2317,6 +2325,7 @@ impl AppState {
                 window: pane.window.clone(),
                 host: pane.builder.host().to_string(),
                 unplaced: crate::commands::Unplaced::of(&pane.builder),
+                shell: pane.builder.shell().map(str::to_string),
             })
             .collect()
     }

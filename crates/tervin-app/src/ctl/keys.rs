@@ -19,8 +19,8 @@ use super::{audit, clean, error, refused_unread, CtlDeps};
 /// Room for a UUID, or a job's name and number, and not for a line somebody meant to run.
 const MOST_KEY_BYTES: usize = 128;
 
-/// An hour, as long as `request-status` remembers how a held request ended, so that a repeat never
-/// names a request Tervin has let go of while it still names it.
+/// Long enough to outlast a lost connection and a job started again, and as long as
+/// `request-status` remembers how a held request ended, though that also lets go past a number.
 const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// Keys one caller may have at once: about one a minute for the hour each is kept. Each caller has
@@ -86,8 +86,7 @@ impl Keys {
 
     /// Whether a request under `key` is to be handled: its ticket, or the answer it gets instead.
     ///
-    /// `fields` is the request with its key and nonce taken off, and `caller` is what
-    /// [`caller`] found.
+    /// `fields` is the request with its nonce taken off, and `caller` is what [`caller`] found.
     pub(crate) fn admit(
         &self,
         deps: &CtlDeps,
@@ -99,7 +98,7 @@ impl Keys {
         let (verb, tool) = (word("verb"), clean(word("tool")));
         if !crate::cli::takes_a_key(verb) {
             return Err(error(
-                "`key` is taken only by a verb that acts, and not by one whose answer holds what a \
+                "A key is taken only for a verb that acts, and not for one whose answer holds what a \
                  page or a sidecar said; `capabilities` shows which. Nothing was done.",
             ));
         }
@@ -110,7 +109,7 @@ impl Keys {
             .filter(|key| key.bytes().all(|b| b.is_ascii_graphic()))
         else {
             return refuse(format!(
-                "`key` is 1 to {MOST_KEY_BYTES} printable ASCII characters with no space. Nothing \
+                "A key is 1 to {MOST_KEY_BYTES} printable ASCII characters with no space. Nothing \
                  was done."
             ));
         };
@@ -156,34 +155,65 @@ impl Keys {
     }
 }
 
-/// Who a key belongs to, from what Tervin itself found and never from the name a tool gives: a
-/// sidecar's launch, the pane the caller's process descends from, or every other program together.
-/// Programs in one pane share its keys, because nothing tells them apart for sure.
-///
-/// shortcut: a caller whose parents could not be read is among the others, which only the wide access
-/// mode answers at all; one read as a pane's before would then act again. Refusing it instead would
-/// refuse every program under a parent that is not the person's, as a login shell is.
-pub(crate) fn caller(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> String {
-    use crate::peer::Origin;
-    if let Some((_, nonce)) = &deps.nonces.sidecar {
+/// Who a key belongs to, from what Tervin itself found when it admitted the caller and never from
+/// the name a tool gives: a sidecar's launch, the pane its process descends from, or every other
+/// program together, which only the wide access mode answers. Programs in one pane share its keys,
+/// because nothing tells them apart for sure.
+pub(crate) fn caller(deps: &CtlDeps, pane: Option<String>) -> String {
+    match (&deps.nonces.sidecar, pane) {
         // Hashed, so the nonce is not held in one more place than it is today.
-        return format!("sidecar {:x?}", Sha256::digest(nonce));
+        (Some((_, nonce)), _) => format!("sidecar {:x?}", Sha256::digest(nonce)),
+        (None, Some(pane)) => format!("pane {pane}"),
+        (None, None) => "not traced to a pane".to_string(),
     }
-    match crate::peer::judge(
-        peer,
-        &terminal_core::process::read_lineage,
-        &*deps.pane_children,
-    ) {
-        Origin::Descended { pane_id } => format!("pane {pane_id}"),
-        Origin::NotTraced { .. } | Origin::CouldNotEstablish { .. } => {
-            "not traced to a pane".to_string()
-        }
+}
+
+/// The word an envelope is sent under: `{"verb":"keyed","key":"…","request":{…}}`.
+///
+/// Not a field on the request, which a Tervin from before keys would ignore, and act on every
+/// repeat. This it cannot read, so it refuses it and does nothing.
+pub(crate) const KEYED: &str = "keyed";
+
+/// Leave the request an envelope holds in its place and give back its key; `None` for a line that
+/// is not one. A nonce is taken from either.
+pub(crate) fn unwrap(line: &mut Value) -> Result<Option<Value>, &'static str> {
+    if line["verb"] != KEYED {
+        return Ok(None);
     }
+    let wrong =
+        "`keyed` takes a `key` and a `request`, which is the request it names. Nothing was \
+                 done.";
+    let Value::Object(mut fields) = line.take() else {
+        return Err(wrong);
+    };
+    let (Some(key), Some(Value::Object(mut request))) =
+        (fields.remove("key"), fields.remove("request"))
+    else {
+        return Err(wrong);
+    };
+    if let Some(nonce) = fields.remove("nonce") {
+        request.insert("nonce".to_string(), nonce);
+    }
+    *line = Value::Object(request);
+    Ok(Some(key))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyed_request_is_one_a_tervin_without_keys_refuses_rather_than_does() {
+        let request = json!({ "verb": "open-tab", "tool": "t" });
+        let mut sent = super::super::with_key(request.clone(), Some("k".into()));
+        // What an older listener does with it: this build's own parser knows the word no better.
+        assert!(serde_json::from_value::<super::super::Request>(sent.clone()).is_err());
+        assert_eq!(unwrap(&mut sent), Ok(Some(json!("k"))));
+        assert_eq!(sent, request);
+        assert!(unwrap(&mut json!({ "verb": "keyed", "key": "k" })).is_err());
+        assert_eq!(unwrap(&mut json!({ "verb": "list-panes" })), Ok(None));
+        assert_eq!(unwrap(&mut json!(["not", "a", "request"])), Ok(None));
+    }
 
     fn at(caller: &str, key: &str) -> (String, String) {
         (caller.to_string(), key.to_string())

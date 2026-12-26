@@ -104,7 +104,7 @@ const LIMITS: &[(&str, &str)] = &[
     (
         "wait-thread",
         "Waits at most 600 seconds, and shares wait-block's sixteen places. Only a Thread this \
-         run of Tervin launched or sees in a pane; not_reported names what its agent never says.",
+         run of Tervin launched or sees in a pane; not_reported names what its agent does not ordinarily say.",
     ),
     (
         "watch",

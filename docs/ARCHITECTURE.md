@@ -4281,9 +4281,10 @@ no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Retur
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
 attribute a script's command to the user or an agent. An allowed command is written after
-end-of-line and kill-line, at once or once approved (`CLEAR_LINE`, one constant), because the gate reads one line and the audit records that line: without it the shell
+the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command joined to whatever was already at the prompt, and the record names
-something that never ran. A half-typed line is lost to that rather than refused for, because no shell
+something that never ran. zsh gets its kill-buffer first, since end of line at a line's end goes on to the
+next line of a pasted block; fish does not, since that key copies the line there. A half-typed line is lost to that rather than refused for, because no shell
 reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
 waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.

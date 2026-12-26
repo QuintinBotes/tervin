@@ -25,7 +25,8 @@ pub enum Outcome {
     Idle,
     /// It will not go on until the person answers something.
     NeedsYou,
-    /// Its agent is gone.
+    /// Its session is over: the process exited, or closed the stream Tervin reads it by. Either way
+    /// it takes no prompt and nothing more will be heard from it.
     Ended,
     TimedOut,
 }
@@ -68,7 +69,8 @@ pub enum Followed {
         here: bool,
         /// A request or a form of its is held for the person.
         held: bool,
-        /// The outcomes this Thread's runtime gives Tervin no sign of.
+        /// The outcomes this Thread's runtime does not report in the ordinary course. One can still
+        /// be seen another way: a failed turn, or the whole pane closing.
         not_reported: &'static [&'static str],
     },
 }
@@ -76,6 +78,8 @@ pub enum Followed {
 #[derive(Clone, Copy)]
 struct Seen {
     state: ThreadState,
+    /// Its number among everything told.
+    at: u64,
     /// The newest state that ends a wait, and its number among everything told.
     settled: Option<(u64, ThreadState)>,
 }
@@ -87,6 +91,15 @@ pub struct ThreadWatch {
     changed: Condvar,
 }
 
+/// Why there is nothing to wait on.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unwatched {
+    /// Nothing in this run of Tervin follows it, so its row is the last word on it.
+    Never,
+    /// Tervin followed it and cannot now, so its row says nothing of its agent.
+    Lost,
+}
+
 /// How a wait ended, and the state it was read from where one was seen.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Waited {
@@ -96,33 +109,50 @@ pub struct Waited {
 }
 
 impl ThreadWatch {
-    /// A Thread changed state.
-    pub fn told(&self, thread: &ThreadId, state: ThreadState) {
+    /// The next number, for a state told later than it is seen, or the moment a wait begins from.
+    pub fn order(&self) -> u64 {
         let mut inner = self.inner.lock();
         inner.0 += 1;
-        let at = inner.0;
-        let settled = match Outcome::of(state) {
-            Some(_) => Some((at, state)),
-            None => inner.1.get(thread).and_then(|seen| seen.settled),
-        };
-        inner.1.insert(thread.clone(), Seen { state, settled });
+        inner.0
+    }
+
+    /// A Thread changed state.
+    pub fn told(&self, thread: &ThreadId, state: ThreadState) {
+        self.told_in(self.order(), thread, state);
+    }
+
+    /// [`Self::told`], for a state seen when [`Self::order`] gave `at`. One told after a newer one
+    /// does not replace it, though a turn it ended did end.
+    pub fn told_in(&self, at: u64, thread: &ThreadId, state: ThreadState) {
+        let mut inner = self.inner.lock();
+        let seen = inner.1.entry(thread.clone()).or_insert(Seen {
+            state,
+            at,
+            settled: None,
+        });
+        if at >= seen.at {
+            (seen.at, seen.state) = (at, state);
+        }
+        if Outcome::of(state).is_some() && seen.settled.is_none_or(|(before, _)| at > before) {
+            seen.settled = Some((at, state));
+        }
         drop(inner);
         self.changed.notify_all();
     }
 
-    /// Wait up to `wait` for `thread` to settle; `None` when nothing here watches it, or stopped
-    /// being able to.
+    /// Wait up to `wait` for `thread` to settle, counting what it did since [`Self::order`] gave
+    /// `began`. An error when nothing here watches it, or stopped being able to.
     ///
     /// `followed` is asked with no lock of this record held, and before it is read, so a change
     /// told in between is read rather than missed.
     pub fn wait(
         &self,
         thread: &ThreadId,
+        began: u64,
         wait: Duration,
         followed: impl Fn() -> Followed,
-    ) -> Option<Waited> {
+    ) -> Result<Waited, Unwatched> {
         let deadline = Instant::now() + wait;
-        let began = self.inner.lock().0;
         let mut was: Option<&'static [&'static str]> = None;
         loop {
             let now = followed();
@@ -130,8 +160,11 @@ impl ThreadWatch {
             let seen = inner.1.get(thread).copied();
             let state = seen.map(|seen| seen.state);
             let (outcome, state, not_reported) = match now {
-                Followed::No => (Some(Outcome::Ended), state, was?),
-                Followed::Lost => return None,
+                Followed::No => match was {
+                    Some(not_reported) => (Some(Outcome::Ended), state, not_reported),
+                    None => return Err(Unwatched::Never),
+                },
+                Followed::Lost => return Err(Unwatched::Lost),
                 Followed::Starting => (None, Some(ThreadState::Starting), &[][..]),
                 Followed::Live {
                     here,
@@ -159,7 +192,7 @@ impl ThreadWatch {
             let at = Instant::now();
             let outcome = outcome.or((at >= deadline).then_some(Outcome::TimedOut));
             if let Some(outcome) = outcome {
-                return Some(Waited {
+                return Ok(Waited {
                     outcome,
                     state,
                     not_reported,
@@ -184,7 +217,8 @@ mod tests {
 
     fn outcome(watch: &ThreadWatch, id: &ThreadId, ms: u64, now: Followed) -> Option<Outcome> {
         watch
-            .wait(id, Duration::from_millis(ms), || now.clone())
+            .wait(id, watch.order(), Duration::from_millis(ms), || now.clone())
+            .ok()
             .map(|waited| waited.outcome)
     }
 
@@ -215,7 +249,7 @@ mod tests {
         watch.told(&id, ThreadState::Executing);
         assert_eq!(outcome(&watch, &id, 0, LIVE), Some(Outcome::TimedOut));
         let waited = watch
-            .wait(&id, Duration::from_secs(5), || {
+            .wait(&id, watch.order(), Duration::from_secs(5), || {
                 watch.told(&id, ThreadState::Completed);
                 watch.told(&id, ThreadState::Executing);
                 LIVE
@@ -240,7 +274,7 @@ mod tests {
             (Followed::No, Outcome::Ended),
         ] {
             let asked = Cell::new(0);
-            let waited = watch.wait(&id, Duration::from_secs(5), || {
+            let waited = watch.wait(&id, watch.order(), Duration::from_secs(5), || {
                 asked.set(asked.get() + 1);
                 if asked.get() == 1 {
                     LIVE
@@ -248,18 +282,33 @@ mod tests {
                     later.clone()
                 }
             });
-            assert_eq!(waited.map(|w| w.outcome), Some(wanted), "{later:?}");
+            assert_eq!(waited.map(|w| w.outcome), Ok(wanted), "{later:?}");
         }
         // A pane whose supervisor went is not one whose agent exited.
         let asked = Cell::new(false);
-        let waited = watch.wait(&id, Duration::from_secs(5), || {
+        let waited = watch.wait(&id, watch.order(), Duration::from_secs(5), || {
             if asked.replace(true) {
                 Followed::Lost
             } else {
                 LIVE
             }
         });
-        assert_eq!(waited, None);
+        assert_eq!(waited, Err(Unwatched::Lost));
+    }
+
+    #[test]
+    fn a_turn_s_end_told_late_does_not_stand_over_the_turn_that_followed_it() {
+        // Review round 1: each thing a pane's hook says is handled on a thread of its own.
+        let (watch, id) = (ThreadWatch::default(), ThreadId::new());
+        let began = watch.order();
+        let (stopped, prompted) = (watch.order(), watch.order());
+        watch.told_in(prompted, &id, ThreadState::Understanding);
+        watch.told_in(stopped, &id, ThreadState::Idle);
+        assert_eq!(outcome(&watch, &id, 0, LIVE), Some(Outcome::TimedOut));
+        // A wait that was there when the turn ended is still told so, and so is one that began
+        // before its Thread was read (review round 1).
+        let waited = watch.wait(&id, began, Duration::ZERO, || LIVE);
+        assert_eq!(waited.map(|w| w.outcome), Ok(Outcome::Idle));
     }
 
     #[test]
@@ -285,6 +334,7 @@ mod tests {
         assert_eq!(launched.matches("thread_watch.told(").count(), 2);
         let events = source.split_once("fn handle_block_events(").unwrap().1;
         let events = events.split_once("\n}\n").unwrap().0;
-        assert_eq!(events.matches("thread_watch.told(").count(), 1);
+        assert_eq!(events.matches("thread_watch.order()").count(), 1);
+        assert_eq!(events.matches(".told_in(order,").count(), 1);
     }
 }
