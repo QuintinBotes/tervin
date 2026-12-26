@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Tasks can merge together, all or none
+
+- In Review, under Merge queue, choose two or more Tasks and press Look. Tervin says what it sees: a
+  dependency the Board records, files more than one of them changed, and whether their branches merge one
+  after another in a trial. It never says they are independent, because it does not know.
+- Make a set, and approving one of them waits for the rest. The project's checks then run once on all of
+  them together, and all of them merge or none does. Take apart merges each on its own again.
+- The checks run in a fresh checkout. One that needs installed packages has to install them.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

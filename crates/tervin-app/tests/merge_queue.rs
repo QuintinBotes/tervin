@@ -2134,3 +2134,341 @@ async fn a_commit_a_hook_changed_in_an_earlier_step_is_not_taken_for_what_was_ap
     );
     assert_eq!(git(&f.root(), &["rev-parse", "main"]), main);
 }
+
+// --- Tasks a person chose to merge together (#829) ---
+
+use merge_queue::set;
+
+impl Fixture {
+    fn look(&self, tasks: &[&Task]) -> Result<set::SetLook, tervin_app::commands::CommandError> {
+        let ids: Vec<_> = tasks.iter().map(|task| task.id.clone()).collect();
+        set::look(
+            &self.board,
+            &self.git,
+            &self.root(),
+            &self.host().orbit,
+            &ids,
+        )
+    }
+
+    fn make(&self, tasks: &[&Task]) -> Result<(), tervin_app::commands::CommandError> {
+        let ids: Vec<_> = tasks.iter().map(|task| task.id.clone()).collect();
+        set::make(
+            &self.board,
+            &self.git,
+            &self.root(),
+            &self.host().orbit,
+            &ids,
+        )
+    }
+
+    fn take_apart(&self) -> Result<(), tervin_app::commands::CommandError> {
+        let id = self.queue().sets.remove(0).id;
+        set::take_apart(&self.board, &self.git, &self.root(), &id)
+    }
+
+    fn head(&self, at: &Path) -> String {
+        git(at, &["rev-parse", "HEAD"])
+    }
+
+    /// Two Tasks in a set, both approved.
+    async fn pair(&self, second: (&str, &str)) -> (Task, Task) {
+        let a = self.task("A", "one", "ONE");
+        let b = self.task("B", second.0, second.1);
+        self.make(&[&a, &b]).unwrap();
+        assert_eq!(self.approve(&a).await, TaskStatus::InReview);
+        assert_eq!(self.approve(&b).await, TaskStatus::InReview);
+        (a, b)
+    }
+
+    /// Nothing of the set reached main, and each Task is as it was approved.
+    fn untouched(&self, main: &str, tasks: &[(&Task, &str)]) {
+        assert_eq!(self.head(&self.root()), main);
+        for (task, head) in tasks {
+            assert_eq!(self.head(&self.worktree(task)), *head);
+            assert_eq!(self.status(task), TaskStatus::InReview);
+            assert!(self.board.verdicts(&task.id).unwrap().is_empty());
+        }
+        let listed = git(&self.root(), &["worktree", "list"]);
+        assert_eq!(listed.lines().count(), 1 + tasks.len(), "{listed}");
+    }
+}
+
+#[tokio::test]
+async fn a_set_waits_for_every_member_holds_up_nobody_else_and_then_lands_in_one_move() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b) = (f.task("A", "one", "ONE"), f.task("B", "seven", "SEVEN"));
+    f.make(&[&a, &b]).unwrap();
+    // Its branch has main's newest commit and nothing is ahead, which is a merge at once for any
+    // Task that is in no set.
+    assert_eq!(f.approve(&a).await, TaskStatus::InReview);
+    assert_eq!(f.source(), BASE);
+    let view = f.queue();
+    assert!(view.rows[0].waits);
+    let approved: Vec<bool> = view.sets[0].tasks.iter().map(|t| t.approved).collect();
+    assert_eq!(approved, [true, false]);
+    let nothing = merge_queue::step(&f.host(), f.checks(), no_cb()).await;
+    assert_eq!(nothing.unwrap(), None);
+
+    let other = f.task("Other", "four", "FOUR");
+    assert_eq!(f.approve(&other).await, TaskStatus::Done);
+
+    assert_eq!(f.approve(&b).await, TaskStatus::InReview);
+    let before = f.head(&f.root());
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert!(ended.key.contains(&a.key) && ended.key.contains(&b.key));
+    let text = BASE.replace("one", "ONE").replace("four", "FOUR");
+    assert_eq!(f.source(), text.replace("seven", "SEVEN"));
+    assert_eq!(f.subjects(), 4, "each Task is one commit");
+    let moves = git(&f.root(), &["reflog", "-2", "--format=%H", "main"]);
+    assert_eq!(
+        moves.lines().nth(1),
+        Some(before.as_str()),
+        "one move of main"
+    );
+    for task in [&a, &b] {
+        assert_eq!(f.status(task), TaskStatus::Done);
+        assert_eq!(f.board.verdicts(&task.id).unwrap().len(), 1);
+        assert!(!f.worktree(task).exists());
+        assert_eq!(f.runs(task).len(), 1);
+    }
+    assert!(f.queue().rows.is_empty() && f.queue().sets.is_empty());
+    assert_eq!(git(&f.root(), &["worktree", "list"]).lines().count(), 1);
+}
+
+#[tokio::test]
+async fn a_member_that_does_not_merge_after_the_others_stops_the_whole_set_and_is_named() {
+    let Some(f) = Fixture::new() else { return };
+    let main = f.head(&f.root());
+    let (a, b) = f.pair(("one", "uno")).await;
+    let heads = [f.head(&f.worktree(&a)), f.head(&f.worktree(&b))];
+    let ended = f.next().await;
+    assert!(!ended.merged);
+    let words = format!("{} does not merge after main with {}", b.key, a.key);
+    assert!(ended.said.contains(&words), "{}", ended.said);
+    assert!(ended.said.contains("both changed source"), "{}", ended.said);
+    f.untouched(&main, &[(&a, &heads[0]), (&b, &heads[1])]);
+    let states: Vec<_> = f.queue().rows.iter().map(|row| row.state).collect();
+    assert_eq!(states, [MergeState::Stopped; 2]);
+}
+
+#[tokio::test]
+async fn members_that_only_break_each_other_are_stopped_by_the_checks_on_all_of_them_together() {
+    let Some(f) = Fixture::new() else { return };
+    f.check_with("sh -c '! { grep -q ONE source && grep -q SEVEN source; }'");
+    let main = f.head(&f.root());
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    let heads = [f.head(&f.worktree(&a)), f.head(&f.worktree(&b))];
+    let ended = f.next().await;
+    assert!(!ended.merged);
+    assert!(ended.said.contains("together"), "{}", ended.said);
+    f.untouched(&main, &[(&a, &heads[0]), (&b, &heads[1])]);
+
+    // Apart, each approval stands and merges on its own.
+    f.take_apart().unwrap();
+    let ended = f.next().await;
+    assert!(ended.merged && ended.key == a.key, "{}", ended.said);
+    assert!(
+        !f.next().await.merged,
+        "the second breaks what the first did"
+    );
+}
+
+#[tokio::test]
+async fn a_commit_hook_that_refuses_one_member_lands_none_of_the_set() {
+    let Some(f) = Fixture::new() else { return };
+    let main = f.head(&f.root());
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    let heads = [f.head(&f.worktree(&a)), f.head(&f.worktree(&b))];
+    let hook = f.root().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\n! grep -q SEVEN source\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains(&b.key),
+        "{}",
+        ended.said
+    );
+    f.untouched(&main, &[(&a, &heads[0]), (&b, &heads[1])]);
+}
+
+#[tokio::test]
+async fn a_send_back_or_a_commit_while_the_checks_run_lands_none_of_the_set() {
+    for send_back in [true, false] {
+        let Some(f) = Fixture::new() else { return };
+        let main = f.head(&f.root());
+        let (a, _b) = f.pair(("seven", "SEVEN")).await;
+        f.check_that_waits("", "exit 0");
+        let host = f.host();
+        let step = merge_queue::step(&host, f.checks(), no_cb());
+        let meanwhile = async {
+            f.started().await;
+            // The last member's checks are running, and it is the first that changes.
+            match send_back {
+                true => drop(f.decide(&a, Verdict::SendBack, Some("no")).await.unwrap()),
+                false => commit(&f.worktree(&a), "late", "late\n", "late"),
+            }
+            assert!(f.take_apart().is_err(), "a step holds the set");
+            f.go();
+        };
+        let (ended, ()) = tokio::join!(step, meanwhile);
+        let ended = ended.unwrap().unwrap();
+        assert!(!ended.merged, "{}", ended.said);
+        assert_eq!(f.head(&f.root()), main);
+        assert_eq!(f.queue().rows.iter().all(|row| row.waits), send_back);
+    }
+}
+
+#[tokio::test]
+async fn a_set_git_merged_and_the_board_could_not_record_is_recorded_next_and_not_made_twice() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    f.sql(
+        "CREATE TABLE late (task TEXT REFERENCES tasks(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER no AFTER INSERT ON verdicts BEGIN INSERT INTO late VALUES ('nobody'); END;",
+    );
+    let ended = f.next().await;
+    assert!(ended.said.contains("could not record it"), "{}", ended.said);
+    let landed = f.head(&f.root());
+    for task in [&a, &b] {
+        assert_eq!(f.status(task), TaskStatus::InReview, "all or none");
+        let refused = f.decide(task, Verdict::SendBack, Some("no")).await;
+        assert!(refused.unwrap_err().message.contains("Press Merge next"));
+    }
+    assert!(f
+        .take_apart()
+        .unwrap_err()
+        .message
+        .contains("merged already"));
+    f.sql("DROP TRIGGER no");
+
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert_eq!(f.head(&f.root()), landed);
+    for task in [&a, &b] {
+        assert_eq!(f.status(task), TaskStatus::Done);
+        assert!(!f.worktree(task).exists());
+        assert_eq!(f.runs(task).len(), 1, "one Ledger row for one merge");
+    }
+}
+
+#[tokio::test]
+async fn a_target_moved_back_into_the_middle_of_a_landed_set_is_reported_and_settled_apart() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    f.sql(
+        "CREATE TABLE late (task TEXT REFERENCES tasks(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER no AFTER INSERT ON verdicts BEGIN INSERT INTO late VALUES ('nobody'); END;",
+    );
+    f.next().await;
+    f.sql("DROP TRIGGER no");
+    git(&f.root(), &["reset", "--hard", "HEAD^"]);
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("some of this set"),
+        "{}",
+        ended.said
+    );
+    f.take_apart().unwrap();
+    for task in [&a, &b] {
+        let ended = f.next().await;
+        assert!(ended.merged && ended.key == task.key, "{}", ended.said);
+    }
+    assert_eq!(
+        f.subjects(),
+        3,
+        "the first was recorded and not merged again"
+    );
+    assert!(f.source().contains("ONE") && f.source().contains("SEVEN"));
+}
+
+#[tokio::test]
+async fn a_set_whose_step_ended_with_its_process_starts_again_from_the_approved_commits() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    let (root, project) = (f.root(), f.root().display().to_string());
+    // What a step does up to its checks, and then the process is gone.
+    f.board
+        .begin_merge(&project, "merge-gone", tervin_core::now())
+        .unwrap();
+    let common = f.git.common_dir(&root).unwrap();
+    use sha2::Digest;
+    let id: String = sha2::Sha256::digest(common.to_string_lossy().as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let left = f.dir.path().join("board.sets").join(id);
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    f.git.add_detached_worktree(&root, &left, "HEAD").unwrap();
+    std::fs::write(left.join("half"), "half\n").unwrap();
+    assert!(f
+        .queue()
+        .rows
+        .iter()
+        .all(|row| row.state == MergeState::Stopped));
+
+    let ended = f.next().await;
+    assert!(ended.merged, "{}", ended.said);
+    assert!(!left.exists() && !root.join("half").exists());
+    assert_eq!([f.status(&a), f.status(&b)], [TaskStatus::Done; 2]);
+}
+
+#[tokio::test]
+async fn a_member_that_was_deleted_keeps_its_set_from_landing_without_it() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b) = f.pair(("seven", "SEVEN")).await;
+    f.board.delete_task(&a.id).unwrap();
+    let view = f.queue();
+    assert!(view.rows[0].waits);
+    let gone = &view.sets[0].tasks[0];
+    assert_eq!((gone.key.as_str(), gone.status), (a.key.as_str(), None));
+    f.take_apart().unwrap();
+    let ended = f.next().await;
+    assert!(ended.merged && ended.key == b.key, "{}", ended.said);
+}
+
+#[tokio::test]
+async fn a_look_says_what_was_seen_of_the_branches_and_changes_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b, c) = (
+        f.task("A", "one", "ONE"),
+        f.task("B", "one", "uno"),
+        f.task("C", "seven", "SEVEN"),
+    );
+    let refs = || git(&f.root(), &["show-ref"]);
+    let before = refs();
+    std::fs::write(f.worktree(&c).join("loose"), "loose\n").unwrap();
+
+    let seen = f.look(&[&a, &c]).unwrap();
+    assert!(seen.conflict.is_none(), "two places in one file merge");
+    assert_eq!(seen.shared[0].path, "source");
+    assert_eq!(seen.shared[0].keys, [a.key.clone(), c.key.clone()]);
+    assert_eq!(seen.uncommitted, [c.key.clone()]);
+
+    let conflict = f.look(&[&a, &c, &b]).unwrap().conflict.unwrap();
+    assert_eq!(conflict.key, b.key);
+    assert_eq!(conflict.after, [a.key.clone(), c.key.clone()]);
+    assert_eq!(conflict.files, ["source"]);
+    assert_eq!(refs(), before);
+    assert!(f.queue().sets.is_empty());
+}
+
+#[tokio::test]
+async fn a_set_is_refused_of_one_task_of_one_in_a_set_and_of_one_github_merges() {
+    let Some(f) = Fixture::new() else { return };
+    let (a, b, c) = (
+        f.task("A", "one", "ONE"),
+        f.task("B", "four", "FOUR"),
+        f.task("C", "seven", "SEVEN"),
+    );
+    let refused = |tasks: &[&Task]| f.make(tasks).unwrap_err().message;
+    assert!(refused(&[&a]).contains("two Tasks or more"));
+    assert!(refused(&[&a, &a]).contains("twice"));
+    f.pull_request(&c);
+    assert!(refused(&[&a, &c]).contains("open pull request"));
+    f.make(&[&a, &b]).unwrap();
+    assert!(refused(&[&b, &c]).contains("in a set already"));
+}

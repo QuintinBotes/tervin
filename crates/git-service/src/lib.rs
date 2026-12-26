@@ -1436,6 +1436,12 @@ impl GitService {
             })
     }
 
+    /// A worktree at `commit` on no branch, for work that is thrown away with it.
+    pub fn add_detached_worktree(&self, root: &Path, path: &Path, commit: &str) -> Result<()> {
+        let args = ["worktree", "add", "--detach", "--", path_arg(path)?, commit];
+        check_write(&args, self.run_write(root, &args)?)
+    }
+
     /// Fetch one branch of a repository on a host the person's own `ssh` reaches, and
     /// answer the commit it named. `git fetch ssh://<alias><path> refs/heads/<branch>` into
     /// `FETCH_HEAD` only: no ref of this repository moves, nothing is forced, and the alias
@@ -1775,6 +1781,58 @@ impl GitService {
             tree = self.resolve_tree(root, named.unwrap_or_default())?;
         }
         Ok(tree)
+    }
+
+    /// Whether the commits `tips` merge one after another on `onto`, by a merge that moves no
+    /// branch and writes no file in a checkout. `None` where they do, and otherwise the place of
+    /// the first that conflicts with what is before it, and the files it conflicts in.
+    pub fn merges_in_turn(
+        &self,
+        root: &Path,
+        onto: &str,
+        tips: &[&str],
+    ) -> Result<Option<(usize, Vec<String>)>> {
+        let write = |args: &[&str]| {
+            self.run_write_env(root, args, &[&AS_STORED[..], &checkpoint::AUTHOR].concat())
+        };
+        let mut before = self.resolve_commit(root, onto)?;
+        for (at, tip) in tips.iter().enumerate() {
+            let tip = self.resolve_commit(root, tip)?;
+            let args = [
+                "merge-tree",
+                "--write-tree",
+                "--no-messages",
+                "--name-only",
+                "-z",
+                &before,
+                &tip,
+            ];
+            let out = write(&args)?;
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mut said = said.split('\0').filter(|part| !part.is_empty());
+            if out.status.code() == Some(1) {
+                return Ok(Some((at, said.skip(1).map(str::to_owned).collect())));
+            }
+            check_write(&args, out)?;
+            // The tree is what git printed last: a merge driver can print before it.
+            let named = said.next_back().unwrap_or_default();
+            let named = named.lines().last().unwrap_or_default();
+            let tree = self.resolve_tree(root, named)?;
+            let args = [
+                "commit-tree",
+                "--no-gpg-sign",
+                "-m",
+                "tervin: trial",
+                "-p",
+                &before,
+                &tree,
+            ];
+            let out = write(&args)?;
+            let made = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            check_write(&args, out)?;
+            before = made;
+        }
+        Ok(None)
     }
 
     /// Make everything `worktree`'s branch holds after `onto` one commit on it, and answer with

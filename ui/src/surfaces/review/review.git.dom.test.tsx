@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
   vi.spyOn(api, "gitConflicts").mockResolvedValue({ checkouts: [], unread: [] });
-  vi.spyOn(api, "mergeQueueList").mockResolvedValue({ rows: [], checks: 0 });
+  vi.spyOn(api, "mergeQueueList").mockResolvedValue({ rows: [], checks: 0, sets: [] });
   useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
 });
 
