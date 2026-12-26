@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A Codex Thread can go on when Tervin closes
+
+- Settings, Agent tools has "Keep running when Tervin closes", one switch per Codex profile, off. A new Thread
+  you then start, in a worktree of its own, goes on after you quit. Open Tervin within a day to go on with it.
+- **Nothing is answered while Tervin is closed.** What the agent asks waits, and is put to you under the rules
+  as they are when you open Tervin again. An approval from before the quit does not carry over.
+- **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.
+  `SECURITY.md` says why, and it is why this is off.
+- A resumed or forked Thread, a Task's, one in your own files and every other agent end with Tervin, as before.
+  So does a kept one whose record could not be stored whole. Do not update Tervin while one is kept.
+
 ### Settings lists Muse's plugins too
 
 - Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the

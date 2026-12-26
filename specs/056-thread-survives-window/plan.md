@@ -177,6 +177,12 @@ timeline merges the stored events with the new ones by id, because a launch anno
   Tervin has it, any build stops it.
 - **What is told** is one of `back`, `ended`, `lost`, `other_tervin`, `other_build` and `kept`, with the
   host's sentence. `lost` is not a new Thread state: a state is what the agent said.
+- **How often it was taken over** (`owners`) is in the record, compared at a take-back. One more than
+  Tervin's own count means something else held it meanwhile, which is told and is not proof of who.
+- **Whether a lost Thread can be resumed** (`can_resume`) is the host's to say: only when both the holder
+  and the agent are proven gone. A process that could not be looked at is `kept`, never `lost`.
+- **A launch into a held session is refused before its record is read**, so the reason given is the hold
+  and not the missing record.
 
 ## Protected surfaces
 

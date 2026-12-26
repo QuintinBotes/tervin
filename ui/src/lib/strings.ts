@@ -569,7 +569,8 @@ export const STRINGS = {
   "inspector.state.completed": "Finished. Nothing is waiting on you.",
   "inspector.state.failed": "Failed. The timeline on the Agents surface carries the reason.",
   "inspector.state.interrupted": "Stopped. Nothing is waiting on you.",
-  "inspector.state.disconnected": "The session ended. Nothing is waiting on you.",
+  // Not "ended": a connection that went says nothing of what became of the agent (#911).
+  "inspector.state.disconnected": "Tervin is not connected to this session any more. Nothing is waiting on you.",
   "inspector.state.unknown": "Tervin has not heard from this Thread.",
   "inspector.state.idle": "Idle. Nothing is waiting on you.",
   "inspector.state.derived": "{label}. Nothing is waiting on you.",
@@ -1081,6 +1082,8 @@ export const STRINGS = {
   // drawn as "Record a refusal".
   "approval.notConfirmed.unconfirmed":
     "Touch ID did not confirm this, so nothing was decided. The action has not run and the request is still waiting. Press the same answer again to retry.",
+  "approval.notConfirmed.notNow":
+    "This could not be answered now, so nothing was decided. The action has not run and the agent is still waiting. The notice says why.",
   "approval.notConfirmed.unavailable":
     "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
 
@@ -1475,6 +1478,10 @@ export const STRINGS = {
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
   "threads.kebab.resume": "Resume",
+  "threads.kept.back":
+    "{n, plural, one {# agent} other {# agents}} went on while Tervin was closed. What {n, plural, one {it} other {they}} asked meanwhile was not answered, and is asked now.",
+  "threads.kept.unread":
+    "Tervin could not look for agents kept running while it was closed, so one may still be running: {reason}",
   "threads.resume.offer":
     "Resume, in its menu, starts it again with its runtime's own resume, where it ran, under the profile, mode, Role and token limit on its record. Tervin sends it no prompt, and the turn it was in is not continued by Tervin.",
   "threads.resume.unrecorded":
@@ -2584,6 +2591,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.keepRunning": "Keep running when Tervin closes",
   "settings.label.secretAddress": "A secret by a local address",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
@@ -2995,6 +3003,19 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.keepRunning.hint":
+    "Off until you turn it on. A new Codex Thread you start here in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends when Tervin closes, as now.",
+  "settings.keepRunning.asks":
+    "While Tervin is closed nothing is answered. What the agent asks waits, and is put to you when you open Tervin.",
+  "settings.keepRunning.risk":
+    "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
+  "settings.keepRunning.limits":
+    "Tervin has not been seen to do this with a real Codex turn. Do not update Tervin, or open an older one, while an agent is kept: another build can stop it and cannot go on with it.",
+  "settings.keepRunning.switch": "Keep {name} running when Tervin closes",
+  "settings.keepRunning.secret":
+    "This profile uses a secret by a local address, and that address closes with Tervin.",
+  "settings.keepRunning.none":
+    "None of your agent profiles can be kept: only Codex, through its app-server, can.",
   "settings.secretAddress.hint":
     "Lets an agent read from one site with a secret, without Tervin handing it the secret. Off until you set it up here.",
   "settings.secretAddress.route":
@@ -4173,6 +4194,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "approval.notConfirmed.unknown",
   "approval.notConfirmed.unconfirmed",
   "approval.notConfirmed.unavailable",
+  "approval.notConfirmed.notNow",
   "approval.notConfirmed.undelivered",
   "approval.held",
   "approval.observed",
@@ -4343,6 +4365,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.secretAddress.hint",
+  "settings.keepRunning.hint",
+  "settings.keepRunning.asks",
+  "settings.keepRunning.risk",
+  "settings.keepRunning.limits",
   "settings.newer.hint",
   "settings.newer.ahead",
   "settings.newer.failed",

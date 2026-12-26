@@ -47,6 +47,9 @@ pub struct Record {
     pub socket: PathBuf,
     pub holder: Process,
     pub agent: Process,
+    /// How many times its holder had been taken when a Tervin last had it. More at the next look is
+    /// a program that got in meanwhile.
+    pub owners: u32,
     /// The Thread's launch record while no Tervin has it, moved off its row so that a Tervin that
     /// knows nothing of this file cannot resume it. Its presence says a hand-over was begun.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -201,7 +204,7 @@ fn settle(store: &Store, record: &Record) -> std::result::Result<(), String> {
 /// The held agents this window has.
 pub struct Held {
     entries: Mutex<HashMap<ThreadId, Arc<Entry>>>,
-    build: String,
+    build: Mutex<String>,
     /// The program a holder runs, which is this one.
     tervin: Mutex<PathBuf>,
 }
@@ -228,11 +231,11 @@ impl Default for Held {
         });
         Self {
             entries: Mutex::default(),
-            build: format!(
+            build: Mutex::new(format!(
                 "{}-{}",
                 env!("CARGO_PKG_VERSION"),
                 stamp.unwrap_or_else(|| "unread".into())
-            ),
+            )),
             tervin: Mutex::new(program),
         }
     }
@@ -242,6 +245,11 @@ impl Held {
     /// Hold agents with another program than this one: a test's own binary is no holder.
     pub fn through(&self, tervin: PathBuf) {
         *self.tervin.lock() = tervin;
+    }
+
+    /// Be another build, for a test: this one has only its own.
+    pub fn as_build(&self, build: &str) {
+        *self.build.lock() = build.into();
     }
 
     pub fn has(&self, thread: &ThreadId) -> bool {
@@ -277,7 +285,7 @@ pub fn refuse_secret(profile: &AgentProfile) -> Result<()> {
             format!(
                 "Profile `{}` uses a secret by a local address, and that address closes with \
                  Tervin, so its agent cannot go on without it. Turn one of the two off in \
-                 Settings, Agents.",
+                 Settings, Agent tools.",
                 profile.name
             ),
         ));
@@ -337,11 +345,15 @@ pub fn wanted(
     // Hexadecimal after its prefix, and inside the name a socket has room for.
     let id = thread.as_str().rsplit('_').next().unwrap_or_default();
     let short: String = id.chars().take(12).collect();
+    let sockets = tervin_core::paths::socket_dir();
+    if let Err(e) = tervin_core::paths::create_socket_dir(&sockets) {
+        return no(&format!("its socket's folder could not be made: {e}."));
+    }
     Ok(Hold {
         tervin: state.held.tervin.lock().clone(),
         client: this_program(),
-        build: state.held.build.clone(),
-        socket: tervin_core::paths::socket_dir().join(format!("a-{short}.sock")),
+        build: state.held.build.lock().clone(),
+        socket: sockets.join(format!("a-{short}.sock")),
         unattended: hold::UNATTENDED,
     })
 }
@@ -379,6 +391,7 @@ pub async fn begin(
         socket: hold.socket,
         holder: Process::read(holder)?,
         agent,
+        owners: welcome.owners,
         launch: None,
         not_handed: None,
     };
@@ -689,6 +702,10 @@ pub struct Told {
     pub said: String,
     /// Whether Stop may end it from here.
     pub can_stop: bool,
+    /// Whether its agent is gone and what a Resume reads is back on its row.
+    pub can_resume: bool,
+    /// Whether something that was not a Tervin this record knows of had the agent meanwhile.
+    pub others: bool,
 }
 
 /// An agent taken back and not yet registered.
@@ -697,6 +714,8 @@ pub struct Back {
     pub profile: AgentProfile,
     pub placement: ThreadPlacement,
     pub launched: LaunchedSession,
+    /// How many times it was taken since a Tervin last had it.
+    pub others: u32,
 }
 
 /// What a lost holder leaves, said of the agent it held. Never that it ended.
@@ -727,8 +746,12 @@ fn told_lost(record: &Record, agent: &At) -> Told {
         standing: Standing::Lost,
         said,
         can_stop: false,
+        can_resume: false,
+        others: false,
     }
 }
+
+const WENT_ON: &str = "This agent went on while Tervin was closed.";
 
 /// Look for every agent an earlier Tervin left running, and take back those that are this one's.
 /// Asked again it answers for what is not back yet. The caller holds `state.verdicts`.
@@ -745,6 +768,8 @@ pub async fn take_back(state: &Arc<AppState>) -> Result<Vec<(Told, Option<Back>)
             standing,
             said,
             can_stop,
+            can_resume: false,
+            others: false,
         };
         all.push(match record {
             Err(why) => (
@@ -757,8 +782,16 @@ pub async fn take_back(state: &Arc<AppState>) -> Result<Vec<(Told, Option<Back>)
             ),
             Ok(record) => match one(state, &record).await {
                 Ok(Some(back)) => {
-                    let said = "This agent went on while Tervin was closed.".to_string();
-                    (told(Standing::Back, said, true), Some(back))
+                    let mut told = told(Standing::Back, WENT_ON.into(), true);
+                    if back.others > 0 {
+                        told.others = true;
+                        told.said = format!(
+                            "{WENT_ON} Something else took it over meanwhile ({} times), and may \
+                             have answered what it asked. Look at what it did before you go on.",
+                            back.others
+                        );
+                    }
+                    (told, Some(back))
                 }
                 Ok(None) => match gone(state, record).await {
                     Some(told) => (told, None),
@@ -795,10 +828,11 @@ async fn gone(state: &AppState, record: Record) -> Option<Told> {
             told.standing = Standing::Ended;
         }
         let settled = tokio::task::spawn_blocking(move || settle(&store, &record)).await;
-        if let Ok(Err(why)) = settled {
-            told.said.push_str(&format!(
+        match settled.unwrap_or_else(|e| Err(e.to_string())) {
+            Ok(()) => told.can_resume = true,
+            Err(why) => told.said.push_str(&format!(
                 " What a Resume needs could not be written back: {why}."
-            ));
+            )),
         }
     }
     Some(told)
@@ -817,14 +851,15 @@ async fn one(
             format!("{why} Its agent is left as it was."),
         )
     };
-    match record.at() {
-        At::Held => {}
-        At::Unknown(why) => {
+    // Its holder alone: what became of the agent without one is `gone`'s to say.
+    match record.holder.now() {
+        Now::Running => {}
+        Now::Gone => return Ok(None),
+        Now::Unknown(why) => {
             return Err(kept(format!(
-                "Tervin could not tell what became of this agent: {why}."
+                "Tervin could not tell whether what holds this agent is still there: {why}."
             )))
         }
-        At::Gone | At::Alone => return Ok(None),
     }
     let mut hold = record.hold();
     let (holder, welcome) = hold::look(&hold)
@@ -841,7 +876,7 @@ async fn one(
             format!("Another Tervin (process {owner}) has this agent. Go on with it there."),
         ));
     }
-    if welcome.build != state.held.build {
+    if welcome.build != *state.held.build.lock() {
         return Err((
             Standing::OtherBuild,
             "Held by another build of Tervin. That build can go on with it; this one can only \
@@ -850,6 +885,7 @@ async fn one(
         ));
     }
     hold.build = welcome.build;
+    let others = welcome.owners.saturating_sub(record.owners);
 
     let (host, stored) = (state.clone(), record.clone());
     let found = blocking(move || {
@@ -904,6 +940,8 @@ async fn one(
 
     state.held.keep(Record {
         not_handed: None,
+        // This take is one more.
+        owners: welcome.owners + 1,
         ..record.clone()
     });
     let mut config = LaunchConfig::new(id.clone(), cwd.display().to_string());
@@ -958,6 +996,7 @@ async fn one(
         profile,
         placement,
         launched,
+        others,
     }))
 }
 

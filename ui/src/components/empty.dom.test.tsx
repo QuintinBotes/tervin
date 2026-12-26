@@ -1422,6 +1422,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One route at most, and the form that makes it where there is none; with no agent profile the group is not drawn.",
   },
+  "surfaces/settings/keeprunning.tsx": {
+    sites: false,
+    because: "One switch per agent profile that can be held; with none the group is not drawn.",
+  },
   "surfaces/settings/orbit.tsx": {
     sites: false,
     because: "Orbit's doctor rows appear only after a press, and a check that finds nothing says so in doctor's own problem sentence.",

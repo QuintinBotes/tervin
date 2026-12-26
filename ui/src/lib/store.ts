@@ -3284,6 +3284,10 @@ export interface ThreadView {
    * why, in a sentence. Only on a row read back from disk; the host checks again on the press.
    */
   resumable?: { can: true } | { can: false; why: string };
+  /** What the host said of an agent kept past a quit that this window does not have (#911). */
+  kept?: api.HeldThread;
+  /** Announced as live over a stored row nobody had read, so its earlier events are on disk. */
+  olderUnread?: boolean;
   /** The Thread this one was forked from, from the host's record (`Thread.lineage.parent`). */
   parentId?: string | null;
   /** Whether a Task holds it, with or without a Role. */
@@ -4455,6 +4459,10 @@ interface WorkspaceActions {
   /** Clear the selection so the composer starts a Thread instead of continuing one. */
   startNewThread: () => void;
 
+  /** Ask for the agents that went on while Tervin was closed (#911). After the history. */
+  takeBackThreads: () => Promise<void>;
+  /** Put what the host said of a kept agent on its row. */
+  noteKept: (kept: api.HeldThread) => void;
   upsertThread: (thread: ThreadView) => void;
   appendThreadEvent: (event: api.TervinEvent) => void;
   /** The host could not store this event, so it stays in memory whatever its age. */
@@ -5559,7 +5567,7 @@ function fromPage(page: api.ThreadPage, heard: api.TervinEvent[]) {
  * has set `eventsCut` (#395). The open path and the Graph's preload both ask this.
  */
 export function historyRead(thread: ThreadView): boolean {
-  return !thread.storedOnly || thread.eventsCut !== undefined;
+  return !(thread.storedOnly || thread.olderUnread) || thread.eventsCut !== undefined;
 }
 
 /**
@@ -6325,7 +6333,40 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const resumable = was.resumable
         ? { can: false as const, why: t("threads.resume.unrecorded") }
         : undefined;
-      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree, resumable, canFork: false } } };
+      const next = { ...was, keptWorktree, resumable, canFork: false, kept: undefined };
+      return { threads: { ...s.threads, [threadId]: next } };
+    }),
+
+  takeBackThreads: async () => {
+    let told: api.HeldThread[];
+    try {
+      told = await api.threadsTakeBack();
+    } catch (e) {
+      get().pushNotice(t("threads.kept.unread", { reason: describeError(e) }));
+      return;
+    }
+    const back = told.filter((one) => one.standing === "back");
+    for (const one of told) if (one.standing !== "back") get().noteKept(one);
+    // Announced as each was taken back; what it did before the quit is only on disk.
+    for (const { thread_id: id } of back) {
+      await get().loadThreadEvents(id).catch((e) => get().pushNotice(describeError(e)));
+    }
+    for (const one of back.filter((each) => each.others)) {
+      const title = get().threads[one.thread_id]?.title ?? one.thread_id;
+      get().pushNotice(`${title}: ${one.said}`);
+    }
+    if (back.length > 0) get().pushNotice(t("threads.kept.back", { n: back.length }));
+  },
+
+  noteKept: (kept) =>
+    set((s) => {
+      const was = s.threads[kept.thread_id];
+      if (!was) return {};
+      const resumable = kept.can_resume
+        ? { can: true as const }
+        : { can: false as const, why: kept.said };
+      const next = { ...was, kept, resumable, canFork: was.canFork && kept.can_resume };
+      return { threads: { ...s.threads, [kept.thread_id]: next } };
     }),
 
   forgetAllThreads: async () => {
@@ -8936,6 +8977,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          ...(s.threads[thread.id]
+            ? { kept: undefined, olderUnread: !historyRead(s.threads[thread.id]!) }
+            : {}),
           // A registry answer is newer than a second registration of the same launch (#397).
           ...(s.threads[thread.id]?.info
             ? {

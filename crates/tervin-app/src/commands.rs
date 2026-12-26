@@ -5962,7 +5962,7 @@ fn rules_unread(why: &str) -> String {
 }
 
 fn not_now(reason: &str) -> serde_json::Value {
-    serde_json::json!({ "result": NOT_NOW, "command": null, "reason": reason })
+    serde_json::json!({ "result": NOT_NOW, "command": null, "notice": reason })
 }
 
 /// The sentence to say when a press decided nothing, or `None` when it decided something.
@@ -8231,6 +8231,18 @@ pub async fn start_thread_agent(
             &request.task_title,
         ),
     )?;
+    let requested_cwd = request
+        .cwd
+        .take()
+        .unwrap_or_else(|| state.project_root().display().to_string());
+    // Before its record is read, which a held session's launch is not on.
+    crate::holds::refuse(
+        state,
+        "nothing else is started there",
+        None,
+        request.resume_id.as_deref(),
+        Some(Path::new(&requested_cwd)),
+    )?;
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -8254,17 +8266,6 @@ pub async fn start_thread_agent(
         crate::work::refuse_beside(state, &hold.task, &stored.ran_as).await?;
     }
     let thread_id = ThreadId::new();
-    let requested_cwd = request
-        .cwd
-        .take()
-        .unwrap_or_else(|| state.project_root().display().to_string());
-    crate::holds::refuse(
-        state,
-        "nothing else is started there",
-        None,
-        request.resume_id.as_deref(),
-        Some(Path::new(&requested_cwd)),
-    )?;
 
     // A checkout and up to three git subprocesses, so it does not run on the async
     // runtime. It happens before `LaunchConfig` is built because `cwd` is the thing

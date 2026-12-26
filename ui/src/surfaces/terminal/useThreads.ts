@@ -416,7 +416,10 @@ export function useThreads() {
         thread.info?.permissions != null && !thread.info.permissions.tervin_can_intercept
           ? thread.info.permissions.explanation
           : null;
-      const interrupted = thread.interruptedByRestart;
+      // An agent kept past a quit that this window does not have: the host's sentence says where
+      // it is, and "did not survive the restart" would be a guess about it (#911).
+      const kept = thread.kept;
+      const interrupted = kept ? undefined : thread.interruptedByRestart;
       // The runtime's own answer about whether a turn can be stopped, and never a guess
       // from which runtime it is. `supported` or `partial`, never silence: a capability
       // is upgraded by evidence rather than by an absence, so a runtime that has said
@@ -488,7 +491,7 @@ export function useThreads() {
           // and cannot be undone. The card draws the question; this row only opens it.
           label: t("threads.kebab.kill"),
           danger: true,
-          disabled: !held,
+          disabled: !held && !kept?.can_stop,
           onSelect: () => {
             setForking(null);
             setKilling(thread.id);
@@ -617,7 +620,7 @@ export function useThreads() {
         // Thread, and the events went with the process.
         action: interrupted
           ? t("deck.interrupted", { doing: interrupted.wasDoing.replace(/_/g, " ") })
-          : (last?.summary ?? null),
+          : (kept?.said ?? last?.summary ?? null),
         actionWhy: interrupted
           ? `${t("deck.interrupted.why", {
               doing: interrupted.wasDoing.replace(/_/g, " "),
@@ -627,7 +630,7 @@ export function useThreads() {
                 ? ` ${thread.resumable.can ? t("threads.resume.offer") : thread.resumable.why}`
                 : ""
             }`
-          : (last?.summary ?? null),
+          : (kept?.said ?? last?.summary ?? null),
         interrupted: interrupted != null,
         line,
         // The series exists at all, which is a different question from whether it is long
@@ -707,7 +710,9 @@ export function useThreads() {
         // disabled, and a reason that only mentioned interruption would leave the reader
         // looking at a dead Kill with nothing said about it.
         kebabReason: [
-          !held
+          !held && kept
+            ? kept.said
+            : !held
             ? thread.resumable && !thread.resumable.can
               ? `${t("threads.kebab.reason.record")} ${thread.resumable.why}`
               : t("threads.kebab.reason.record")

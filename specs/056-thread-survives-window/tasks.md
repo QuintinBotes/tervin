@@ -47,39 +47,39 @@ lets anyone turn it on, waits for Q5.
 
 ### The app
 
-- [ ] T005 [US2] Tests with the real arbiter and store, then the quit path:
+- [x] T005 [US2] Tests with the real arbiter and store, then the quit path:
   `a_request_left_at_quit_is_recorded_as_left_waiting_and_not_as_answered`,
   `an_approval_given_while_the_audit_is_blocked_and_tervin_quits_is_delivered_or_the_agent_is_ended`,
   `a_thread_with_any_row_that_could_not_be_stored_is_not_detached` (event, Block, Run, audit),
   `a_command_running_across_the_quit_is_one_block_and_one_run_with_its_own_times`.
-- [ ] T006 [US2] `a_command_asked_about_with_no_tervin_running_has_not_run` (SC-002) and
+- [x] T006 [US2] `a_command_asked_about_with_no_tervin_running_has_not_run` (SC-002) and
   `a_deny_rule_added_while_tervin_was_closed_decides_the_waiting_request`, global and project rule;
   `a_deny_rule_another_tervin_added_after_the_sheet_opened_refuses_the_approval`;
   `a_rule_that_cannot_be_read_leaves_the_agent_held`.
-- [ ] T007 [US1] The hold record, `holds.rs`, `threads_take_back`.
+- [x] T007 [US1] The hold record, `holds.rs`, `threads_take_back`.
   `a_grant_given_before_the_quit_does_not_answer_after_it`,
   `a_thread_whose_worktree_was_replaced_is_not_taken_back_and_not_ended`,
   `a_held_thread_older_than_the_retention_is_not_pruned`,
   `a_thread_that_was_waiting_comes_back_waiting`.
-- [ ] T008 [US3] `a_killed_holder_is_reported_lost_and_never_ended` (SC-004),
+- [x] T008 [US3] `a_killed_holder_is_reported_lost_and_never_ended` (SC-004),
   `an_agent_that_outlived_its_holder_blocks_resume_and_is_named`,
   `a_process_that_could_not_be_checked_is_not_called_gone`,
   `a_holder_of_another_build_is_left_running_and_can_be_stopped`,
   `a_second_tervin_does_not_resume_forget_or_stop_a_held_thread`,
   `a_second_tervin_cannot_start_an_agent_on_a_held_session_or_in_its_worktree`.
-- [ ] T009 [US3] `holds::refuse` in every path plan.md §3 names, with one test that walks them.
+- [x] T009 [US3] `holds::refuse` in every path plan.md §3 names, with one test that walks them.
 
 ### The window and the documents
 
-- [ ] T010 [US1] The Settings switch, off, with the text D2 and D5 require. `a_new_profile_holds_nothing`.
+- [x] T010 [US1] The Settings switch, off, with the text D2 and D5 require. `a_new_profile_holds_nothing`.
   With it, and not before, the `hold` capability: `Partial` on the app-server and `Unsupported`, with what to
   do instead, everywhere else.
-- [ ] T011 [US3] The Deck's four sentences, the inspector, the Slack notice and the return notice, tested
+- [x] T011 [US3] The Deck's four sentences, the inspector, the Slack notice and the return notice, tested
   for the words SC-004 forbids. `events_from_before_the_quit_are_still_on_the_timeline_after_it`.
 - [ ] T012 [US1] e2e in the real window, `tests/e2e/thread-hold.e2e.ts`: start a scripted Codex turn, quit,
   open again; same process id and start time, output complete, the waiting request on screen (SC-003).
 - [ ] T013 [US1] The same with the setting off: the agent is gone and the Thread reads as it does today.
-- [ ] T014 README's "A Thread does not survive the window", ARCHITECTURE.md, AGENTS.md (capability ledger,
+- [x] T014 README's "A Thread does not survive the window", ARCHITECTURE.md, AGENTS.md (capability ledger,
   runtime table) and SECURITY.md (D5, in full), in the commits that make them true.
 - [ ] T015 Measure one holder's memory and the added time to launch. Record both in PERFORMANCE.md.
 - [ ] T016 **Owner, live and paid (Q4)**: `TERVIN_LIVE_CODEX=1`,

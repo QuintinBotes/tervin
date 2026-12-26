@@ -1264,6 +1264,28 @@ after each turn, so there it works for the first turn at most.
 server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets
 a tool reach an address on this Mac.
 
+### An agent that goes on when Tervin closes
+
+Off by default, per agent profile, and only for a new Codex Thread in a worktree of its own (#911). A
+process of Tervin's own then holds the agent's pipes while no window is open.
+
+- **It answers nothing.** It holds no rules and writes to the agent only what a Tervin sent. What was
+  asked waits, and is asked again under the rules read when Tervin opens.
+- **Any program that runs as you may be able to answer the agent while Tervin is closed.** The process
+  accepts only Tervin's own program file, as the kernel names it, and not one descended from the agent. That
+  narrows it and is not a boundary: a program running as you can load itself into Tervin's own process,
+  attach, and approve what the agent asks. Today, without this, only the open window holds that pipe. The
+  next window says so where it sees that something else took the agent, but cannot undo what was approved. This is why
+  the switch is off.
+- **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
+  ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,
+  output, environment or secret. What the agent printed meanwhile is in the process's memory, and can
+  hold whatever the agent printed. The agent's arguments are in the process list for that process too.
+- **The environment** the agent was started with is in that process's memory as it is in the agent's,
+  for as long as it runs: up to 24 hours after Tervin closed.
+- A process is ended only while it is held. One whose holder is gone is named, never signalled, because
+  its id could be another program's by then.
+
 ### An agent in a container
 
 **A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
