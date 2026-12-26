@@ -1,7 +1,7 @@
 # Security
 
 > **Tervin v2.2.0 was the last published release, and nothing here has been used in anger.**
-> The repository is private and built from source, this tree builds v2.2.0, and the `curl`
+> The repository is public and built from source, this tree builds v2.2.0, and the `curl`
 > installer, Homebrew and the `.dmg` were removed on 2026-09-01. This threat model has been
 > tested against the suite and against nothing else. Three specifics:
 >

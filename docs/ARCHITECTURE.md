@@ -3,7 +3,7 @@
 This document is about *why*. The code says what it does; this says which decisions were
 load-bearing and what the alternatives cost.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01. See [Local formats and their stability](#local-formats-and-their-stability)
 > for what the readers accept and what is not yet a compatibility promise. This document

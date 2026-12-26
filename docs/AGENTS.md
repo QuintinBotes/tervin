@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01, and local data formats are not stable. This document describes the code as
 > it stands, including the parts that are deliberately incomplete.
