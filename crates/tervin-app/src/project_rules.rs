@@ -409,7 +409,10 @@ pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Gro
         .and_then(|h| std::fs::canonicalize(h).ok());
     // The checkout's own files as well as its repository's: a restriction either holds is one
     // the action meets (#626 review).
-    for place in std::iter::once(here).chain(mapped) {
+    for place in std::iter::once(here)
+        .chain(mapped)
+        .chain(ground.held_to.clone())
+    {
         for dir in place.ancestors() {
             if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
                 break;

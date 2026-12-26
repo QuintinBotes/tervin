@@ -2028,7 +2028,7 @@ impl AppState {
     /// rather than the project root. That distinction is the whole of what the
     /// `InsideProject` reach reports.
     pub fn ground_for(&self, thread_id: Option<&ThreadId>, cwd: &str) -> rules_engine::Ground {
-        self.ground_in(thread_id.and_then(|id| self.place_of(id)), cwd)
+        self.ground_in(thread_id.and_then(|id| self.place_of(id)), None, cwd)
     }
 
     /// The worktree Thread `id` works in, with the repository it was cut from.
@@ -2044,10 +2044,11 @@ impl AppState {
     }
 
     /// Where an action at `cwd` stands, in `worktree` and the repository it was cut from where it
-    /// stands in one.
+    /// stands in one, and `held_to` the denies and asks of another place as well.
     pub fn ground_in(
         &self,
         worktree: Option<(PathBuf, PathBuf)>,
+        held_to: Option<PathBuf>,
         cwd: &str,
     ) -> rules_engine::Ground {
         let (worktree, repository) = worktree.unzip();
@@ -2055,6 +2056,7 @@ impl AppState {
             cwd: cwd.to_string(),
             repository: repository.map(|repo| repo.display().to_string()),
             worktree_root: worktree.map(|path| path.display().to_string()),
+            held_to,
             project_root: Some(self.project_root().display().to_string()),
             // Read per call rather than cached at startup. It is one `getenv`, and a
             // cached value would be wrong in the one case it matters: a process whose
@@ -2087,25 +2089,30 @@ impl AppState {
 
     /// [`Self::ground_for`] for a line with no Thread named, such as one `tervin ctl` submits:
     /// a `cwd` inside a Thread's worktree stands where that Thread does (#620).
+    ///
+    /// After a restart Review is what fills that registry. Until it has, a line in a checkout
+    /// Tervin recorded cutting is held to the denies and asks of the project it was cut from
+    /// (#922), and gains nothing by it: only Review proves the directory is still that checkout.
     pub fn ground_at(&self, cwd: &str) -> rules_engine::Ground {
-        let worktree = std::fs::canonicalize(cwd).ok().and_then(|here| {
-            let registered = self
-                .worktrees
-                .read()
-                .values()
-                .find(|w| here.starts_with(&w.path))
-                .map(|w| (w.path.clone(), w.repo.clone()));
-            registered.or_else(|| self.recorded_place(&here))
-        });
-        self.ground_in(worktree, cwd)
+        let Ok(here) = std::fs::canonicalize(cwd) else {
+            return self.ground_in(None, None, cwd);
+        };
+        let registered = self
+            .worktrees
+            .read()
+            .values()
+            .find(|w| here.starts_with(&w.path))
+            .map(|w| (w.path.clone(), w.repo.clone()));
+        let held_to = match registered {
+            Some(_) => None,
+            None => self.cut_from(&here),
+        };
+        self.ground_in(registered, held_to, cwd)
     }
 
-    /// The checkout Tervin recorded cutting that holds `here`, canonical, with its repository,
-    /// for one not in the registry: after a restart Review is what puts it back (#922).
-    ///
-    /// For the rules alone. It registers nothing, so no checkout is made readable by it, and the
-    /// record is the Thread's row, or the Task's once the agent's history is deleted.
-    fn recorded_place(&self, here: &Path) -> Option<(PathBuf, PathBuf)> {
+    /// The place `here`, canonical, was in the project whose checkout it is in, by the row Tervin
+    /// recorded for that checkout: the Thread's, or the Task's once agent history is deleted.
+    fn cut_from(&self, here: &Path) -> Option<PathBuf> {
         let cut_into = tervin_core::paths::worktrees_dir().canonicalize().ok()?;
         let name = here.strip_prefix(&cut_into).ok()?.components().next()?;
         let path = cut_into.join(name);
@@ -2115,29 +2122,29 @@ impl AppState {
             tracing::warn!("the record of {id} could not be read: {e}");
             None
         });
-        let repo = match thread.filter(|thread| recorded(thread.worktree.as_deref())) {
-            Some(thread) => thread.launch.and_then(|launch| launch.repo),
-            None => {
-                let every = tervin_work::TaskFilter {
-                    include_archived: true,
-                    ..Default::default()
-                };
-                let tasks = self.work.tasks(&every).unwrap_or_else(|e| {
-                    tracing::warn!("the board could not be read for {id}: {e}");
-                    Vec::new()
-                });
-                tasks.into_iter().find(|task| {
-                    task.thread_id.as_ref() == Some(&id) && recorded(task.worktree.as_deref())
-                })?;
-                None
-            }
-        };
-        // Git's own word where the record names no repository: a Task's, or an older Thread's.
-        let repo = repo.map(PathBuf::from).or_else(|| {
-            let shared = self.git.common_dir(&path)?;
-            shared.parent().map(Path::to_path_buf)
+        let repo = thread
+            .filter(|thread| recorded(thread.worktree.as_deref()))
+            .and_then(|thread| PathBuf::from(thread.launch?.repo?).canonicalize().ok());
+        let repo = repo.or_else(|| {
+            let every = tervin_work::TaskFilter {
+                include_archived: true,
+                ..Default::default()
+            };
+            // Another Task this build cannot read says nothing of this one.
+            let (tasks, _) = self
+                .work
+                .tasks_naming_unreadable(&every)
+                .inspect_err(|e| tracing::warn!("the board could not be read for {id}: {e}"))
+                .ok()?;
+            let task = tasks.into_iter().find(|task| {
+                task.thread_id.as_ref() == Some(&id) && recorded(task.worktree.as_deref())
+            })?;
+            Path::new(&task.project_root)
+                .ancestors()
+                .find(|dir| dir.join(".git").exists())
+                .map(Path::to_path_buf)
         })?;
-        Some((path, repo))
+        Some(repo.join(here.strip_prefix(&path).ok()?))
     }
 
     /// Whether a project index walk has been asked for and not yet finished.

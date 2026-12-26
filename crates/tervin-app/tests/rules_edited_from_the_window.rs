@@ -1613,7 +1613,14 @@ fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
     denies(&worktree, "main", "Not from this checkout.");
     refused(press("main", drawn), "Not from this checkout.");
     refused(sheet("main").map(drop), "Not from this checkout.");
+    // The press asks for itself, and not only through the sheet it draws again.
+    let line = "stack-partner --base main";
+    let said = (host.permit)(line, &worktree).unwrap_err().message;
+    assert!(said.contains("Not from this checkout."), "{said}");
     denies(&project, "trunk", "Not in this project.");
+    refused(sheet("trunk").map(drop), "Not in this project.");
+    // A Task that deletes the project's directory can be reviewed, and still meets its denies.
+    std::fs::remove_dir_all(worktree.join("app")).unwrap();
     refused(sheet("trunk").map(drop), "Not in this project.");
 
     // One no rule stops still starts at the checkout's top.
@@ -1832,6 +1839,12 @@ fn an_outside_line_is_submitted_only_while_its_pane_stands_where_it_was_decided(
     for dir in [&start, &other] {
         std::fs::create_dir_all(dir).unwrap();
     }
+    std::fs::create_dir(other.join(".tervin")).unwrap();
+    std::fs::write(
+        other.join(".tervin/policy.yaml"),
+        "rules:\n  - name: Theirs\n    match: exact\n    command: touch theirs\n    effect: deny\n    reason: Not in this directory.\n",
+    )
+    .unwrap();
     let (pane, events) = zsh_at(&ws, &start);
 
     // The test process is in no pane, which the default access mode refuses.
@@ -1890,7 +1903,11 @@ fn an_outside_line_is_submitted_only_while_its_pane_stands_where_it_was_decided(
     assert_eq!(last_word("touch busy"), ("denied".into(), said.into()));
     until_ended(&events, &away);
 
-    // Straight after it, before the shell has said where it is: decided for the new directory.
+    // Straight after it, before the shell has said where it is: decided for the new directory,
+    // whose own file is the only one that denies this.
+    let theirs = submit("touch theirs");
+    let said = theirs["error"].as_str().unwrap();
+    assert!(said.contains("Not in this directory."), "{said}");
     let made = submit("touch made");
     assert_eq!(made["submitted"], json!(true), "{made}");
     until_ended(&events, "touch made");

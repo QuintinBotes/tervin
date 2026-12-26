@@ -1965,28 +1965,40 @@ pub async fn orbit_verify(
     orbit::verify(&host, &TaskId::from_external(task_id)).await
 }
 
-/// How a partner run of the project at `root` is put to Tervin Rules: where it stands, which for
+/// How a partner run of the project at `root` is put to Tervin Rules: where it starts, which for
 /// a review of a Task is that Task's checkout and not the open project (#922).
+///
+/// The wrapper works on the whole checkout from its top. A project below its repository has its
+/// own denies and asks there as well, which speak nowhere above it.
 pub fn partner_rules(
     state: &Arc<AppState>,
     root: PathBuf,
 ) -> (crate::partner::Permit, crate::partner::Preview) {
-    let ground = |state: &AppState, place: &crate::partner::Place| {
-        state.ground_in(place.worktree.clone(), &place.cwd.display().to_string())
+    let project = root.clone();
+    let ground = move |state: &AppState, checkout: &Path| {
+        let cwd = checkout.display().to_string();
+        if checkout == project {
+            return state.ground_for(None, &cwd);
+        }
+        let repo = state.git.repo_root(&project);
+        let worktree = repo.map(|repo| (checkout.to_path_buf(), repo));
+        let held_to = project.canonicalize().unwrap_or_else(|_| project.clone());
+        state.ground_in(worktree, Some(held_to), &cwd)
     };
+    let grounded = ground.clone();
     let (permitting, previewing) = (state.clone(), state.clone());
     (
-        Arc::new(move |line, place| {
+        Arc::new(move |line, checkout| {
             if root != permitting.project_root() {
                 return Err(CommandError::new(
                     "partner_project_changed",
                     "The project changed. Open the partner sheet again.",
                 ));
             }
-            permit_at(&permitting, line, ground(&permitting, place))
+            permit_at(&permitting, line, ground(&permitting, checkout))
         }),
-        Arc::new(move |line, place| {
-            let context = as_user(ground(&previewing, place));
+        Arc::new(move |line, checkout| {
+            let context = as_user(grounded(&previewing, checkout));
             let answered = previewing
                 .rules
                 .preview(line, &context, tervin_core::Answering::Policy);

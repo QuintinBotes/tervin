@@ -200,15 +200,39 @@ fn a_line_in_a_recorded_checkout_meets_its_projects_rules_right_after_a_restart(
 
     record(&state, &id, &at);
     for open in [&project, &another] {
-        assert!(refused(&restarted(open), &at.path), "{}", open.display());
+        let state = restarted(open);
+        assert!(refused(&state, &at.path), "{}", open.display());
+        // Held back by the record and given nothing by it: naming a worktree is what lets a
+        // project's allows speak in it, and a write there go unasked.
+        let ground = state.ground_at(&at.path.display().to_string());
+        assert_eq!((ground.worktree_root, ground.repository), (None, None));
     }
     // Nothing is read on the word of a directory Tervin did not record, and nothing is opened.
     let state = restarted(&another);
     assert!(!refused(&state, &unrecorded.path));
     assert!(state.worktree_roots().is_empty());
 
-    // The Task's own record is what is left once the agent's history is deleted.
-    in_review(&state, &project, &id, &at);
+    // The Task's own record is what is left once the agent's history is deleted. Its project is a
+    // second worktree here, and only that one holds the deny.
+    let second = home.path().join("second");
+    git(
+        &project,
+        &["worktree", "add", "-q", second.to_str().unwrap()],
+    );
+    let second = second.canonicalize().unwrap();
+    std::fs::rename(project.join(".tervin"), second.join(".tervin")).unwrap();
+    let (id, at) = cut(&state, &second);
+    in_review(&state, &second, &id, &at);
+    // Another Task, of a build that knows more isolations than this one.
+    in_review(&state, &another, &ThreadId::new(), &unrecorded);
+    let changed = rusqlite::Connection::open(tervin_core::paths::board_db())
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET isolation = 'later' WHERE worktree = ?1",
+            [unrecorded.path.display().to_string()],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
     state.store.forget_all_threads().unwrap();
     assert!(refused(&restarted(&another), &at.path));
 }
