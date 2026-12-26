@@ -51,6 +51,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
 - When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
+- Settings says it is reading the audit log, not that there is no entry, until it has read it.
 
 ### Tab groups from the command palette
 
