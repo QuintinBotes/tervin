@@ -14,6 +14,9 @@ Recommended: **option B**, a local address for tools that take one. It needs no 
 touches no HTTPS connection of anybody else's. Option D, which does, should wait until B has been used and
 something you need cannot work with it.
 
+To decide, read about ten minutes: skip the table of tools, each "Must be built" list, the tests and the
+sources. Those are for whoever builds it.
+
 ## What Tervin does today
 
 - **For a named secret it keeps the name, not the value.** A profile lists variables in `secrets_from_env`.
