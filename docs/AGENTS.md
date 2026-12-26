@@ -1889,6 +1889,13 @@ audit log can never attribute a script's command to a person. A rule that denies
 actually denies it: the bytes never reach the pane. A command that needs an approval
 is put to you, below.
 
+**A submit is taken only by a pane at a prompt whose directory Tervin knows**, because the rules
+answer for that directory. Where a command is running, or the shell has not said where its prompt is
+(no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
+checked again immediately before the line is written. A prompt still being drawn is waited for, five
+seconds at most. So a program in a pane cannot submit to that pane: it runs the command itself, or
+asks `open-tab` for a shell. The limits are those of a workflow step, above.
+
 ### A command that needs your approval is put to you
 
 When Tervin Rules hold a submitted command, `send-text --submit` no longer refuses it. It
@@ -1920,8 +1927,9 @@ UUID and says nothing about the command.
   or workspace grant made for a name any caller can give itself, and no edit. Over the
   socket, `answer` still takes only `deny`, from the caller or from any other client.
 - **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
-  nothing right of the cursor is left either), and only if the pane is still open, still in
-  the directory it was asked in, and not reading a password.
+  nothing right of the cursor is left either), and only if the pane is still open, at a prompt in
+  the directory it was asked in, and not reading a password. Otherwise nothing is sent, and
+  `request-status` says `"sent": false` and why.
 - **It expires after ten minutes** with nobody's answer, and **switching external control
   off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
   the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
@@ -1940,8 +1948,7 @@ Ledger. Polling is the only way to wait: there is no blocking wait verb.
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
 do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
-seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
-integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+seconds, `block_id` is `null` and `block` says so in a sentence: its shell may announce late, and a Block that appears later
 is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
 and by the line sent, so a person typing the byte-identical line at that prompt in that moment
 is the one case it can name wrongly. With the id:
@@ -1976,7 +1983,8 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
   ask `wait-block`.
 - A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
   run. `run-command` does not wait for you.
-- A denied line is refused on stderr with exit 1 and has not run.
+- A denied line is refused on stderr with exit 1 and has not run, and so is one for a pane that is
+  running a command or has not said where it is.
 - Where no Block is seen, the answer is `send-text`'s, with `"block_id": null` and why: the line was
   sent, and how it ended cannot be told.
 - If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so

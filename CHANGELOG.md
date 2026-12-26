@@ -26,7 +26,7 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
-### Your rules reach three places they missed
+### Your rules reach the places they missed
 
 - If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
   names the rule, and records the refusal as its own.
@@ -34,6 +34,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - A workflow or notebook step runs only in the directory it was approved for. If the pane has moved, is running
   a command, or has not said where it is, the step stops and says so. Two cases are not seen: a `PROMPT_COMMAND`
   in bash that changes directory after Tervin's hook, and a command still running in PowerShell.
+- `tervin ctl send-text --submit` and `run-command` are held to the same: **a pane that is running a command, or
+  whose shell has no Tervin integration, no longer takes one**, and the answer says nothing was sent. An agent
+  cannot submit to the pane it runs in. A line you approve later is not sent either if its pane is busy by then.
+- A partner's review of a Task meets the rules of the Task's checkout, where it runs, and not only the open project's.
+- After a restart, a line in a Thread's worktree meets its project's rules at once, not only after you open Review.
+- A Task's check is not run when Git cannot find the project's repository. It says so and counts as unverified.
 - A command whose shell was killed ends with its status unknown. It took the shell's own before.
 - Stopping a Thread waits for its agent to end before its worktree can go.
 
