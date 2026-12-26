@@ -240,7 +240,7 @@ describe("a program asking to write the clipboard", () => {
     await paneReady();
 
     await emit("clipboard://requested", request());
-    expect(only(container).textContent).toContain("No host was reported for this pane");
+    expect(only(container).textContent).toContain("No other host was reported for this pane");
     click(only(container), "clipboard-deny");
 
     // A named host is evidence — something reported it — so there is nothing to qualify.
@@ -377,6 +377,22 @@ describe("always allowing one host", () => {
 
     expect(only(container).textContent).toContain("build-server-07");
     expect(written).toEqual(["hello"]);
+  });
+
+  // #932: empty is a pane Tervin cannot place, so one answer would cover every such pane.
+  it("asks each time and offers no standing answer for a machine it cannot name", async () => {
+    const { container } = await mountApp();
+    await paneReady();
+    await emit("clipboard://requested", request({ host: "" }));
+
+    const row = only(container);
+    expect(row.textContent).toContain("A program on a machine Tervin cannot name asked to write");
+    expect(row.querySelector('[data-testid="clipboard-remember"]')).toBeNull();
+    await act(async () => {
+      const asked = useWorkspace.getState().clipboardRequests[0]!;
+      useWorkspace.getState().answerClipboardRequest(asked.id, true, true);
+    });
+    expect(useWorkspace.getState().clipboardAllowedHosts).toEqual([]);
   });
 
   it("grants nothing when the box is ticked and Deny is pressed", async () => {

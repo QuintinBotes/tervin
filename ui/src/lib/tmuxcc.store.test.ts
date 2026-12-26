@@ -10,11 +10,11 @@
  * exact shapes those Rust tests observed the backend produce.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
-import type * as api from "./api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "./api";
 import { buildSnapshot } from "./session";
 import { listPanes } from "./panes";
-import { useWorkspace } from "./store";
+import { newPaneCwd, useWorkspace } from "./store";
 
 /** The payload shape `tmux_cc_attach` returns, as the Rust tests observed it. */
 function attached(): api.TmuxCcAttached {
@@ -84,6 +84,28 @@ describe("attaching a tmux session as tabs", () => {
     useWorkspace.getState().attachTmuxAsTabs(payload);
     const build = useWorkspace.getState().tabs.find((t) => t.title === "build")!;
     expect(build.root!.type === "split" && build.root!.direction).toBe("column");
+  });
+});
+
+describe("a session on another host (#933)", () => {
+  it("focusing_a_pane_on_a_host_never_asks_this_machine_about_the_hosts_path", async () => {
+    const asked = vi.spyOn(api, "followProjectRoot").mockResolvedValue(null);
+    useWorkspace.setState({ followedCwd: null });
+    useWorkspace.getState().attachTmuxAsTabs(attached(), "build-box");
+    const pane = useWorkspace.getState().panes["pane_b"]!;
+    expect(pane).toMatchObject({ remote: true, sshProfile: "build-box", cwd: "/tmp/left" });
+    await useWorkspace.getState().followFocusedPane("pane_b");
+    expect(asked).not.toHaveBeenCalled();
+    // A pane opened beside it does not start in a path of the host's either.
+    expect(newPaneCwd(useWorkspace.getState())).not.toBe("/tmp/left");
+
+    // The same session on this machine still moves the project.
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null });
+    useWorkspace.getState().attachTmuxAsTabs(attached());
+    expect(useWorkspace.getState().panes["pane_b"]!.remote).toBeUndefined();
+    await useWorkspace.getState().followFocusedPane("pane_b");
+    expect(asked).toHaveBeenCalledExactlyOnceWith("/tmp/left");
+    asked.mockRestore();
   });
 });
 

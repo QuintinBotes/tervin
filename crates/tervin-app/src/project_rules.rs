@@ -15,6 +15,7 @@ use crate::state::AppState;
 use rules_engine::{Effect, Pattern, PolicyRule, RuleSource, RulesEngine};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::SeqCst;
 
 /// The `kv` key a project's approval is kept under, before [`crate::state::consent_key`].
 pub const APPROVAL_PREFIX: &str = "rules.project:";
@@ -30,7 +31,7 @@ const NOT_TEXT: &str = "the project's path is not UTF-8 text, so its rules are n
 /// One process's reads and answers in order, so a read taken before an answer can never put
 /// its older set in force after the answer's.
 static TURN: parking_lot::Mutex<()> = parking_lot::const_mutex(());
-/// Counts projects [`meet`] put in force, so an edit recorded meanwhile knows to say its set again.
+/// Counts the times [`meet`] put a rule in force, so a reload meanwhile knows its file may be older.
 static MET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Deserialize)]
@@ -209,7 +210,25 @@ pub fn reload(state: &AppState, root: &Path) -> ProjectPolicy {
     reload_in_turn(state, root)
 }
 
+/// Most reads one reload makes of a file requests keep meeting anew: past any person's saves, and
+/// an end for a file something rewrites without stopping.
+const MAX_READS: usize = 16;
+
+/// A request that meets the file meanwhile can have read a newer one than this did, so the file
+/// is read until nothing was met during the read and the swap (#938).
 fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
+    let mut reads = 0;
+    loop {
+        let met = MET.load(SeqCst);
+        let policy = reload_once(state, root, met);
+        reads += 1;
+        if MET.load(SeqCst) == met || reads == MAX_READS {
+            return policy;
+        }
+    }
+}
+
+fn reload_once(state: &AppState, root: &Path, met: u64) -> ProjectPolicy {
     let (root, within) = place(root);
     let path = root
         .join(block_engine::workspace_dir::DIR_NAME)
@@ -256,7 +275,7 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
             .collect(),
         _ => Vec::new(),
     };
-    if let Err(problem) = put_in_force(state, &within, in_force) {
+    if let Err(problem) = put_in_force(state, &within, in_force, met) {
         problems.push(problem);
     }
     let problem = (!problems.is_empty()).then(|| problems.join(" "));
@@ -284,16 +303,28 @@ fn reload_in_turn(state: &AppState, root: &Path) -> ProjectPolicy {
     }
 }
 
-/// Swap `root`'s project rules for `next`, after the audit row that names them.
-fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(), String> {
+/// Swap `root`'s project rules for `next`, after the audit row that names them, unless a request
+/// met a project since `met`, before the file `next` is from was read.
+fn put_in_force(
+    state: &AppState,
+    root: &str,
+    next: Vec<PolicyRule>,
+    met: u64,
+) -> Result<(), String> {
     let ours =
         |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(root);
-    let met = MET.load(std::sync::atomic::Ordering::SeqCst);
+    // A row a request queued can still be written after ours.
+    let behind = !state.recorder.settle(std::time::Duration::ZERO);
     let detail = serde_json::to_string(&next).map_err(|e| e.to_string())?;
     let changed = state.rules.edit_rules(|set| {
         let now: Vec<&PolicyRule> = set.iter().filter(|r| ours(r)).collect();
         if now.len() == next.len() && now.iter().zip(&next).all(|(a, b)| *a == b) {
             return Ok::<_, String>(false);
+        }
+        if MET.load(SeqCst) != met {
+            return Err(format!(
+                "{FILE} kept changing while it was read, so the rules in force are unchanged."
+            ));
         }
         state
             .store
@@ -317,7 +348,7 @@ fn put_in_force(state: &AppState, root: &str, next: Vec<PolicyRule>) -> Result<(
     })?;
     // A request may have met this project meanwhile and queued its row, which the recorder can
     // write after ours although the swap put ours in force; said again behind it (#629).
-    if changed && MET.load(std::sync::atomic::Ordering::SeqCst) != met {
+    if changed && (behind || MET.load(SeqCst) != met) {
         let mut row = crate::recorder::audit_row(
             None,
             ACTOR,
@@ -383,25 +414,22 @@ pub fn answer(
     Ok(reload_in_turn(state, &root))
 }
 
-/// Put in force the rules of every project `ground` stands in, up to its repository's root and
-/// below the home directory, that has none in force yet: a Thread started in a project the
-/// window never opened meets that project's denies and asks (#620).
+/// Put in force the denies and asks of every project `ground` stands in, up to its repository's
+/// root and below the home directory, as each file says them now: a Thread started in a project
+/// the window never opened meets that project's (#620), and one added by hand to a file already
+/// in force is met by the next line (#938).
+///
+/// The file is read each time rather than when its stamp moves: an edit can leave the stamp and
+/// the size as they were, and the read is a small part of placing an action.
 ///
 /// Called while a request is placed, so nothing here may wait on the database or on an edit
-/// recording itself (`denial_first.rs`, #629): the file is read, the approval is not read, and
-/// the audit row naming the rules is queued on the recorder, ahead of the row of the decision
-/// they serve. A file read before keeps what was read then.
+/// recording itself (`denial_first.rs`, #629): the approval is not read, and the audit row
+/// naming the rules is queued on the recorder, ahead of the row of the decision they serve.
+/// Nothing is taken out here, whether the file dropped a rule, went away or can no longer be
+/// used: that is [`reload`]'s, which the window shows.
 pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Ground) {
-    let Ok(here) = std::fs::canonicalize(&ground.cwd) else {
-        return;
-    };
-    let mapped = mapped_place(ground, &here);
-    let in_force: Vec<String> = rules
-        .rules()
-        .into_iter()
-        .filter(|r| r.source == RuleSource::Project)
-        .filter_map(|r| r.within)
-        .collect();
+    let here = std::fs::canonicalize(&ground.cwd).ok();
+    let mapped = here.as_deref().and_then(|here| mapped_place(ground, here));
     // Never the home directory or above it: a project lives below them.
     let home = ground
         .home
@@ -409,20 +437,36 @@ pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Gro
         .and_then(|h| std::fs::canonicalize(h).ok());
     // The checkout's own files as well as its repository's: a restriction either holds is one
     // the action meets (#626 review).
-    for place in std::iter::once(here)
-        .chain(mapped)
-        .chain(ground.held_to.clone())
-    {
+    let places: Vec<&Path> = [&here, &mapped, &ground.held_to]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::as_path)
+        .collect();
+    // The open project and those in force speak wherever they contain the action, past where the
+    // walk below stops, and to one that stands nowhere.
+    let open = ground.project_root.as_deref();
+    let mut roots: std::collections::BTreeSet<PathBuf> = rules
+        .rules()
+        .into_iter()
+        .filter(|r| r.source == RuleSource::Project)
+        .filter_map(|r| r.within.map(PathBuf::from))
+        .chain(open.and_then(|root| std::fs::canonicalize(root).ok()))
+        .filter(|root| here.is_none() || places.iter().any(|place| place.starts_with(root)))
+        .collect();
+    for place in places {
         for dir in place.ancestors() {
             if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
                 break;
             }
-            if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
-                put_in_force_first(rules, recorder, dir, within);
-            }
+            roots.insert(dir.to_path_buf());
             if dir.join(".git").exists() {
                 break;
             }
+        }
+    }
+    for root in &roots {
+        if let Some(within) = root.to_str() {
+            put_in_force_first(rules, recorder, root, within);
         }
     }
 }
@@ -459,23 +503,8 @@ pub fn same_files(theirs: &Path, cwd: &Path, ours: &Path) -> bool {
 /// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
 /// is [`reload`]'s to drop.
 fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, within: &str) {
-    let Some(Ok((_, _, rules))) = read_now(root, within) else {
-        return;
-    };
-    // An approval is the database's to say, and a copy of it here could be one another Tervin
-    // withdrew; its allows wait for the window's reload, which reads it (#629).
-    let next: Vec<PolicyRule> = rules
-        .into_iter()
-        .filter(|r| r.effect != Effect::Allow)
-        .collect();
-    if next.is_empty() {
-        return;
-    }
-    let Ok(detail) = serde_json::to_string(&next) else {
-        return;
-    };
-    engine.meet_rules(within, next, || {
-        MET.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let queue_row = |all: &[&PolicyRule]| {
+        MET.fetch_add(1, SeqCst);
         let mut row = crate::recorder::audit_row(
             None,
             ACTOR,
@@ -483,9 +512,25 @@ fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, wi
             "project_rules_loaded",
             None,
         );
-        row.detail = Some(detail);
+        row.detail = serde_json::to_string(all).ok();
         recorder.queue(move |rows| rows.audit(row));
-    });
+    };
+    loop {
+        let edits = engine.edits();
+        let Some(Ok((_, _, rules))) = read_now(root, within) else {
+            return;
+        };
+        // An approval is the database's to say, and a copy of it here could be one another Tervin
+        // withdrew; its allows wait for the window's reload, which reads it (#629).
+        let next: Vec<PolicyRule> = rules
+            .into_iter()
+            .filter(|r| r.effect != Effect::Allow)
+            .collect();
+        // Read again only when an edit was put in force meanwhile, and each is a person's.
+        if next.is_empty() || engine.meet_rules(within, next, edits, queue_row) {
+            return;
+        }
+    }
 }
 
 /// Whether `rule`, a project's allow, may decide `ctx`'s action now: on this machine, in that

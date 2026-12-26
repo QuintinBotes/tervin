@@ -1341,6 +1341,8 @@ pub struct AppState {
     /// Blocks seen starting and finishing, without their output, so `ctl` can answer about a
     /// Block before its row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// What each Thread was last seen doing, for `ctl wait-thread` (#923).
+    pub thread_watch: Arc<crate::thread_watch::ThreadWatch>,
     /// The screens the person attached for `tervin ctl read-screen`, one read each.
     pub screens: Arc<crate::ctl::screen::Screens>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
@@ -1653,6 +1655,7 @@ impl AppState {
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            thread_watch: Arc::default(),
             screens: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
@@ -2169,6 +2172,12 @@ impl AppState {
     /// method means one place the precedence is decided, instead of three commands
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        // Before the write, so that the prompt or command it brings is seen after it.
+        if data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) {
+            if let Some(pane) = self.panes.write().get_mut(pane_id) {
+                pane.builder.return_written();
+            }
+        }
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
@@ -2234,6 +2243,55 @@ impl AppState {
         None
     }
 
+    /// What can be said now of the agent of a Thread, for `ctl wait-thread` (#923).
+    pub fn ctl_followed(&self, thread: &ThreadId) -> crate::thread_watch::Followed {
+        use crate::thread_watch::Followed;
+        // Before `threads`: a launch is put there and then taken out of here, so the other order
+        // could find it in neither.
+        if self.starting.read().contains_key(thread) {
+            return Followed::Starting;
+        }
+        // Taken out of the lock, which a launch waits on.
+        let session = self
+            .threads
+            .read()
+            .get(thread)
+            .map(|runtime| Arc::clone(&runtime.session));
+        if let Some(session) = session {
+            let capabilities = session.capabilities();
+            return Followed::Live {
+                here: session.is_running() || session.accepts_input(),
+                held: self.thread_forms.asked_by(thread)
+                    || self.rules.pending_requests().iter().any(|request| {
+                        request.thread_id.as_ref() == Some(thread)
+                            && self.holds.is_waiting(&request.id)
+                    }),
+                not_reported: if capabilities.tier == tervin_core::Tier::Conversational {
+                    // It says "awaiting input" at the end of every turn.
+                    &["idle"]
+                } else if capabilities.native_permission_bridge.is_usable() {
+                    &[]
+                } else {
+                    &["needs_you"]
+                },
+            };
+        }
+        // Seen from its pane by its shell hooks, which say that a prompt was sent and that a
+        // turn ended. A pane whose supervisor was lost tells nothing more.
+        let Some(pane) = self.pane_agents.pane_for(thread) else {
+            return Followed::No;
+        };
+        match self.panes.read().get(&pane) {
+            None => Followed::No,
+            Some(pane) if pane.supervisor_lost.is_some() => Followed::Lost,
+            Some(pane) => Followed::Live {
+                here: !pane.exited,
+                held: false,
+                not_reported: &["needs_you", "ended"],
+            },
+        }
+    }
+
     /// The panes sharing a tab with `pane`, itself included, from what the window last said
     /// about where its panes sit (#557). `None` where no window has placed it.
     pub fn ctl_tab_of(&self, pane: &str) -> Option<Vec<String>> {
@@ -2267,6 +2325,7 @@ impl AppState {
                 window: pane.window.clone(),
                 host: pane.builder.host().to_string(),
                 unplaced: crate::commands::Unplaced::of(&pane.builder),
+                shell: pane.builder.shell().map(str::to_string),
             })
             .collect()
     }
@@ -4274,6 +4333,7 @@ pub(crate) struct ThreadForms {
 }
 
 struct PendingForm {
+    thread_id: ThreadId,
     fields: Vec<FormField>,
     until: tokio::time::Instant,
     answer: tokio::sync::oneshot::Sender<FormReply>,
@@ -4298,6 +4358,12 @@ impl Drop for OpenForm<'_> {
 }
 
 impl ThreadForms {
+    /// Whether a form of this Thread's is open for the person.
+    fn asked_by(&self, thread: &ThreadId) -> bool {
+        let waiting = self.waiting.lock();
+        waiting.values().any(|form| &form.thread_id == thread)
+    }
+
     pub(crate) fn show_with(&self, show: ShowForm) {
         let _ = self.show.set(show);
     }
@@ -4331,6 +4397,7 @@ impl ThreadForms {
         self.waiting.lock().insert(
             request.form_id.clone(),
             PendingForm {
+                thread_id: request.thread_id.clone(),
                 fields: request.fields.clone(),
                 until,
                 answer,

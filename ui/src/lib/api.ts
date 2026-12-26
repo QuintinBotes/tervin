@@ -3909,6 +3909,8 @@ export interface PartnerSheet {
   refusal: string | null;
   ledger: string;
   requested: string[];
+  /** What the sheet was drawn from, in one value: sent back on the press, and drawn nowhere. */
+  mark: string;
 }
 
 export interface PartnerFinding {
@@ -3963,7 +3965,7 @@ export interface PartnerRun {
 
 export const partnerCheck = (taskId: string, draft: PartnerDraft) =>
   invoke<PartnerSheet>("partner_check", { taskId, draft });
-export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string }) =>
+export const partnerLaunch = (taskId: string, shown: { draft: PartnerDraft; slug: string; line: string; mark: string }) =>
   invoke<void>("partner_launch", { taskId, shown });
 /** Stops the run `slug` names, and no newer run a stale window has not seen. */
 export const partnerStop = (taskId: string, slug: string) => invoke<void>("partner_stop", { taskId, slug });

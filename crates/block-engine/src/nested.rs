@@ -108,6 +108,32 @@ pub fn classify_argv(argv: &[String]) -> Option<NestedEnvironment> {
     classify_tokens(argv)
 }
 
+/// Programs that take a pane to another machine, and `fg`, which may bring one back.
+const REACHES_ANOTHER_HOST: [&str; 6] = ["ssh", "slogin", "autossh", "mosh", "telnet", "fg"];
+
+/// Whether a line could put another machine at the pane's prompt while it runs (#932).
+///
+/// Wider than [`classify`] on purpose. That one says a thing to the person and refuses to
+/// guess; this one only takes away what may be allowed for this machine until the line ends,
+/// so `cd /srv && ssh prod`, `gcloud compute ssh vm` and a stray `echo ssh` are all yes. A
+/// script, a shell function or a program that starts `ssh` under a name of its own is not seen.
+pub(crate) fn may_reach_another_host(line: &str) -> bool {
+    line.split(|c: char| c.is_whitespace() || ";&|(){}<>`'\"$=\\".contains(c))
+        .any(reaches_another_host)
+}
+
+/// [`may_reach_another_host`] for a command already split. An argument is read as a line only
+/// where a shell will: an agent's prompt that mentions `ssh` starts none.
+pub(crate) fn argv_may_reach_another_host(argv: &[String]) -> bool {
+    let shell = argv.iter().any(|word| is_shell(word));
+    argv.iter()
+        .any(|word| reaches_another_host(word) || shell && may_reach_another_host(word))
+}
+
+fn reaches_another_host(word: &str) -> bool {
+    REACHES_ANOTHER_HOST.contains(&basename(word))
+}
+
 fn classify_tokens(tokens: &[String]) -> Option<NestedEnvironment> {
     let rest = skip_assignments(tokens);
     let (program, args) = rest.split_first()?;

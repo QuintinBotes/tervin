@@ -451,7 +451,7 @@ export const STRINGS = {
   "app.remote.pending": "Tervin has asked for a session on this host and has not been answered.",
   "app.remote.other": "This pane runs on another machine.",
   "app.remote.noHost":
-    "No host was reported for this pane. An ssh session whose far side has no shell integration reports none either, so it counts as this machine.",
+    "No other host was reported for this pane. An ssh that a script or a shell inside this one started is not seen, so it counts as this machine.",
 
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
@@ -1010,6 +1010,7 @@ export const STRINGS = {
   "block.truncated.shell": "output truncated at the capture limit",
   "block.truncated.agent":
     "excerpt only: a bounded sample from the runtime, not the full log",
+  "host.unknown": "a machine Tervin cannot name",
   "block.host.recorded": "Recorded on {host}",
   "block.host.unknown":
     "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one.",
@@ -1752,6 +1753,16 @@ export const STRINGS = {
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
   "palette.broadcast.add": "Add this pane to the broadcast",
+  "palette.group.new": "Group this tab…",
+  "palette.group.join": "Move this tab to group: {group}",
+  "palette.group.leave": "Leave group",
+  "palette.group.collapse": "Collapse group: {group}",
+  "palette.group.expand": "Expand group: {group}",
+  "palette.group.collapseOthers": "Collapse the other groups",
+  "palette.group.goto": "Go to group: {group}",
+  "palette.group.prompt":
+    "This tab joins the group of that name, or starts one. Return groups it; Escape closes without changing it.",
+  "palette.group.placeholder": "Group name",
   "palette.makeTask": "Make a Task from this pane's last Block",
   "maketask.notice": "Make a Task",
   "maketask.unfinished": "That Block has not finished, so there is nothing recorded to make a Task from yet.",
@@ -1902,6 +1913,10 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.duplicate.noCommand":
+    "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
+  "pane.link.remoteFile":
+    "That file is on the pane's host. Tervin opened nothing, since the same path on this machine is another file.",
   "pane.attachScreen": "Let an agent read this screen once",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":

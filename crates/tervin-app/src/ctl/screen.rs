@@ -96,7 +96,8 @@ pub(super) fn read(deps: &CtlDeps, pane_id: &str, tool: &str) -> Value {
         return error(format!("No pane {pane_id} in this window."));
     };
     let action = crate::cli::VERB_READ_SCREEN;
-    let ctx = deps.context(tool, pane.cwd.clone());
+    // Placed as every other verb is, so it meets the project's file as it is now (#938).
+    let ctx = super::submit_context(deps, tool, &pane.cwd, &pane.host);
     // Spent whatever the answer: one attach is one request.
     let attached = deps.screens.take(pane_id);
     let refuse = |why: &str| {

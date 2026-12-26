@@ -3477,14 +3477,15 @@ function clipboardTargetNote(selection: string): string | null {
  * What "this machine" is actually worth as a claim.
  *
  * The host is whatever OSC 7 reported, and `local` means *nothing said otherwise* — not
- * *observed to be here*. An `ssh` into a box with no shell integration on the far side
- * emits OSC 52 through the tunnel and reports no host at all, so it arrives looking
+ * *observed to be here*. An `ssh` that a script started, or one typed into a shell with no
+ * hook, emits OSC 52 through the tunnel and is not seen by Tervin, so it arrives looking
  * exactly like a local script. That matters most at the checkbox, because it is the
  * difference between a standing answer about this laptop and one that also covers
  * whatever that laptop is currently logged in to. Said here rather than buried in
  * Settings: this is where the answer is given.
  *
- * A named remote host needs no caveat — something reported it, which is the evidence.
+ * A named remote host needs no caveat — something reported it, which is the evidence. Nor does
+ * an empty one, which the sentence above already calls a machine Tervin cannot name (#932).
  */
 function clipboardHostCaveat(host: string): string | null {
   if (host !== "local") return null;
@@ -3531,15 +3532,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         </span>
         {caveat && <span className="text-[12px] text-muted-foreground">{caveat}</span>}
       </span>
-      <label className="flex min-w-0 items-center gap-2" style={{ gap: "4px", cursor: "pointer" }}>
-        <input
-          type="checkbox"
-          data-testid="clipboard-remember"
-          checked={remember}
-          onChange={(e) => setRemember(e.target.checked)}
-        />
-        <span>Always allow from {where}</span>
-      </label>
+      {request.host !== "" && (
+        <label className="flex min-w-0 items-center gap-2" style={{ gap: "4px", cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            data-testid="clipboard-remember"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <span>Always allow from {where}</span>
+        </label>
+      )}
       {/* Neither button is styled as the expected one: this is a question about giving a
           program something, and a primary-coloured Allow is a recommendation Tervin is
           not in a position to make.
@@ -4095,6 +4098,12 @@ export function dispatchAction(
       // silently; with no pane there is no program the key could have reached anyway,
       // so falling through costs nothing.
       if (!current) return "unhandled";
+      // Without the command that reached the host, what would start is a shell on this machine
+      // wearing the host's name.
+      if (current.remote && !current.program) {
+        s.pushNotice(t("pane.duplicate.noCommand"));
+        return "done";
+      }
       s.splitFocusedPane("row", duplicateOf(current));
       return "done";
     }

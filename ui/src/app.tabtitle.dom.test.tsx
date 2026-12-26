@@ -29,6 +29,7 @@ import * as api from "./lib/api";
 import {
   installBrowserGaps,
   mountApp,
+  pressKey,
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
@@ -612,6 +613,97 @@ describe("a tab group (#572)", () => {
     await fromMenu(container, 0, "Leave group");
     expect(groups()).toEqual(["api", undefined, undefined]);
     expect(useWorkspace.getState().tabs[1]!.id).toBe(leaving);
+  });
+
+  /** Open the palette by its chord, type `query`, and press Return on the row it finds first. */
+  async function fromPalette(container: HTMLElement, query: string, label: string, answer?: string) {
+    pressKey(document.activeElement ?? document.body, "k", { meta: true });
+    const box = () => document.querySelector<HTMLInputElement>('[data-testid="palette-input"]')!;
+    await settle();
+    expect(document.activeElement).toBe(box());
+    await act(async () => {
+      fireEvent.change(box(), { target: { value: query } });
+    });
+    const first = document.querySelector('[data-testid="palette-result"]');
+    expect(first?.textContent).toContain(label);
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: "Enter" });
+    });
+    if (answer !== undefined) {
+      await act(async () => {
+        fireEvent.change(box(), { target: { value: answer } });
+      });
+      await act(async () => {
+        fireEvent.keyDown(box(), { key: "Enter" });
+      });
+    }
+    await settle();
+    expect(box()).toBeNull();
+    expect(container.querySelector('[data-testid="tab-menu"]')).toBeNull();
+  }
+
+  it("is_made_joined_collapsed_reached_and_left_from_the_palette_and_still_shows_who_waits", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+    for (const cwd of ["/b", "/c", "/d"]) {
+      await act(async () => {
+        useWorkspace.getState().addTab();
+        useWorkspace.getState().addPane(plain(cwd));
+      });
+    }
+    await panesReady(4);
+    const [a, b, c, d] = useWorkspace.getState().tabs.map((t) => t.id) as [string, string, string, string];
+    const active = () => useWorkspace.getState().activeTabId;
+    const front = (id: string) => act(async () => useWorkspace.getState().setActiveTab(id));
+
+    await front(a);
+    await fromPalette(container, "group this tab", "Group this tab…", "api");
+    await front(b);
+    await fromPalette(container, "move this tab to group", "Move this tab to group: api");
+    await front(c);
+    await fromPalette(container, "group this tab", "Group this tab…", "web");
+    expect(groups()).toEqual(["api", "api", "web", undefined]);
+
+    // From the ungrouped tab, "the others" is every group; an expand names the state it is in.
+    await front(d);
+    await fromPalette(container, "collapse the other", "Collapse the other groups");
+    expect(stripTitles(container)).toHaveLength(1);
+    await fromPalette(container, "expand group: web", "Expand group: web");
+    expect(stripTitles(container)).toHaveLength(2);
+    await fromPalette(container, "collapse group: web", "Collapse group: web");
+    expect(stripTitles(container)).toHaveLength(1);
+
+    // An agent in the collapsed group stops to ask: its tab is drawn, and it is announced.
+    const paneOf = (tabId: string) => useWorkspace.getState().tabs.find((t) => t.id === tabId)!.activePaneId!;
+    await act(async () =>
+      useWorkspace.setState({
+        threads: {
+          thr_1: {
+            id: "thr_1",
+            profileId: "p1",
+            runtimeId: "claude-code",
+            title: "claude-1",
+            state: "awaiting_input",
+            events: [],
+            capabilities: null,
+            permissions: null,
+            info: null,
+            windowPaneId: paneOf(b),
+          },
+        },
+      }),
+    );
+    expect(stripTitles(container)).toHaveLength(2);
+    expect(document.querySelector('[data-testid="waiting-announcement"]')?.textContent).toBe(
+      "1 agent is waiting on you",
+    );
+    expect(document.querySelector('[data-testid="waiting-slot"]')?.textContent).toContain("claude-1");
+
+    await fromPalette(container, "go to group: api", "Go to group: api");
+    expect(active()).toBe(a);
+    await fromPalette(container, "leave group", "Leave group");
+    expect(useWorkspace.getState().tabs.find((t) => t.id === a)!.group).toBeUndefined();
   });
 
   it("never_hides_the_selected_tab", async () => {

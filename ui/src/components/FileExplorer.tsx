@@ -282,7 +282,9 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   // it. The project root, and with it where a Thread may write, is untouched here.
   const activePaneCwd =
     s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
-  const paneCwd = activePaneCwd ? (s.panes[activePaneCwd]?.cwd ?? null) : null;
+  const activePane = activePaneCwd ? s.panes[activePaneCwd] : undefined;
+  // A remote pane's directory is on the other machine; what is listed here is this one's.
+  const paneCwd = activePane && !activePane.remote ? activePane.cwd : null;
   const root = paneCwd ?? s.environment?.project_root ?? null;
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());

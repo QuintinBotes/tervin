@@ -179,7 +179,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). On a press in Review or the Graph surface it also runs `proofmesh completeness`, `proofmesh tests --changed` or `proofmesh export` (into a temporary directory it removes) with the same environment. Beside each answer it runs `proofmesh status`, which starts nothing, and on the person's press `proofmesh watch` for the open project, which re-indexes it as it changes, until they stop it or the project closes. The watch is refused for a repository a person trusted Proofmesh to build, since its index then runs the build and may restore packages over the network. A launch the person gives Proofmesh to starts it as the agent's own MCP server, under the agent's environment. | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
 | `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). The issue sheet of a spec-kit feature (`issues.rs`) uses the same `gh`: it reads the repository's name as GitHub gives it, its issues and labels, and the body of an issue whose title names one of the feature's Tasks, when you open it, and Create issues runs one `gh issue create` per issue it showed, on that press, each read by Tervin Rules first. Launchpad (`issues.rs`) reads that repository's open issues and pull requests when you open or refresh it, and one issue's text when you press Make a Task, and changes nothing there (`an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. On Create issues: each issue's title, labels and body as the sheet showed them, the body on stdin. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
 | `tervin-app/src/orbit.rs` | Claude through your own Orbit's workers. Codex receives sanitized code and diffs only when `.orbit/config.yaml` sets `providers.codex.data_policy_eligible: true`. Run, Resume, Verify and Initialise each require your press through Tervin Rules. Doctor runs on a press, and where `.orbit/config.yaml` exists only from the sheet that shows the file, because doctor starts the providers the file names. At startup Tervin only asks `orbit status <run>` for a run whose child has no recorded end. | The repository path and, for an existing run, its id. A new run receives the goal you saw on the sheet on standard input. Orbit's workers have the repository and run what `.orbit/config.yaml` names: the sheet shows the whole file, and Launch is refused if the file or the goal changed since. Tervin's hooks do not cover those actions. |
-| `tervin-app/src/partner.rs` | OpenAI through `codex`, or Meta through `muse`, by the stack's own `stack-partner`, which Tervin starts by its absolute path in the stack's install folder only from the partner sheet, after your press and after Tervin Rules has read the command line. `stack-partner check`, run when the sheet or Settings opens, reaches nothing. | The brief file, for a review the diff `<base>...HEAD`, and whatever the partner reads in the worktree; the sheet names all three before Confirm. The wrapper appends one line per run (ids, counts and outcomes) to `<config>/stack/partner-ledger.jsonl` in your Claude config. Tervin passes its own environment, with `PATH` replaced by the search path a login shell builds (as for `gh`, `orbit` and `proofmesh`) and `STACK_PARTNERS` as your login shell has it, unchanged, and otherwise sets no `STACK_*` or `CLAUDE_CONFIG_DIR` variable. Tervin's own process opens no connection. |
+| `tervin-app/src/partner.rs` | OpenAI through `codex`, or Meta through `muse`, by the stack's own `stack-partner`, which Tervin starts by its absolute path in the stack's install folder only from the partner sheet, after your press and after Tervin Rules has read the command line. `stack-partner check`, run when the sheet or Settings opens, reaches nothing. | The brief file, for a review the diff `<base>...HEAD`, and whatever the partner reads in the worktree; the sheet names all three, and the commit it read, before Confirm. A press is refused, and nothing starts, when the checkout, that commit, where the diff starts or the brief is no longer what the sheet showed, and the open project never stands in for a Task's checkout that is gone (#937). One moment is left, and Tervin cannot close it: the wrapper reads the brief, HEAD and the diff itself, after it has started and asked the partner's own command for its options, so an edit to the brief or a commit made in that moment is what it uses, for a hand-off as for a review. The wrapper appends one line per run (ids, counts and outcomes) to `<config>/stack/partner-ledger.jsonl` in your Claude config. Tervin passes its own environment, with `PATH` replaced by the search path a login shell builds (as for `gh`, `orbit` and `proofmesh`) and `STACK_PARTNERS` as your login shell has it, unchanged, leaves out the variables that point Git at another repository (`GIT_DIR` and the like), and otherwise sets no `STACK_*` or `CLAUDE_CONFIG_DIR` variable. Tervin's own process opens no connection. |
 | `tervin-app/src/review_voice.rs` | api.github.com, by the review-voice plugin's `queue`, only when you press Ask Review Voice in the Launchpad. It reads and starts no review. The other verbs this file runs open one local SQLite file, with an empty `PATH`. | review-voice's own reads: who you are on GitHub, and searches of your whole account for pull requests that ask for you, are assigned to you or that you reviewed. Those outside the repositories the open project's `.review-voice/config.yaml` lists it counts and leaves out; of the others it reads the reviews and the changed files. Where that file sets `queue.relevance`, it also reads your teams, `CODEOWNERS`, and recent pull requests nobody asked you about. A project that is not the top of its repository is refused, since the file read would be another's. It uses the token `gh auth token` gives it; Tervin passes no token and reads none (`a_queue_is_read_in_the_project_with_no_token_of_tervins_and_partial_output_is_not_an_answer`). |
 | `tervin-app/src/review_voice_run.rs` | Claude, through your own Claude Code, by the review-voice plugin's `review`. It starts only from Run on a sheet Tervin builds first from local commits. Nothing is posted to GitHub. | The diff and the convention documents, which the sheet shows whole, and whatever its agents then read of the rest: any file of that commit, and everything review-voice writes in the review's folder, which is the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, its configuration at the base commit (reviewer names, repository list, commands), and excerpts of past reviews from its store, which can be other people's and from other repositories. Tervin does not check which account Claude Code is signed in to. No API key and no GitHub token is passed. |
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. Opening an approval is `GET /approvals/<id>` and its `/context`, and with a deciding token held the list of pending approvals of that kind; pressing one of the answers SCF offers reads it again and sends one `POST /approvals/<id>/decision`. Start in SCF, on a Task, sends one `POST /agent/runs` when you press it on its sheet. Every other request goes through one function that sends it once, never again on its own, and reads at most 4 MiB in 30 seconds, and a second more for each 100 KB it sends. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. With a start: the Task's title, text and acceptance criteria, the owner and name out of the project's `origin` remote, and the id of the SCF task you picked, all of it shown on the sheet first (`what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is`). With an answer: the action, your note, and on a spec gate the ids of the facts you were shown. An approval is read and answered with the deciding token you pasted, which is held in memory for that one server until Tervin closes, you forget it or you save another server, and is in no variable, child process, database, Ledger row or IPC answer (`neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept`, `the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says`); an approval read without one uses the variable's token. No scrollback, file or environment. Tervin keeps the URL and the variable's name; that token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
@@ -539,9 +539,30 @@ name a host you always allow to write the clipboard, and its write is then not a
 signing too. One that names this machine is ignored. In a pane with no secret OSC 7 is believed as it always was, and no Block forms there. A path
 byte that is not part of valid UTF-8 is written as its `%XX` and recorded as U+FFFD
 (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`). A remote shell whose host name
-falls outside that set reports its directory as local. The nushell hook turns off nushell's own OSC 133,
+falls outside that set reports its directory as local, and that does not put a pane back on this machine
+(below). The nushell hook turns off nushell's own OSC 133,
 OSC 7 and title, which printed the directory raw (`nushell_s_title_writes_no_mark_out_of_a_directory_name`,
 #212); a user autoload file runs after it and can turn them back on, and those marks then do not count.
+
+**A pane that may be on another machine is not judged as this one.** A host with no Tervin hook says
+nothing, so Tervin does not wait for it to (#932). From the moment a pane is opened with, or its shell is
+given, a line that holds the word `ssh`, `slogin`, `autossh`, `mosh`, `telnet` or `fg`, after your aliases
+are put in as they stood when Tervin last read them, Tervin says it cannot tell which machine the pane is on, until the shell here signs its next mark
+or the far side names itself. The same holds for a line too long to be reported, before a new pane's first prompt, since a startup file can
+`ssh`, for a pane taken back from the daemon until its next prompt, and for good in a pane whose shell
+printed its secret. While it cannot tell, no allow of your project's file and no earlier approval lets a line
+run, an approval is for that line only, your denies and your asks still speak for the last directory the shell
+here reported, whatever the far side calls its own, the request says "a machine
+Tervin cannot name", and no answer about the clipboard is remembered. A line a tool submits there is refused before the rules are asked. `tervin ctl` and the window read the
+same place (`a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host`, over a real `ssh`). An allow
+rule you wrote for every project speaks everywhere, as before.
+
+What it does not see, and still judges as this machine until the far side names itself: an `ssh` started by a
+script, a shell function or another program under a name of its own, or by an alias made in that pane; any
+`ssh` typed in PowerShell, whose hook reports a line only once it has ended; one typed into a shell that does not sign,
+such as a second shell, one left by `exec`, or a shell Tervin has no hook for; and one typed inside `tmux` or
+`screen`. A shell in a container, a cluster or `sudo` is judged as this machine too, its denies and its
+allows alike.
 
 What a program says about itself, in a title, a notification or a progress report, is that program's
 claim and is not signed.
@@ -626,10 +647,12 @@ that can connect to the socket can open the workspace's SQLite file itself. `wai
 `list-blocks` are reads of the same kind, and so is `try-command`, which answers what Tervin Rules
 would decide for a line through `RulesEngine::preview` and holds no request, creates or uses up no
 grant and writes no audit row of its own; the one row it can cause is `project_rules_loaded`, when
-the line stands in a project whose policy file was not read yet and its rules are put in force, as
+the line stands in a project whose policy file holds a deny or an ask not in force yet and it is put in force, as
 they would be for any request there (#620). It refuses what `send-text` would refuse (a secure-input pane, a
 control character), and for a line an alias changed it gives the decision without the expansion; a Block still running is answered from memory, where
-it is held with its output cleared, and the database has its row once it ends. None of the three
+it is held with its output cleared, and the database has its row once it ends. `wait-thread` (#923) answers
+with one of `list-threads`' state words and which of three things happened, and no title, message or command
+(`wait_thread_says_which_a_thread_did_and_nothing_it_said_or_ran`). None of the Block reads
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
 start times.
@@ -651,9 +674,28 @@ external control is switched off, refused through `resolve_request` either way; 
 an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
-shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command is a kill-line byte, then
-the command, then the return Tervin appends after the rules have answered, so what runs is the
-line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
+shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
+the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
+(`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
+`an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
+typing: no shell tells Tervin what is in its editor, so it cannot know there is one to refuse for (#936).
+A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
+Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
+ahead, before the prompt that reads it is drawn, is not seen.
+Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
+in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
+letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
+prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
+once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant
+(`a_repeat_of_a_held_request_names_the_same_request_and_approves_nothing`). A key is filed under the
+sidecar's launch or the pane Tervin traced the caller to; every caller it did not trace, which only the
+wide access mode answers, is one more. In that mode a repeat whose trace failed where the first's did not is a new request. Conceded: programs in one pane are one caller here, as they are to the access mode, so
+one of them can use up the pane's 64 keys or, by sending the identical request, read its answer.
+What is kept, in memory for an hour, is a SHA-256 of the request and its answer. The audit row of a repeat names
+the verb and the key.
 
 **Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
 read it, and at a password prompt the bytes are invisible while the process
@@ -809,7 +851,10 @@ cannot do is make Tervin claim something. Output for a pane this connection neve
 no sink (`output_from_a_pane_this_connection_never_mapped_reaches_no_sink`); a window created
 elsewhere is not drawn as a tab, and a notice says so; and the end of the stream tells each pane
 that control mode ended and nothing at all about any process, exactly as a lost supervisor does
-(`a_detach_ends_control_mode_without_claiming_any_process_exited`). **No Block forms in a
+(`a_detach_ends_control_mode_without_claiming_any_process_exited`). What it sends is held only so far: a line
+past 1 MiB or an answer past 128 MiB ends the connection and stops the client here, with that said, and the
+session is left alone (`a_line_without_end_closes_the_connection_in_bounded_memory`,
+`a_reply_without_end_closes_the_connection_in_bounded_memory`). **No Block forms in a
 control-mode pane**, which the capability note says in Connections rather than leaving it to be
 discovered (`the_connections_payload_carries_the_control_mode_note_never_a_bare_level`): those
 bytes go from the control stream to the pane's own channel and pass no `BlockBuilder`, so nothing
@@ -911,7 +956,7 @@ writes the approval to the audit log. An allow is checked against the file on di
 it would decide: it decides only while the file still holds it and the approval is of those
 bytes, so an edit takes the allows out of force at once. A read that finds other bytes deletes
 the approval, also audited, so an agent that edits an approved file loses the allows rather than
-adding one. An allow also never decides for a pane on another host, inside another repository
+adding one. An allow also never decides for a pane on another host or one Tervin cannot place, inside another repository
 checked out within the project (a directory with its own `.git`), or for a line Tervin rates
 high or critical, which asks whatever rule allows it (a check you switched off in Settings does not
 ask; a control-socket verb is decided by its own `match: control` rule). What the file cannot do: remove or switch off a rule of yours or a
@@ -920,12 +965,15 @@ project's canonical root and decides only an action whose directory is inside it
 Thread worktree cut from it wherever that is checked out; an action whose
 directory cannot be placed still meets the file's denies and asks, and never its allows. It is read
 whole and bounded like `.tervin/Dockerfile`, with no link followed, 64 rules at most, and a file
-with one rule Tervin cannot read puts none of its rules in force. Its limits: its denies and asks
-are read at launch, when the project is opened or its `.tervin/` is answered about, and when
-Settings reads it, and the first time anything stands in a project whose file has none of its
-rules in force (a Thread started there through `tervin ctl` or a trigger, or a line submitted
-from a Thread's worktree, which stands in the repository it was cut from; #620). A deny added
-after a project's file was read is in force from the next of those moments; an approved allow covers what its pattern
+with one rule Tervin cannot read puts none of its rules in force. Its denies and asks
+are read each time an action is placed in the project (a Thread started there through `tervin ctl` or a
+trigger, or a line submitted from a Thread's worktree, which stands in the repository it was cut from,
+included; #620), so one added by hand is met by the next line
+(#938, `a_deny_added_to_a_file_in_force_is_met_by_the_next_line`). Its limits: that read only adds. A deny
+or an ask taken out of the file, and every one in a file that was removed or that Tervin can no longer read,
+stays in force until Tervin reads the file for the window: at launch, when the project is opened or its
+`.tervin/` is answered about, and when Settings reads it. While a rule the file no longer holds is
+kept that way, the file's allows decide nothing. An approved allow covers what its pattern
 matches, so `git -C ../other …` run from inside the project meets it; and it is a `serde_norway` parse, like the
 workflows below.
 

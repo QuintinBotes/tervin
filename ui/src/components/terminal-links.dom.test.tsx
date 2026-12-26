@@ -67,6 +67,16 @@ describe("Opening a relative path from a pane", () => {
     expect(useWorkspace.getState().markdownFile).toBe(first);
   });
 
+  it("opens_no_file_of_this_machine_for_a_pane_on_a_host", async () => {
+    // #933: `/srv/app` may be here too, holding another project.
+    const pane = useWorkspace.getState().panes[PANE]!;
+    useWorkspace.setState({ panes: { [PANE]: { ...pane, remote: true } }, notices: [], markdownFile: null });
+    await activateLink(widgetLink(), PANE);
+
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+    expect(useWorkspace.getState().notices.join()).toContain("on the pane's host");
+  });
+
   it("leaves_an_absolute_path_alone", async () => {
     const absolute = findLinks("see /etc/hosts for details").find((l) => l.kind === "file");
 

@@ -37,8 +37,9 @@
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tervin_core::{PermissionLevel, RequestId, RiskAssessment, ThreadId, Timestamp};
 
 /// How far an approval extends.
@@ -408,6 +409,17 @@ impl PolicyRule {
             (Some(_), None) => self.effect != Effect::Allow,
         }
     }
+}
+
+/// Whether two rules say the same: a project rule's id is its position in the file, which a rule
+/// added above it moves.
+fn same_but_for_id(a: &PolicyRule, b: &PolicyRule) -> bool {
+    a.name == b.name
+        && *a
+            == PolicyRule {
+                id: a.id.clone(),
+                ..b.clone()
+            }
 }
 
 /// Where an action stands in the repository its Thread's worktree was cut from.
@@ -1033,6 +1045,8 @@ pub struct RulesEngine {
     /// record is written under this rather than under `rules`, so a gate read waits for a
     /// swap and never for the record.
     editing: parking_lot::Mutex<()>,
+    /// Counted as each edit is swapped in, under the rules lock.
+    edits: AtomicU64,
     grants: RwLock<Vec<Grant>>,
     /// Counts clears of `grants`, so a grant given before one is not put in force after it.
     cleared: std::sync::atomic::AtomicU64,
@@ -1058,6 +1072,7 @@ impl RulesEngine {
         Self {
             rules: RwLock::new(Vec::new()),
             editing: parking_lot::Mutex::new(()),
+            edits: AtomicU64::new(0),
             grants: RwLock::new(Vec::new()),
             cleared: std::sync::atomic::AtomicU64::new(0),
             pending: RwLock::new(HashMap::new()),
@@ -1082,19 +1097,52 @@ impl RulesEngine {
         self.rules.write().push(rule);
     }
 
+    /// How many edits have been put in force: read before a project's file is, and handed to
+    /// [`Self::meet_rules`] with what the file said.
+    pub fn edits(&self) -> u64 {
+        self.edits.load(Ordering::SeqCst)
+    }
+
     /// A request being placed must meet a project's rules without waiting on an edit
-    /// recording itself (#629). An edit in progress keeps the rules met here unless it
-    /// sets that project's rules itself.
-    pub fn meet_rules(&self, within: &str, next: Vec<PolicyRule>, record: impl FnOnce()) {
+    /// recording itself (#629). An edit in progress keeps the rules met here.
+    ///
+    /// Only ever adds, so a request that read an older file cannot take out what a later one
+    /// put in force (#938): what `within` already has stays, and `record` is handed all of it
+    /// when anything was added. `false`, with nothing added, when an edit was put in force since
+    /// `edits`: it can have taken out what the caller read before it, so the file is read again.
+    // shortcut: a file edited between every two lines grows the set, until `edit_rules` replaces
+    // it; cap it if a set is ever seen to slow a decision.
+    pub fn meet_rules(
+        &self,
+        within: &str,
+        next: Vec<PolicyRule>,
+        edits: u64,
+        record: impl FnOnce(&[&PolicyRule]),
+    ) -> bool {
+        let ours =
+            |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(within);
         let mut rules = self.rules.write();
-        if rules
-            .iter()
-            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
-        {
-            return;
+        if self.edits() != edits {
+            return false;
         }
-        record();
-        rules.extend(next);
+        let first = !rules.iter().any(ours);
+        let before = rules.len();
+        for mut rule in next {
+            if rules.iter().any(|r| same_but_for_id(r, &rule)) {
+                continue;
+            }
+            // Its position can be one a kept rule has, and an id of its own keeps the set from
+            // being taken for the file an approval names before that file is read whole.
+            if !first {
+                let held = rules.iter().filter(|r| ours(r)).count();
+                rule.id = format!("{}+{held}", rule.id);
+            }
+            rules.push(rule);
+        }
+        if rules.len() > before {
+            record(&rules.iter().filter(|r| ours(r)).collect::<Vec<_>>());
+        }
+        true
     }
 
     /// Change the rule set, putting the change in force only once `record` has returned.
@@ -1104,26 +1152,26 @@ impl RulesEngine {
     /// Edits are serialised on a mutex of their own, so the copy is still the set in force
     /// when it is swapped in, and the rules lock is taken only for the swap: no evaluation
     /// sees the change before its record exists, every evaluation after the swap sees it,
-    /// and none waits on the record. The one exception to "the copy is still the set": a
-    /// project [`Self::meet_rules`] put in force meanwhile, which the swap keeps.
+    /// and none waits on the record. The one exception to "the copy is still the set": a rule
+    /// [`Self::meet_rules`] put in force meanwhile, which the swap keeps, whichever project it
+    /// is of and whatever this edit is about (#938).
     pub fn edit_rules<T, E>(
         &self,
         record: impl FnOnce(&mut Vec<PolicyRule>) -> Result<T, E>,
     ) -> Result<T, E> {
         let _editing = self.editing.lock();
         let mut next = self.rules.read().clone();
-        let project_root =
-            |r: &PolicyRule| (r.source == RuleSource::Project).then(|| r.within.clone());
-        let mut roots: HashSet<_> = next.iter().filter_map(project_root).collect();
+        let of_projects = |r: &&PolicyRule| r.source == RuleSource::Project;
+        let before: Vec<PolicyRule> = next.iter().filter(of_projects).cloned().collect();
         let out = record(&mut next)?;
-        roots.extend(next.iter().filter_map(project_root));
         let mut rules = self.rules.write();
-        next.extend(
-            rules
-                .drain(..)
-                .filter(|r| r.source == RuleSource::Project && !roots.contains(&r.within)),
-        );
+        for met in rules.drain(..).filter(|r| of_projects(&r)) {
+            if !before.contains(&met) && !next.iter().any(|r| same_but_for_id(r, &met)) {
+                next.push(met);
+            }
+        }
         *rules = next;
+        self.edits.fetch_add(1, Ordering::SeqCst);
         Ok(out)
     }
 
@@ -1453,8 +1501,9 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        // A grant for a file that could not be told would answer nothing.
-        if human_once || file == Some(None) {
+        // A grant for a file that could not be told would answer nothing, nor would one for a
+        // host that could not be named.
+        if human_once || file == Some(None) || ctx.host.is_empty() {
             available_scopes.truncate(1);
         }
 
@@ -1497,6 +1546,15 @@ impl RulesEngine {
             // aimed. Only for a command, because `blast_radius` reads a command line and
             // a tool call's rendering is not one.
             blast: match kind {
+                // This machine's project and worktree say nothing of a path on a host that
+                // could not be named.
+                ActionKind::Command if ctx.host.is_empty() => crate::blast::blast_radius(
+                    action,
+                    &crate::blast::Ground {
+                        cwd: ctx.ground.cwd.clone(),
+                        ..Default::default()
+                    },
+                ),
                 ActionKind::Command => crate::blast::blast_radius(action, &ctx.ground),
                 _ => crate::blast::BlastRadius::default(),
             },
@@ -1763,6 +1821,10 @@ impl RulesEngine {
     /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
     /// inherit costs no filesystem call.
     fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        // Nowhere Tervin can name, so no approval given somewhere covers it (#932).
+        if ctx.host.is_empty() {
+            return Vec::new();
+        }
         self.grants
             .read()
             .iter()
@@ -2678,6 +2740,51 @@ mod tests {
             asked(&e, "rm -rf build", &agent_in("claude-code", &y, &y)),
             "a grant given in one repository answered the same text in another"
         );
+    }
+
+    /// #932: empty is a pane Tervin cannot place. It may be this machine or any other.
+    #[test]
+    fn an_action_on_a_host_nobody_could_name_inherits_no_approval_and_still_meets_a_deny() {
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let e = engine();
+        let here = agent_in("claude-code", &x, &x);
+        let nowhere = ActionContext {
+            host: String::new(),
+            thread_id: Some(ThreadId::from_external("t1")),
+            ..agent_in("claude-code", &x, &x)
+        };
+        approve_for_the_workspace(&e, "rm -rf build", &here);
+        assert!(!asked(&e, "rm -rf build", &here));
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &nowhere));
+        assert_eq!(request.available_scopes, [ApprovalScope::Once]);
+
+        // The Thread's own approval, given where the machine was known, is one of those too.
+        let known = ActionContext {
+            host: "build-1".into(),
+            ..nowhere.clone()
+        };
+        let given = require(e.evaluate("rm -rf dist", ActionKind::Command, &known));
+        let scope = ApprovalScope::Task {
+            thread_id: ThreadId::from_external("t1"),
+        };
+        e.resolve(&given.id, ApprovalOutcome::Approve { scope });
+        assert!(!asked(&e, "rm -rf dist", &known));
+        assert!(asked(&e, "rm -rf dist", &nowhere));
+
+        let mut deny = PolicyRule::new(
+            "no make",
+            Pattern::Program {
+                program: "make".into(),
+            },
+            Effect::Deny,
+        );
+        deny.within = Some(dir(&std::fs::canonicalize(&x).unwrap()));
+        e.add_rule(deny);
+        assert!(matches!(
+            e.evaluate("make", ActionKind::Command, &nowhere),
+            Decision::Deny { .. }
+        ));
     }
 
     #[test]
@@ -4247,43 +4354,77 @@ mod tests {
         rule
     }
 
+    /// [`RulesEngine::meet_rules`] with the file read just now.
+    fn meet(e: &RulesEngine, next: Vec<PolicyRule>) {
+        assert!(e.meet_rules("/p", next, e.edits(), |_| {}));
+    }
+
+    fn names(e: &RulesEngine) -> Vec<String> {
+        e.rules().into_iter().map(|r| r.name).collect()
+    }
+
+    /// Of the project the edit sets, of one it says nothing of, and of one already in force.
     #[test]
-    fn a_project_met_while_an_edit_is_recorded_stays_in_force() {
-        let e = engine();
-        let user = no_shred();
-        let project = project_deny("met");
-        e.edit_rules(|rules| {
-            rules.push(user.clone());
-            e.meet_rules("/p", vec![project.clone()], || {});
-            Ok::<_, ()>(())
-        })
-        .unwrap();
-        assert_eq!(e.rules(), [user, project]);
+    fn a_project_rule_met_while_an_edit_is_recorded_stays_in_force() {
+        for already in [vec![], vec![project_deny("held")]] {
+            let e = engine();
+            meet(&e, already.clone());
+            e.edit_rules(|rules| {
+                rules.push(no_shred());
+                meet(&e, vec![project_deny("met")]);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert!(names(&e).contains(&"met".to_string()), "{:?}", names(&e));
+            assert_eq!(names(&e).len(), already.len() + 2);
+
+            e.edit_rules(|rules| {
+                rules.retain(|r| r.source != RuleSource::Project);
+                rules.push(project_deny("edited"));
+                meet(&e, vec![project_deny("edited"), project_deny("later")]);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(names(&e), [no_shred().name.as_str(), "edited", "later"]);
+        }
     }
 
     #[test]
-    fn an_edit_that_sets_a_project_wins_over_one_met_meanwhile() {
-        let e = engine();
-        let edited = project_deny("edited");
-        e.edit_rules(|rules| {
-            rules.push(edited.clone());
-            e.meet_rules("/p", vec![project_deny("met")], || {});
-            Ok::<_, ()>(())
-        })
-        .unwrap();
-        assert_eq!(e.rules(), [edited]);
-    }
-
-    #[test]
-    fn meeting_a_project_already_in_force_records_nothing() {
+    fn meeting_a_project_again_adds_what_is_new_and_takes_nothing_out() {
         let e = engine();
         let first = project_deny("first");
-        let mut records = 0;
-        e.meet_rules("/p", vec![first.clone()], || records += 1);
-        assert_eq!(records, 1);
-        e.meet_rules("/p", vec![project_deny("second")], || records += 1);
-        assert_eq!(records, 1);
-        assert_eq!(e.rules(), [first]);
+        let mut recorded = Vec::new();
+        let mut meet = |next| {
+            assert!(e.meet_rules("/p", next, e.edits(), |all| {
+                recorded.push(all.iter().map(|r| r.name.clone()).collect::<Vec<_>>())
+            }))
+        };
+        meet(vec![first.clone()]);
+        // The same rule further down the file is the same rule.
+        let mut moved = first.clone();
+        moved.id = "project:policy.yaml#2@/p".into();
+        meet(vec![moved]);
+        // Above it now, at the position the first one was read at.
+        let second = project_deny("second");
+        meet(vec![second.clone(), first.clone()]);
+        assert_eq!(recorded, [vec!["first"], vec!["first", "second"]]);
+        let rules = e.rules();
+        assert_eq!(rules[0], first);
+        assert_ne!(rules[1].id, second.id);
+    }
+
+    #[test]
+    fn a_file_read_before_an_edit_puts_back_nothing_the_edit_took_out() {
+        let e = engine();
+        meet(&e, vec![project_deny("removed")]);
+        let read_at = e.edits();
+        e.edit_rules(|rules| {
+            rules.clear();
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert!(!e.meet_rules("/p", vec![project_deny("removed")], read_at, |_| {}));
+        assert_eq!(e.rules(), []);
     }
 
     // ------------------------------------------------ spec 006: switched off

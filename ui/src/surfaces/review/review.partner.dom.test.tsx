@@ -23,6 +23,7 @@ const sheet = (over: Partial<api.PartnerSheet> = {}): api.PartnerSheet => ({
   refusal: null,
   ledger: "stack-partner records this run in /home/.claude/stack/partner-ledger.jsonl",
   requested: ["--sandbox read-only (requested by stack-partner)"],
+  mark: "what the sheet was drawn from",
   ...over,
 });
 
@@ -62,6 +63,7 @@ it("the_sheet_draws_the_whole_command_line_and_where_the_code_goes", async () =>
     draft: expect.objectContaining({ mode: "review", agent: "codex", base: "main" }),
     slug: sheet().slug,
     line: sheet().line,
+    mark: sheet().mark,
   });
 });
 

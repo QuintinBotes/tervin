@@ -594,4 +594,11 @@ describe("what the sheet says before a decision is taken", () => {
     await act(async () => {});
     expect(fact(container, "Answerable from")).toBe("this window");
   });
+
+  // #932: a pane Tervin cannot place is said to be that, never drawn blank or as this machine.
+  it("says it cannot name the machine when the request has no host", async () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), host: "" }] });
+    const view = render(<ApprovalSheet />);
+    expect(view.baseElement.textContent).toContain("a machine Tervin cannot name");
+  });
 });

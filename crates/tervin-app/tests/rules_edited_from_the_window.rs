@@ -905,6 +905,38 @@ fn an_allow_from_a_set_another_tervin_revised_decides_nothing_here() {
     ));
 }
 
+/// Nor after this Tervin met the revision's added deny: that makes its rules the revision's, and
+/// the allow still waits for this window's own read of the file (#938 review).
+#[test]
+fn meeting_a_deny_another_tervin_approved_the_file_with_puts_no_allow_in_force() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let file = project.join(".tervin/policy.yaml");
+    std::fs::write(&file, PROJECT_FILE).unwrap();
+    let approve = |state: &AppState| {
+        let ProjectPolicy::Read { digest, .. } = reload(state, &project) else {
+            panic!("the file was not read");
+        };
+        answer(state, &project, Some(&digest)).unwrap();
+    };
+    approve(&ws.state);
+    let other = ws.relaunch();
+    std::fs::write(
+        &file,
+        format!("{PROJECT_FILE}  - name: No deploys\n    match: exact\n    command: make deploy\n    effect: deny\n"),
+    )
+    .unwrap();
+    approve(&other);
+
+    assert_eq!(tried_at(&ws, "make deploy", &project), "deny");
+    let allowed = || rule_at(&ws, "make build", &project).as_deref() == Some("Clean builds");
+    assert!(!allowed(), "the allow came back before the window read it");
+    reload(&ws.state, &project);
+    assert!(allowed());
+}
+
 /// An approval answers for the project the window read, and a withdrawal stays withdrawn.
 #[test]
 fn an_answer_is_for_the_project_named_and_a_withdrawal_holds() {
@@ -1118,6 +1150,119 @@ fn an_approved_allow_stops_at_a_checkout_inside_a_worktree() {
     assert_eq!(rule_at(&ws, "make build", &vendor), None);
 }
 
+/// The rules file of `project`, saying `denied`, each a prefix.
+fn denying_file(project: &std::path::Path, denied: &[&str]) {
+    let rules: String = denied
+        .iter()
+        .map(|line| {
+            format!(
+                "  - name: No {line}\n    match: prefix\n    prefix: {line}\n    effect: deny\n"
+            )
+        })
+        .collect();
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        format!("rules:\n{rules}"),
+    )
+    .unwrap();
+}
+
+/// A deny added by hand to a file already in force is met by the next line, an edit the file's
+/// stamp and size do not show included; one taken out, or a file broken or removed, takes no
+/// deny out of force before the window reads it again (#938).
+#[test]
+fn a_deny_added_to_a_file_in_force_is_met_by_the_next_line() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let file = project.join(".tervin/policy.yaml");
+    let tried = |line| tried_at(&ws, line, &project);
+    denying_file(&project, &["make one"]);
+    tervin_app::project_rules::reload(&ws.state, &project);
+    assert_ne!(tried("make two"), "deny");
+
+    denying_file(&project, &["make two", "make one"]);
+    assert_eq!(tried("make two"), "deny");
+
+    // Same size, same stamp: a write within one tick of the clock.
+    let stamp = std::fs::metadata(&file).unwrap().modified().unwrap();
+    denying_file(&project, &["make six", "make one"]);
+    let written = std::fs::File::options().write(true).open(&file).unwrap();
+    written.set_modified(stamp).unwrap();
+    assert_eq!(tried("make six"), "deny");
+
+    // An ask is as tightening as a deny.
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        format!("{text}  - name: Ask first\n    match: prefix\n    prefix: make ask\n    effect: require_approval\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        rule_at(&ws, "make ask", &project).as_deref(),
+        Some("Ask first")
+    );
+
+    // Replaced by another file, as an editor saves.
+    let beside = ws.home.path().join("beside");
+    denying_file(&beside, &["make ten"]);
+    std::fs::rename(beside.join(".tervin/policy.yaml"), &file).unwrap();
+    assert_eq!(tried("make ten"), "deny");
+    assert_eq!(tried("make one"), "deny");
+
+    std::fs::write(&file, "rules: [").unwrap();
+    assert_eq!(tried("make ten"), "deny");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(tried("make ten"), "deny");
+
+    // The window's read is what lets go of them.
+    tervin_app::project_rules::reload(&ws.state, &project);
+    assert_ne!(tried("make ten"), "deny");
+}
+
+/// It is met as well from a checkout of its own inside the project, and by a line whose directory
+/// is gone, both of which the project's denies already reach (#938).
+#[test]
+fn an_added_deny_reaches_every_place_the_projects_denies_do() {
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    denying_file(&project, &["make one"]);
+    tervin_app::project_rules::reload(&ws.state, &project);
+    let nested = project.join("vendor/other");
+    std::fs::create_dir_all(nested.join(".git")).unwrap();
+    denying_file(&project, &["make one", "make two"]);
+    assert_eq!(tried_at(&ws, "make two", &nested), "deny");
+    denying_file(&project, &["make one", "make six"]);
+    assert_eq!(tried_at(&ws, "make six", &project.join("gone")), "deny");
+}
+
+/// An added deny is met by an approved allow's own line, and the allow, approved for other
+/// bytes, decides nothing (#938).
+#[test]
+fn a_deny_added_beside_an_approved_allow_leaves_the_allow_out_of_force() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let file = project.join(".tervin/policy.yaml");
+    std::fs::write(&file, PROJECT_FILE).unwrap();
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let allowed = || rule_at(&ws, "make build", &project).as_deref() == Some("Clean builds");
+    assert!(allowed());
+    std::fs::write(
+        &file,
+        format!("{PROJECT_FILE}  - name: No deploys\n    match: exact\n    command: make deploy\n    effect: deny\n"),
+    )
+    .unwrap();
+    assert_eq!(tried_at(&ws, "make deploy", &project), "deny");
+    assert!(!allowed());
+}
+
 /// Meeting a project's rules waits on no database lock and drops no approval: the denial is in
 /// force while another process holds the database (#620 review).
 #[test]
@@ -1224,6 +1369,9 @@ fn the_last_row_names_the_rules_in_force_after_a_meeting_during_a_reload() {
         .into_iter()
         .filter(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(&within))
         .collect();
+    // The newer file's, which the reload's older reading does not put aside (#938).
+    let named: Vec<&str> = in_force.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(named, ["Keep build"]);
     let last = ws
         .state
         .store
@@ -1578,6 +1726,10 @@ fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
         effort: None,
         timeout: None,
     };
+    // A review's base has to be one Git can compare with.
+    for base in ["trunk", "free"] {
+        git.create_branch(&project, base, "HEAD").unwrap();
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1588,6 +1740,7 @@ fn a_partner_review_meets_the_rules_of_the_checkout_it_starts_in() {
             draft: against(base),
             slug: drawn.slug,
             line: drawn.line,
+            mark: drawn.mark,
         };
         runtime.block_on(partner::launch(&host, &task, &shown))
     };

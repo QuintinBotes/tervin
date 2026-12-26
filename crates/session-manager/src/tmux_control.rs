@@ -30,6 +30,24 @@ use std::time::Duration;
 use tervin_core::binaries::Located;
 use tervin_core::CapabilityLevel;
 
+/// The longest line read from the stream, its newline counted. The longest a real tmux sends is one captured row,
+/// and tmux makes no window wider than 10,000 columns: at 72 bytes a cell, a full colour change
+/// and a character of several code points in every one, that is 700 KB. `%output` carries at
+/// most a few KB a line, four times over once escaped. Past this it is not tmux talking, and a
+/// host could otherwise fill this machine's memory with one line (#934).
+const LINE_LIMIT: usize = 1024 * 1024;
+
+/// The longest reply held. The largest Tervin asks for is a replay of 100,000 rows, the most
+/// scrollback a window here can keep; at 1,340 bytes a row, a 200-column line that changes
+/// 24-bit colour every four columns, that is 128 MiB. A history painted heavier than that in
+/// every row does not fit, and its connection ends each time. Only one reply is ever open, so
+/// this is per connection.
+const REPLY_LIMIT: usize = 128 * 1024 * 1024;
+
+/// How much of the client's stderr is kept: enough for `ssh`'s banner and the sentence saying
+/// why it failed.
+const STDERR_LIMIT: u64 = 64 * 1024;
+
 /// How long an attach may take before it is reported as a failure.
 ///
 /// An attach is one round trip to a local socket and the reply arrives in
@@ -191,13 +209,20 @@ pub fn decode_output(data: &[u8]) -> Vec<u8> {
 /// The stateful line parser: `%begin`/`%end`/`%error` envelopes and notifications.
 #[derive(Debug, Default)]
 pub struct Parser {
-    /// The open envelope, when inside one: its number and the body lines so far.
-    reply: Option<(u64, Vec<Vec<u8>>)>,
+    /// The open envelope, when inside one: its number and the body so far, each line with its
+    /// `\n`. One buffer and not a list of lines, so an empty line costs a byte and
+    /// [`REPLY_LIMIT`] bounds the memory as well as the text.
+    reply: Option<(u64, Vec<u8>)>,
 }
 
 impl Parser {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Bytes of the open reply held so far.
+    fn held(&self) -> usize {
+        self.reply.as_ref().map_or(0, |(_, body)| body.len())
     }
 
     /// Feed one line, without its trailing newline.
@@ -209,20 +234,15 @@ impl Parser {
             // the reply it appears inside — an attacker would have to also guess the
             // server's own command counter.
             if let Some(closing) = envelope_close(line, number) {
-                let mut joined = Vec::new();
-                for (i, l) in body.iter().enumerate() {
-                    if i > 0 {
-                        joined.push(b'\n');
-                    }
-                    joined.extend_from_slice(l);
-                }
+                body.pop();
                 return Some(Parsed::Reply(Reply {
                     number,
-                    body: joined,
+                    body,
                     error: closing,
                 }));
             }
-            body.push(line.to_vec());
+            body.extend_from_slice(line);
+            body.push(b'\n');
             self.reply = Some((number, body));
             return None;
         }
@@ -362,7 +382,8 @@ type PendingReply = Box<dyn FnOnce(Result<Reply, ControlError>) + Send>;
 
 /// A live control-mode connection to one session.
 pub struct ControlMode {
-    child: Mutex<Child>,
+    /// Shared with the reader, which stops the client when it stops reading it.
+    child: Arc<Mutex<Child>>,
     stdin: Mutex<ChildStdin>,
     /// Replies are matched to commands strictly in order, so this queue and the
     /// write order must agree — [`ControlMode::dispatch`] pushes under the stdin
@@ -435,10 +456,12 @@ impl ControlMode {
         {
             let stderr_text = Arc::clone(&stderr_text);
             std::thread::spawn(move || {
-                let mut text = String::new();
+                let mut text = Vec::new();
                 let mut reader = stderr;
-                let _ = reader.read_to_string(&mut text);
-                *lock(&stderr_text) = text;
+                let _ = (&mut reader).take(STDERR_LIMIT).read_to_end(&mut text);
+                *lock(&stderr_text) = String::from_utf8_lossy(&text).into_owned();
+                // Read on and dropped, so a client that says more is not blocked on a full pipe.
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
             });
         }
 
@@ -452,17 +475,19 @@ impl ControlMode {
             let _ = ack_send.send(reply);
         }));
 
+        let child = Arc::new(Mutex::new(child));
         {
+            let child = Arc::clone(&child);
             let pending = Arc::clone(&pending);
             let ended = Arc::clone(&ended);
             let stderr_text = Arc::clone(&stderr_text);
             std::thread::spawn(move || {
-                read_stream(stdout, &pending, &ended, &stderr_text, sink);
+                read_stream(stdout, &child, &pending, &ended, &stderr_text, sink);
             });
         }
 
         let control = Self {
-            child: Mutex::new(child),
+            child,
             stdin: Mutex::new(stdin),
             pending,
             ended,
@@ -643,6 +668,7 @@ impl Drop for ControlMode {
 /// hand notifications to the sink, and fail every pending command when the stream ends.
 fn read_stream(
     stdout: std::process::ChildStdout,
+    child: &Mutex<Child>,
     pending: &Mutex<VecDeque<PendingReply>>,
     ended: &AtomicBool,
     stderr_text: &Mutex<String>,
@@ -652,12 +678,21 @@ fn read_stream(
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
     let mut exit_seen = false;
+    let mut over = None;
 
     loop {
         line.clear();
-        match reader.read_until(b'\n', &mut line) {
+        // One byte past the limit, so a line that fills it is told from one that runs over.
+        match (&mut reader)
+            .take(LINE_LIMIT as u64 + 1)
+            .read_until(b'\n', &mut line)
+        {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        if line.len() > LINE_LIMIT {
+            over = Some(("a line", LINE_LIMIT));
+            break;
         }
         if line.last() == Some(&b'\n') {
             line.pop();
@@ -667,7 +702,9 @@ fn read_stream(
         }
         match parser.feed(&line) {
             Some(Parsed::Reply(reply)) => {
-                if let Some(on_reply) = lock(pending).pop_front() {
+                // Out of the queue before it runs: a reply's handler may send a command.
+                let waiting = lock(pending).pop_front();
+                if let Some(on_reply) = waiting {
                     if reply.error {
                         on_reply(Err(ControlError::Refused(reply.text().into_owned())));
                     } else {
@@ -677,19 +714,37 @@ fn read_stream(
             }
             Some(Parsed::Notification(n)) => {
                 if matches!(n, Notification::Exit { .. }) {
-                    exit_seen = true;
+                    if std::mem::replace(&mut exit_seen, true) {
+                        continue;
+                    }
                     ended.store(true, Ordering::Release);
                 }
                 sink(n);
+            }
+            None if parser.held() > REPLY_LIMIT => {
+                over = Some(("an answer", REPLY_LIMIT));
+                break;
             }
             None => {}
         }
     }
 
     ended.store(true, Ordering::Release);
+    if over.is_some() {
+        // The client only: the session and the shells in it are the server's. Before the
+        // commands hear of it, so none of them writes to a client nobody reads.
+        let mut child = lock(child);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     // Every command still waiting gets the truth rather than a timeout, in tmux's own
     // words where it left any.
-    let reason = {
+    let reason = if let Some((what, limit)) = over {
+        format!(
+            "Tervin closed the connection: tmux sent {what} longer than {} MiB",
+            limit / (1024 * 1024)
+        )
+    } else {
         let text = lock(stderr_text);
         if text.trim().is_empty() {
             "the connection ended".to_string()
@@ -697,11 +752,10 @@ fn read_stream(
             text.trim().to_string()
         }
     };
-    let mut queue = lock(pending);
-    while let Some(on_reply) = queue.pop_front() {
+    let waiting = std::mem::take(&mut *lock(pending));
+    for on_reply in waiting {
         on_reply(Err(ControlError::Ended(reason.clone())));
     }
-    drop(queue);
     // EOF without `%exit` — the child was killed, or the server died — is still the
     // stream ending, and the sink hears it exactly once either way.
     if !exit_seen {

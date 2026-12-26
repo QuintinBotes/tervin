@@ -636,7 +636,9 @@ an unanswered request and a person's denial draw no reason.
 own `stack-partner` script and nothing else: Tervin passes `STACK_PARTNERS` as the login shell has
 it, unchanged, writes no stack variable of its own for the child, never removes a partner's
 worktree or branch, and runs nothing until a person presses the sheet's Confirm, whose exact
-command goes to Tervin Rules as the person's own line. The child gets one sealed Ledger row on
+command goes to Tervin Rules as the person's own line. The press sends back a mark of the checkout,
+the commits and the brief the sheet was drawn from, looked at again once the rules have answered; one
+that moved starts nothing (#937). The child gets one sealed Ledger row on
 exit with the command as intent and the exit as observed. What the partner said is read from its
 state directory, checked against the stack's two schemas, and drawn as the partner's own report
 beside what git and the exit showed. `tervin-app/src/stack.rs` is the Settings view: the stack's
@@ -1435,7 +1437,9 @@ cut from it, a Task's check there included (#919), and a partner's review of it 
 has filled the registry after a restart, `AppState::ground_at` reads the row Tervin recorded for a
 checkout of its own and puts the place it was cut from in `Ground::held_to`, whose denies and asks an
 action meets and whose allows it does not (#922); an action that cannot be placed meets its denies
-and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
+and asks and never its allows. `project_rules::meet` reads the file each time an action is placed and
+`RulesEngine::meet_rules` adds the denies and asks not in force yet (#938). It takes nothing out, so two
+requests that read the file at different moments cannot undo each other; its allows are in force only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
@@ -2386,6 +2390,15 @@ would be a capability claimed from configuration. The host a pane reports *for* 
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
 
+**`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
+(#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
+read where a line would run, so they cannot disagree. Empty is taken from the command line by
+`nested::may_reach_another_host`, which is wider than `classify` on purpose: that one is shown to a person and
+refuses to guess, this one only takes allows away until the pane's own shell signs a mark. A Block still
+records the host its own command was typed on. A reader that allows compares with `local`; one that holds back
+uses `commands::may_be_here`, so a project's denies speak and its allows do not. An unsigned local directory
+that arrives meanwhile is not told to the window as one of this machine's.
+
 ### Completion is the user's own shell answering, and three shells need three drivers
 
 Two alternatives were rejected: a shipped corpus of completion specs goes stale and knows nothing
@@ -2570,6 +2583,11 @@ a plain alias is accepted, so `ssh` resolves the host, user, port and keys from 
 adds no `-A`, and the child's environment is cleared to what ssh needs, so `SendEnv` sends nothing
 of Tervin's. Killing that `ssh` ends the stream the way a detach does, and the session on the host
 is untouched (spec 045).
+
+The stream is a host's, so what is held of it is bounded: `LINE_LIMIT`, `REPLY_LIMIT` and `STDERR_LIMIT`,
+each with the reason for its number. Past one of the first two the reader stops the client, fails every
+waiting command with that reason and reports the connection's end once (#934). A replay asks for
+`REPLAY_ROWS` of history, the most a pane here can keep, so a full one fits.
 
 `tervin-app/src/remote.rs` launches a Task on such a host (spec 045). The supervisor there is the
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
@@ -4279,7 +4297,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -4300,10 +4318,12 @@ it, and the deliberate opening is off by default (off means no socket file, not 
 no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
-attribute a script's command to the user or an agent. An allowed command is written after a
-kill-line, because the gate reads one line and the audit records that line: without it the shell
-runs the allowed command appended to whatever was already at the prompt, and the record names
-something that never ran. One that needs an approval is held for the person, once-only and with a
+attribute a script's command to the user or an agent. An allowed command is written after
+the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
+runs the allowed command joined to whatever was already at the prompt, and the record names
+something that never ran. zsh gets its kill-buffer first, since end of line at a line's end goes on to the
+next line of a pasted block; fish does not, since that key copies the line there. A half-typed line is lost to that rather than refused for, because no shell
+reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
 waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.
 Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
@@ -4311,7 +4331,7 @@ chain walked to the process Tervin started in a pane, and both read again after 
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,
+Ten more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `wait-thread`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
@@ -4320,6 +4340,19 @@ seen starting and ending, with their output cleared, for `read-block`, `wait-blo
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554). `run-command`
 (#913) is the client sending `send-text` with `submit` and then `wait-block`, so the socket has one
 way to submit; ctl's exit code stays its own and the command's is only in the answer.
+
+`tervin-app/src/thread_watch.rs` is the same kind of record for Threads, for `wait-thread` (#923). A row
+says only what a Thread was last recorded as, and a turn can end and the next begin between two reads
+of it, so every state told to the window is told here too, and the newest one that ends a wait is kept
+with its number. What no event says, that a process has gone or that a request or form is held, is asked
+again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
+adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
+`ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
+after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
+and the answer is kept before it is sent, since a lost one is what a key is for. It belongs to the listener,
+and goes with it. A new key is refused at the bound rather than an old one let go, whose repeat would act again.
 
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject
