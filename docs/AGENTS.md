@@ -1772,7 +1772,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-six verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-seven verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1823,6 +1823,7 @@ tervin ctl browser-act click <selector> --document <n>
 tervin ctl browser-read screenshot [--preview <n>]
 
 tervin ctl list-threads
+tervin ctl wait-thread <thread-id> [--timeout <seconds>]
 tervin ctl read-thread <thread-id>
 tervin ctl read-plan <thread-id>
 tervin ctl list-runs [--thread <thread-id>]
@@ -1865,10 +1866,10 @@ for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** `send-text`, `run-command` and `open-tab` reach a pane or a window, so `--submit` goes through
-Tervin Rules and the rest are held to the picker rule. The five below it answer and never
+Tervin Rules and the rest are held to the picker rule. The six below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
-Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
+Thread is holding: `list-approvals` reads them like the six above, and `answer` refuses
 one, and can do nothing else (below). `request-status` reads how a command of yours that
 Tervin put to you ended (below).
 
@@ -1881,9 +1882,12 @@ project or your home, nothing else.
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text is sent with a Return. The allowed command is written after a
-kill-line, so what the shell runs is the line the rules read rather than that line
-appended to whatever was sitting at the prompt; and it goes through Tervin Rules
+`--submit` is the one way outside text is sent with a Return. The allowed command is written after
+the shell's own keys for clearing its line, so what the shell runs is the line the rules read rather than that line
+joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
+there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
+not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In a shell in vi mode a line left
+there is not cleared and can run with the one sent, whoever approved it ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval
@@ -1927,8 +1931,8 @@ UUID and says nothing about the command.
 - **Only the window grants it.** The request is held once-only: Allow once or Deny, no task
   or workspace grant made for a name any caller can give itself, and no edit. Over the
   socket, `answer` still takes only `deny`, from the caller or from any other client.
-- **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
-  nothing right of the cursor is left either), and only if the pane is still open, at a prompt in
+- **It runs exactly as shown**, on a line cleared first (so nothing is left
+  on either side of the cursor), and only if the pane is still open, at a prompt in
   the directory it was asked in, and not reading a password. Otherwise nothing is sent, and
   `request-status` says `"sent": false` and why.
 - **It expires after ten minutes** with nobody's answer, and **switching external control
@@ -1944,7 +1948,8 @@ UUID and says nothing about the command.
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a
 separate takeover action, and the caller asks `request-status` rather than reading the
-Ledger. Polling is the only way to wait: there is no blocking wait verb.
+Ledger. Polling is the only way to wait for a request: `wait-block` and `wait-thread` wait for a
+command and an agent.
 
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
@@ -1963,7 +1968,7 @@ tervin ctl list-blocks --pane "$pane"       # each recent Block's id, command, s
 
 `wait-block` answers `"finished": false`, and how long it waited, when the Block is still running
 at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask again to wait
-longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
+longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the six below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
 
@@ -2004,6 +2009,58 @@ keeps the expansion back. It refuses what `send-text` would refuse. It is the an
 person gets from Settings' "Try a command", except that a write outside the open project asks here
 and not there: that check is about what an agent does. It also reads and never acts: no request is held, no
 grant is used up and no audit row is written, so a later rule or grant can change the answer.
+
+`wait-thread` waits for an agent rather than a command, and says which of three things its Thread did:
+
+```sh
+$ tervin ctl wait-thread "$thread" --timeout 300
+{"ok":true,"thread_id":"thr_…","outcome":"idle","state":"completed","not_reported":[]}
+```
+
+- `outcome` is `idle` (it finished a turn, `state` saying whether as `completed`, `failed`, `interrupted`
+  or `idle`), `needs_you` (a request or a form of its is held, or it asked a question), `ended` (its session
+  is over: the process exited, or closed the stream Tervin reads it by), or `timed_out`, with how long it waited: none of them happened, and nothing was stopped.
+- One already true when you ask is answered at once. So a wait asked straight after you gave the agent a
+  prompt can still answer for the turn before, until its runtime says the new one began.
+- `not_reported` names the outcomes this agent does not ordinarily report, so that waiting for them will most
+  likely time out. An agent seen in a pane says when a turn starts and ends: not that it is asking you something,
+  nor that it exited while its pane stays open. A chat with a local model reports `needs_you` at the end of
+  a turn, and `idle` only for one that failed. A runtime with no approvals Tervin can see never reports `needs_you`.
+- A Thread this run of Tervin neither launched nor sees in a pane is refused, unless it is recorded as over;
+  so is an SCF run, and one in a pane whose background service was lost, which is not said to have ended.
+- It takes no approval, writes no audit row, gives no title, message or command, and shares `wait-block`'s
+  bounds: 60 seconds unless you say, 600 at most, sixteen waits at once.
+
+### Asking again without doing it twice
+
+An answer can be lost: the connection drops, or your program is stopped while it waits. Give an acting request a
+name of your own and send the same request again:
+
+```sh
+$ tervin ctl run-command --key build-17 --pane "$pane" "make release"
+```
+
+`--key` goes straight after the verb; on the socket the request goes inside another,
+`{"verb":"keyed","key":"build-17","request":{…}}`, so that a Tervin too old to know keys refuses it rather
+than doing it without one. A key is 1 to 128 printable ASCII characters with no space. Use a new one for each thing you want done.
+
+- **The same key with the same request** gives the first answer with `"repeated": true`, and does nothing
+  more. That holds for a refusal too: to try again after one, use a new key. A repeated `run-command` gets the
+  Block the first one started, and waits for it again.
+- **While the first is still being answered**, it says `"in_progress": true` and nothing about whether the line
+  ran. Ask again.
+- **The same key with a different request** is refused and not done. The name your tool gives is part of the request.
+- **For a request held for you**, a repeat gives the same `request_id`. It is never an approval, and
+  its `"state": "waiting"` is what was true the first time: ask `request-status`. Tervin remembers the last
+  256 requests, so `unknown` there does not mean that nothing was sent.
+- **A key belongs to what Tervin found the caller to be**, not to the name a tool gives: one launch of a sidecar,
+  a pane, or, where you let any program running as you ask, every program Tervin did not trace to a pane,
+  together. Programs that share a caller share its keys, and one that sends another's exact request under its key gets that answer.
+- **A key is kept for an hour, in memory, and 64 for each caller**; a 65th is refused rather than an older one let go. Tervin keeps a
+  hash of the request, not its text. **After Tervin restarts, or external control is switched off, or the
+  hour has passed, a repeat can act a second time.**
+- A repeat is put in the audit as `repeated`; one that cannot be recorded is still answered, since it does nothing. `browser-act`, `browser-read` and `contribute` take no key, so
+  that no page's content is kept for one, nor does a verb that only reads.
 
 ### Keys
 

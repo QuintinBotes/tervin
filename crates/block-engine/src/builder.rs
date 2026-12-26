@@ -258,7 +258,7 @@ const LOCAL_HOST: &str = "local";
 
 /// What has happened since the last `133;A`, which is the window a mark goes missing in.
 ///
-/// Three booleans rather than a state machine because the question asked of them is
+/// Booleans rather than a state machine because the question asked of them is
 /// not "what order did these arrive in" but "which of them never did".
 #[derive(Debug, Clone, Copy, Default)]
 struct PromptCycle {
@@ -268,6 +268,8 @@ struct PromptCycle {
     executed: bool,
     /// The shell said where it stands on the way to this prompt, and not only at an earlier one.
     placed: bool,
+    /// A Return was written to the pane, and no other prompt has been drawn since.
+    entered: bool,
     /// Bytes were drawn, off the alternate screen.
     ///
     /// The condition that keeps this an observation about a *prompt* rather than
@@ -574,13 +576,30 @@ impl BlockBuilder {
         }
     }
 
+    /// The shell this pane last ran a command in, by the name its hook gives, or `None` before one.
+    pub fn shell(&self) -> Option<&str> {
+        self.shell.as_deref()
+    }
+
+    /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
+    ///
+    /// shortcut: one typed ahead, before the prompt that reads it is drawn, is not counted;
+    /// it needs a continuation prompt marked by the shell hooks.
+    pub fn return_written(&mut self) {
+        if let Some(cycle) = &mut self.cycle {
+            cycle.entered = true;
+        }
+    }
+
     /// The host and directory a line written now would run in: the ones this pane's own shell
     /// reported on the way to the prompt it is at, with no command seen since (#920).
     ///
     /// `None` while a command runs, which can move the shell; between a command's end and the
     /// prompt after it, because the directory is reported there and later than the end; at a
     /// prompt that came without a report, as PowerShell's does outside the filesystem; and where
-    /// another machine's unsigned report is the last word.
+    /// another machine's unsigned report is the last word. `None` too after a Return that has
+    /// brought neither a command nor another prompt: the shell is asking for the rest of an
+    /// unfinished line, and would run what comes next joined to it (#936).
     pub fn standing(&self) -> Option<(&str, &str)> {
         let at_a_prompt = !self.unplaced
             && self.phase == Phase::AtPrompt
@@ -588,7 +607,7 @@ impl BlockBuilder {
             && self.away.is_none()
             && self
                 .cycle
-                .is_some_and(|cycle| cycle.placed && !cycle.executed);
+                .is_some_and(|cycle| cycle.placed && !cycle.executed && !cycle.entered);
         at_a_prompt.then_some((&self.host, &self.cwd))
     }
 
@@ -1820,6 +1839,14 @@ mod tests {
         assert_eq!(b.standing(), None);
         // Ended, and its shell has not said yet that it moved.
         b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://build-server/b\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(b.standing(), Some(("build-server", "/b")));
+        // `make &&` and Return: the shell asks for the rest, and marks nothing (#936).
+        b.return_written();
         assert_eq!(b.standing(), None);
         b.consume(&chunk(
             &pane,

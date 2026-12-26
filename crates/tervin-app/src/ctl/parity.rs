@@ -88,6 +88,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("wait-block"),
     },
     Row {
+        person: "See that an agent finished its turn, or is waiting for you",
+        actions: &[],
+        agent: Agent::Verb("wait-thread"),
+    },
+    Row {
         person: "Move between the commands of a pane",
         actions: &["block.prev", "block.next"],
         agent: Agent::Verb("list-blocks"),

@@ -70,6 +70,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - `tervin ctl run-command` runs one line in a pane and answers with how it ended. It meets the same rules as
   `send-text --submit`, and never gives what the command printed. The command's exit code is in the answer and
   not in Tervin's own exit status, so `run-command && next` does not test the command.
+- `tervin ctl wait-thread` waits for an agent and says whether it finished its turn, needs you or ended, and which
+  of those it does not ordinarily report. It gives no title or text.
+- **A line sent with `send-text --submit` or `run-command` no longer runs what was right of the cursor.** Your
+  half-typed line is discarded, as it is for one you approve. If you began a line and did not finish it, nothing is sent. In a shell in vi mode it is not, and can still run.
+- `--key` names one acting request, so that asking again after a lost answer gives that answer and does not act
+  twice. Keys last an hour and do not survive a restart.
 - `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.
 
 ### What agents used, by the work it was for

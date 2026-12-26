@@ -84,7 +84,7 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
+//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends what clears the line, the text, then 0x0D): a payload carrying
 //! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
@@ -96,7 +96,7 @@
 //!
 //! The other half of that promise is what a submit does to the line it lands on. The
 //! gate reads one command and the audit records that command as allowed, so the
-//! command has to be the whole line — [`CLEAR_LINE`] is written first, and it carries
+//! command has to be the whole line — [`clearing`] is written first, and it carries
 //! both the reason and the one case it does not cover.
 //!
 //! The rule's safeguard is that the text lands where the user reads it, so the one pane
@@ -136,6 +136,7 @@ mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
+mod keys;
 pub mod parity;
 pub mod screen;
 pub mod watch;
@@ -176,19 +177,26 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// audit rows would then name a command that never ran and say nothing about the one
 /// that did, which is the record this whole module exists to be able to trust.
 ///
-/// `0x15` is the one byte that discards the line in the default keymap of every shell
-/// Tervin hooks: zsh's `kill-whole-line`, readline's `unix-line-discard` in bash under
-/// both emacs and vi-insert, fish's `backward-kill-line`, PSReadLine's
-/// `BackwardDeleteLine`. Nothing binds it to self-insert, so at a prompt that is
-/// already empty it is a no-op rather than a stray character.
+/// `0x15` alone leaves whatever was right of the cursor in bash, fish and PSReadLine, which is text
+/// the rules never read (#936), so end of line, `0x05`, comes first. In zsh both of those are about
+/// one line of what can be several, and end of line pressed at the end of one goes to the next, so
+/// kill-buffer, `0x18 0x0b`, comes before them. bash binds nothing to that and ignores it.
 ///
-/// What it does not close, said rather than left to be discovered: readline, fish and
-/// PSReadLine kill *backwards from the cursor*, so text the user typed and then moved
-/// the cursor back into survives after the command. zsh — the login shell on the only
-/// platform this ships on — kills the whole line whatever the cursor is doing. Bytes
-/// this module wrote are always fully covered, because writing them left the cursor at
-/// their end.
-const CLEAR_LINE: u8 = 0x15;
+/// Not sent to a shell known to be fish, where `0x18` copies the line to the clipboard. Before a pane's
+/// first command its shell is not known, and it is sent: a line nobody decided on would be worse.
+///
+/// The person's unfinished line is lost, and Tervin does not refuse instead because it cannot
+/// know there is one: no shell reports its edit buffer, and what was written to the pty since the
+/// prompt says nothing (a typed line can be erased, and history or a completion puts one there).
+///
+/// shortcut: a line left at a prompt in vi mode, or with these keys rebound, is not cleared and
+/// runs with the one sent; closing it needs a key of Tervin's own, bound by the shell hooks.
+fn clearing(pane: &PaneRow) -> &'static [u8] {
+    match pane.shell.as_deref() {
+        Some("fish") => b"\x05\x15",
+        _ => b"\x18\x0b\x05\x15",
+    }
+}
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -244,6 +252,9 @@ pub struct PaneRow {
     /// Why a line submitted now could not be said to run in `cwd`. Not listed, as `host` is not.
     #[serde(skip)]
     pub unplaced: Option<Unplaced>,
+    /// The shell its last command ran in, for [`clearing`]. Not listed either.
+    #[serde(skip)]
+    pub shell: Option<String>,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -416,6 +427,11 @@ pub struct CtlDeps {
     /// Blocks seen starting and finishing, so a submit can name the Block it started and
     /// `wait-block` can answer before the row is written. See [`crate::block_watch`].
     pub blocks: Arc<crate::block_watch::BlockWatch>,
+    /// What each Thread was last seen doing, and what can be said of its agent now, for
+    /// `wait-thread` (#923).
+    pub threads: Arc<crate::thread_watch::ThreadWatch>,
+    pub followed:
+        Arc<dyn Fn(&tervin_core::ThreadId) -> crate::thread_watch::Followed + Send + Sync>,
     /// `answer`'s one way to a request. See [`Deny`].
     pub deny: Deny,
     /// Called for a `denied` result and for nothing else: an `unknown` answer decided
@@ -552,6 +568,11 @@ impl CtlDeps {
             open_tab,
             origins: Arc::clone(&state.origins),
             blocks: Arc::clone(&state.blocks),
+            threads: Arc::clone(&state.thread_watch),
+            followed: {
+                let state = Arc::clone(state);
+                Arc::new(move |thread| state.ctl_followed(thread))
+            },
             deny: Arc::new(move |request_id, actor| {
                 let reason = socket_denial_reason(actor);
                 crate::commands::resolve_request(
@@ -861,6 +882,11 @@ enum Request {
         #[serde(default)]
         timeout_s: Option<u64>,
     },
+    WaitThread {
+        thread_id: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
+    },
     ListBlocks {
         pane_id: String,
     },
@@ -1078,6 +1104,7 @@ impl CtlServer {
         set_owner_only(&socket)?;
 
         let (asks, notify) = (Arc::clone(&deps.asks), Arc::clone(&deps.notify));
+        let keys = Arc::new(keys::Keys::default());
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         runtime.spawn(async move {
             loop {
@@ -1088,7 +1115,7 @@ impl CtlServer {
                 let Ok((stream, _)) = accepted else { break };
                 // One task per connection: a slow request must not delay the next
                 // caller's connect.
-                tokio::spawn(serve_connection(stream, deps.clone()));
+                tokio::spawn(serve_connection(stream, deps.clone(), Arc::clone(&keys)));
             }
         });
 
@@ -1316,12 +1343,32 @@ pub(crate) fn admit(
     deps: &CtlDeps,
     peer: &dyn Fn() -> Result<u32, String>,
 ) -> Result<String, String> {
+    admitted(deps, peer).map(|(origin, _)| origin)
+}
+
+/// [`admit`], and the pane the caller was traced to if it was: one walk answers both, so a caller
+/// that hangs up in between is not one pane's when admitted and nobody's after (#925).
+fn admitted(
+    deps: &CtlDeps,
+    peer: &dyn Fn() -> Result<u32, String>,
+) -> Result<(String, Option<String>), String> {
     use crate::peer::Origin;
     let origin = crate::peer::judge(
         peer,
         &terminal_core::process::read_lineage,
         &*deps.pane_children,
     );
+    let pane = match &origin {
+        Origin::Descended { pane_id } => Some(pane_id.clone()),
+        _ => None,
+    };
+    let said = answered_as(deps, origin)?;
+    Ok((said, pane))
+}
+
+/// Whether the access mode answers a caller found to be this, and what its audit row says of it.
+fn answered_as(deps: &CtlDeps, origin: crate::peer::Origin) -> Result<String, String> {
+    use crate::peer::Origin;
     let widened = "answered because the access mode admits any program running as you";
     match (Mode::read(&deps.store), origin) {
         (_, Origin::Descended { pane_id }) => Ok(format!(
@@ -1419,7 +1466,7 @@ pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<
 }
 
 /// Answer one connection: a line in, a line out, until the caller hangs up.
-async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
+async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: Arc<keys::Keys>) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     loop {
@@ -1458,6 +1505,17 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         // Read through `Once`, so a field given twice is refused here as the derived requests refuse
         // it, rather than the map keeping the last one.
         let mut line = serde_json::from_str::<Once>(text).map(|once| once.0);
+        // The key comes off first (#925), and what is left is read as it would be without one.
+        let key = match line.as_mut().map(keys::unwrap) {
+            Ok(Ok(key)) => key,
+            Ok(Err(why)) => {
+                if respond(&mut write, &error(why)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            Err(_) => None,
+        };
         let nonce = line
             .as_mut()
             .ok()
@@ -1509,7 +1567,8 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         });
         let origin = match &attributed {
             None if drive_token.is_some() => {
-                Ok("origin: a drive token, judged by `browser-act`".to_string())
+                let said = "origin: a drive token, judged by `browser-act`".to_string();
+                Ok((said, None))
             }
             Some(theirs) => {
                 let judging = theirs.clone();
@@ -1522,18 +1581,21 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
                     .to_string();
                 tokio::task::spawn_blocking(move || {
                     descends(&judging, &verb, &|| crate::peer::peer_pid(fd))
+                        .map(|origin| (origin, None))
                 })
                 .await
                 .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
             }
             None => {
                 let judging = deps.clone();
-                tokio::task::spawn_blocking(move || admit(&judging, &|| crate::peer::peer_pid(fd)))
-                    .await
-                    .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
+                tokio::task::spawn_blocking(move || {
+                    admitted(&judging, &|| crate::peer::peer_pid(fd))
+                })
+                .await
+                .unwrap_or_else(|_| Err("Tervin could not check who is asking.".to_string()))
             }
         };
-        let origin = match origin {
+        let (origin, from_pane) = match origin {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 if respond(&mut write, &error(refusal)).await.is_err() {
@@ -1543,6 +1605,32 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             }
         };
         let deps = attributed.unwrap_or_else(|| deps.clone());
+
+        let key = match (key, line.as_ref().ok().and_then(Value::as_object)) {
+            (Some(key), Some(fields)) => Some((key, fields.clone())),
+            _ => None,
+        };
+        let ticket = match key {
+            None => None,
+            Some((key, fields)) => {
+                let (mut deps, keys) = (deps.clone(), Arc::clone(&keys));
+                deps.origin = Some(origin.clone());
+                let admitted = tokio::task::spawn_blocking(move || {
+                    keys.admit(&deps, keys::caller(&deps, from_pane), &key, &fields)
+                })
+                .await
+                .unwrap_or_else(|_| Err(error("The request could not be handled.")));
+                match admitted {
+                    Ok(ticket) => Some(ticket),
+                    Err(answer) => {
+                        if respond(&mut write, &answer).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                }
+            }
+        };
 
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
@@ -1600,6 +1688,9 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             }
         };
 
+        if let Some(ticket) = &ticket {
+            keys.answered(ticket, &response);
+        }
         if respond(&mut write, &response).await.is_err() {
             return;
         }
@@ -1633,6 +1724,10 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             block_id,
             timeout_s,
         } => wait_block(deps, &block_id, timeout_s),
+        Request::WaitThread {
+            thread_id,
+            timeout_s,
+        } => wait_thread(deps, &thread_id, timeout_s),
         Request::ListBlocks { pane_id } => list_blocks(deps, &pane_id),
         Request::TryCommand {
             command,
@@ -2149,6 +2244,76 @@ fn wait_block(deps: &CtlDeps, block_id: &str, timeout_s: Option<u64>) -> Value {
     })
 }
 
+/// Wait for a Thread to finish its turn, need the person or end, and say which (#923).
+///
+/// A read, like `list-threads`, whose state words it uses: no title, message or command.
+fn wait_thread(deps: &CtlDeps, thread_id: &str, timeout_s: Option<u64>) -> Value {
+    use crate::thread_watch::{Outcome, Unwatched};
+    let timeout_s = timeout_s.unwrap_or(DEFAULT_WAIT_S);
+    if timeout_s > MOST_WAIT_S {
+        return error(format!(
+            "`{}` waits at most {MOST_WAIT_S} seconds; ask again to wait longer.",
+            crate::cli::VERB_WAIT_THREAD
+        ));
+    }
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    // Before the row is read, so a turn that ends and is followed by another during it counts.
+    let began = deps.threads.order();
+    let stored = match deps.store.get_thread(&id) {
+        Ok(Some(thread)) => thread.state,
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    };
+    // With no place to wait in, a state already true is still answered.
+    let slot = deps.blocks.wait_slot();
+    let wait = std::time::Duration::from_secs(if slot.is_some() { timeout_s } else { 0 });
+    let waited = deps.threads.wait(&id, began, wait, || (deps.followed)(&id));
+    let waited = match waited {
+        Ok(waited) => waited,
+        Err(Unwatched::Lost) => {
+            return error(format!(
+                "Tervin lost sight of the pane Thread {thread_id} is in, and does not know \
+                 whether its agent runs."
+            ))
+        }
+        Err(Unwatched::Never) => {
+            // Over in an earlier run of Tervin. `disconnected` is a stream lost, which an SCF run
+            // still being read says too, so it is not an end.
+            if stored.is_terminal() && stored != tervin_core::ThreadState::Disconnected {
+                return json!({
+                    "ok": true,
+                    "thread_id": thread_id,
+                    "outcome": Outcome::Ended.word(),
+                    "state": stored,
+                    "not_reported": [],
+                });
+            }
+            return error(format!(
+                "Thread {thread_id} is recorded as `{}` and Tervin is not watching its agent, so \
+             nothing would say when that changes.",
+                stored.label()
+            ));
+        }
+    };
+    if waited.outcome == Outcome::TimedOut && slot.is_none() {
+        return error(format!(
+            "Tervin is already answering {} waits; ask again when one ends.",
+            crate::block_watch::MOST_WAITS
+        ));
+    }
+    let mut answer = json!({
+        "ok": true,
+        "thread_id": thread_id,
+        "outcome": waited.outcome.word(),
+        "state": waited.state.unwrap_or(stored),
+        "not_reported": waited.not_reported,
+    });
+    if waited.outcome == Outcome::TimedOut {
+        answer["timed_out_after_s"] = json!(timeout_s);
+    }
+    answer
+}
+
 /// A pane's newest Blocks: id, command, how each ended. Never what any of them printed.
 fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
     // Only the five columns served: no output column is read, so no output can fail the read.
@@ -2412,8 +2577,9 @@ fn unplaced_because(pane_id: &str, why: Unplaced) -> String {
              line would run in"
         ),
         Unplaced::Unknown => format!(
-            "the shell in pane {pane_id} has not said which directory its prompt is in, so Tervin \
-             cannot tell where the line would run"
+            "the shell in pane {pane_id} has not said which directory its prompt is in, or is \
+             waiting for the rest of a line somebody began, so Tervin cannot tell where or how the \
+             line would run"
         ),
     }
 }
@@ -2430,8 +2596,8 @@ fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
              theirs decides it."
         }
         Unplaced::Unknown => {
-            "Its shell may not have Tervin's integration. Submit it in a pane that does, or send \
-             it without `--submit` for the person to run."
+            "Submit it in another pane, or once that line is finished. A shell without Tervin's \
+             integration never says: there, send it without `--submit` for the person to run."
         }
     };
     let (first, rest) = because.split_at(1);
@@ -2496,10 +2662,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // The pane gets the text as sent, not the expansion: the shell applies
             // its own aliases, and a prompt showing words nobody sent would be a
             // different line from the one the audit names having assessed. Preceded
-            // by the kill-line so what runs is this command and not this command
-            // concatenated onto whatever was already there — see [`CLEAR_LINE`].
-            let mut bytes = Vec::with_capacity(text.len() + 2);
-            bytes.push(CLEAR_LINE);
+            // by the clearing so what runs is this command and not this command
+            // concatenated onto whatever was already there — see [`clearing`].
+            let mut bytes = clearing(&pane).to_vec();
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
             // Audited, stamped and filed before the write, and settled after it: written, or
@@ -2793,6 +2958,11 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != crate::cli::WORD_CTL {
         return None;
     }
+    let (rest, key) = match keyed(rest) {
+        Ok(split) => split,
+        Err(problem) => return Some(refused(&problem)),
+    };
+    let rest = &rest[..];
     let request = match rest.first().map(String::as_str) {
         Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_PANES })
@@ -2829,7 +2999,11 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_READ_BLOCK
             )));
         }
-        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_block_request(&rest[1..]) {
+        Some(crate::cli::VERB_WAIT_BLOCK) => match wait_request(&rest[1..], &WAIT_BLOCK) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_THREAD) => match wait_request(&rest[1..], &WAIT_THREAD) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -2894,7 +3068,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             }
         }
         Some(crate::cli::VERB_RUN_COMMAND) => match run_command_request(&rest[1..]) {
-            Ok((submit, timeout_s)) => return Some(run_command(submit, timeout_s)),
+            Ok((submit, timeout_s)) => return Some(run_command(submit, timeout_s, key)),
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_OPEN_TAB) if rest.len() <= 2 => {
@@ -3034,7 +3208,33 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if request["verb"] == crate::cli::VERB_WATCH {
         return Some(watch::run_client(&request));
     }
-    Some(call(&request))
+    Some(call(&with_key(request, key)))
+}
+
+/// The words with `--key <key>` taken out, and the key. Read only straight after the verb, so a
+/// text that happens to say `--key` is still a text.
+fn keyed(rest: &[String]) -> Result<(Vec<String>, Option<String>), String> {
+    let mut words = rest.to_vec();
+    if words.get(1).map(String::as_str) != Some(crate::cli::KEY_FLAG) {
+        return Ok((words, None));
+    }
+    if !crate::cli::takes_a_key(&words[0]) {
+        return Err(format!("`{}` takes no {}", words[0], crate::cli::KEY_FLAG));
+    }
+    if words.len() < 3 {
+        return Err(format!("{} needs a key after it", crate::cli::KEY_FLAG));
+    }
+    words.remove(1);
+    let key = words.remove(1);
+    Ok((words, Some(key)))
+}
+
+/// `request` in the envelope [`keys::unwrap`] opens.
+fn with_key(request: Value, key: Option<String>) -> Value {
+    match key {
+        None => request,
+        Some(key) => json!({ "verb": keys::KEYED, "key": key, "request": request }),
+    }
 }
 
 /// Every request from inside a sidecar carries the nonce it was handed, so `tervin ctl send-text`
@@ -3136,9 +3336,9 @@ fn run_command_request(rest: &[String]) -> Result<(Value, u64), String> {
 ///
 /// The exit code is ctl's own and never the command's: a command that exits 3 would otherwise
 /// read as Tervin not running, and one that exits 1 as refused.
-fn run_command(submit: Value, timeout_s: u64) -> i32 {
+fn run_command(submit: Value, timeout_s: u64, key: Option<String>) -> i32 {
     let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
-    let (line, mut answer) = match asked(&with_nonce(submit, nonce.clone())) {
+    let (line, mut answer) = match asked(&with_key(with_nonce(submit, nonce.clone()), key)) {
         Ok(answered) => answered,
         Err(NoAnswer {
             code,
@@ -3529,36 +3729,45 @@ fn wait_seconds(value: Option<&String>) -> Result<u64, String> {
         })
 }
 
-/// What `ctl wait-block`'s remaining words ask for. Anything else is refused by name.
-fn wait_block_request(rest: &[String]) -> Result<Value, String> {
-    let mut block: Option<&str> = None;
+/// A waiting verb: its word, the field its one operand is sent as, and what to say without one.
+struct WaitVerb {
+    verb: &'static str,
+    field: &'static str,
+    needs: &'static str,
+}
+
+const WAIT_BLOCK: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_BLOCK,
+    field: "block_id",
+    needs: "needs a Block id, as `send-text` --submit or `list-blocks` prints one",
+};
+
+const WAIT_THREAD: WaitVerb = WaitVerb {
+    verb: crate::cli::VERB_WAIT_THREAD,
+    field: "thread_id",
+    needs: "needs a Thread id, as `list-threads` prints one",
+};
+
+/// What a waiting verb's remaining words ask for. Anything else is refused by name.
+fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
+    let mut id: Option<&str> = None;
     let mut timeout_s = DEFAULT_WAIT_S;
     let mut words = rest.iter();
     while let Some(word) = words.next() {
         if word == crate::cli::TIMEOUT_FLAG {
             timeout_s = wait_seconds(words.next())?;
-        } else if block.is_none() && !word.starts_with('-') {
-            block = Some(word);
+        } else if id.is_none() && !word.starts_with('-') {
+            id = Some(word);
         } else {
-            return Err(format!(
-                "`{word}` is not something `{}` takes",
-                crate::cli::VERB_WAIT_BLOCK
-            ));
+            return Err(format!("`{word}` is not something `{}` takes", wait.verb));
         }
     }
-    let Some(block) = block else {
-        return Err(format!(
-            "`{}` needs a Block id, as `{}` --submit or `{}` prints one",
-            crate::cli::VERB_WAIT_BLOCK,
-            crate::cli::VERB_SEND_TEXT,
-            crate::cli::VERB_LIST_BLOCKS
-        ));
+    let Some(id) = id else {
+        return Err(format!("`{}` {}", wait.verb, wait.needs));
     };
-    Ok(json!({
-        "verb": crate::cli::VERB_WAIT_BLOCK,
-        "block_id": block,
-        "timeout_s": timeout_s,
-    }))
+    let mut request = json!({ "verb": wait.verb, "timeout_s": timeout_s });
+    request[wait.field] = json!(id);
+    Ok(request)
 }
 
 /// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
@@ -3616,7 +3825,9 @@ fn call(request: &Value) -> i32 {
         Err(NoAnswer {
             code,
             unknown: true,
-        }) if request["submit"] == true => submit_unknown(code),
+        }) if request["submit"] == true || request["request"]["submit"] == true => {
+            submit_unknown(code)
+        }
         // Nothing serving is still an answer for this one: the table, every verb off (#560).
         Err(NoAnswer {
             code: crate::cli::EXIT_NOT_RUNNING,
@@ -3789,6 +4000,8 @@ mod tests {
             open_tab: Arc::new(|_| panic!("an answer opened a tab")),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
+            threads: Arc::default(),
+            followed: Arc::new(|_| crate::thread_watch::Followed::No),
             nonces: Nonces::default(),
             deny: Arc::new(move |id, actor| {
                 seen.lock()
@@ -3910,6 +4123,7 @@ mod tests {
             window: "main".to_string(),
             host: "local".to_string(),
             unplaced: None,
+            shell: None,
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -3938,6 +4152,7 @@ mod tests {
                 window: "main".to_string(),
                 host: "local".to_string(),
                 unplaced: None,
+                shell: None,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -4113,6 +4328,7 @@ mod tests {
                 window: "main".to_string(),
                 host: "local".to_string(),
                 unplaced: None,
+                shell: None,
             }]
         });
         deps.origins = origins;
@@ -4227,6 +4443,7 @@ mod tests {
                 window: "main".to_string(),
                 host: "local".to_string(),
                 unplaced: None,
+                shell: None,
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -4324,6 +4541,7 @@ mod tests {
             window: "main".to_string(),
             host: "local".to_string(),
             unplaced: None,
+            shell: None,
         }
     }
 

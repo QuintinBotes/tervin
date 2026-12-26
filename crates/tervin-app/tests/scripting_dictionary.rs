@@ -580,6 +580,8 @@ mod scripting_dictionary {
                 origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
                 nonces: ctl::Nonces::default(),
                 blocks: Arc::new(tervin_app::block_watch::BlockWatch::default()),
+                threads: Arc::default(),
+                followed: Arc::new(|_| tervin_app::thread_watch::Followed::No),
                 deny: Arc::new(|_, _| panic!("a scripting verb answered a held request")),
                 resolved: Arc::new(|_, _| panic!("a scripting verb told the window of an answer")),
                 asks: Arc::new(ctl::Asks::new(

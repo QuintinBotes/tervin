@@ -650,7 +650,9 @@ grant and writes no audit row of its own; the one row it can cause is `project_r
 the line stands in a project whose policy file was not read yet and its rules are put in force, as
 they would be for any request there (#620). It refuses what `send-text` would refuse (a secure-input pane, a
 control character), and for a line an alias changed it gives the decision without the expansion; a Block still running is answered from memory, where
-it is held with its output cleared, and the database has its row once it ends. None of the three
+it is held with its output cleared, and the database has its row once it ends. `wait-thread` (#923) answers
+with one of `list-threads`' state words and which of three things happened, and no title, message or command
+(`wait_thread_says_which_a_thread_did_and_nothing_it_said_or_ran`). None of the Block reads
 serves what a command printed: `read-block` reports a Block's command, directory, times, status and
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
 start times.
@@ -672,9 +674,28 @@ external control is switched off, refused through `resolve_request` either way; 
 an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
-shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command is a kill-line byte, then
-the command, then the return Tervin appends after the rules have answered, so what runs is the
-line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
+shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
+the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
+(`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
+`an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
+typing: no shell tells Tervin what is in its editor, so it cannot know there is one to refuse for (#936).
+A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
+Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
+ahead, before the prompt that reads it is drawn, is not seen.
+Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
+in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
+letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
+prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
+once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant
+(`a_repeat_of_a_held_request_names_the_same_request_and_approves_nothing`). A key is filed under the
+sidecar's launch or the pane Tervin traced the caller to; every caller it did not trace, which only the
+wide access mode answers, is one more. In that mode a repeat whose trace failed where the first's did not is a new request. Conceded: programs in one pane are one caller here, as they are to the access mode, so
+one of them can use up the pane's 64 keys or, by sending the identical request, read its answer.
+What is kept, in memory for an hour, is a SHA-256 of the request and its answer. The audit row of a repeat names
+the verb and the key.
 
 **Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
 read it, and at a password prompt the bytes are invisible while the process

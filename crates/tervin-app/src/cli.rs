@@ -65,6 +65,8 @@ pub const VERB_DISCLOSURE: &str = "disclosure";
 pub const VERB_LIST_APPROVALS: &str = "list-approvals";
 /// Wait for one Block to end and say how, read like `read-block` (#553).
 pub const VERB_WAIT_BLOCK: &str = "wait-block";
+/// Wait for one Thread to finish its turn, need the person or end, read like `list-threads` (#923).
+pub const VERB_WAIT_THREAD: &str = "wait-thread";
 /// A pane's newest Blocks, without their output (#554).
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 /// A pane's screen, once each time the person attaches that pane (spec 040 T028).
@@ -123,6 +125,7 @@ pub const CTL_READING: &[&str] = &[
     VERB_READ_SCREEN,
     VERB_TRY_COMMAND,
     VERB_LIST_THREADS,
+    VERB_WAIT_THREAD,
     VERB_READ_THREAD,
     VERB_READ_PLAN,
     VERB_LIST_RUNS,
@@ -144,6 +147,12 @@ pub fn ctl_acting() -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether a `ctl` verb takes [`KEY_FLAG`], read from the table that documents it.
+pub fn takes_a_key(verb: &str) -> bool {
+    let spec = CTL.verbs.iter().find(|spec| spec.verb == verb);
+    spec.is_some_and(|spec| spec.flags.iter().any(|flag| flag.flag == KEY_FLAG))
+}
+
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
 /// The switch that turns a fill into one command put to Tervin Rules.
@@ -156,7 +165,9 @@ pub const PREVIEW_FLAG: &str = "--preview";
 pub const SECONDS_FLAG: &str = "--seconds";
 /// The Thread `ctl list-runs` narrows to. Optional: without it, every actor's runs.
 pub const THREAD_FLAG: &str = "--thread";
-/// How long `ctl wait-block` and `ctl run-command` wait, in seconds.
+/// The caller's own name for one acting `ctl` request, so that a repeat does not act again (#925).
+pub const KEY_FLAG: &str = "--key";
+/// How long `ctl wait-block`, `ctl run-command` and `ctl wait-thread` wait, in seconds.
 pub const TIMEOUT_FLAG: &str = "--timeout";
 
 /// The word that prints the manual page, answered by [`run_subcommand`].
@@ -319,14 +330,26 @@ pub static DAEMON: WordSpec = WordSpec {
     ],
 };
 
-/// `--pane <pane-id>` and nothing else, which is what the pane and tab verbs take.
-const PANE_ONLY: &[FlagSpec] = &[FlagSpec {
+/// `--pane <pane-id>`, as the pane and tab verbs take it.
+const PANE: FlagSpec = FlagSpec {
     flag: PANE_FLAG,
     value: "<pane-id>",
     required: true,
     sentence: "the pane, or for a tab verb a pane in the tab",
     grammar: "an id exactly as list-panes prints it",
-}];
+};
+
+/// First in every table row that has it, because it is read only straight after the verb.
+const KEY: FlagSpec = FlagSpec {
+    flag: KEY_FLAG,
+    value: "<key>",
+    required: false,
+    sentence: "a name of your own for this one request, given straight after the verb; asked \
+               again with it, Tervin gives the first answer and does nothing more",
+    grammar: "1 to 128 printable ASCII characters, no space; kept for an hour, for this pane, \
+              until Tervin restarts or external control goes off",
+};
+const KEY_AND_PANE: &[FlagSpec] = &[KEY, PANE];
 
 /// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
 ///
@@ -349,6 +372,7 @@ pub static CTL: WordSpec = WordSpec {
         VerbSpec {
             verb: VERB_SEND_TEXT,
             flags: &[
+                KEY,
                 FlagSpec {
                     flag: PANE_FLAG,
                     value: "<pane-id>",
@@ -381,6 +405,7 @@ pub static CTL: WordSpec = WordSpec {
         VerbSpec {
             verb: VERB_RUN_COMMAND,
             flags: &[
+                KEY,
                 FlagSpec {
                     flag: PANE_FLAG,
                     value: "<pane-id>",
@@ -479,7 +504,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_OPEN_TAB,
-            flags: &[],
+            flags: &[KEY],
             operands: &[OperandSpec {
                 value: "<directory>",
                 required: false,
@@ -494,6 +519,23 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "list the agent Threads this workspace knows as JSON, newest \
                        first: which runtime, what state each reached, where it is \
                        working, and whether it proposed a plan",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_THREAD,
+            flags: &[FlagSpec {
+                flag: TIMEOUT_FLAG,
+                value: "<seconds>",
+                required: false,
+                sentence: "how long to wait before answering that nothing had changed",
+                grammar: "a whole number up to 600; 60 when not given",
+            }],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "wait for one Thread to finish its turn, need the person or end, and \
+                       print, as JSON, which it was, or that the wait ran out first; also which \
+                       of these its agent does not ordinarily report to Tervin",
         },
         VerbSpec {
             verb: VERB_READ_THREAD,
@@ -546,7 +588,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_ANSWER,
-            flags: &[],
+            flags: &[KEY],
             operands: &[
                 OperandSpec {
                     value: "<request-id>",
@@ -574,7 +616,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_SEND_KEY,
-            flags: &[FlagSpec {
+            flags: &[KEY, FlagSpec {
                 flag: PANE_FLAG,
                 value: "<pane-id>",
                 required: true,
@@ -594,19 +636,19 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_FOCUS_PANE,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "bring the tab holding a pane forward and put the keyboard in that pane",
         },
         VerbSpec {
             verb: VERB_FOCUS_TAB,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "bring forward the tab holding a pane, leaving its keyboard where it was",
         },
         VerbSpec {
             verb: VERB_CLOSE_PANE,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "close a pane, without asking, when Tervin saw nothing running in it; \
                        with a command or an agent running, or no shell integration to tell, \
@@ -614,14 +656,14 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_CLOSE_TAB,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "close the tab holding a pane, and every pane in it, held to the same \
                        rule as close-pane for each of them",
         },
         VerbSpec {
             verb: VERB_RENAME_PANE,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[OperandSpec {
                 value: "<name>",
                 required: true,
@@ -630,7 +672,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_RENAME_TAB,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[OperandSpec {
                 value: "<name>",
                 required: true,
@@ -639,7 +681,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_GROUP_TAB,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[OperandSpec {
                 value: "<name>",
                 required: true,
@@ -649,20 +691,20 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_COLLAPSE_GROUP,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "collapse the group of the tab holding a pane, so the strip shows its \
                        name in place of its tabs",
         },
         VerbSpec {
             verb: VERB_EXPAND_GROUP,
-            flags: PANE_ONLY,
+            flags: KEY_AND_PANE,
             operands: &[],
             sentence: "expand the group of the tab holding a pane again",
         },
         VerbSpec {
             verb: VERB_NOTIFY,
-            flags: &[FlagSpec {
+            flags: &[KEY, FlagSpec {
                 flag: PANE_FLAG,
                 value: "<pane-id>",
                 required: false,
@@ -680,7 +722,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_SET_STATUS,
-            flags: &[FlagSpec {
+            flags: &[KEY, FlagSpec {
                 flag: PANE_FLAG,
                 value: "<pane-id>",
                 required: false,
@@ -698,7 +740,7 @@ pub static CTL: WordSpec = WordSpec {
         },
         VerbSpec {
             verb: VERB_LAUNCH_TASK,
-            flags: &[],
+            flags: &[KEY],
             operands: &[OperandSpec {
                 value: "<task>",
                 required: true,
@@ -1292,9 +1334,10 @@ pub fn word_usage(spec: &WordSpec) -> String {
         text.push('\n');
     }
 
+    // A flag many verbs share in the same words is explained once.
+    let mut said: Vec<String> = Vec::new();
     for verb in spec.verbs {
         for flag in verb.flags {
-            text.push('\n');
             // A valueless flag is all switch: there is no grammar to explain, so the
             // paragraph is only what the flag says.
             let paragraph = if flag.value.is_empty() {
@@ -1305,8 +1348,13 @@ pub fn word_usage(spec: &WordSpec) -> String {
                     flag.value, flag.grammar, flag.sentence
                 )
             };
+            if said.contains(&paragraph) {
+                continue;
+            }
+            text.push('\n');
             text.push_str(&wrap(&paragraph, USAGE_WIDTH, 0, 0));
             text.push('\n');
+            said.push(paragraph);
         }
     }
     // The paragraphs above end in their own newline; the caller adds none, so the
@@ -1984,6 +2032,7 @@ mod tests {
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_LIST_THREADS,
+                VERB_WAIT_THREAD,
                 VERB_READ_THREAD,
                 VERB_READ_PLAN,
                 VERB_LIST_RUNS,
@@ -2042,11 +2091,16 @@ mod tests {
         // a valueless flag written alone — a placeholder after `--submit` would be the
         // page documenting a value the parser refuses.
         assert!(
-            usage.contains("send-text --pane <pane-id> [--submit] <text>"),
+            usage.contains("send-text [--key <key>] --pane <pane-id> [--submit] <text>"),
             "{usage}"
         );
         assert!(usage.contains("read-block <block-id>"), "{usage}");
-        assert!(usage.contains("open-tab [<directory>]"), "{usage}");
+        assert!(
+            usage.contains("open-tab [--key <key>] [<directory>]"),
+            "{usage}"
+        );
+        // Explained once, not once for each verb that takes it.
+        assert_eq!(usage.matches("A <key> is").count(), 1, "{usage}");
         assert!(usage.contains("A <pane-id> is"), "{usage}");
         assert!(usage.contains("--submit says"), "{usage}");
         assert!(

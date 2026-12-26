@@ -1178,13 +1178,14 @@ const ROUTE_NAMES: [&str; 7] = [
 
 /// `tervin ctl`'s verbs that read and write nothing into a pane (`cli.rs`):
 /// `every_ctl_read_verb_is_one_the_cli_defines` holds this against tervin-app's source.
-pub(crate) const CTL_READS: [&str; 10] = [
+pub(crate) const CTL_READS: [&str; 11] = [
     "list-panes",
     "read-block",
     "wait-block",
     "list-blocks",
     "try-command",
     "list-threads",
+    "wait-thread",
     "read-thread",
     "read-plan",
     "list-runs",

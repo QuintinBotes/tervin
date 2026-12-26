@@ -39,7 +39,8 @@ and the name of the variable its token is read from. No token or `env` value is 
 One call submits the line, waits for it and prints one JSON object. `<id>` comes from `list-panes`,
 also for a pane `open-tab` asked the window for. The pane has to be at a prompt whose directory
 Tervin knows, because the rules answer for that directory. Otherwise the line is refused and has not
-run (below). Do not submit to your own pane: it is busy running you. Read the answer:
+run (below). Do not submit to your own pane: it is busy running you. A line the
+person was typing at that prompt is discarded: Tervin cannot see that there is one. Read the answer:
 
 | The answer | What happened |
 | --- | --- |
@@ -61,11 +62,18 @@ A submit refused for its pane says which of these it was, and to try again is sa
 | The pane | Do this |
 | --- | --- |
 | A command is running in it, yours included | Wait for that command, or use `open-tab` for a shell of your own. In your own pane, run the command yourself, as you run any other |
-| Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted | Use another pane |
+| Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted. Or it is waiting for the rest of an unfinished line, such as one ending in `&&` | Use another pane |
 | It moved after the rules answered | Submit it again: it is decided for the new directory |
 
 To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
 which is put to the person unless a rule of theirs decides it.
+
+To be able to ask again when an answer is lost, name the request: `run-command --key <key> --pane …`, the
+key straight after the verb. The same request with the same key gives the first answer again, with
+`"repeated": true`, and does nothing more; `"in_progress": true` means the first is not answered yet. Use a new
+key for each thing you want done, also to try again after a refusal. Every acting verb takes one except
+`browser-act`, `browser-read` and `contribute`. Keys are your pane's, last an hour, and are lost when Tervin
+restarts or external control is switched off: after that a repeat can act twice.
 
 The two halves are verbs of their own:
 
@@ -80,6 +88,16 @@ A submit is put to Tervin Rules as an external tool. The answer names the Block 
 and exit code, or says it was still running when the wait ran out. Ask again in that case.
 `list-blocks --pane <id>` lists a pane's recent commands. Nothing here gives you what a command
 printed. Run it so it writes to a file if you need that.
+
+To wait for an agent instead, name its Thread, from `list-threads` or `launch-task`:
+
+```sh
+"$TERVIN_BIN" ctl wait-thread <thread-id> --timeout 600
+```
+
+`outcome` is `idle` (it finished a turn), `needs_you`, `ended`, or `timed_out`. `not_reported` lists the
+ones this agent does not ordinarily report; do not wait for those. Asked straight after a prompt was
+sent, it can still answer for the turn before.
 
 To see a pane's screen, ask the person to attach it: right-click the pane and choose "Let an agent
 read this screen once". Then `read-screen --pane <id>` gives you that screen as lines, once, within
@@ -222,6 +240,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Run a command that needs an approval | `tervin ctl send-text --submit, then request-status` |
 | Press a key: Ctrl-C, Enter in a program, an arrow | `tervin ctl send-key` |
 | See how a command ended | `tervin ctl wait-block` |
+| See that an agent finished its turn, or is waiting for you | `tervin ctl wait-thread` |
 | Move between the commands of a pane | `tervin ctl list-blocks` |
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
 | Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10 (spec 040 T032). |

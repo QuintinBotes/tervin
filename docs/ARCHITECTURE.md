@@ -4293,7 +4293,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -4314,10 +4314,12 @@ it, and the deliberate opening is off by default (off means no socket file, not 
 no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
-attribute a script's command to the user or an agent. An allowed command is written after a
-kill-line, because the gate reads one line and the audit records that line: without it the shell
-runs the allowed command appended to whatever was already at the prompt, and the record names
-something that never ran. One that needs an approval is held for the person, once-only and with a
+attribute a script's command to the user or an agent. An allowed command is written after
+the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
+runs the allowed command joined to whatever was already at the prompt, and the record names
+something that never ran. zsh gets its kill-buffer first, since end of line at a line's end goes on to the
+next line of a pasted block; fish does not, since that key copies the line there. A half-typed line is lost to that rather than refused for, because no shell
+reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
 waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.
 Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
@@ -4325,7 +4327,7 @@ chain walked to the process Tervin started in a pane, and both read again after 
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Nine more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `read-thread`, `read-plan`,
+Ten more verbs, `wait-block`, `list-blocks`, `try-command`, `list-threads`, `wait-thread`, `read-thread`, `read-plan`,
 `list-runs`, `disclosure` and `list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
@@ -4334,6 +4336,19 @@ seen starting and ending, with their output cleared, for `read-block`, `wait-blo
 and for the Block id an allowed `send-text --submit` answers with (#552 to #554). `run-command`
 (#913) is the client sending `send-text` with `submit` and then `wait-block`, so the socket has one
 way to submit; ctl's exit code stays its own and the command's is only in the answer.
+
+`tervin-app/src/thread_watch.rs` is the same kind of record for Threads, for `wait-thread` (#923). A row
+says only what a Thread was last recorded as, and a turn can end and the next begin between two reads
+of it, so every state told to the window is told here too, and the newest one that ends a wait is kept
+with its number. What no event says, that a process has gone or that a request or form is held, is asked
+again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
+adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
+`ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
+after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
+and the answer is kept before it is sent, since a lost one is what a key is for. It belongs to the listener,
+and goes with it. A new key is refused at the bound rather than an old one let go, whose repeat would act again.
 
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject

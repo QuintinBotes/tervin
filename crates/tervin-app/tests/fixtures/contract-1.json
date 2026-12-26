@@ -834,6 +834,23 @@
     "status": "string",
     "timed_out_after_s": "number"
   },
+  "ctl wait-thread": {
+    "not_reported": "array",
+    "not_reported[]": "string",
+    "ok": "boolean",
+    "outcome": "string",
+    "state": "string",
+    "thread_id": "string"
+  },
+  "ctl wait-thread, timed out": {
+    "not_reported": "array",
+    "not_reported[]": "string",
+    "ok": "boolean",
+    "outcome": "string",
+    "state": "string",
+    "thread_id": "string",
+    "timed_out_after_s": "number"
+  },
   "ctl watch": {
     "ok": "boolean",
     "watching": "array",

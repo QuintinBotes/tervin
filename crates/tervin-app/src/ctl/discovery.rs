@@ -102,6 +102,11 @@ const LIMITS: &[(&str, &str)] = &[
         "Waits at most 600 seconds, and at most sixteen waits are answered at once.",
     ),
     (
+        "wait-thread",
+        "Waits at most 600 seconds, and shares wait-block's sixteen places. Only a Thread this \
+         run of Tervin launched or sees in a pane; not_reported names what its agent does not ordinarily say.",
+    ),
+    (
         "watch",
         "At most eight watchers at once. The connection takes nothing after the request: \
          closing your side, or sending more, ends the watch.",
@@ -280,7 +285,10 @@ mod tests {
             .find(|v| v["verb"] == "answer")
             .unwrap();
         assert!(answer["limits"][0].as_str().unwrap().contains("Only deny"));
-        assert_eq!(answer["usage"], "tervin ctl answer <request-id> <outcome>");
+        assert_eq!(
+            answer["usage"],
+            "tervin ctl answer [--key <key>] <request-id> <outcome>"
+        );
     }
 
     #[test]
