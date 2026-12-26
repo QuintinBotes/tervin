@@ -2671,6 +2671,22 @@ no longer lists it, in the same worktree, records one Run observed and not gated
 says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
 does not say what the CLI resumed. A session made again gets this host's pause hooks.
 
+`tervin-app/src/remote/shell.rs` keeps a plain shell on such a host (spec 057, slice 1), on the same
+script, handshake, host-key check and attach as a Task there. Open makes one tmux session and nothing
+else, from a sheet the window hands back whole: `open` composes it again and refuses where any part
+differs, so what was read is what is sent. The `kv` row `remote.shell:<session>` is written before the
+script goes, one press at a time per shell (`Busy`), and is taken back only where the host said that nothing was made, because a Tervin that dies in between has
+to leave the name of what it may have made. A row holds the times and host keys and no output.
+A host's listing draws at most 100 windows or panes, a Task's included, and a script's answer is read
+to 1 MiB. Its connection sets `Attach::own`: `OWN_CONNECTION` goes ahead of the person's config, where ssh takes the
+first value it reads, so nothing is forwarded, and it shares no control socket, since a shared
+connection keeps the forwarding it was opened with. That connection ends when its last pane closes, and the
+shell does not. Nothing connects on a timer. `ended` is a word only tmux may say: a stream that stops
+gives "Not connected to `<alias>`", and a session tmux does not list is "no longer on" it. A reconnected pane is
+resized one row short and back on its first resize, because a program draws again only when its size
+changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
+connection until Reconnect asks, because tmux ends the stream without saying why.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

@@ -18,6 +18,7 @@
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use session_manager::tmux_control::{host_command, sh_quote, ssh_env};
@@ -26,6 +27,8 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
+
+pub mod shell;
 
 /// What every remote run is drawn and recorded as, until a gate on the host is built.
 pub const NOT_GATED: &str = "not gated by Tervin";
@@ -554,11 +557,14 @@ fn named(status: &str) -> String {
     }
 }
 
-/// What tmux says of a session it does not have, which is an answer; anything else is not one.
+/// What tmux says of a session it does not have, which is an answer; anything else is not one. By
+/// line and by tmux's whole sentence, because a host's banner arrives on the same stream.
 fn session_gone(said: &str) -> bool {
-    ["can't find session", "no server running", "no sessions"]
-        .iter()
-        .any(|m| said.contains(m))
+    said.lines().map(str::trim).any(|line| {
+        line.contains("can't find session: ")
+            || line.contains("no server running on ")
+            || line.ends_with("no sessions")
+    })
 }
 
 /// Fetch a run's branch from its host into this repository, in a worktree of its own, so
@@ -834,12 +840,17 @@ pub fn remove_after_merge(
 /// alias, one of the keys recorded at launch. One and not all: `ssh` learns a host's other keys as
 /// it goes (`UpdateHostKeys`), and drops one the host retired.
 fn check_host_key(run: &RemoteRun, ssh: &Ssh) -> Result<()> {
-    let alias = &run.alias;
-    let Some(recorded) = &run.host_key_fingerprint else {
+    let recorded = run.host_key_fingerprint.as_deref();
+    still_that_host(&run.alias, recorded, "this Task launched", ssh)
+}
+
+/// Refuse unless this machine holds for `alias` one of the keys `recorded` when `then`.
+fn still_that_host(alias: &str, recorded: Option<&str>, then: &str, ssh: &Ssh) -> Result<()> {
+    let Some(recorded) = recorded else {
         return Err(CommandError::new(
             "host_key_unrecorded",
             format!(
-                "No host key for {alias} was recorded when this Task launched, so Tervin cannot \
+                "No host key for {alias} was recorded when {then}, so Tervin cannot \
                  check that {alias} is still that machine, and did not connect."
             ),
         ));
@@ -851,7 +862,7 @@ fn check_host_key(run: &RemoteRun, ssh: &Ssh) -> Result<()> {
             "host_key_changed",
             format!(
                 "The host key this machine holds for {alias} ({}) is not one recorded when \
-                 this Task launched there ({recorded}). Tervin did not connect. If {alias} was \
+                 {then} there ({recorded}). Tervin did not connect. If {alias} was \
                  rebuilt or now names another machine, check it before trusting it.",
                 now.as_deref().unwrap_or("none")
             ),
@@ -992,86 +1003,10 @@ pub fn reconnect(
             });
         }
     };
-    let listed = cc.command(
-        &attached.connection_id,
-        &format!(
-            // Separated, because tmux leaves the status and the signal empty where they do not apply.
-            // Every window's: a resume runs in one of its own, and the person can look at another.
-            "list-panes -s -t ={}: -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}|#{{window_active}}\"",
-            run.session
-        ),
-    );
-    let listed = match listed {
-        Ok(reply) => reply.text().to_string(),
-        Err(e) => {
-            let _ = cc.detach(&attached.connection_id);
-            return Err(CommandError::new(
-                "host_unreached",
-                format!("tmux on {alias} did not list the session: {e}"),
-            ));
-        }
-    };
-    let panes: Vec<Vec<&str>> = listed
-        .trim()
-        .lines()
-        .map(|line| line.trim().split('|').collect())
-        .collect();
-    // A pane with a process is the run going on; with none, the newest window's is how it ended.
-    let fields = panes
-        .iter()
-        .find(|pane| pane.first() == Some(&"0"))
-        .or(panes.last())
-        .cloned()
-        .unwrap_or_default();
-    let number = |of: &[&str], i: usize| of.get(i).and_then(|f| f.parse::<u64>().ok());
-    let now = tervin_core::now();
-    // tmux's own word for the signal, a number or a name by version.
-    let signal = fields.get(4).copied().filter(|f| !f.is_empty());
-    let (heard, mut sentence) = match (fields.first(), number(&fields, 3), signal) {
-        (Some(&"1"), Some(status), _) => (
-            Heard::Ended,
-            format!("ended on {alias} with status {status}, as tmux recorded it"),
-        ),
-        (Some(&"1"), None, Some(signal)) => (
-            Heard::Ended,
-            format!("ended on {alias} by signal {signal}, as tmux recorded it"),
-        ),
-        // Dated, because the card keeps it for as long as the connection stays open.
-        (Some(&"0"), _, _) => (
-            Heard::Live,
-            format!(
-                "live on {alias} when Tervin asked at {} (this machine's clock)",
-                now.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
-            ),
-        ),
-        _ => {
-            let _ = cc.detach(&attached.connection_id);
-            return Err(CommandError::new(
-                "host_unreached",
-                format!("tmux on {alias} answered the listing with {listed:?}"),
-            ));
-        }
-    };
+    let (heard, mut sentence, now) = listed(cc, &attached, &alias, &run.session)?;
     if let Some(tree) = missing_tree {
         sentence = format!("{sentence}; {tree}");
     }
-    // What is replayed is the window on show.
-    let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
-    let drawn = drawn.map_or(&[][..], Vec::as_slice);
-    let gap = match (number(drawn, 1), number(drawn, 2)) {
-        (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
-            "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
-             shown]"
-        )),
-        _ => None,
-    };
-    cc.set_replay(
-        &attached.connection_id,
-        crate::tmux_cc::Replay {
-            gap,
-            marker: format!("[replayed from tmux's history on {alias}; live from here]"),
-        },
-    );
     let report = Report {
         session: run.session.clone(),
         heard,
@@ -1107,16 +1042,119 @@ pub fn reconnect(
     })
 }
 
+/// What the host's tmux says of `session` on a connection just made to it, in a sentence, with the
+/// connection set to replay tmux's history from there. An answer that cannot be read ends the
+/// connection. Also the time it was asked.
+fn listed(
+    cc: &crate::tmux_cc::TmuxCc,
+    attached: &crate::tmux_cc::AttachedSession,
+    alias: &str,
+    session: &str,
+) -> Result<(Heard, String, tervin_core::Timestamp)> {
+    let listed = cc.command(
+        &attached.connection_id,
+        &format!(
+            // Separated, because tmux leaves the status and the signal empty where they do not apply.
+            // Every window's: a resume runs in one of its own, and the person can look at another.
+            "list-panes -s -t ={}: -F \"#{{pane_dead}}|#{{history_size}}|#{{history_limit}}|#{{pane_dead_status}}|#{{pane_dead_signal}}|#{{window_active}}\"",
+            session
+        ),
+    );
+    let listed = match listed {
+        Ok(reply) => reply.text().to_string(),
+        Err(e) => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!("tmux on {alias} did not list the session: {e}"),
+            ));
+        }
+    };
+    // A row that is not the six fields asked for is not tmux's answer. One over the most drawn is
+    // enough to refuse a listing by.
+    let panes: Option<Vec<Vec<&str>>> = listed
+        .trim()
+        .lines()
+        .take(crate::tmux_cc::HOST_PANES + 1)
+        .map(|line| {
+            let fields: Vec<&str> = line.trim().splitn(7, '|').collect();
+            (fields.len() == 6).then_some(fields)
+        })
+        .collect();
+    let panes = panes
+        .filter(|panes| panes.len() <= crate::tmux_cc::HOST_PANES)
+        .unwrap_or_default();
+    // A pane with a process is the run going on; with none, the newest window's is how it ended.
+    let fields = panes
+        .iter()
+        .find(|pane| pane.first() == Some(&"0"))
+        .or(panes.last())
+        .cloned()
+        .unwrap_or_default();
+    let number = |of: &[&str], i: usize| of.get(i).and_then(|f| f.parse::<u64>().ok());
+    let now = tervin_core::now();
+    // tmux's own word for the signal, a number or a name by version.
+    let signal = fields.get(4).copied().filter(|f| !f.is_empty());
+    let (heard, sentence) = match (fields.first(), number(&fields, 3), signal) {
+        (Some(&"1"), Some(status), _) => (
+            Heard::Ended,
+            format!("ended on {alias} with status {status}, as tmux recorded it"),
+        ),
+        (Some(&"1"), None, Some(signal)) => (
+            Heard::Ended,
+            format!("ended on {alias} by signal {signal}, as tmux recorded it"),
+        ),
+        // Dated, because the card keeps it for as long as the connection stays open.
+        (Some(&"0"), _, _) => (
+            Heard::Live,
+            format!(
+                "live on {alias} when Tervin asked at {} (this machine's clock)",
+                now.as_jiff().strftime("%Y-%m-%d %H:%M UTC")
+            ),
+        ),
+        _ => {
+            let _ = cc.detach(&attached.connection_id);
+            return Err(CommandError::new(
+                "host_unreached",
+                format!(
+                    "tmux on {alias} answered the listing with {:?}",
+                    listed.chars().take(200).collect::<String>()
+                ),
+            ));
+        }
+    };
+    // What is replayed is the window on show.
+    let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
+    let drawn = drawn.map_or(&[][..], Vec::as_slice);
+    let gap = match (number(drawn, 1), number(drawn, 2)) {
+        (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
+            "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
+             shown]"
+        )),
+        _ => None,
+    };
+    cc.set_replay(
+        &attached.connection_id,
+        crate::tmux_cc::Replay {
+            gap,
+            marker: format!("[replayed from tmux's history on {alias}; live from here]"),
+        },
+    );
+    Ok((heard, sentence, now))
+}
+
 /// How to reach a host. Tests point `config` at the sshd fixture's; the product leaves it
 /// `None`, so `ssh` reads the person's own config.
 #[derive(Debug, Clone, Default)]
 pub struct Ssh {
     pub config: Option<PathBuf>,
+    /// A connection of its own that forwards nothing, as a kept shell's is ([`shell`]).
+    pub own: bool,
 }
 
 impl Ssh {
     fn command(&self, alias: &str, words: &[&str]) -> Result<Command> {
-        host_command(alias, self.config.as_deref(), words)
+        host_command(alias, self.config.as_deref(), words, self.own)
             .map_err(|e| CommandError::new("host_refused", e))
     }
 }
@@ -1687,11 +1725,11 @@ pub fn preview(
     })
 }
 
-/// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
-/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where neither answers.
-pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
+/// What `ssh -G` says it would use for `alias`: a read of the person's config that opens no
+/// connection. `None` where it does not answer.
+fn resolve(alias: &str, ssh: &Ssh) -> Option<String> {
     let program = tervin_core::binaries::locate("ssh").path()?.to_path_buf();
-    let mut resolve = Command::new(&program);
+    let mut resolve = Command::new(program);
     resolve
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
@@ -1700,14 +1738,23 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
         resolve.arg("-F").arg(config);
     }
     let resolved = resolve.arg(alias).output().ok()?;
-    let resolved = String::from_utf8_lossy(&resolved.stdout);
-    let value = |key: &str| {
-        resolved.lines().find_map(|line| {
-            line.strip_prefix(key)
-                .and_then(|rest| rest.strip_prefix(' '))
-                .map(str::to_string)
-        })
-    };
+    Some(String::from_utf8_lossy(&resolved.stdout).into_owned())
+}
+
+/// The first value `ssh -G` printed for `key`.
+fn setting(resolved: &str, key: &str) -> Option<String> {
+    resolved.lines().find_map(|line| {
+        line.strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .map(str::to_string)
+    })
+}
+
+/// The host key `ssh` would check for `alias`, as this machine's known-hosts files hold it:
+/// `ssh -G` and `ssh-keygen -F`, both local reads. `None` where neither answers.
+pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
+    let resolved = resolve(alias, ssh)?;
+    let value = |key: &str| setting(&resolved, key);
     // `HostKeyAlias` is the name ssh looks the key up under, where the config sets one.
     let name = match value("hostkeyalias").filter(|a| a != "none") {
         Some(alias) => alias,
@@ -1720,7 +1767,9 @@ pub fn host_key(alias: &str, ssh: &Ssh) -> Option<String> {
         }
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let keygen = program.with_file_name("ssh-keygen");
+    let keygen = tervin_core::binaries::locate("ssh")
+        .path()?
+        .with_file_name("ssh-keygen");
     let mut keys = Vec::new();
     let files = [value("userknownhostsfile"), value("globalknownhostsfile")];
     for file in files.iter().flatten().flat_map(|f| f.split_whitespace()) {
@@ -2107,47 +2156,65 @@ enum Unsent {
     Unsure(String),
 }
 
-/// One `ssh <alias> sh -s` carrying the preview's script, and what the host said.
-///
-/// The script goes in two parts, the second only once the host has answered [`READY`] to the
-/// first, which makes nothing there. So a connection lost before that is known to have started
-/// nothing, and one lost after it is not.
-fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
-    if let Some(why) = unsendable(shown) {
-        return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
-    }
-    let mut command = ssh.command(alias, &["sh", "-s"]).map_err(Unsent::Refused)?;
-    let mut child = command
+/// What a script a host was sent said.
+struct Said {
+    /// It reached [`READY`], so the part after that was sent.
+    ready: bool,
+    heard: String,
+    stderr: String,
+}
+
+/// The most a script's answer may say. Its own lines are a few hundred bytes; the rest is room for
+/// what the account's shell startup prints. A host could otherwise fill this machine's memory.
+const SAID_LIMIT: u64 = 1024 * 1024;
+
+/// One `ssh <alias> sh -s` carrying `script`, and what the host said: at most [`SAID_LIMIT`], and
+/// for at most `within`. An error is a connection that was never made.
+fn talk(alias: &str, script: &str, ssh: &Ssh, within: Option<Duration>) -> Result<Said> {
+    let mut child = ssh
+        .command(alias, &["sh", "-s"])?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| {
-            Unsent::Refused(CommandError::new(
+            CommandError::new(
                 "host_unreached",
                 format!("Tervin could not check {alias}: ssh did not start: {e}"),
-            ))
+            )
         })?;
     let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
         // All three were asked for above. Nothing was sent, so nothing started there.
         let _ = child.kill();
         let _ = child.wait();
-        return Err(Unsent::Refused(CommandError::new(
+        return Err(CommandError::new(
             "host_unreached",
             format!("Tervin could not check {alias}: ssh gave no pipe to speak through"),
-        )));
+        ));
     };
-    let mut stdout = std::io::BufReader::new(stdout);
+    let child = std::sync::Arc::new(parking_lot::Mutex::new(child));
+    let (done, over) = std::sync::mpsc::channel::<()>();
+    if let Some(within) = within {
+        let child = std::sync::Arc::clone(&child);
+        std::thread::spawn(move || {
+            if over.recv_timeout(within) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                let _ = child.lock().kill();
+            }
+        });
+    }
+    let mut stdout = std::io::BufReader::new(stdout.take(SAID_LIMIT));
     // Read beside stdout, so neither pipe fills while the other is waited for.
     let errors = std::thread::spawn(move || {
         let mut said = Vec::new();
-        let _ = stderr.read_to_end(&mut said);
+        let _ = (&mut stderr).take(SAID_LIMIT).read_to_end(&mut said);
+        // Read on and dropped, so an ssh that says more is not blocked on a full pipe.
+        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
         said
     });
-    let (asked, rest) = match shown.stdin.find(READY) {
-        Some(at) => shown.stdin.split_at(at + READY.len()),
-        None => ("", shown.stdin.as_str()),
+    let (asked, rest) = match script.find(READY) {
+        Some(at) => script.split_at(at + READY.len()),
+        None => ("", script),
     };
     // A write that fails is a connection that ended; what was read below says so.
     let _ = stdin.write_all(asked.as_bytes());
@@ -2167,9 +2234,39 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
     let mut left = Vec::new();
     let _ = stdout.read_to_end(&mut left);
     heard.push_str(&String::from_utf8_lossy(&left));
-    let stderr = errors.join().unwrap_or_default();
-    let _ = child.wait();
-    let stderr = String::from_utf8_lossy(&stderr);
+    let over = stdout.get_ref().limit() == 0;
+    if over {
+        // Still talking, and nothing more of it is read.
+        let _ = child.lock().kill();
+    }
+    let mut stderr = errors.join().unwrap_or_default();
+    if over {
+        stderr =
+            format!("it said more than {SAID_LIMIT} bytes, so Tervin stopped reading").into_bytes();
+    }
+    drop(done);
+    let _ = child.lock().wait();
+    Ok(Said {
+        ready,
+        heard,
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    })
+}
+
+/// [`talk`] with the preview's script, and what came of it.
+///
+/// The script goes in two parts, the second only once the host has answered [`READY`] to the
+/// first, which makes nothing there. So a connection lost before that is known to have started
+/// nothing, and one lost after it is not.
+fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
+    if let Some(why) = unsendable(shown) {
+        return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
+    }
+    let Said {
+        ready,
+        heard,
+        stderr,
+    } = talk(alias, &shown.stdin, ssh, None).map_err(Unsent::Refused)?;
     let stderr = stderr.trim();
     let refused =
         |code: &str, message: String| Err(Unsent::Refused(CommandError::new(code, message)));
@@ -2236,6 +2333,20 @@ mod tests {
         let prompt = "first\nTERVIN_PROMPT_END\nlast";
         let delim = delimiter(prompt);
         assert!(!prompt.lines().any(|line| line == delim), "{delim}");
+    }
+
+    #[test]
+    fn a_banner_about_sessions_is_not_tmux_saying_that_one_is_gone() {
+        assert!(!session_gone(
+            "Welcome. There are no sessions available today.\nPermission denied (publickey)."
+        ));
+        for said in [
+            "banner\ncan't find session: tervin-0123456789ab",
+            "no server running on /tmp/tmux-501/default\n",
+            "tmux control mode ended: no sessions",
+        ] {
+            assert!(session_gone(said), "{said}");
+        }
     }
 
     #[test]

@@ -44,6 +44,9 @@ const LINE_LIMIT: usize = 1024 * 1024;
 /// this is per connection.
 const REPLY_LIMIT: usize = 128 * 1024 * 1024;
 
+/// The most windows or panes one listing may name.
+const MAX_LISTED: usize = 10_000;
+
 /// How much of the client's stderr is kept: enough for `ssh`'s banner and the sentence saying
 /// why it failed.
 const STDERR_LIMIT: u64 = 64 * 1024;
@@ -373,6 +376,40 @@ pub struct Attach {
     pub via: Option<String>,
     /// A client config (`ssh -F`), for tests that point `via` at the sshd fixture.
     pub ssh_config: Option<PathBuf>,
+    /// Give `via` [`OWN_CONNECTION`]: a connection of its own that forwards nothing.
+    pub own: bool,
+}
+
+/// `ssh` options for a connection that is Tervin's alone and forwards nothing, whatever the
+/// person's config asks for (spec 057, Q4). First on the command line, where `ssh` takes the
+/// first value it reads. A shared connection keeps the options it was opened with, so one of
+/// those is neither joined nor offered.
+pub const OWN_CONNECTION: [&str; 15] = [
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ForwardX11=no",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "Tunnel=no",
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+    // There is no terminal to ask in: a question would wait in one this window does not show.
+    "-o",
+    "BatchMode=yes",
+    // Kerberos credentials: a flag, because an `ssh` built without them refuses the option.
+    "-k",
+];
+
+/// [`OWN_CONNECTION`] where it is asked for.
+fn own_options(own: bool) -> &'static [&'static str] {
+    match own {
+        true => &OWN_CONNECTION,
+        false => &[],
+    }
 }
 
 /// Told every notification, on the reader thread, in stream order.
@@ -585,15 +622,26 @@ impl ControlMode {
         self.command_with(&format!("refresh-client -C {cols}x{rows}"), |_| {})
     }
 
+    /// A listing's text, refused where it has more rows than anyone works in: each becomes a value
+    /// here, and a reply may hold millions.
+    fn listing(&self, cmd: &str) -> Result<String, ControlError> {
+        let text = self.command(cmd)?.text().into_owned();
+        if text.lines().nth(MAX_LISTED).is_some() {
+            return Err(ControlError::Refused(format!(
+                "it listed more than {MAX_LISTED} windows or panes, so Tervin read none"
+            )));
+        }
+        Ok(text)
+    }
+
     pub fn list_windows(&self) -> Result<Vec<Window>, ControlError> {
         // Name last: it is the one field a user controls, and `splitn` leaves
         // whatever it contains — commas included — intact. The format is quoted
         // because tmux parses a command line the way it parses a config line, where
         // an unquoted `#` opens a comment — `-F #{…}` is a real parse error a real
         // 3.7c answered with "-F expects an argument".
-        let reply =
-            self.command("list-windows -F '#{window_id},#{window_active},#{window_name}'")?;
-        let text = reply.text().into_owned();
+        let text =
+            self.listing("list-windows -F '#{window_id},#{window_active},#{window_name}'")?;
         Ok(text
             .lines()
             .filter_map(|line| {
@@ -611,11 +659,10 @@ impl ControlMode {
         // Quoted for the same comment-parsing reason as `list_windows`. The path is
         // last for the reason the window name is: it is the one field that can hold
         // commas, and `splitn` leaves the final field whole.
-        let reply = self.command(
+        let text = self.listing(
             "list-panes -s -F \
              '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'",
         )?;
-        let text = reply.text().into_owned();
         Ok(text
             .lines()
             .filter_map(|line| {
@@ -874,7 +921,8 @@ fn control_argv(
     let words: Vec<&OsStr> = std::iter::once(tmux.as_os_str())
         .chain(words.iter().map(OsString::as_os_str))
         .collect();
-    let args = host_argv(alias, spec.ssh_config.as_deref(), &words)?;
+    let mut args: Vec<OsString> = own_options(spec.own).iter().map(OsString::from).collect();
+    args.extend(host_argv(alias, spec.ssh_config.as_deref(), &words)?);
     Ok((ssh.to_path_buf(), args))
 }
 
@@ -946,11 +994,13 @@ pub fn host_argv(
 }
 
 /// `ssh` to run `words` on the host `alias` names, as [`host_argv`] composes it, with the
-/// environment cleared to what ssh needs. `None` for `ssh_config` is the person's own.
+/// environment cleared to what ssh needs. `None` for `ssh_config` is the person's own; `own` adds
+/// [`OWN_CONNECTION`].
 pub fn host_command(
     alias: &str,
     ssh_config: Option<&Path>,
     words: &[&str],
+    own: bool,
 ) -> Result<Command, ControlError> {
     let ssh = ssh_or_refusal(&tervin_core::binaries::locate("ssh"))?;
     let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
@@ -958,6 +1008,7 @@ pub fn host_command(
     command
         .env_clear()
         .envs(ssh_env(std::env::vars_os()))
+        .args(own_options(own))
         .args(host_argv(alias, ssh_config, &words)?);
     Ok(command)
 }

@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A shell on a remote machine that is still there
+
+- Connections, on a host's row: **Open a shell that stays**. The machine's own `tmux` keeps the shell, so it
+  outlives a dropped connection, a closed lid and Tervin itself. Reconnect is one press and finds the same shell.
+- You first read what goes there, byte for byte, and agree to it by pressing Open. Nothing is installed; a machine without `tmux` is
+  named and left as it was. Agent, X11 and port forwarding are off on this connection.
+- A lost connection says "Not connected" and when the machine was last heard, never that the shell ended.
+- Files, Git and Review say they show this Mac while such a pane, or a Task's pane on a host, has focus.
+- Not yet: the machine's files, Git, search or Blocks. Tools, triggers and workflow steps run nothing in such a
+  pane. It has been tried only against an `ssh` server on the same Mac.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

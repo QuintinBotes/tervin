@@ -89,7 +89,7 @@ export const STRINGS = {
   "app.tabClose.label": "Confirm closing a tab",
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
-  "app.tabClose.ends": "Closing the tab ends its shells.",
+  "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
   "app.tabGroup.help":
@@ -2234,6 +2234,46 @@ export const STRINGS = {
   "connections.title.rename": "Change this connection's name",
   "connections.title.unresolved": "The hostname did not resolve",
 
+  // A shell kept on a host (spec 057).
+  "host.lost": "Not connected to {host}. Tervin cannot see that shell now.",
+  "host.lost.heard": "Not connected to {host}. Last heard at {at}. Tervin cannot see that shell now.",
+  "host.lost.task": "Reconnect is on the Task's card, on the Board.",
+  "host.here.files": "These are files on this Mac. This pane is on {host}.",
+  "host.here.git": "This is Git on this Mac. The focused pane is on {host}.",
+  "host.here.review":
+    "Review reads this Mac's checkout. Fetch a branch from {host} to review it here.",
+  "host.link.localhost":
+    "In this pane localhost is {host}, not this Mac, so nothing was opened. Forward the port in Connections.",
+  "host.reconnect": "Reconnect",
+  "host.reconnecting": "Connecting…",
+  "keptShell.label": "Shells that stay on a host",
+  "keptShell.hint":
+    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+  "keptShell.open": "Open a shell that stays",
+  "keptShell.open.why":
+    "Kept by the host's own tmux. You read what it does there before anything is sent.",
+  "keptShell.sheet": "Open a shell that stays on {host}",
+  "keptShell.folder": "Folder on {host}",
+  "keptShell.show": "Show what it does",
+  "keptShell.reaches": "Reaches",
+  "keptShell.key": "Host key",
+  "keptShell.options": "ssh options",
+  "keptShell.runs": "Runs there",
+  "keptShell.script": "Which reads",
+  "keptShell.attach": "Then, and at each Reconnect",
+  "keptShell.agree": "By pressing Open you agree to this being put on {host}.",
+  "keptShell.press": "Open on {host}",
+  "keptShell.opening": "Opening…",
+  "keptShell.connected": "connected",
+  "keptShell.heard": "last heard {at}",
+  "keptShell.unconfirmed": "Tervin could not confirm that it was made",
+  "keptShell.missing": "no longer on {host} when asked {at}; no exit was observed",
+  "keptShell.end": "End shell on {host}",
+  "keptShell.end.sure": "End it and what runs in it",
+  "keptShell.keep": "Keep it",
+  "keptShell.forget": "Forget",
+  "keptShell.forget.why": "Takes it off this list. A shell still on the host is not ended.",
+
   "palette.placeholder.hex": "#rrggbb",
   "palette.title.terminalPalette": "Terminal palette",
   "palette.title.textAndCursor": "Text and cursor",
@@ -4256,6 +4296,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // `docs/INDICATION.md` allows and these four are carrying a limit in it anyway: what a
   // measurement is not, what an absence cannot be told apart from, and what forgetting or
   // detaching leaves running. A shortened one is a promise the control does not keep.
+  "host.lost",
+  "host.lost.heard",
+  "host.here.files",
+  "host.here.git",
+  "host.here.review",
+  "keptShell.agree",
+  "keptShell.forget.why",
   "connections.title.connectTime",
   "connections.title.noAnswer",
   "connections.title.refused",

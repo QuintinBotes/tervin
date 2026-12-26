@@ -6156,7 +6156,14 @@ export type TmuxCcEvent =
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
-  | { kind: "ended"; connectionId: string; reason: string | null; paneIds: string[] };
+  | {
+      kind: "ended";
+      connectionId: string;
+      reason: string | null;
+      paneIds: string[];
+      /** This machine's clock when the stream last carried anything. */
+      lastHeardAt?: string;
+    };
 
 /**
  * Attach a tmux session in control mode: a tab per window, a split per pane.
@@ -6195,6 +6202,51 @@ export async function tmuxCcOpenPane(
  */
 export const tmuxCcDetach = (connectionId: string) =>
   invoke<void>("tmux_cc_detach", { connectionId });
+
+// ---------------------------------------------------------------- a shell kept on a host
+
+/** Mirrors `remote::shell::Sheet`: every byte Open would send. Handed back unchanged at Open. */
+export interface RemoteShellSheet {
+  alias: string;
+  folder: string;
+  session: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  script: string;
+  attachLine: string;
+  options: string;
+  crosses: string[];
+}
+
+/** Mirrors `remote::shell::Kept`: what this machine keeps of one shell, and no output of it. */
+export interface RemoteShell {
+  alias: string;
+  folder: string;
+  session: string;
+  hostKey: string;
+  openedAt: string;
+  /** Null where Tervin could not confirm that the shell was made. */
+  lastHeardAt: string | null;
+  /** When tmux there last said it has no such session. */
+  missingAt: string | null;
+}
+
+/** The shells kept on hosts. Contacts none of them. */
+export const remoteShells = () => invoke<RemoteShell[]>("remote_shells");
+/** What Open would send, read from this machine's ssh config alone. */
+export const remoteShellPreview = (alias: string, folder: string) =>
+  invoke<RemoteShellSheet>("remote_shell_preview", { alias, folder });
+export const remoteShellOpen = (shown: RemoteShellSheet, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_open", { shown, cols, rows });
+/** One press, one host. */
+export const remoteShellReconnect = (session: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_reconnect", { session, cols, rows });
+/** End the shell and what runs in it; the answer is what tmux there said. */
+export const remoteShellEnd = (session: string) => invoke<string>("remote_shell_end", { session });
+/** Take it off the list. Ends nothing on the host. */
+export const remoteShellForget = (session: string) =>
+  invoke<void>("remote_shell_forget", { session });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });

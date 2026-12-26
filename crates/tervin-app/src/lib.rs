@@ -1411,6 +1411,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
+            // a shell kept on a host
+            commands::remote_shells,
+            commands::remote_shell_preview,
+            commands::remote_shell_open,
+            commands::remote_shell_reconnect,
+            commands::remote_shell_end,
+            commands::remote_shell_forget,
             // blocks
             commands::blocks_query,
             commands::block_get,

@@ -246,6 +246,7 @@ impl Host {
     pub fn conn(&self) -> Ssh {
         Ssh {
             config: Some(self.home.path().join(".ssh/config")),
+            ..Ssh::default()
         }
     }
 
@@ -3167,6 +3168,7 @@ fn the_other_tervin() {
     let task = TaskId::from_external(task);
     let ssh = Ssh {
         config: Some(config.into()),
+        ..Ssh::default()
     };
     let events = Events::default().sink();
     let back = remote::reconnect(&board, &TmuxCc::new(), &task, &ssh, 80, 24, events).unwrap();
