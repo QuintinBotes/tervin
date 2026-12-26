@@ -693,6 +693,13 @@ fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String>
             at.display()
         ));
     }
+    // Elsewhere inside it, the rules of the project would not speak for the check (#919).
+    if at.strip_prefix(worktree).map(|below| top.join(below)) != Ok(resolved.clone()) {
+        return Err(format!(
+            "{} is a link to another directory of this Task's worktree.",
+            at.display()
+        ));
+    }
     match resolved.is_dir() {
         true => Ok(resolved),
         false => Err(format!("{} is not a directory.", at.display())),
@@ -860,6 +867,12 @@ mod tests {
         std::os::unix::fs::symlink(&project, worktree.join("ui")).unwrap();
         let out = working_directory(&worktree, &project).unwrap_err();
         assert!(out.contains("leads out"), "{out}");
+        // Nor to a directory inside it, whose rules are not the project's (#919).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("other")).unwrap();
+        std::os::unix::fs::symlink("other", worktree.join("ui")).unwrap();
+        let aside = working_directory(&worktree, &project).unwrap_err();
+        assert!(aside.contains("is a link"), "{aside}");
     }
 
     #[test]
