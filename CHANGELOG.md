@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Tervin can say when a newer version is published
+
+- Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its
+  latest published release at most once a day, or when you press Check now. The request says nothing about you,
+  this Mac or this version; GitHub sees your network address.
+- When there is a newer one, About names it, the commands that build it and what quitting Tervin ends, and
+  the More menu shows it beside the version. Nothing is downloaded or installed.
+- A check that failed says why, and never that nothing is newer.
+
 ### Output can no longer invent a command or a pass
 
 - A program's output, a file you print or a folder with a specially made name could make Tervin record
@@ -29,15 +38,16 @@ marked superseded. Each entry below says what a person who used one of them does
 ### A pane on a server is no longer treated as this Mac
 
 - In a pane where `ssh` had taken you to a server without Tervin's hook, your project's allow rules and
-  earlier approvals still let lines run as if they were for this Mac. They no longer do: Tervin asks, says
-  it cannot name the machine, and your deny rules still apply. When your own prompt is back, so are they.
+  earlier approvals still let lines run as if they were for this Mac. They no longer do: a line
+  sent there with `tervin ctl send-text --submit` is refused, anything else asks and says Tervin cannot name
+  the machine, and your deny rules still apply. When your own prompt is back, so are they.
 - An `ssh` that a script starts, or that you type inside a second shell, is not seen. `SECURITY.md` says which.
 - A Task's pane on a host is marked as remote, as other SSH panes are, so duplicating it no longer opens a
   shell on this Mac under the host's directory. A tab like that cannot be duplicated, and Tervin says so.
 - A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
   connection and says why; the session on the host keeps running.
 
-### Your rules reach three places they missed
+### Your rules reach the places they missed
 
 - If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
   names the rule, and records the refusal as its own.
@@ -45,6 +55,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - A workflow or notebook step runs only in the directory it was approved for. If the pane has moved, is running
   a command, or has not said where it is, the step stops and says so. Two cases are not seen: a `PROMPT_COMMAND`
   in bash that changes directory after Tervin's hook, and a command still running in PowerShell.
+- `tervin ctl send-text --submit` and `run-command` are held to the same: **a pane that is running a command, or
+  whose shell has no Tervin integration, no longer takes one**, and the answer says nothing was sent. So an agent
+  runs a command itself and does not submit it to its own pane. If Tervin never answers a submit, both print
+  `"submitted": null`: the line may have run. A line you approve later is not sent either if its pane is busy by then.
+- A partner's review of a Task meets the rules of the Task's checkout, where it runs, and not only the open project's.
+- After a restart, a line in a Thread's worktree meets its project's deny and ask rules at once, not only after you open Review.
+- A Task's check is not run when Git cannot find the project's repository. It says so and counts as unverified.
 - A command whose shell was killed ends with its status unknown. It took the shell's own before.
 - Stopping a Thread waits for its agent to end before its worktree can go.
 
@@ -96,6 +113,16 @@ marked superseded. Each entry below says what a person who used one of them does
   and a few others. Every other `gh release` command still asks, and so does either of the two with
   `--web`, a variable, a file to write to, a setting in front such as `GH_HOST=`, or anything else
   on the line Tervin does not read (#522).
+
+### A change to a setting can be put back
+
+- Settings, Advanced, Change history lists the last 50 changes to appearance, layout, readouts, how
+  much Tervin explains and keyboard shortcuts: what it was, what it became and when. Put back undoes
+  one, and that is a change in the list too. A setting that has changed again since is not
+  overwritten (#926).
+- Rules, permissions, external control, connectors, tokens and the other settings that guard
+  something are not recorded and are not put back from there. The section names what is left out. A
+  change made in `settings.toml` while Tervin is closed is not listed.
 
 ### bash records the command that ran
 

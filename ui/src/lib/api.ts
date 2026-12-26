@@ -4289,6 +4289,24 @@ export interface RegistryRead {
  */
 export const acpRegistryRead = () => invoke<RegistryRead>("acp_registry_read");
 
+/** Whether a newer Tervin is published (#928), as the last check left it. */
+export interface NewerVersion {
+  on: boolean;
+  build: string;
+  /** RFC 3339, when the request behind `answer` went; null where there was none. */
+  asked_at: string | null;
+  answer:
+    | { kind: "not_checked" }
+    | { kind: "newer"; latest: string }
+    | { kind: "none_newer"; latest: string; ahead: boolean }
+    | { kind: "could_not_check"; reason: string };
+}
+
+export const newerVersionRead = () => invoke<NewerVersion>("newer_version_read");
+export const newerVersionSwitch = (on: boolean) => invoke<NewerVersion>("newer_version_switch", { on });
+/** One request to GitHub, and none while the switch is off. */
+export const newerVersionCheck = () => invoke<NewerVersion>("newer_version_check");
+
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
  *

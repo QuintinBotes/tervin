@@ -23,7 +23,6 @@ use tervin_work::{FindingState, KeptFinding};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::lane_findings::PARTNER_PREFIX;
-use crate::orbit::Permit;
 use crate::work::task_row;
 
 const MIB: u64 = 1024 * 1024;
@@ -64,8 +63,11 @@ pub struct Draft {
     pub timeout: Option<u32>,
 }
 
-/// The reason Tervin Rules would deny a line, or nothing.
-pub type Preview = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Put a line to Tervin Rules in the checkout it starts in, on the press.
+pub type Permit = Arc<dyn Fn(&str, &Path) -> CommandResult<Gate> + Send + Sync>;
+
+/// The reason Tervin Rules would deny a line in the checkout it starts in, or nothing.
+pub type Preview = Arc<dyn Fn(&str, &Path) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Host {
@@ -901,7 +903,10 @@ fn prepare(
     if shown.is_some_and(|shown| shown.line != line) {
         return Err(line_changed());
     }
-    if let Some(reason) = (!line.is_empty()).then(|| (host.preview)(&line)).flatten() {
+    if let Some(reason) = (!line.is_empty())
+        .then(|| (host.preview)(&line, &checkout))
+        .flatten()
+    {
         return Err(CommandError::new(
             "rules",
             format!("Tervin Rules would stop it: {reason}"),
@@ -1317,7 +1322,7 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
         ));
     }
     let (program, args) = sheet.argv.split_first().ok_or_else(line_changed)?;
-    let gate = (host.permit)(&sheet.line)?;
+    let gate = (host.permit)(&sheet.line, &sheet.checkout)?;
     let base = if sheet.branch.is_some() {
         let status = GitService::new().status(&host.root)?;
         status.head_sha.map(|head| Base {

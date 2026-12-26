@@ -363,7 +363,9 @@ pub static CTL: WordSpec = WordSpec {
                     sentence: "the text is one command to run, put to Tervin Rules as \
                                an external actor; only an allow reaches the pane, and \
                                it lands on a line cleared first, so what runs is the \
-                               command the rules read; the answer names the Block it \
+                               command the rules read; refused where a command is \
+                               running in the pane or its directory is not known; \
+                               the answer names the Block it \
                                started, or says none was seen",
                     grammar: "",
                 },

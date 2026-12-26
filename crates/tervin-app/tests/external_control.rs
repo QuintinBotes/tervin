@@ -23,6 +23,8 @@
 
 #[path = "support/contract.rs"]
 mod contract;
+#[path = "support/marks.rs"]
+mod marks;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -157,6 +159,18 @@ impl Workspace {
         self.open_pane(Vec::new())
     }
 
+    /// The same pane with nothing reported for it, as a shell without Tervin's integration is.
+    fn open_silent_shell(&self) -> (PaneId, Arc<Mutex<String>>) {
+        let (pane_id, output) = self.open_shell();
+        self.state.panes.write().get_mut(&pane_id).unwrap().builder = BlockBuilder::new(
+            pane_id.clone(),
+            SessionId::new(),
+            std::env::temp_dir().display().to_string(),
+            self.state.spill_dir.clone(),
+        );
+        (pane_id, output)
+    }
+
     /// The same pane, with `script` in it — for the one test whose pane has to be at a
     /// prompt of its own rather than at the shell's.
     fn open_shell_running(&self, script: &str) -> (PaneId, Arc<Mutex<String>>) {
@@ -167,12 +181,13 @@ impl Workspace {
         let pane_id = PaneId::new();
         let cwd = std::env::temp_dir().display().to_string();
 
-        let builder = BlockBuilder::new(
+        let mut builder = BlockBuilder::new(
             pane_id.clone(),
             SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
+        builder.consume(&marks::prompt_in(&pane_id, &cwd));
         self.state.open_pane(
             pane_id.clone(),
             PaneState {
@@ -2066,35 +2081,11 @@ fn block_for(
         cwd.to_string(),
         spill.to_path_buf(),
     );
-    let mut scanner = terminal_core::OscScanner::new();
     let bytes = format!(
         "\x1b]133;A\x07$ \x1b]133;B\x07\x1b]7373;cmd={};shell=zsh\x07\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07",
         base64::engine::general_purpose::STANDARD.encode(command)
     );
-    let signals = scanner
-        .feed_indexed(bytes.as_bytes())
-        .into_iter()
-        .filter_map(|hit| {
-            terminal_core::signals::parse(&hit.payload).map(|signal| {
-                terminal_core::PositionedSignal {
-                    start: hit.start_offset,
-                    end: hit.end_offset,
-                    signal,
-                }
-            })
-        })
-        .collect();
-    let events = builder.consume(&terminal_core::PtyChunk {
-        pane_id: pane.clone(),
-        bytes: bytes.into_bytes(),
-        signals,
-        pending_marker: scanner.pending_marker(),
-        mode_changes: scanner.mode_changes().to_vec(),
-        queries: Vec::new(),
-        color_scheme_updates: false,
-        alternate_screen: false,
-        signed_marks: Vec::new(),
-    });
+    let events = builder.consume(&marks::chunk(pane, &bytes));
     events
         .into_iter()
         .find_map(|event| match event {
@@ -2635,7 +2626,7 @@ fn a_submit_that_started_no_block_says_so_rather_than_naming_one() {
     assert!(
         response["block"]
             .as_str()
-            .is_some_and(|s| s.contains("shell integration")),
+            .is_some_and(|s| s.contains("no Block was seen")),
         "{response}"
     );
 }
@@ -3733,7 +3724,7 @@ fn a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing_is_closed() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     // `/bin/sh` here has no shell integration, so nothing seen is not nothing there.
-    let (pane_id, _output) = ws.open_shell();
+    let (pane_id, _output) = ws.open_silent_shell();
     let (mut client, record) = ws.serve_windowed();
 
     let reply = on_pane(&mut client, "close-pane", &pane_id);
@@ -3761,7 +3752,7 @@ fn a_close_of_a_pane_tervin_cannot_see_into_is_refused_and_nothing_is_closed() {
 fn a_close_a_rule_allows_is_handed_to_the_window_with_something_running() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
-    let (pane_id, _output) = ws.open_shell();
+    let (pane_id, _output) = ws.open_silent_shell();
     // Written for a command line, so it is not the person allowing the socket (spec 040 Part C).
     ws.state.rules.add_rule(rules_engine::PolicyRule::new(
         "A shell utility called close-pane",
@@ -3799,8 +3790,8 @@ fn a_close_a_rule_allows_is_handed_to_the_window_with_something_running() {
 fn a_close_tab_closes_without_asking_only_when_nothing_in_the_tab_runs() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
-    let (first, _a) = ws.open_shell();
-    let (second, _b) = ws.open_shell();
+    let (first, _a) = ws.open_silent_shell();
+    let (second, _b) = ws.open_silent_shell();
     let (mut client, record) = ws.serve_windowed();
 
     // The window has not placed them yet: no tab to speak of, and nothing is asked.
@@ -6176,10 +6167,45 @@ fn run_command_meets_the_rules_as_a_submit_does_and_a_held_or_denied_line_has_no
     }
 }
 
+/// The rules answer for a directory, so where none is known the line is not sent, and a caller can
+/// tell that from one whose fate is unknown: exit 1 with nothing on stdout (#922).
+#[test]
+fn a_submit_to_a_pane_that_has_not_said_where_it_is_is_refused_as_not_run() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_silent_shell();
+    let mut client = ws.serve();
+    let line = "printf 'silent %s\\n' ran";
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["run-command", "--pane", pane_id.as_str(), line],
+    );
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("has not said which directory") && stderr.contains("Nothing was sent"),
+        "{stderr}"
+    );
+    assert_eq!(
+        rows_for(&ws, line).last().map(|row| row.2.clone()),
+        Some(Some("denied".to_string()))
+    );
+    // Typing there is still what it was: the person reads the line at their prompt.
+    let typed = client.call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": "echo typed",
+    }));
+    assert_eq!(typed["ok"], json!(true), "{typed}");
+    wait_for_output(&output, "echo typed");
+    assert!(!snapshot(&output).contains("silent"));
+}
+
+const RUN_LS: [&str; 4] = ["run-command", "--pane", "p", "ls"];
+
 /// `run-command` against a server that takes the submit, answers it with `reply` or not at all,
 /// and is gone before the client asks anything else.
 fn run_against_a_server_that_goes(
     ws: &Workspace,
+    args: &[&str],
     reply: Option<&'static str>,
 ) -> (Option<i32>, String, String) {
     let socket = ctl::socket_path();
@@ -6197,7 +6223,7 @@ fn run_against_a_server_that_goes(
         }
         serde_json::from_str::<Value>(&line).unwrap()
     });
-    let ran = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
+    let ran = run_ctl(ws.home(), args);
     let _ = std::fs::remove_file(&socket);
     let asked = gone.join().unwrap();
     assert_eq!(asked["verb"], json!("send-text"), "{asked}");
@@ -6212,7 +6238,7 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     let reply = r#"{"ok":true,"submitted":true,"block_id":"blk_sent"}"#;
-    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, Some(reply));
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, &RUN_LS, Some(reply));
     assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
     assert_eq!(stdout.trim(), reply);
     assert!(stderr.contains("was submitted"), "{stderr}");
@@ -6223,11 +6249,13 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
 fn a_submit_nobody_answered_is_not_said_as_refused() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
-    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, None);
-    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
-    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
-    assert_eq!(reply, json!({ "ok": false, "submitted": null }));
-    assert!(stderr.contains("is not known"), "{stderr}");
+    for args in [&RUN_LS[..], &["send-text", "--pane", "p", "--submit", "ls"]] {
+        let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, args, None);
+        assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+        let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+        assert_eq!(reply, json!({ "ok": false, "submitted": null }));
+        assert!(stderr.contains("is not known"), "{stderr}");
+    }
 }
 
 // ------------------------------------------------- what the answers hold still (#912)
@@ -6740,7 +6768,7 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
         watch_answers(&ws, &mut answers);
     }
     approved_answers(&mut answers);
-    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), None);
+    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), &RUN_LS, None);
     answers.add(
         "ctl run-command, not answered",
         serde_json::from_str(unknown.trim()).unwrap(),

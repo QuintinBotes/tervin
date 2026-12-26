@@ -11,6 +11,7 @@ import { formatChord } from "../../lib/keymap";
 import { t } from "../../lib/strings";
 import { Kbd } from "@/components/ui/kbd";
 import { Group, SettingRow } from "./controls";
+import { NewerVersion } from "./newerversion";
 
 /**
  * The handful of chords About names, by action id rather than by chord.
@@ -47,6 +48,7 @@ export function AboutSection() {
           </div>
         )}
       </div>
+      <NewerVersion />
       {/* The one place in the interface that makes this claim, and it is held by a test
           rather than by care: `crates/tervin-app/tests/nothing_leaves_this_machine.rs`
           enumerates every outbound call in the Rust crates and asserts a real turn's body

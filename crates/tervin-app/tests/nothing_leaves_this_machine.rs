@@ -270,6 +270,8 @@ struct Site {
 /// The twenty-fourth is spec 033's read of the ACP registry: one `GET` of one fixed address, on
 /// the press of the button that names it.
 /// The twenty-fifth is spec 020's queue: review-voice reads GitHub, on the press that asks it.
+/// The twenty-eighth is #928's check for a newer release: one `GET` of one fixed address, once a
+/// day while a switch that starts off is on, and on a press of Check now.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -358,6 +360,19 @@ const OUTBOUND: &[Site] = &[
                   header. Like any HTTPS request, the connection shows the CDN this machine's \
                   address, the time and the TLS client, and the DNS resolver sees the host \
                   name.",
+    },
+    Site {
+        path: "crates/tervin-app/src/newer_version.rs",
+        constructs: &["reqwest"],
+        reaches: "Tervin's own latest published release, `GET \
+                  https://api.github.com/repos/QuintinBotes/tervin/releases/latest`, directly: \
+                  no proxy, no redirect, no retry. Only while the switch in Settings, About is \
+                  on, which it is not until a person turns it on: then on a timer, at most once \
+                  in 24 hours, and on each press of Check now.",
+        carries: "no body, no cookie, no token, nothing of yours and not this build's version. \
+                  Two fixed headers, `Accept: */*` and `User-Agent: release-check`, and the \
+                  `Host`. Like any HTTPS request, the connection shows GitHub this machine's \
+                  address, the time and the TLS client, and the DNS resolver sees the host name.",
     },
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
@@ -1063,7 +1078,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 28] = [
+    const NUMERAL: [&str; 29] = [
         "Zero",
         "One",
         "Two",
@@ -1092,6 +1107,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-five",
         "Twenty-six",
         "Twenty-seven",
+        "Twenty-eight",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

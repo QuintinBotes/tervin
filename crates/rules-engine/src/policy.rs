@@ -477,7 +477,12 @@ impl<'a> Stands<'a> {
     fn meets(&self, rule: &PolicyRule) -> bool {
         rule.within.is_none() || {
             let (at, mapped) = self.at();
+            let held = self.ctx.ground.held_to.as_deref();
             rule.speaks_at(at.as_deref(), mapped)
+                || rule.effect != Effect::Allow
+                    && held
+                        .zip(rule.within.as_deref())
+                        .is_some_and(|(held, root)| held.starts_with(root))
         }
     }
 }
@@ -4810,6 +4815,13 @@ mod tests {
         assert_ne!(decide(&elsewhere.path().display().to_string()), "deny");
         // Unplaced, a rule that holds back still holds back.
         assert_eq!(decide(""), "deny");
+        // Held to the project from elsewhere, it meets what holds back and never what allows (#922).
+        let mut held = at(&elsewhere.path().display().to_string());
+        held.ground.held_to = Some(std::fs::canonicalize(&inside).unwrap());
+        assert_eq!(
+            word(&e.evaluate("shred x", ActionKind::Command, &held)),
+            "deny"
+        );
 
         let e = engine();
         e.vouch_with(std::sync::Arc::new(|_, _, _| true));
@@ -4832,6 +4844,11 @@ mod tests {
         assert_eq!(
             allowed(&inside.display().to_string()).as_deref(),
             Some("make build")
+        );
+        assert_eq!(
+            e.preview("make build", &held, tervin_core::Answering::Policy)
+                .rule,
+            None
         );
         // A Thread's worktree cut from the project, checked out elsewhere, is the project's.
         // Canonical, as a worktree Tervin registers is: one reached through a link allows nothing.

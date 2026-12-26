@@ -18,7 +18,7 @@
  * happened, and both carried a SHA-256 of an artefact somebody could download, which made
  * them evidence in the sense the honesty rule means and not merely configuration. That
  * machinery was removed on 2026-09-01, with the `curl` installer, the Homebrew tap, the
- * `.dmg` and every workflow that produced them. The repository is private and built from
+ * `.dmg` and every workflow that produced them. The repository is public and built from
  * source, so there is no artefact left for a notice to describe; what a notice can describe
  * is the build a checkout produces, and `[workspace.package] version` in `Cargo.toml` is
  * the number every crate inherits and the one a build stamps on itself. It is configuration
@@ -572,7 +572,7 @@ describe("the documents agree about the version the tree builds", () => {
         `not an unreleased one either, it is v${version} of a product with a release history. ` +
         `Six documents opened with a denial on the day v0.1.0 shipped while three said the ` +
         `opposite. Say what is true: which release was the last one published, that the ` +
-        `repository is private and this tree builds v${version} from source, and that the ` +
+        `repository is public and this tree builds v${version} from source, and that the ` +
         `schema still moves. Leave the detail to the status notice in README.md, which is ` +
         `where all of these point.`,
     ).toEqual([]);
