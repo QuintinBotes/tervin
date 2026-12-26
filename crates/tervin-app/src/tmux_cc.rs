@@ -503,6 +503,14 @@ impl TmuxCc {
         Ok(true)
     }
 
+    /// Whether this pane is one of ours, its connection up or ended.
+    pub fn holds(&self, pane_id: &str) -> bool {
+        self.routes
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(pane_id)
+    }
+
     /// Route a write, if this pane is one of ours. `None` means it is not, and the
     /// caller's next stop is the PTY registry.
     pub fn write(&self, pane_id: &str, data: &[u8]) -> Option<Result<(), ControlError>> {

@@ -53,6 +53,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
 - Settings says it is reading the audit log, not that there is no entry, until it has read it.
 - A reviewer's finding on a file with Windows line endings is drawn on its hunk in Review.
+- A workflow step in a pane of an attached tmux session is refused for what that pane is, not as a pane that
+  does not exist.
 
 ### Tab groups from the command palette
 

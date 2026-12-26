@@ -1872,6 +1872,65 @@ fn until_ended(events: &std::sync::mpsc::Receiver<block_engine::BlockEvent>, lin
     }
 }
 
+/// #920: a pane of an attached tmux session is on the screen, so "no such pane" is not why a
+/// step cannot be decided in it. Against a real tmux.
+#[test]
+fn a_step_in_a_tmux_control_mode_pane_is_refused_for_what_it_is() {
+    use tervin_app::commands::{await_step_place, line_place};
+    use tervin_core::PaneId;
+    let Some(tmux) = tervin_core::binaries::which("tmux") else {
+        return;
+    };
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let sockets = tempfile::tempdir().unwrap();
+    let socket = sockets.path().join("sock");
+    let run = |args: &[&str]| {
+        std::process::Command::new(&tmux)
+            .arg("-S")
+            .arg(&socket)
+            .args(["-f", "/dev/null"])
+            .args(args)
+            .env_remove("TMUX")
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(run(&["new-session", "-d", "-s", "step", "/bin/sh"]));
+    let attached = ws.state.tmux_cc.attach_with(
+        session_manager::tmux_control::Attach {
+            session: "step".into(),
+            socket: Some(socket.clone()),
+            config: Some("/dev/null".into()),
+            binary: Some(tmux.clone().into()),
+            ..Default::default()
+        },
+        80,
+        24,
+        std::sync::Arc::new(|_| {}),
+    );
+    let pane = attached.as_ref().map(|a| a.panes[0].pane_id.clone());
+    let refused = pane.as_ref().map(|pane| {
+        [
+            await_step_place(&ws.state, &PaneId::from_external(pane)).unwrap_err(),
+            line_place(&ws.state, None, Some(pane)).unwrap_err(),
+        ]
+    });
+    // Before anything is asserted, so a failure leaves no server behind.
+    run(&["kill-server"]);
+    for why in refused.unwrap() {
+        assert_eq!(why.code, "no_pane");
+        assert!(
+            why.message
+                .contains("tmux session attached in control mode"),
+            "{why:?}"
+        );
+    }
+
+    let gone = await_step_place(&ws.state, &PaneId::from_external("pane_gone")).unwrap_err();
+    assert!(gone.message.starts_with("No pane pane_gone"), "{gone:?}");
+}
+
 /// A step is written only where it was decided, against a real zsh: not after the shell moved,
 /// not while a command that could move it runs, and a sequence that itself moves the shell has
 /// its next step decided for the new directory (#920).
