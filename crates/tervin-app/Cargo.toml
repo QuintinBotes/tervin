@@ -205,3 +205,6 @@ session-manager = { workspace = true, features = ["sshd-fixture"] }
 # `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
 # the board's own file. The version and features `tervin-work` already locks.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# `tests/preview_internet.rs` serves the sites an internet window opens, which are https only.
+# The version and provider `reqwest` already locks, so the lock file gains an edge and no crate.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

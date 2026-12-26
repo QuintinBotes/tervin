@@ -613,14 +613,25 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
-        constructs: &["TcpListener", "TcpStream"],
-        reaches: "this machine only: the loopback addresses and ports a preview was opened \
+        constructs: &[
+            "TcpListener",
+            "TcpStream",
+            "ToSocketAddrs",
+            "connect_timeout",
+            "to_socket_addrs",
+        ],
+        reaches: "in a local preview, this machine only: the loopback addresses and ports a preview was opened \
                   on, or named with `--also`, dialled as `127.0.0.1` and `::1` and never \
                   looked up by name. It is the proxy a preview's page is given, listening \
                   on `127.0.0.1` while that preview is open and answering nobody without \
-                  the password made for it. Every other address is refused.",
-        carries: "what the page in the preview sends to the dev server it came from. \
-                  Nothing of Tervin's.",
+                  the password made for it. Every other address is refused. In an internet window \
+                  the person opened from the palette (#940), the public sites that page \
+                  loads, over TLS only: each name is looked up by the Mac's own resolver for \
+                  each connection, and refused if any answer is private, special or on a \
+                  network this Mac is on.",
+        carries: "what the page in the preview sends to the dev server it came from, \
+                  or to the sites the person went to, what they typed there included. A \
+                  resolver hears each site's name. Nothing of Tervin's.",
     },
     Site {
         path: "crates/session-manager/src/sshd_fixture.rs",

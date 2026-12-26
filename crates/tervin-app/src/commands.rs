@@ -10008,6 +10008,32 @@ pub async fn preview_open(
     .await
 }
 
+/// The person opens an internet window from the palette (#940, 044's security design step B).
+/// The one route to one: a workspace window asks, and no `ctl` verb, MCP tool, trigger or other
+/// command does, which `preview_drive.rs` holds by reading the source.
+#[tauri::command]
+pub async fn internet_open(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<()> {
+    if !crate::window::is_workspace(window.label()) {
+        return Err(CommandError::new(
+            "not_a_workspace_window",
+            "An internet window is opened from a Tervin workspace window.",
+        ));
+    }
+    let state = Arc::clone(&state);
+    blocking(move || {
+        state
+            .previews
+            .open_internet(&address)
+            .map(drop)
+            .map_err(|e| CommandError::new("preview", e))
+    })
+    .await
+}
+
 /// The previews this app opened, and who is driving each.
 #[tauri::command]
 pub fn drive_list(state: State<'_, Arc<AppState>>) -> Vec<crate::drive::PreviewRow> {

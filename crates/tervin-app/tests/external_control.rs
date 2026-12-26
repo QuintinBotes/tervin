@@ -5422,7 +5422,7 @@ fn stand_in_preview(dir: &std::path::Path, log: &std::path::Path) -> std::path::
     let exe = dir.join("tervin");
     let script = format!(
         r##"#!/bin/bash
-fd=$5
+fd=${{@: -1}}
 echo '{{"said":"ready"}}' >&$fd
 while read -r line <&$fd; do
   printf '%s\n' "$line" >> '{log}'
@@ -5456,6 +5456,8 @@ while read -r line <&$fd; do
   fi
   echo "{{\"said\":\"reply\",\"session\":$session,\"seq\":$seq,\"reply\":$reply,\"document\":1}}" >&$fd
 done
+# An internet window stays open once its channel is let go.
+[[ $2 == internet ]] && exec sleep 30
 "##,
         log = log.display(),
         document = dir.join("document").display(),
@@ -5599,6 +5601,56 @@ fn by_token(phase: &str) -> (String, String, Option<String>) {
         phase.to_string(),
         None,
     )
+}
+
+/// An internet window is the person's alone (#940). The socket is asked in every way it has.
+#[test]
+fn an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_internet");
+    let mine = b.previews.list();
+    let pid = b.previews.open_internet("example.com/private").unwrap();
+
+    let mut heard = Vec::new();
+    for read in ["list", "screenshot", "snapshot", "console"] {
+        // Unnamed, and by every number near the one preview there is.
+        for preview in std::iter::once(None).chain((0..6).map(Some)) {
+            for token in [None, Some(b.token.clone())] {
+                heard.push(b.client.call(json!({
+                    "verb": "browser-read",
+                    "read": read,
+                    "preview": preview,
+                    "drive_token": token,
+                    "tool": "agent-x",
+                })));
+            }
+        }
+    }
+    // The one thing an agent may drive is still its own page, and going to the internet from
+    // there is refused rather than held for a press.
+    heard.push(b.act(json!({ "kind": "document" }), None));
+    let gone = b.act(
+        json!({ "kind": "navigate", "to": "https://example.com/" }),
+        None,
+    );
+    assert_eq!(gone["ok"], json!(false), "{gone}");
+    assert_ne!(gone["held"], json!(true), "{gone}");
+
+    let listed: Vec<_> = b.previews.list().iter().map(|row| row.id).collect();
+    assert_eq!(listed, mine.iter().map(|row| row.id).collect::<Vec<_>>());
+    let told = b.told();
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    for reply in heard {
+        assert!(!reply.to_string().contains("example.com"), "{reply}");
+    }
+    // The stand-in logs every line either window is sent: the internet one had its address.
+    let internet: Vec<_> = told.iter().filter(|l| l.contains("example.com")).collect();
+    assert_eq!(internet, ["https://example.com/private"], "{told:?}");
+    for row in ws.state.store.recent_audit(1000).unwrap() {
+        let kept = format!("{} {}", row.action, row.detail.as_deref().unwrap_or(""));
+        assert!(!kept.contains("/private"), "{kept}");
+    }
 }
 
 #[test]

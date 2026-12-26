@@ -73,6 +73,39 @@ Two ways of making macOS use the proxy for its own addresses were tried and neit
 - **Safe Browsing and AirPlay discovery**, both Apple's and both outside the proxy. Not watched. A local window turns both off, with public switches; B has to decide about the first.
 - **Any macOS but this one.**
 
+## S1, finished for internet windows (#940)
+
+**Date**: 2026-12-26. **On**: macOS 27.3.1 (26C91), wry 0.57.4. No `sudo`, no setting changed, nothing sent to the internet. **In one line: the certificate, left open above, is a way round the guard, and it closes with two changes.**
+
+A throwaway web view, a proxy and TLS servers on this Mac, with a root of the test's own. The page's host was this Mac's `.local` name, which macOS resolves by itself, so a load that skipped the proxy could arrive. The 2026-12-10 runs used `docs.test`, which only the proxy knew: a silent route there could have been a name that did not resolve.
+
+**Names macOS can resolve.** Without a proxy, HTTP/3 by `Alt-Svc`, WebTransport, `preconnect`, image, `fetch`, frame, video, WebSocket, beacon, redirect, service worker and shared worker all reached the listeners. With the proxy none did, HTTP/3 and WebTransport included, and the proxy saw the rest asked of it. STUN to the name was not heard even without the proxy; WebRTC stays off. No lookup was watched for `dns-prefetch`; the guard looks up whatever name a page asks for, so it tells the resolver nothing new.
+
+**The certificate.** A certificate says where its issuer's can be fetched. The earlier control heard nothing because macOS fetches only from port 80 of a host given by name. Such a certificate, its issuer left out:
+
+| Tried | The fetch |
+|---|---|
+| `security verify-cert`, the control | seen: a plain `GET` from `trustd`, a system process no proxy covers |
+| Tervin's own check, `SecTrustSetNetworkFetchAllowed(false)`, alone | none |
+| The same check in the view, then cancel (what step A shipped) | **seen** |
+| Cancel at once; reject; default handling; a nil credential | **seen**, each |
+| Accept without checking | **seen** |
+| Never answer | none, for 150 s |
+| Never answer, and the page aborts, times out, closes the socket, removes the element or leaves | none |
+| Never answer, and the server closes right after its certificate (TLS 1.2 after any later record, 1.3 after `CertificateVerify` or `Finished`) | **seen**: the handshake fails by itself and macOS judges the certificate for the error |
+| The same, closing 1.5 s later | none |
+| The same, closing at once, the proxy keeping that close from the view | none, 18 of 18 |
+| Damaged records after the certificate | none |
+| The certificate complete, with a second one of the same name and key naming another issuer | none |
+
+Every kind of load asked the view's delegate, so none escaped the second answer: image, `fetch`, `keepalive`, frame, form, WebSocket, beacon, ping, `preconnect`, preload, style, font, module, worker, EventSource, manifest, video, HLS segment. Service and shared workers can load with no page, so they are turned off and were not tried with a bad certificate. `prefetch` and speculation rules never reached a server.
+
+So an internet window never answers for a certificate it does not accept, and the guard keeps a server's close back until the view's first record of type 23. A view offered early data, which is that type too, sent none (five connections).
+
+**What is left on disk.** Every file changed under the person's `Library` folders WebKit writes to, and the per-user cache and temporary folders, after four internet windows whose page set a cookie and `localStorage`: the graphics process's compiled shaders, and nothing else.
+
+**Not observed**: a real public site; a certificate chain a public authority signed (macOS judges it a second time with fetching on, and an unbroken one was seen to fetch nothing); another macOS; an MDM-managed Mac's sign-in extension (S5).
+
 ## S2: how, and what was seen
 
 | Tried | Seen |

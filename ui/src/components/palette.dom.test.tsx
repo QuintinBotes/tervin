@@ -130,6 +130,24 @@ describe("the palette's four groups", () => {
     expect(await within(view.getByTestId("toast-host")).findByText(message)).toBeTruthy();
   });
 
+  it("the_palette_opens_an_internet_page_only_on_return_and_says_who_can_use_it", async () => {
+    const view = await mountApp();
+    const dialog = open(view, "open internet page");
+    expect(labels(dialog)[0]).toBe("Open internet page");
+    const message = "`http://example.com` is not an https address of a public site.";
+    const internetOpen = vi.spyOn(api, "internetOpen").mockRejectedValue({ code: "preview", message });
+    const previewOpen = vi.spyOn(api, "previewOpen");
+    const input = view.getByTestId("palette-input");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(view.getByTestId("palette-ask").textContent).toContain("no agent can open, see or drive it");
+    fireEvent.change(input, { target: { value: "http://example.com" } });
+    expect(internetOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(internetOpen).toHaveBeenCalledExactlyOnceWith("http://example.com");
+    expect(previewOpen).not.toHaveBeenCalled();
+    expect(await within(view.getByTestId("toast-host")).findByText(message)).toBeTruthy();
+  });
+
   it("draws_no_waiting_group_while_nothing_waits", async () => {
     const view = await mountApp();
     const groups = within(open(view)).getAllByRole("group").map((group) => group.getAttribute("aria-label"));

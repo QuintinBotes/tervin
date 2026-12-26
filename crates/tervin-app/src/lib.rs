@@ -1521,6 +1521,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_send,
             commands::thread_interrupt,
             commands::preview_open,
+            commands::internet_open,
             commands::drive_list,
             commands::drive_grant,
             commands::drive_stop,

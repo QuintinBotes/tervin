@@ -46,9 +46,12 @@ use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tauri::Url;
 use wry::{DragDropEvent, WebViewBuilderExtMacos, WebViewExtMacOS};
 
-use crate::preview::{bar, may_navigate, on_this_machine, refusal, title, Site};
+use crate::preview::{
+    bar, internet_refusal, internet_title, may_navigate, on_the_internet, on_this_machine, refusal,
+    title, Reach, Site,
+};
 use crate::preview_control::{self as control, Message, Observer, Reply, Said};
-use crate::preview_guard::{self, Guard};
+use crate::preview_guard::{self, Guard, Internet, Lets};
 
 /// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
 /// scrollbar, and short enough to sit on a 13-inch screen beside the Dock.
@@ -72,12 +75,39 @@ const OFF: [&str; 5] = [
     "SpeechRecognitionEnabled",
 ];
 
+/// Turned off as well in an internet window, and it does not open unless these are. A worker
+/// that outlives its page loads with no page to ask about a certificate, and macOS then
+/// answers for itself. The last is the same switch as above, which a local window tries.
+const OFF_ON_THE_INTERNET: [&str; 4] = [
+    "PeerConnectionEnabled",
+    "ServiceWorkersEnabled",
+    "SharedWorkerEnabled",
+    "WebTransportEnabled",
+];
+
+/// And these where this macOS has them: a report sent to a site a day after the click, loads
+/// of pages nobody has asked for, and sheets of the system's own that a page could put up.
+const OFF_IF_THERE: [&str; 6] = [
+    "PrivateClickMeasurementEnabled",
+    "SpeculationRulesPrefetchEnabled",
+    "RemotePlaybackEnabled",
+    "NotificationsEnabled",
+    "WebAuthenticationEnabled",
+    "WebShareEnabled",
+];
+
+/// `WKNavigationActionPolicyAllow` that hands the address to no other app, however the site
+/// says it is linked to one. WebKit's own and private (`_WKNavigationActionPolicyAllowWithoutTryingAppLink`).
+const ALLOW_IN_THIS_WINDOW: WKNavigationActionPolicy = WKNavigationActionPolicy(3);
+
 /// What the view tells the window, which owns the title.
 enum Told {
     /// The top frame is now showing this address.
     At(String),
     /// Something the page asked for was refused.
     Refused(String),
+    /// This host's certificate is not one macOS trusts without fetching anything.
+    Unproven(String),
     /// A line from the main app's channel, read.
     Control(control::Told),
     /// WebKit answered. The session, or the document under a press, may have changed.
@@ -111,7 +141,7 @@ fn close_for_good() {
 }
 
 struct Walls {
-    sites: Vec<Site>,
+    reach: Reach,
     tell: EventLoopProxy<Told>,
 }
 
@@ -170,14 +200,14 @@ define_class!(
                         && action.shouldPerformDownload(),
                 )
             };
-            let allowed = may_navigate(&to, &self.ivars().sites);
+            let allowed = may_navigate(&to, &self.ivars().reach);
             if !allowed {
                 self.tell(Told::Refused(to));
             }
-            answer.call((if allowed && !download {
-                WKNavigationActionPolicy::Allow
-            } else {
-                WKNavigationActionPolicy::Cancel
+            answer.call((match self.ivars().reach {
+                _ if !allowed || download => WKNavigationActionPolicy::Cancel,
+                Reach::Local(_) => WKNavigationActionPolicy::Allow,
+                Reach::Internet => ALLOW_IN_THIS_WINDOW,
             },));
         }
 
@@ -221,22 +251,30 @@ define_class!(
                 dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
             >,
         ) {
-            // A server proving who it is is checked here, with nothing fetched. Anything that
-            // would prove who the person is, a password or a certificate, is cancelled.
+            // Anything that would prove who the person is, a password or a certificate, is
+            // cancelled.
             let space = challenge.protectionSpace();
-            let trusted = (*space.authenticationMethod()
-                == *unsafe { NSURLAuthenticationMethodServerTrust })
-            .then(|| trusted_without_the_network(&space))
-            .flatten();
-            match trusted {
+            if *space.authenticationMethod() != *unsafe { NSURLAuthenticationMethodServerTrust } {
+                answer.call((
+                    NSURLSessionAuthChallengeDisposition::CancelAuthenticationChallenge,
+                    null_mut(),
+                ));
+                return;
+            }
+            // A server proving who it is is checked here, with nothing fetched.
+            match trusted_without_the_network(&space) {
                 Some(credential) => answer.call((
                     NSURLSessionAuthChallengeDisposition::UseCredential,
                     Retained::as_ptr(&credential).cast_mut(),
                 )),
-                None => answer.call((
-                    NSURLSessionAuthChallengeDisposition::CancelAuthenticationChallenge,
-                    null_mut(),
-                )),
+                None => {
+                    // Never answered. Any answer, a refusal most of all, has macOS judge the
+                    // certificate again with fetching on, at an address the server chose and
+                    // from a process no proxy covers (`spikes.md`). WebKit stops the program
+                    // if it sees the block let go unanswered, so it is kept for good.
+                    std::mem::forget(answer.copy());
+                    self.tell(Told::Unproven(space.host().to_string()));
+                }
             }
         }
     }
@@ -284,14 +322,16 @@ extern "C" {
     fn SecTrustEvaluateWithError(trust: *mut libc::c_void, error: *mut *mut libc::c_void) -> bool;
 }
 
-/// macOS's verdict on a server's certificate with fetching turned off: left to itself it may
-/// fetch a missing issuer, or ask about revocation, at an address the certificate names, from
-/// a process the guard does not cover.
+/// macOS's verdict on a server's certificate with fetching turned off: left to itself it
+/// fetches a missing issuer from the address the certificate names, from a process the guard
+/// does not cover.
 fn trusted_without_the_network(
     space: &objc2_foundation::NSURLProtectionSpace,
 ) -> Option<Retained<NSURLCredential>> {
     unsafe {
         let trust: *mut libc::c_void = msg_send![space, serverTrust];
+        #[cfg(debug_assertions)]
+        rehearsal::trust_the_tests_own_root(trust);
         if trust.is_null()
             || SecTrustSetNetworkFetchAllowed(trust, 0) != 0
             || !SecTrustEvaluateWithError(trust, null_mut())
@@ -405,21 +445,29 @@ fn use_guard(store: &WKWebsiteDataStore, guard: &Guard) -> Result<(), String> {
 /// Turn off what neither the guard nor the rules can see, and read it back.
 ///
 /// `_features` is WebKit's own and private, and there is no public way to turn WebRTC off.
-fn turn_off(preferences: &WKPreferences) -> Result<(), String> {
+///
+/// What is in `must` is off or the answer is an error; what is in `try_too` is off where this
+/// macOS has it.
+fn turn_off(
+    preferences: &WKPreferences,
+    must: &[&'static str],
+    try_too: &[&'static str],
+) -> Result<(), String> {
     let no = |what: &str| format!("this macOS will not turn {what} off");
     let class: &AnyClass = WKPreferences::class();
     if !class.metaclass().responds_to(sel!(_features))
         || !class.responds_to(sel!(_setEnabled:forFeature:))
         || !class.responds_to(sel!(_isEnabledForFeature:))
     {
-        return Err(no(OFF[0]));
+        return Err(no(must[0]));
     }
     let mut found = HashSet::new();
     unsafe {
         let features: Retained<NSArray<NSObject>> = msg_send![class, _features];
         for feature in features.iter() {
             let key: Retained<NSString> = msg_send![&*feature, key];
-            let Some(name) = OFF.iter().find(|name| key.to_string() == **name) else {
+            let key = key.to_string();
+            let Some(name) = must.iter().chain(try_too).find(|name| key == **name) else {
                 continue;
             };
             let () = msg_send![preferences, _setEnabled: false, forFeature: &*feature];
@@ -430,26 +478,43 @@ fn turn_off(preferences: &WKPreferences) -> Result<(), String> {
             found.insert(*name);
         }
     }
-    if found.contains(OFF[0]) {
-        Ok(())
-    } else {
-        Err(no(OFF[0]))
+    match must.iter().find(|name| !found.contains(*name)) {
+        Some(name) => Err(no(name)),
+        None => Ok(()),
     }
 }
 
-/// The rules as WebKit reads them: nothing over http or a socket, but for these sites.
+/// The rules as WebKit reads them: nothing over http or a socket, but for these sites, or
+/// but for names over https.
 ///
 /// `data:`, `blob:` and `about:` are left alone, since nothing is sent to load them.
-fn rules(sites: &[Site]) -> String {
-    let block = ["^https?://", "^wss?://"]
-        .into_iter()
-        .map(|filter| (filter.to_string(), "block"));
-    let allow = sites
-        .iter()
-        .flat_map(Site::filters)
-        .map(|filter| (filter, "ignore-previous-rules"));
+fn rules(reach: &Reach) -> String {
+    let block = ["^https?://", "^wss?://"].map(|filter| (filter.to_string(), "block"));
+    let rest: Vec<(String, &str)> = match reach {
+        Reach::Local(sites) => sites
+            .iter()
+            .flat_map(Site::filters)
+            .map(|filter| (filter, "ignore-previous-rules"))
+            .collect(),
+        Reach::Internet => {
+            // A letter in the host is what an address written as numbers never has, once
+            // WebKit has put it in its one spelling. No `@` fits, so no user name does.
+            let name = "[a-z0-9._-]*[a-z][a-z0-9._-]*";
+            ["https", "wss"]
+                .into_iter()
+                .flat_map(|scheme| ["/", ":[0-9]+/"].map(|end| format!("^{scheme}://{name}{end}")))
+                .map(|filter| (filter, "ignore-previous-rules"))
+                // macOS sends these round the proxy, so the names are held here.
+                .chain(
+                    ["localhost", "[a-z0-9._-]*[.]localhost"]
+                        .map(|name| (format!("^[a-z]+://{name}[.]?[:/]"), "block")),
+                )
+                .collect()
+        }
+    };
     let list: Vec<_> = block
-        .chain(allow)
+        .into_iter()
+        .chain(rest)
         .map(|(filter, action)| {
             serde_json::json!({"trigger": {"url-filter": filter}, "action": {"type": action}})
         })
@@ -576,10 +641,26 @@ impl Bar {
     }
 }
 
+/// The internet, or what a test puts in its place.
+fn internet() -> Internet {
+    #[cfg(debug_assertions)]
+    if let Some(pretend) = rehearsal::pretend_internet() {
+        return pretend;
+    }
+    Internet::default()
+}
+
+fn title_of(reach: &Reach, shown: &Url, refused: Option<&str>, guarded: bool) -> String {
+    match reach {
+        Reach::Local(_) => title(shown, refused, guarded),
+        Reach::Internet => internet_title(shown, refused),
+    }
+}
+
 fn prepare(
     event_loop: &EventLoop<Told>,
     url: &Url,
-    sites: Vec<Site>,
+    reach: Reach,
     tell: EventLoopProxy<Told>,
     with_bar: bool,
 ) -> Result<Ready, String> {
@@ -589,12 +670,25 @@ fn prepare(
     let preferences = unsafe { configuration.preferences() };
 
     let guarded = guarded(macos_major(), can_guard(&store))?;
+    if !guarded && reach == Reach::Internet {
+        return Err("internet windows need macOS 14 or later".to_string());
+    }
     if guarded {
-        let guard = preview_guard::start(sites.clone(), close_for_good)
+        let lets = match &reach {
+            Reach::Local(sites) => Lets::Sites(sites.clone()),
+            Reach::Internet => Lets::Internet(internet()),
+        };
+        let guard = preview_guard::start(lets, close_for_good)
             .map_err(|e| format!("could not start the guard: {e}"))?;
         use_guard(&store, &guard)?;
-        turn_off(&preferences)?;
-        let rules = rules(&sites);
+        match reach {
+            Reach::Local(_) => turn_off(&preferences, &OFF[..1], &OFF[1..])?,
+            Reach::Internet => {
+                let too = [&OFF[1..], &OFF_IF_THERE].concat();
+                turn_off(&preferences, &OFF_ON_THE_INTERNET, &too)?;
+            }
+        }
+        let rules = rules(&reach);
         #[cfg(debug_assertions)]
         let rules = rehearsal::rules(rules);
         use_rules(&configuration, &rules, mtm)?;
@@ -609,11 +703,17 @@ fn prepare(
     rehearsal::pretend_camera(&preferences);
 
     let window = tao::window::WindowBuilder::new()
-        .with_title(title(url, None, guarded))
+        .with_title(title_of(&reach, url, None, guarded))
         .with_inner_size(tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1))
         .with_visible(false)
         .build(event_loop)
         .map_err(|e| format!("could not open a window: {e}"))?;
+    if reach == Reach::Internet {
+        use tao::platform::macos::WindowExtMacOS;
+        // macOS writes a window's title down to open it again after a restart.
+        let window = window.ns_window() as *mut AnyObject;
+        let () = unsafe { msg_send![window, setRestorable: false] };
+    }
     // No `with_ipc_handler` and no custom protocol, on purpose: see `preview.rs`'s head.
     // And no address: nothing loads before the delegates below are in.
     let builder = wry::WebViewBuilder::new()
@@ -639,7 +739,8 @@ fn prepare(
     }
     .map_err(|e| format!("could not make the page's view: {e}"))?;
 
-    let delegate = Delegate::new(Walls { sites, tell }, mtm);
+    let on_the_internet = reach == Reach::Internet;
+    let delegate = Delegate::new(Walls { reach, tell }, mtm);
     let (ui, navigation) = (
         ProtocolObject::from_ref(&*delegate),
         ProtocolObject::from_ref(&*delegate),
@@ -667,6 +768,8 @@ fn prepare(
         web_view.setAllowsLinkPreview(false);
         web_view.setUIDelegate(Some(ui));
         web_view.setNavigationDelegate(Some(navigation));
+        #[cfg(debug_assertions)]
+        rehearsal::stay_awake(&web_view);
         let ours = |object: Option<Retained<NSObject>>| {
             object.is_some_and(|object| std::ptr::eq(Retained::as_ptr(&object).cast(), &*delegate))
         };
@@ -681,7 +784,7 @@ fn prepare(
             return Err("this macOS will not turn full screen off".to_string());
         }
     }
-    put_menu(mtm);
+    put_menu(on_the_internet, mtm);
     let bar = with_bar.then(|| Bar::put(&window, &delegate)).transpose()?;
     Ok(Ready {
         window,
@@ -1243,7 +1346,7 @@ fn report(
 /// give it one, after the loop has heard any intervening Stop or navigation.
 fn act(
     view: &wry::WebView,
-    sites: &[Site],
+    reach: &Reach,
     told: control::Told,
     generation: u64,
     tell: &EventLoopProxy<Told>,
@@ -1264,7 +1367,7 @@ fn act(
         }
         // The address as `check` read it, so what was checked is what is loaded.
         return Some(match control::destination(to) {
-            Ok(to) if may_navigate(to.as_str(), sites) => match view.load_url(to.as_str()) {
+            Ok(to) if may_navigate(to.as_str(), reach) => match view.load_url(to.as_str()) {
                 Ok(()) => Reply::Dispatched,
                 Err(e) => refused(format!("the page could not be asked to go there: {e}")),
             },
@@ -1290,9 +1393,10 @@ type Item = (&'static str, Sel, &'static str);
 
 /// The menu bar, and with it every ⌘ key: macOS reads the keys off its items (034 T032).
 /// Each action goes to this process or to what has the focus in it. None is Tervin's code,
-/// and none loads anything.
-fn menus() -> [(&'static str, Vec<Item>); 3] {
-    [
+/// and none loads anything but the last three, which WebKit answers in an internet window:
+/// its pages have no other way back.
+fn menus(on_the_internet: bool) -> Vec<(&'static str, Vec<Item>)> {
+    let mut menus = vec![
         (
             "Tervin Preview",
             vec![
@@ -1319,7 +1423,21 @@ fn menus() -> [(&'static str, Vec<Item>); 3] {
                 ("Close", sel!(performClose:), "w"),
             ],
         ),
-    ]
+    ];
+    if on_the_internet {
+        menus.insert(
+            2,
+            (
+                "Page",
+                vec![
+                    ("Back", sel!(goBack:), "["),
+                    ("Forward", sel!(goForward:), "]"),
+                    ("Reload", sel!(reload:), "r"),
+                ],
+            ),
+        );
+    }
+    menus
 }
 
 /// The tag on every item of Tervin's. What macOS adds has none, which is 0.
@@ -1364,9 +1482,9 @@ impl OursOnly {
     }
 }
 
-fn put_menu(mtm: MainThreadMarker) {
+fn put_menu(on_the_internet: bool, mtm: MainThreadMarker) {
     let whole = OursOnly::titled("", mtm);
-    for (title, items) in menus() {
+    for (title, items) in menus(on_the_internet) {
         let menu = OursOnly::titled(title, mtm);
         for (title, action, key) in items {
             menu.take(title, Some(action), key);
@@ -1377,8 +1495,9 @@ fn put_menu(mtm: MainThreadMarker) {
 }
 
 /// Open the page and stay until its window closes. `control` is the main app's channel,
-/// when the app opened it.
-pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
+/// when the app opened it. An internet window says on it that it opened, or why not, and
+/// then closes it: it is never read, so nothing can be asked of the page.
+pub fn show(url: Url, reach: Reach, control: Option<UnixStream>) -> i32 {
     #[cfg_attr(
         not(debug_assertions),
         allow(unused_mut, reason = "only a rehearsal changes it")
@@ -1387,18 +1506,26 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
     #[cfg(debug_assertions)]
     rehearsal::stay_behind(&mut event_loop);
     let tell = event_loop.create_proxy();
-    let reach = sites.clone();
-    let opened =
-        prepare(&event_loop, &url, sites, tell.clone(), control.is_some()).and_then(|ready| {
-            if let Some(channel) = &control {
-                listen(channel, tell.clone())?;
-            }
-            ready
-                .view
-                .load_url(url.as_str())
-                .map_err(|e| format!("could not open the page: {e}"))?;
-            Ok(ready)
-        });
+    let steered = control
+        .as_ref()
+        .filter(|_| matches!(reach, Reach::Local(_)));
+    let opened = prepare(
+        &event_loop,
+        &url,
+        reach.clone(),
+        tell.clone(),
+        steered.is_some(),
+    )
+    .and_then(|ready| {
+        if let Some(channel) = steered {
+            listen(channel, tell.clone())?;
+        }
+        ready
+            .view
+            .load_url(url.as_str())
+            .map_err(|e| format!("could not open the page: {e}"))?;
+        Ok(ready)
+    });
     let mut channel = control;
     let ready = match opened {
         Ok(ready) => ready,
@@ -1411,6 +1538,9 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
     };
     ready.window.set_visible(true);
     say(&mut channel, &Said::Ready);
+    if reach == Reach::Internet {
+        channel = None;
+    }
 
     let mut shown = url;
     let mut said = HashSet::new();
@@ -1453,19 +1583,31 @@ pub fn show(url: Url, sites: Vec<Site>, control: Option<UnixStream>) -> i32 {
                     );
                 }
                 if let Ok(at) = Url::parse(&at) {
-                    if on_this_machine(&at) {
+                    let shows = match reach {
+                        Reach::Local(_) => on_this_machine(&at),
+                        Reach::Internet => on_the_internet(&at),
+                    };
+                    if shows {
                         shown = at;
-                        ready.window.set_title(&title(&shown, None, ready.guarded));
+                        let title = title_of(&reach, &shown, None, ready.guarded);
+                        ready.window.set_title(&title);
                     }
                 }
             }
-            Event::UserEvent(Told::Refused(to)) => {
-                let refused = refusal(&to);
-                ready
-                    .window
-                    .set_title(&title(&shown, Some(&refused), ready.guarded));
-                // Once each: a page asks for what it is refused again and again.
-                if !said.contains(&refused) {
+            Event::UserEvent(why @ (Told::Refused(_) | Told::Unproven(_))) => {
+                let refused = match (why, &reach) {
+                    (Told::Unproven(host), _) => {
+                        format!("{host} did not prove who it is with a certificate this Mac trusts")
+                    }
+                    (Told::Refused(to), Reach::Local(_)) => refusal(&to),
+                    (Told::Refused(to), Reach::Internet) => internet_refusal(&to),
+                    _ => return,
+                };
+                let title = title_of(&reach, &shown, Some(&refused), ready.guarded);
+                ready.window.set_title(&title);
+                // Once each: a page asks for what it is refused again and again. Where an
+                // internet page went is said in its window and written nowhere.
+                if reach != Reach::Internet && !said.contains(&refused) {
                     eprintln!("tervin preview: refused: {refused}");
                     said.insert(refused);
                 }
@@ -1578,6 +1720,15 @@ mod rehearsal {
         }
     }
 
+    /// A test's window is behind every other, where WebKit puts its page to sleep within
+    /// seconds, and a page asleep reaches nothing whatever the walls are.
+    pub fn stay_awake(view: &WKWebView) {
+        let stay = sel!(_setWindowOcclusionDetectionEnabled:);
+        if named().is_some() && view.respondsToSelector(stay) {
+            let () = unsafe { msg_send![view, _setWindowOcclusionDetectionEnabled: false] };
+        }
+    }
+
     /// Rules WebKit will not take.
     pub fn rules(real: String) -> String {
         match named().as_deref() {
@@ -1603,6 +1754,76 @@ mod rehearsal {
                     _ => continue,
                 };
                 let () = msg_send![preferences, _setEnabled: on, forFeature: &*feature];
+            }
+        }
+    }
+
+    /// The internet as a test has it, or none: `TERVIN_PREVIEW_PRETEND` is the port on this
+    /// machine every dial goes to, then `name=address` for each name, with `>` between the
+    /// answers to one lookup and the next. The guard's checks stand between the two as they
+    /// always do; a name not given is not found, and nothing is ever sent off this machine.
+    pub fn pretend_internet() -> Option<Internet> {
+        named()?;
+        let given = std::env::var("TERVIN_PREVIEW_PRETEND").ok()?;
+        let mut words = given.split_whitespace();
+        let port: u16 = words.next()?.parse().ok()?;
+        let names: Vec<(String, Vec<Vec<std::net::IpAddr>>)> = words
+            .filter_map(|word| {
+                let (name, answers) = word.split_once('=')?;
+                let answers = answers
+                    .split('>')
+                    .map(|one| one.split(',').filter_map(|ip| ip.parse().ok()).collect())
+                    .collect();
+                Some((name.to_string(), answers))
+            })
+            .collect();
+        let asked = std::sync::Mutex::new(std::collections::HashMap::<String, usize>::new());
+        Some(Internet {
+            look_up: Box::new(move |name| {
+                let (_, answers) = names
+                    .iter()
+                    .find(|(known, _)| known == name)
+                    .ok_or(std::io::ErrorKind::NotFound)?;
+                let mut asked = asked.lock().unwrap_or_else(|e| e.into_inner());
+                let times = asked.entry(name.to_string()).or_default();
+                let answer = answers[(*times).min(answers.len() - 1)].clone();
+                *times += 1;
+                Ok(answer)
+            }),
+            dial: crate::preview_guard::dialling_only(port),
+        })
+    }
+
+    /// The one root a test's servers are signed by, from `TERVIN_PREVIEW_ROOT`, in place of
+    /// the ones macOS trusts. The judging is macOS's all the same.
+    pub fn trust_the_tests_own_root(trust: *mut libc::c_void) {
+        #[link(name = "Security", kind = "framework")]
+        extern "C" {
+            fn SecCertificateCreateWithData(
+                allocator: *const libc::c_void,
+                data: *const libc::c_void,
+            ) -> *mut NSObject;
+            fn SecTrustSetAnchorCertificates(
+                trust: *mut libc::c_void,
+                anchors: *const libc::c_void,
+            ) -> i32;
+        }
+        let root = named().and_then(|_| std::env::var("TERVIN_PREVIEW_ROOT").ok());
+        let Some(root) = root.and_then(|path| std::fs::read(path).ok()) else {
+            return;
+        };
+        if trust.is_null() {
+            return;
+        }
+        let root = NSData::with_bytes(&root);
+        unsafe {
+            let root = SecCertificateCreateWithData(
+                std::ptr::null(),
+                Retained::as_ptr(&root).cast::<libc::c_void>(),
+            );
+            if let Some(root) = Retained::from_raw(root) {
+                let roots = NSArray::from_retained_slice(&[root]);
+                SecTrustSetAnchorCertificates(trust, Retained::as_ptr(&roots).cast());
             }
         }
     }
@@ -1702,7 +1923,8 @@ mod tests {
     fn the_rules_let_a_page_reach_its_sites_and_nothing_else_over_the_network() {
         let site = |typed: &str| Site::of(&crate::preview::address(typed).unwrap()).unwrap();
         let list: serde_json::Value =
-            serde_json::from_str(&rules(&[site("3000"), site("[::1]:80")])).unwrap();
+            serde_json::from_str(&rules(&Reach::Local(vec![site("3000"), site("[::1]:80")])))
+                .unwrap();
         let allowed: Vec<&str> = list
             .as_array()
             .unwrap()

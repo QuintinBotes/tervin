@@ -246,8 +246,8 @@ export interface Entry {
    * {@link Ask.answered}. Escape closes the palette outright — `overlay.close` answers
    * it on `window` in capture, so there is no smaller step for it to take.
    *
-   * Three rows use it, naming the active tab or its group and opening a preview, which have nowhere
-   * else to take a name or an address from, and it is deliberately a field on the row rather
+   * Four rows use it, naming the active tab or its group and opening a preview or an internet
+   * page, which have nowhere else to take a name or an address from, and it is deliberately a field on the row rather
    * than a surface of its own: a second overlay over an overlay would take the keyboard from
    * the one that already has it.
    */
@@ -601,6 +601,25 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         answered: (address) => {
           // The palette is the one opener; no agent path reaches `preview_open` (034 FR-006).
           void api.previewOpen(address).catch((error: unknown) => {
+            s.pushToast({ tone: "bad", text: describeError(error) });
+          });
+        },
+      },
+    });
+
+    out.push({
+      id: "internet.open",
+      label: "Open internet page",
+      category: "Show",
+      typedOnly: true,
+      run: () => {},
+      ask: {
+        prompt:
+          "Enter a site's https address. Return opens it in a window only you can use: " +
+          "no agent can open, see or drive it. It keeps nothing when it closes.",
+        placeholder: "example.com",
+        answered: (address) => {
+          void api.internetOpen(address).catch((error: unknown) => {
             s.pushToast({ tone: "bad", text: describeError(error) });
           });
         },

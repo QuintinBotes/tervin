@@ -14,6 +14,11 @@
 //! non-persistent and there is no import. `window.open`, downloads, uploads, the camera,
 //! the microphone and sign-in prompts are refused, and nobody is asked. On a macOS before
 //! 14 the loads are not held, and the window's title says so.
+//!
+//! An *internet* window is the other kind (security design D1, step B): public `https`
+//! names only and nothing on this machine. Only Tervin's own window opens one, on the
+//! person's press, over a channel that closes once the window is up, so no agent can open,
+//! list, read or act on it.
 
 use tauri::Url;
 
@@ -91,13 +96,75 @@ impl std::fmt::Display for Site {
     }
 }
 
+/// What a window may reach, chosen when it opens and never changed (D1): one that reached
+/// both this machine and the internet would be a hostile page's way to a dev server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Local(Vec<Site>),
+    Internet,
+}
+
+/// Turn what was typed into the internet address to open, or the sentence that refuses it.
+pub fn internet_address(typed: &str) -> Result<Url, String> {
+    let typed = typed.trim();
+    if typed.len() > crate::preview_control::LONGEST_ADDRESS {
+        return Err("That address is longer than Tervin opens.".into());
+    }
+    let spelled = if typed.contains("://") {
+        typed.to_string()
+    } else {
+        format!("https://{typed}")
+    };
+    let url = Url::parse(&spelled).map_err(|e| format!("`{typed}` is not an address: {e}"))?;
+    if on_the_internet(&url) {
+        Ok(url)
+    } else {
+        Err(format!(
+            "`{typed}` is not an https address of a public site. An internet window opens \
+             https and a site's name only: nothing on this machine or its network, no \
+             address written as numbers, and no user name."
+        ))
+    }
+}
+
+/// Whether an address is `https` to a name that could be public. What the name means is
+/// the guard's to find out, for each connection.
+pub fn on_the_internet(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(public_name)
+}
+
+/// Whether a host is a name worth looking up: not an address, and not one that means this
+/// machine or its network by what it is. `.local` is asked of the whole network, aloud.
+pub fn public_name(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    let mut labels = host.rsplit('.');
+    let last = labels.next().unwrap_or_default();
+    labels.next().is_some()
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        // An address as numbers ends in a number, in every spelling a URL allows.
+        && last.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+        && !matches!(last, "localhost" | "local" | "internal" | "arpa")
+}
+
 /// Whether the page may go there, asked for every frame.
 ///
 /// `about:` is a step a frame takes on its way somewhere and not a destination. `file:`,
 /// `data:` and every address this window was not opened for are refused.
-pub fn may_navigate(to: &str, sites: &[Site]) -> bool {
+pub fn may_navigate(to: &str, reach: &Reach) -> bool {
     Url::parse(to).is_ok_and(|url| {
-        url.scheme() == "about" || Site::of(&url).is_some_and(|site| sites.contains(&site))
+        url.scheme() == "about"
+            || match reach {
+                Reach::Local(sites) => Site::of(&url).is_some_and(|site| sites.contains(&site)),
+                Reach::Internet => on_the_internet(&url),
+            }
     })
 }
 
@@ -114,6 +181,25 @@ pub fn title(shown: &Url, refused: Option<&str>, guarded: bool) -> String {
     if !guarded {
         title.push_str(" · this page may load from the internet");
     }
+    if let Some(refused) = refused {
+        title.push_str(&format!(" · refused: {refused}"));
+    }
+    title
+}
+
+/// The most of a host the title shows. A longer one is cut at the front, because its end is
+/// the part that says whose it is and a window's title is cut at the end.
+const HOST_SHOWN: usize = 60;
+
+/// An internet window's title: Tervin's words and the host alone, which `Url` holds in
+/// punycode when it is not ASCII (D7).
+pub fn internet_title(shown: &Url, refused: Option<&str>) -> String {
+    let host = shown.host_str().unwrap_or_default();
+    let host = match host.len().checked_sub(HOST_SHOWN) {
+        Some(over) if over > 0 => format!("…{}", &host[over..]),
+        _ => host.to_string(),
+    };
+    let mut title = format!("{host} · Tervin internet window · nothing is kept");
     if let Some(refused) = refused {
         title.push_str(&format!(" · refused: {refused}"));
     }
@@ -146,6 +232,22 @@ pub fn refusal(to: &str) -> String {
         None => "that address".to_string(),
     };
     format!("{name} is not on this machine")
+}
+
+/// [`refusal`] in an internet window, where what is on this machine is what is refused.
+pub fn internet_refusal(to: &str) -> String {
+    let name = match Url::parse(to) {
+        Ok(url) if matches!(url.scheme(), "https" | "http" | "wss" | "ws") => {
+            let host = url.host_str().unwrap_or_default();
+            if public_name(host) && matches!(url.scheme(), "http" | "ws") {
+                return format!("{host} was asked for without https");
+            }
+            host.to_string()
+        }
+        Ok(url) => format!("a {}: address", url.scheme()),
+        Err(_) => "that address".to_string(),
+    };
+    format!("{name} is not a public https address")
 }
 
 /// What was typed after `open`: the address to open, every site the window may reach, and
@@ -209,12 +311,90 @@ fn channel(fd: i32) -> Result<std::os::unix::net::UnixStream, String> {
     Ok(unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) })
 }
 
+/// Whether the process that started this one is Tervin's app: the same binary as this. A
+/// narrowing and not a boundary, as every check of one program of the person's on another is.
+#[cfg(target_os = "macos")]
+fn started_by_tervin() -> bool {
+    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `path` is a buffer of the size passed.
+    let wrote =
+        unsafe { libc::proc_pidpath(libc::getppid(), path.as_mut_ptr().cast(), path.len() as u32) };
+    let Ok(wrote) = usize::try_from(wrote) else {
+        return false;
+    };
+    use std::os::unix::ffi::OsStrExt;
+    let parent = std::path::Path::new(std::ffi::OsStr::from_bytes(&path[..wrote]));
+    std::env::current_exe().is_ok_and(|own| same_tervin(parent, &own))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn started_by_tervin() -> bool {
+    false
+}
+
+fn same_tervin(parent: &std::path::Path, own: &std::path::Path) -> bool {
+    let (Ok(parent), Ok(own)) = (parent.canonicalize(), own.canonicalize()) else {
+        return false;
+    };
+    // A debug build's own tests stand in for the app, from the folders Cargo puts them in.
+    let a_test = |dir: &std::path::Path| {
+        ["deps", "build"]
+            .iter()
+            .any(|kept| parent.starts_with(dir.join(kept)))
+    };
+    parent == own || (cfg!(debug_assertions) && own.parent().is_some_and(a_test))
+}
+
+/// How long the app may take to say which address, which it writes as it starts this.
+const ADDRESS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// `tervin preview internet --control-fd <n>`, which only the app runs. The address comes
+/// over the channel: every program of the person's can read a process's arguments.
+fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream), String> {
+    use std::io::BufRead;
+    let only_tervin = || {
+        "an internet window is opened from Tervin's own window, by a press there. Nothing \
+         else can open one."
+            .to_string()
+    };
+    let [flag, fd] = typed else {
+        return Err(only_tervin());
+    };
+    let fd = (flag == crate::cli::CONTROL_FD_FLAG)
+        .then(|| fd.parse::<i32>().ok())
+        .flatten()
+        .ok_or_else(only_tervin)?;
+    let channel = channel(fd).map_err(|_| only_tervin())?;
+    if !started_by_tervin() {
+        return Err(only_tervin());
+    }
+    let read = || -> std::io::Result<String> {
+        channel.set_read_timeout(Some(ADDRESS_WAIT))?;
+        let mut line = String::new();
+        std::io::BufReader::new(channel.try_clone()?).read_line(&mut line)?;
+        Ok(line)
+    };
+    let line = read().map_err(|e| format!("could not read the address: {e}"))?;
+    Ok((internet_address(&line)?, channel))
+}
+
 /// `tervin preview open <address>`. Answers before the app starts, for `ctl`'s reason
 /// and one more: the process this runs in must never hold a Tauri context.
 pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let (first, rest) = args.split_first()?;
     if first != crate::cli::WORD_PREVIEW {
         return None;
+    }
+    if let Some((verb, typed)) = rest.split_first() {
+        if verb == crate::cli::VERB_PREVIEW_INTERNET {
+            return Some(match run_internet(typed) {
+                Ok((url, channel)) => show(url, Reach::Internet, Some(channel)),
+                Err(problem) => {
+                    eprintln!("tervin preview: {problem}");
+                    crate::cli::EXIT_FAILED
+                }
+            });
+        }
     }
     let opened = match rest.split_first() {
         Some((verb, typed)) if verb == crate::cli::VERB_PREVIEW_OPEN => opened(typed),
@@ -224,7 +404,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         read.and_then(|(url, sites, control)| Ok((url, sites, control.map(channel).transpose()?)))
     });
     match opened {
-        Some(Ok((url, sites, control))) => Some(show(url, sites, control)),
+        Some(Ok((url, sites, control))) => Some(show(url, Reach::Local(sites), control)),
         Some(Err(problem)) => {
             eprintln!("tervin preview: {problem}");
             Some(crate::cli::EXIT_FAILED)
@@ -237,7 +417,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show(_url: Url, _sites: Vec<Site>, _control: Option<std::os::unix::net::UnixStream>) -> i32 {
+fn show(_url: Url, _reach: Reach, _control: Option<std::os::unix::net::UnixStream>) -> i32 {
     eprintln!("tervin preview: built for macOS only so far.");
     crate::cli::EXIT_FAILED
 }
@@ -289,7 +469,7 @@ mod tests {
 
     #[test]
     fn a_page_may_go_only_to_this_machine_in_any_frame() {
-        let sites = [site("3000"), site("[::1]:3000")];
+        let sites = Reach::Local(vec![site("3000"), site("[::1]:3000")]);
         assert!(may_navigate("http://localhost:3000/next", &sites));
         assert!(may_navigate("http://[::1]:3000/", &sites));
         assert!(may_navigate("about:blank", &sites));
@@ -307,12 +487,94 @@ mod tests {
     }
 
     #[test]
+    fn an_internet_window_goes_to_https_names_and_nothing_on_this_machine() {
+        let opened = |typed: &str| internet_address(typed).map(|url| url.to_string());
+        assert_eq!(
+            opened(" docs.rs/wry "),
+            Ok("https://docs.rs/wry".to_string())
+        );
+        assert_eq!(
+            opened("https://example.com:8443/a?b=c"),
+            Ok("https://example.com:8443/a?b=c".to_string())
+        );
+        for to in [
+            "http://example.com",
+            "3000",
+            "localhost",
+            "https://localhost./",
+            "https://app.localhost/",
+            "https://127.0.0.1/",
+            "https://2130706433/",
+            "https://0x7f.1/",
+            "https://[::1]/",
+            "https://93.184.216.34/",
+            "https://router/",
+            "https://printer.local/",
+            "https://db.internal/",
+            "https://1.0.0.127.in-addr.arpa/",
+            "https://user@example.com/",
+            "https://user:pw@example.com/",
+            "https://example..com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "",
+        ] {
+            assert!(internet_address(to).is_err(), "{to:?} was opened");
+            assert!(!may_navigate(to, &Reach::Internet), "{to:?} was allowed");
+        }
+        assert!(may_navigate("https://example.com/", &Reach::Internet));
+        assert!(may_navigate("about:blank", &Reach::Internet));
+        // And a local window still goes nowhere else.
+        assert!(!may_navigate(
+            "https://example.com/",
+            &Reach::Local(vec![site("3000")])
+        ));
+    }
+
+    #[test]
+    fn an_internet_title_shows_the_end_of_the_host_in_punycode_and_no_path() {
+        let title = |typed: &str| internet_title(&internet_address(typed).unwrap(), None);
+        assert_eq!(
+            title("https://example.com/reset?code=1234"),
+            "example.com · Tervin internet window · nothing is kept"
+        );
+        assert!(title("https://аpple.com/").starts_with("xn--"));
+        let long = format!("accounts.google.com.{}evil.test", "a.".repeat(40));
+        assert!(title(&long).starts_with('…'));
+        assert!(title(&long).contains("evil.test · Tervin"));
+        assert_eq!(
+            internet_refusal("http://127.0.0.1:3000/x?secret"),
+            "127.0.0.1 is not a public https address"
+        );
+        assert_eq!(
+            internet_refusal("http://example.com/x?secret"),
+            "example.com was asked for without https"
+        );
+    }
+
+    #[test]
+    fn only_the_same_binary_counts_as_tervin_starting_an_internet_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let own = at("tervin");
+        assert!(same_tervin(&own, &own));
+        assert!(!same_tervin(&at("python3"), &own));
+        assert!(!same_tervin(std::path::Path::new(""), &own));
+    }
+
+    #[test]
     fn a_page_may_go_to_another_port_only_where_the_person_named_it() {
         let reach = |line: &[&str]| {
             let typed: Vec<String> = line.iter().map(|w| w.to_string()).collect();
             opened(&typed).map(|read| read.map(|(url, sites, _)| (url.to_string(), sites)))
         };
         let (url, sites) = reach(&["3000"]).unwrap().unwrap();
+        let sites = Reach::Local(sites);
         assert_eq!(url, "http://localhost:3000/");
         assert!(!may_navigate("http://localhost:4000/", &sites));
         // Another name for this machine is another site, and so is another scheme's port.
@@ -320,7 +582,10 @@ mod tests {
         assert!(!may_navigate("http://localhost/", &sites));
 
         let (_, sites) = reach(&["3000", "--also", "4000"]).unwrap().unwrap();
-        assert!(may_navigate("http://localhost:4000/", &sites));
+        assert!(may_navigate(
+            "http://localhost:4000/",
+            &Reach::Local(sites.clone())
+        ));
         assert_eq!(
             reach(&["--also", "4000", "3000"]).unwrap().unwrap().1,
             sites

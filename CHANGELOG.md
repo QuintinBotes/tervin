@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Open an internet site in a window only you can use
+
+- **Open internet page** in the palette opens a public `https` site in a window of its own. No agent, trigger
+  or `tervin ctl` command can open, list, read or drive one, and it cannot reach this Mac or your network.
+- It keeps nothing when it closes, and Tervin writes down neither the address nor that you opened it. Back,
+  Forward and Reload are in its Page menu. Uploads, downloads, new windows and passkeys are refused. It needs macOS 14.
+- A site whose certificate this Mac does not trust stays blank, and the window's title says why. The same is
+  now true of a local preview: refusing one had macOS fetch from an address the certificate named.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

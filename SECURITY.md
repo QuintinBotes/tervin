@@ -184,7 +184,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/review_voice_run.rs` | Claude, through your own Claude Code, by the review-voice plugin's `review`. It starts only from Run on a sheet Tervin builds first from local commits. Nothing is posted to GitHub. | The diff and the convention documents, which the sheet shows whole, and whatever its agents then read of the rest: any file of that commit, and everything review-voice writes in the review's folder, which is the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, its configuration at the base commit (reviewer names, repository list, commands), and excerpts of past reviews from its store, which can be other people's and from other repositories. Tervin does not check which account Claude Code is signed in to. No API key and no GitHub token is passed. |
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. Opening an approval is `GET /approvals/<id>` and its `/context`, and with a deciding token held the list of pending approvals of that kind; pressing one of the answers SCF offers reads it again and sends one `POST /approvals/<id>/decision`. Start in SCF, on a Task, sends one `POST /agent/runs` when you press it on its sheet. Every other request goes through one function that sends it once, never again on its own, and reads at most 4 MiB in 30 seconds, and a second more for each 100 KB it sends. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. With a start: the Task's title, text and acceptance criteria, the owner and name out of the project's `origin` remote, and the id of the SCF task you picked, all of it shown on the sheet first (`what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is`). With an answer: the action, your note, and on a spec gate the ids of the facts you were shown. An approval is read and answered with the deciding token you pasted, which is held in memory for that one server until Tervin closes, you forget it or you save another server, and is in no variable, child process, database, Ledger row or IPC answer (`neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept`, `the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says`); an approval read without one uses the variable's token. No scrollback, file or environment. Tervin keeps the URL and the variable's name; that token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/scf_runner.rs` | The same SCF server, through `scf.rs`'s one-request function, and nothing until you press Register under Board, SCF, Run. A press each: `POST /runner/registrations`; the read of one run and its board task; `POST /runner/leases` for that run, which reads both again first; `POST /runner/runs/<id>/result`; and the read of the run that Ask SCF makes. While a lease is held, and without a press: `POST /runner/runs/<id>/renew` at a third of its life and `/events` as the leased Task's agent works, until the lease ends. Leasing runs your repository's own `git fetch --all` where the commit SCF names is not here. | Registering: the name "Tervin". Leasing: the runner's id and the run's. Events: the tool's name (one with anything but letters, digits and `_-.:` goes as "other") and kind, whether it failed and how long it took, each permission decision and who made it, commits and uncommitted files as counts, and tokens and cost as numbers (`an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote`). The result: the commits since SCF's, as a git bundle of that one branch, with their messages and authors, and the summary, model, tool names and isolation, all on the sheet first, each commit with its own change (`a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent`, `only_the_work_that_was_shown_is_sent_and_only_once`). No prompt, message, command, output or uncommitted file. Registering, leasing and reading a run use the variable's token; renewing, events and the result use the lease's own, which SCF gives, is held in memory while the lease is, and is in no variable, child process, database, Ledger row, log or IPC answer (`the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer`). |
-| `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
+| `tervin-app/src/preview_guard.rs` | For a local preview, this machine only: the address you opened it on, and any you named with `--also`. For an internet window you opened from the palette, the public sites that page loads, over TLS only, each name looked up by your Mac's own resolver for each connection. It is the proxy that page is given, and it refuses every other address. | What the page sends to the dev server or the sites, with what you type there. Your resolver hears each site's name. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
@@ -363,8 +363,8 @@ host, outside the container and its mounts.
 **One listening network port in a build you can download, and only while a browser preview is
 open.** It is the preview's guard, the next paragraph's subject: on `127.0.0.1`, at a port macOS
 picks, in the preview's own process, and it answers nobody without a random password made for that
-window and kept in memory. A program running as you that gets past that reaches the dev server it
-could have reached anyway. The gate uses a Unix socket specifically to avoid opening one. There is
+window and kept in memory. A program running as you that gets past that reaches the dev server, or
+the public sites, it could have reached anyway. The gate uses a Unix socket specifically to avoid opening one. There is
 one other way to get a Tervin that listens and you have to compile it yourself: the **E2E WebDriver server**, an HTTP server compiled *inside* the
 app that can click, type, read the DOM and evaluate script in the webview, bound to
 `TAURI_WEBDRIVER_PORT`. In a terminal emulator that is a shell on a port, and the app would look
@@ -381,7 +381,10 @@ opens unless all three are in. A proxy, the guard, refuses every name and every 
 one. WebKit's own content rules refuse the rest of this Mac, because macOS sends an address that
 belongs to this Mac round any proxy. And WebRTC is turned off, because it asks neither. If the
 guard stops, the window closes, from the guard's own thread. A server's certificate is checked
-with fetching turned off, so no issuer or revocation address it names is asked. The camera, the
+with fetching turned off, and one that fails is never answered: until #940 it was refused, and a
+refusal has macOS fetch the issuer from the address the certificate names. A local server can still
+set that fetch off by closing the connection as it hands its certificate over, since a local page
+does not pass through the guard; it could send the request itself. The camera, the
 microphone, the file chooser, files dropped on the page, link previews, downloads, new windows
 and sign-in prompts are refused, and nobody is asked.
 `a_local_window_loads_nothing_from_off_this_machine`,
@@ -400,6 +403,43 @@ prompt the page hears a ⌘ key before the menu does and can keep it, ⌘W and �
 button and the menu still close the window. The rule list is seen
 compiled and handed to the view, and is not read back from WebKit's own processes; the tests above
 are what show it working. And a hole in WebKit is a hole in the preview.
+
+**An internet window is yours alone, and reaches public `https` sites and nothing on this machine or
+its network** (#940). You open one from the palette's Open internet page; it is a process of its own,
+apart from local previews, and never turns into one. No `ctl` verb, MCP tool, trigger, workflow or
+link opens one, it is in no list an agent or the Agents surface reads, and once it is up it has no
+channel to Tervin, so there is nothing to read it or act in it through
+(`no_agent_can_open_list_read_or_act_on_an_internet_window`,
+`only_the_windows_own_command_opens_an_internet_window`,
+`an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window`).
+
+*What it reaches.* The guard looks each name up itself for each connection and refuses it if any
+answer is private, special or on a network this Mac is on, then dials the address it checked
+(`a_name_that_resolves_public_then_private_is_refused_at_the_second_connection`). It carries TLS
+only. The content rules refuse `localhost`, every address written as numbers and everything not
+`https`, because macOS sends this Mac's own addresses round any proxy. WebRTC, WebTransport, service
+workers and shared workers are off, and it does not open if one cannot be turned off
+(`an_internet_window_cannot_reach_loopback_or_a_private_address_by_name_literal_or_redirect`). A
+certificate macOS does not trust as it stands is never answered, and a server's close is held back
+until the page is past its certificate, because either would have macOS fetch from an address the
+site chose (`a_certificate_cannot_make_this_mac_fetch_an_address_the_site_chose`). There are none
+below macOS 14.
+
+*What it keeps.* Nothing: cookies, storage and cache are in memory and end with the window
+(`an_internet_page_is_refused_the_camera_a_file_and_a_window_of_its_own_and_keeps_nothing`). Tervin
+writes down neither the address nor that you opened one, in the audit, the Ledger or a log.
+Uploads, downloads, new windows, passkeys, sharing, a site's own password box and handing a link to
+another app are refused.
+
+*What it does not stop.* A page sends what you type into it to whoever it likes, and a public site
+sees your network address. Another program running as you can open sites itself, take a picture of
+the screen if you allowed it that, see from `lsof` which addresses the window is connected to, or
+fake the app that opens one: the check that Tervin started it is a narrowing. Your resolver hears the
+names. A private service that answers on a public address, off your own network, is not told apart. A
+company's sign-in extension may answer a page outside the guard; that was not watched. A certificate
+a public authority signed names that authority's own address, and macOS may ask it. What macOS sends
+round a proxy was watched on macOS 27 only, against servers on this Mac standing in for the internet.
+A window stays open when Tervin quits, until you close it.
 
 **Driving a preview: a Thread you let drive one acts through the gate, one action at a time**
 (spec 044). You hand a preview to one running Thread from Agents; a new window opens on that page

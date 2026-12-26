@@ -4667,6 +4667,9 @@ export interface PreviewRow {
 export const previewOpen = (address: string) =>
   invoke<PreviewRow>("preview_open", { address });
 
+/** The person's own window on an internet site. It answers nothing to list, read or drive (#940). */
+export const internetOpen = (address: string) => invoke<void>("internet_open", { address });
+
 export const driveList = () => invoke<PreviewRow[]>("drive_list");
 
 export const driveGrant = (previewId: number, threadId: string) =>
