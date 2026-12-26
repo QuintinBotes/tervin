@@ -899,6 +899,10 @@ fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mute
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push_str(&String::from_utf8_lossy(&chunk.bytes));
+                // Where the cursor is, which a terminal answers and PowerShell waits for.
+                for _ in 0..chunk.bytes.windows(4).filter(|w| *w == b"\x1b[6n").count() {
+                    let _ = state.pane_write(&pane, b"\x1b[1;1R");
+                }
             }),
         )
         .expect("could not open the shell on a pty");
@@ -936,7 +940,7 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
             // Written through the pane's own door, as the person's keys are. Backwards one
             // character at a time (^B), which every one of these shells binds by default.
             let after = format!("; echo 'JOIN'-RIGHT{round}");
-            let mut keys = match at {
+            let keys = match at {
                 "both" => format!("echo 'JOIN'-LEFT; {after}"),
                 "right" => after.clone(),
                 // Three lines at one prompt, recalled from history, with the cursor at the end of
@@ -952,11 +956,16 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
                     format!("\x10{}", "\x02".repeat(rest.len()))
                 }
             };
-            if at != "lines" {
-                keys.extend(std::iter::repeat_n('\x02', after.len()));
-            }
+            // At the prompt and not before it: PowerShell drops keys it is sent as it draws one.
+            std::thread::sleep(GRACE);
             ws.state.pane_write(&pane_id, keys.as_bytes()).unwrap();
             wait_for_output(&output, &format!("-RIGHT{round}"));
+            if at != "lines" {
+                // Once the text is drawn: PowerShell does not draw text that a cursor key follows
+                // in the same burst.
+                let back = "\x02".repeat(after.len());
+                ws.state.pane_write(&pane_id, back.as_bytes()).unwrap();
+            }
             std::thread::sleep(GRACE);
 
             let line = format!("printf 'decided %s\\n' {round}");
