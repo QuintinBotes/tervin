@@ -4118,6 +4118,37 @@ fn a_denied_read_screen_does_not_happen_and_says_why() {
     );
 }
 
+/// A project's deny on the file and not yet read by the window is met by this verb as by every
+/// other (#938).
+#[test]
+fn a_read_screen_meets_a_deny_just_written_to_the_projects_file() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let project = ws.home().join("repo");
+    std::fs::create_dir_all(project.join(".tervin")).unwrap();
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        "rules:\n  - name: No screens here\n    match: program\n    program: read-screen\n    effect: deny\n",
+    )
+    .unwrap();
+    let at = marks::prompt_in(&pane_id, &project.display().to_string());
+    let mut panes = ws.state.panes.write();
+    panes.get_mut(&pane_id).unwrap().builder.consume(&at);
+    drop(panes);
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = on_pane(&mut client, "read-screen", &pane_id);
+    assert!(reply.get("screen").is_none(), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|why| why.contains("No screens here")),
+        "{reply}"
+    );
+}
+
 #[test]
 fn a_pane_that_is_not_echoing_serves_no_screen() {
     let _lock = one_at_a_time();

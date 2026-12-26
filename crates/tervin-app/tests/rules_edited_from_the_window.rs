@@ -905,6 +905,38 @@ fn an_allow_from_a_set_another_tervin_revised_decides_nothing_here() {
     ));
 }
 
+/// Nor after this Tervin met the revision's added deny: that makes its rules the revision's, and
+/// the allow still waits for this window's own read of the file (#938 review).
+#[test]
+fn meeting_a_deny_another_tervin_approved_the_file_with_puts_no_allow_in_force() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let project = unopened_project(&ws);
+    let file = project.join(".tervin/policy.yaml");
+    std::fs::write(&file, PROJECT_FILE).unwrap();
+    let approve = |state: &AppState| {
+        let ProjectPolicy::Read { digest, .. } = reload(state, &project) else {
+            panic!("the file was not read");
+        };
+        answer(state, &project, Some(&digest)).unwrap();
+    };
+    approve(&ws.state);
+    let other = ws.relaunch();
+    std::fs::write(
+        &file,
+        format!("{PROJECT_FILE}  - name: No deploys\n    match: exact\n    command: make deploy\n    effect: deny\n"),
+    )
+    .unwrap();
+    approve(&other);
+
+    assert_eq!(tried_at(&ws, "make deploy", &project), "deny");
+    let allowed = || rule_at(&ws, "make build", &project).as_deref() == Some("Clean builds");
+    assert!(!allowed(), "the allow came back before the window read it");
+    reload(&ws.state, &project);
+    assert!(allowed());
+}
+
 /// An approval answers for the project the window read, and a withdrawal stays withdrawn.
 #[test]
 fn an_answer_is_for_the_project_named_and_a_withdrawal_holds() {
@@ -1160,6 +1192,18 @@ fn a_deny_added_to_a_file_in_force_is_met_by_the_next_line() {
     written.set_modified(stamp).unwrap();
     assert_eq!(tried("make six"), "deny");
 
+    // An ask is as tightening as a deny.
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        format!("{text}  - name: Ask first\n    match: prefix\n    prefix: make ask\n    effect: require_approval\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        rule_at(&ws, "make ask", &project).as_deref(),
+        Some("Ask first")
+    );
+
     // Replaced by another file, as an editor saves.
     let beside = ws.home.path().join("beside");
     denying_file(&beside, &["make ten"]);
@@ -1325,6 +1369,9 @@ fn the_last_row_names_the_rules_in_force_after_a_meeting_during_a_reload() {
         .into_iter()
         .filter(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(&within))
         .collect();
+    // The newer file's, which the reload's older reading does not put aside (#938).
+    let named: Vec<&str> = in_force.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(named, ["Keep build"]);
     let last = ws
         .state
         .store
