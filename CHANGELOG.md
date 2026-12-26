@@ -65,6 +65,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - Not yet: the machine's files, Git, search or Blocks. Tools, triggers and workflow steps run nothing in such a
   pane. It has been tried only against an `ssh` server on the same Mac.
 
+### What you type into a new tab at once is not lost
+
+- Letters typed after ⌘T, before the new shell had started, were thrown away. They now reach it, in order.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its
