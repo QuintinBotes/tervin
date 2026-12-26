@@ -1892,8 +1892,9 @@ is put to you, below.
 **A submit is taken only by a pane at a prompt whose directory Tervin knows**, because the rules
 answer for that directory. Where a command is running, or the shell has not said where its prompt is
 (no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
-checked again immediately before the line is written. A prompt still being drawn is waited for, five
-seconds at most. So a program in a pane cannot submit to that pane: it runs the command itself, or
+checked again immediately before the line is written. A prompt still being drawn is waited for, three
+seconds at most. A submit Tervin never answers exits 1 and prints `"submitted": null`: the line may
+have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
 
 ### A command that needs your approval is put to you

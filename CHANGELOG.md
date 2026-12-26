@@ -35,10 +35,11 @@ marked superseded. Each entry below says what a person who used one of them does
   a command, or has not said where it is, the step stops and says so. Two cases are not seen: a `PROMPT_COMMAND`
   in bash that changes directory after Tervin's hook, and a command still running in PowerShell.
 - `tervin ctl send-text --submit` and `run-command` are held to the same: **a pane that is running a command, or
-  whose shell has no Tervin integration, no longer takes one**, and the answer says nothing was sent. An agent
-  cannot submit to the pane it runs in. A line you approve later is not sent either if its pane is busy by then.
+  whose shell has no Tervin integration, no longer takes one**, and the answer says nothing was sent. So an agent
+  runs a command itself and does not submit it to its own pane. If Tervin never answers a submit, both print
+  `"submitted": null`: the line may have run. A line you approve later is not sent either if its pane is busy by then.
 - A partner's review of a Task meets the rules of the Task's checkout, where it runs, and not only the open project's.
-- After a restart, a line in a Thread's worktree meets its project's rules at once, not only after you open Review.
+- After a restart, a line in a Thread's worktree meets its project's deny and ask rules at once, not only after you open Review.
 - A Task's check is not run when Git cannot find the project's repository. It says so and counts as unverified.
 - A command whose shell was killed ends with its status unknown. It took the shell's own before.
 - Stopping a Thread waits for its agent to end before its worktree can go.

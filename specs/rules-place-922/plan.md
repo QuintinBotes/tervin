@@ -6,20 +6,17 @@ in `tervin ctl send-text --submit` and `run-command` (protected). One Codex revi
 ## 1. A partner run
 
 `partner::prepare` and `start` ask Rules through the host's `preview` and `permit`, which stood in
-the open project whatever the sheet's checkout. Both are now handed the checkout.
-`work::partner_ground` stands a review of a Task's checkout at the project's directory in it, with
-the worktree and the repository named, as its checks stand (`gates::working_directory`, shared).
-
-The wrapper itself starts at the checkout's top. For a project below its repository the rules are
-asked one level down, on purpose: every rule that speaks at the top speaks there too, and the
-project's own, which a review met before, would not speak at the top.
+the open project whatever the sheet's checkout. Both are now handed the checkout, and
+`work::partner_rules` stands a review of a Task at its top, where the wrapper starts, with the
+worktree and the repository named. A project below its repository is named in `Ground::held_to`:
+its denies and asks, which a review met before, are met still, and its allows do not speak.
 
 ## 2. A line from outside
 
 `BlockBuilder::standing` (#920) already says when a pane's place is known. `PaneRow` carries the
 answer, unlisted, and:
 
-- `send-text --submit` waits up to five seconds for a prompt that is being drawn, inside the ten its
+- `send-text --submit` waits up to three seconds for a prompt that is being drawn, inside the ten its
   client waits, then refuses. A running command is refused at once. Before the rules, so nobody is
   asked about a line that cannot be placed.
 - Both are asked again under the dispatch order, immediately before the write, there and for a line
@@ -38,9 +35,15 @@ or `send-text` and then `send-key enter`, which the person answers, for a progra
 
 `ground_at` looked only in the registry Review fills. Where a directory inside Tervin's own
 `worktrees` directory is in no registered worktree, it now reads the row Tervin recorded for it:
-the Thread's, or the Task's once the agent's history is deleted. It registers nothing, so no
-checkout becomes readable by it. A launch does nothing more than before; a line placed in such a
-checkout costs one indexed read, until Review restores the registry.
+the Thread's, or the Task's once the agent's history is deleted. The place it was cut from goes in
+`Ground::held_to`: its denies and asks are met, and nothing is allowed or exempted by it, because
+only Review proves that the directory is still that checkout. It registers nothing, so no checkout
+becomes readable by it.
+
+**What it costs.** A launch does nothing more than before. A line placed in such a checkout costs
+one read of the Thread's row, and where that is gone one read of the board's Tasks, until Review
+restores the registry. No Git process is started. A Thread recorded before its repository was
+(2026-12-13), with no Task, waits for Review as before.
 
 ## 4. A Task's check with no repository
 
@@ -52,3 +55,11 @@ it started, one line of Tervin's own included; a bash `PROMPT_COMMAND` or prompt
 the shell after the report; PowerShell, which reports a command only once it has ended.
 
 **Not changed.** The schema, the hooks, the fields of any answer, what a person approves.
+
+## The review's outcome
+
+One round (`review-round1.md`), NO-GO on fourteen findings. Fixed with a test: 1 to 4 (a recorded
+place only holds back), 6 and 9 (a partner stands at the top), 7, 12, 14 and the P3 items about tests
+and wording. Fixed without a test of its own: 10 (one placement per submit), 11 (three seconds) and
+13 (the reason is kept). Left, from before this change: 5, a partner sheet confirmed after its
+checkout changed; and 8, text right of the cursor on an immediate submit.
