@@ -675,7 +675,7 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
-the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+the keys that clear the line, then the command, then the return Tervin appends after the rules have answered,
 so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
 (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
 `an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
@@ -683,10 +683,25 @@ typing: no shell tells Tervin what is in its editor, so it cannot know there is 
 A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
 Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
 ahead, before the prompt that reads it is drawn, is not seen.
-Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
-in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
-letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
-prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**In zsh and bash the line is cleared with a key of Tervin's own, in vi mode and with your keys rebound too** (#936).
+The hook binds it in the Emacs, vi insert and vi command keymaps (`ESC[7373~` in zsh; `^X^^` and `^X^_` in bash),
+looks at every prompt whether it is still there, and says so in a signed mark. Tervin presses it first and sends the
+command only when the shell answers, in a signed mark again, that its line is empty; the command goes with the key once more in the
+same write. Where the shell does not answer within two seconds, as with a vi `/` search or bash's vi replace mode left open, the
+command is not sent, by either route, and the answer says why. Where the hook says the key is not there, nothing is written and the
+rules are not asked: a binding of yours is in its place, line editing is off, `main` in zsh is the vi command keymap, or
+the shell runs a hook from before this change. A binding of yours is not replaced, except that bash before 4.3 cannot list what
+`bind -x` bound, so one of those on these keys, or on `^X` alone in a vi keymap, is
+(`a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound`, in a real bash 3.2 and zsh 5.9; the bash keys
+were also tried by hand in bash 5.2).
+Conceded: bash 3.2 shows a hook nothing of its line, so there the answer proves that the keys were read, and
+not what the line held. A key pressed between the answer and the command, milliseconds apart, is cleared with the rest, unless it opens a
+search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
+gets the keys below.
+Conceded and not closed: fish, Nushell and PowerShell still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
+end-of-line and kill-line), with no answer asked for. In vi mode there, or with one of those rebound, a line left at the
+prompt can run with the one sent, or another in its place.
 
 **A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
 once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant

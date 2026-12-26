@@ -25,7 +25,7 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, clearing, error, CtlDeps, PaneRow};
+use super::{audit, clear_line, error, CtlDeps, PaneRow};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -636,12 +636,13 @@ pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -
 /// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
 /// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
-    let not_sent = |why: String| {
-        let said = format!("Approved, but {why}. Nothing was sent.");
+    let not_sent_but = |why: String, sent: &str| {
+        let said = format!("Approved, but {why}. {sent}.");
         decided(&deps.store, &d.action, "denied", &said);
         deps.asks
             .settle(id, State::Sending, State::NotSent, Some(said));
     };
+    let not_sent = |why: String| not_sent_but(why, "Nothing was sent");
     let unfit = || {
         if let Some(why) = deps.nonces.retired() {
             return Some(why);
@@ -710,12 +711,6 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     if let Some(why) = unfit() {
         return not_sent(why);
     }
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-        return not_sent("its pane is closed".to_string());
-    };
-    let mut bytes = clearing(&pane).to_vec();
-    bytes.extend_from_slice(text.as_bytes());
-    bytes.push(b'\r');
     // Recorded and filed before the write, for `send_text`'s reason (#586).
     // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
     let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
@@ -725,6 +720,12 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
+    let mut bytes = match clear_line(deps, &d.pane_id, &d.cwd, &d.host) {
+        Ok(keys) => keys.to_vec(),
+        Err((why, sent)) => return not_sent_but(why, sent),
+    };
+    bytes.extend_from_slice(text.as_bytes());
+    bytes.push(b'\r');
     // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
     // two that fit one Block are claimed in the order the shell ran them (#666).
     let (wrote, withdrawn) = {
@@ -847,6 +848,8 @@ mod tests {
                     host: "local".to_string(),
                     unplaced: None,
                     shell: None,
+                    clear_key: None,
+                    cleared: 0,
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -1214,6 +1217,8 @@ mod tests {
                 host: "local".to_string(),
                 unplaced: None,
                 shell: None,
+                clear_key: None,
+                cleared: 0,
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

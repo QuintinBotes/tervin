@@ -24,6 +24,9 @@ const PRINTED_TOGETHER: usize = 4096;
 /// The smallest half: ten digits always, so a half is never a number a build log prints.
 const SMALLEST_HALF: u32 = 1_000_000_000;
 
+/// What a hook prints when Tervin's own key has emptied the line.
+const LINE_EMPTIED: &[u8] = b"7373;clear=done";
+
 /// The secret file, removed when this is dropped.
 struct KeyFile(PathBuf);
 
@@ -45,8 +48,8 @@ pub(crate) struct Marks {
     file: Option<KeyFile>,
     /// The highest count accepted. A copy of a mark that was seen is at or below it.
     last: u64,
-    /// Whether the last mark accepted was the end of a prompt, which a line editor redraws.
-    last_was_prompt_end: bool,
+    /// The count of the prompt end that is still the newest mark, which a line editor redraws.
+    prompt_end: Option<u64>,
     printed: Printed,
     /// Believe every mark, for a caller whose bytes are its own.
     believe_all: bool,
@@ -136,12 +139,16 @@ impl Marks {
         else {
             return unsigned;
         };
-        let redrawn = count == self.last && self.last_was_prompt_end && kind == b'B';
+        let redrawn = kind == b'B' && self.prompt_end == Some(count);
         if count <= self.last && !redrawn {
             return unsigned;
         }
-        self.last = count;
-        self.last_was_prompt_end = kind == b'B';
+        self.last = self.last.max(count);
+        // bash redraws its prompt after it answers that the line is empty (#936). Nothing else has
+        // run by then, so the prompt end is still the shell's.
+        if body != LINE_EMPTIED {
+            self.prompt_end = (kind == b'B').then_some(count);
+        }
         // Read by its shell, so nothing else needs it.
         self.file = None;
         Read { body, signed: true }
@@ -300,7 +307,14 @@ mod tests {
         let end = signed("133;B", 4);
         assert!(marks.read(&end).signed);
         assert!(marks.read(&end).signed, "a redrawn prompt lost its end");
-        assert!(marks.read(&signed("133;C", 5)).signed);
+        // #936: bash draws its prompt again after it answers that the line is empty.
+        assert!(marks.read(&signed("7373;clear=done", 5)).signed);
+        assert!(
+            marks.read(&end).signed,
+            "the prompt after an answer lost it"
+        );
+        assert!(!marks.read(&signed("7373;clear=done", 5)).signed);
+        assert!(marks.read(&signed("133;C", 6)).signed);
         assert!(!marks.read(&end).signed);
     }
 

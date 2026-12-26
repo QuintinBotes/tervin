@@ -130,6 +130,44 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
+# Empty the line whatever keymap or cursor it is in, and say so, for Tervin to put the one line
+# that was decided on there (#936). Not in a continuation, whose first half is out of reach.
+__tervin_clear() {
+  emulate -L zsh
+  [[ "$CONTEXT" == start ]] || return 0
+  # Not `BUFFER=""`: after a vi operator that waits for its motion (`d`), zsh copies the old line
+  # back over the shorter one, and zsh 5.9 was seen to die of it.
+  zle .kill-buffer
+  REGION_ACTIVE=0
+  zle -K main
+  __tervin_mark "7373;clear=done" 77
+}
+
+# Bind the key for that, and say at every prompt whether it is in place: a plugin can throw it
+# away, or make the vi command keymap `main`. A binding of yours is left alone.
+__tervin_report_clear() {
+  emulate -L zsh
+  local key=$'\033[7373~' map="" found="" clear=no
+  if [[ -o zle ]]; then
+    found=$({ builtin bindkey -lL main
+      for map in main emacs viins vicmd; do builtin bindkey -M $map $key; done } 2>/dev/null)
+    case "$found" in
+      *"-A vicmd main"*) ;;
+      *'"^[[7373~"'*)
+        if [[ -z ${${${(f)found}:#bindkey *}:#*(undefined-key|__tervin_clear)} ]]; then
+          clear=zsh
+          if [[ "$found" == *undefined-key* ]]; then
+            builtin zle -N __tervin_clear
+            for map in main emacs viins vicmd; do
+              builtin bindkey -M $map $key __tervin_clear || clear=no
+            done
+          fi
+        fi ;;
+    esac
+  fi
+  __tervin_mark "7373;clear=$clear" 77
+}
+
 # Runs after a command is accepted, before it executes. $1 is the command line.
 __tervin_preexec() {
   __tervin_executing=1
@@ -147,6 +185,7 @@ __tervin_precmd() {
   fi
   __tervin_report_cwd
   __tervin_report_git
+  __tervin_report_clear
   __tervin_mark "133;A" 65
   # Put the end-of-prompt marker back if the prompt no longer has one.
   #
