@@ -672,7 +672,7 @@ control character is refused, not only `\r` and `\n`, with nothing sent and noth
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
 A fill sends the text and nothing else; what your line editor then does with typed text, your key
 bindings included, is your configuration, as it would be had you typed it.
-`submit: true` is the one way `send-text` sends a Return, classified, gated and audited
+`submit: true` is the one way `send-text` runs a line, classified, gated and audited
 exactly as a trigger's command is, as an external tool rather than as you. `tervin ctl run-command`
 sends that same request and then `wait-block`; it is not a second way in. A `RequireApproval` verdict is
 put to you rather than refused (#555): the command waits in the pending set, the caller gets a random
@@ -684,8 +684,8 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
-the keys that clear the line, then the command, then the return Tervin appends after the rules have answered,
-so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
+the keys that clear the line, then the command, then, in a shell that is not zsh or bash, the return Tervin appends after the
+rules have answered, so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
 (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
 `an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
 typing: no shell tells Tervin what is in its editor, so it cannot know there is one to refuse for (#936).
@@ -706,12 +706,27 @@ the shell runs a hook from before this change. A binding of yours is not replace
 were also tried by hand in bash 5.2, outside Tervin).
 Conceded: bash 3.2 shows a hook nothing of its line, so there the answer says that the clearing key was bound when it was pressed, and
 not what the line held. A key pressed between the answer and the command, milliseconds apart, is cleared with the rest, unless it opens a
-mode that takes every key, such as a search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
+mode that takes every key, such as a search; then the command is left as text in that search, and does not run. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
 gets the keys below.
-Conceded and not closed, in every shell: the command is typed, so your editor reads it as it reads your typing. A binding of yours on
-printable characters acts on it, and with `jj` bound to leave insert mode `echo jjabc` runs as `echo bc`, though the record names what was sent. With
+
+**In zsh and bash the command is not typed either, so what runs is the decided line or nothing** (#942). A second key of Tervin's
+own (`ESC[7374~` in zsh; `^X^]` in bash) reads the command from the terminal itself, checks its length, puts it on the empty line and
+has the shell accept it. No key binding of yours reads it, Return is not used, and history expansion is off for that one line. The
+shell answers in a signed mark, with a random token that was sent with the command, whether it ran that line
+(`a_submit_runs_exactly_the_decided_line_whatever_the_persons_keys_are_bound_to`). In zsh your own `accept-line` and
+`zle-line-finish` widgets still run, since plugins hang on them, and the line is compared after both: one they changed is not run,
+and the answer says so (`a_line_a_widget_of_the_persons_changed_is_not_run_and_the_answer_says_so`). A program in the pane that can
+push bytes into its own terminal can press the key as it can type a command, and gains nothing by it: it does not know the token.
+Without an answer in two seconds, and with no Block of that command, Tervin says that it cannot tell whether the command ran
+(`a_shell_that_does_not_say_it_took_the_command_is_never_said_to_have_run_nothing`).
+Conceded: in bash the answer comes just before the line is accepted, by a key in the same write that is bound for that line only. bash 3.2 drops
+blanks at the front of the command; it runs without them, and stays out of the history where `HISTCONTROL` says such a line does.
+Tried in zsh 5.9 and bash 3.2 through Tervin, and in bash 4.2, 4.4, 5.1 and 5.3 by hand.
+
+Conceded and not closed in fish, Nushell and PowerShell: there the command is typed, so your editor reads it as it reads your typing. A binding of
+yours on printable characters acts on it, so that another line than the decided one can run, though the record names what was sent. With
 Return rebound the command stays at the prompt, though the answer says it was submitted.
-Conceded and not closed: fish, Nushell and PowerShell still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
+Conceded and not closed: those three still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
 end-of-line and kill-line), with no answer asked for. In vi mode there, or with one of those rebound, a line left at the
 prompt can run with the one sent, or another in its place.
 

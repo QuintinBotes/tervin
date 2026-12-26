@@ -144,6 +144,9 @@ marked superseded. Each entry below says what a person who used one of them does
   is so in vi mode and with the clearing keys rebound too; if the shell does not confirm that its line is empty, the command is not sent and Tervin says
   why. In fish, Nushell and PowerShell in vi mode a line left there can still run. Panes opened before the update
   need a new shell for this.
+- **In zsh and bash your key bindings no longer change a line sent with `send-text --submit` or `run-command`.** Before, with `jj` bound
+  in vi mode, `echo jjabc` ran as `echo bc`, and with Return rebound the line stayed at the prompt and Tervin said it was submitted. `!!` in such a
+  line is now text too. If a widget of yours changes the line, it is not run and Tervin says so.
 - `--key` names one acting request, so that asking again after a lost answer gives that answer and does not act
   twice. Keys last an hour and do not survive a restart.
 - `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.

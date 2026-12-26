@@ -25,7 +25,7 @@ use rules_engine::{
 use serde_json::{json, Value};
 use tervin_core::{RequestId, Timestamp};
 
-use super::{audit, clear_line, error, CtlDeps, PaneRow};
+use super::{audit, clear_line, error, taken, CtlDeps, PaneRow, Taken, NOT_TAKEN, UNKNOWN};
 use crate::state::{HeldAnswer, Holds};
 
 /// How long a request from outside waits for the person. Long enough to come back to the
@@ -724,12 +724,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         Ok(emptied) => emptied,
         Err((why, sent)) => return not_sent_but(why, sent),
     };
-    let mut bytes = emptied.keys.to_vec();
-    bytes.extend_from_slice(text.as_bytes());
-    bytes.push(b'\r');
+    let (bytes, token) = emptied.running(text);
     // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
     // two that fit one Block are claimed in the order the shell ran them (#666).
-    let (wrote, withdrawn) = {
+    let (dispatch, wrote, withdrawn) = {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
@@ -747,10 +745,21 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             Err(_) => deps.origins.withdraw(dispatch),
         };
-        (wrote, withdrawn)
+        (dispatch, wrote, withdrawn)
     };
     match wrote {
         Ok(()) => {
+            let said = match taken(deps, &d.pane_id, token.as_deref()) {
+                Taken::Ran => said,
+                Taken::Refused => {
+                    deps.origins.withdraw(dispatch);
+                    return not_sent_but(
+                        NOT_TAKEN.to_string(),
+                        "Submit it again if it is still wanted",
+                    );
+                }
+                Taken::Unknown => format!("{said} But {UNKNOWN}."),
+            };
             deps.asks
                 .settle(id, State::Sending, State::Sent, Some(said));
         }
@@ -851,6 +860,7 @@ mod tests {
                     shell: None,
                     clear_key: None,
                     cleared: 0,
+                    taken: None,
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -952,7 +962,7 @@ mod tests {
             let (rows, was) = (Arc::clone(&deps.panes), Arc::clone(&answers));
             deps.panes = Arc::new(move || {
                 let mut rows = rows();
-                rows[0].clear_key = Some("bash".to_string());
+                rows[0].clear_key = Some("bash-takes".to_string());
                 // Read once, and then the count is the next prompt's.
                 rows[0].cleared = was.swap(0, Ordering::SeqCst);
                 rows
@@ -977,6 +987,42 @@ mod tests {
             let writes = writes.lock().unwrap();
             assert_eq!(writes.len(), 1, "{writes:?}");
             assert!(!writes[0].contains(&b'\r'), "{writes:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_that_does_not_say_it_took_the_command_is_never_said_to_have_run_nothing() {
+        // #942: it can still run it.
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let (rows, seen) = (Arc::clone(&deps.panes), Arc::clone(&writes));
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                rows[0].clear_key = Some("bash-takes".to_string());
+                rows[0].cleared = seen.lock().unwrap().len() as u64;
+                // The answer to another submit.
+                rows[0].taken = Some("ran.0a".to_string());
+                rows
+            });
+            let said = if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+                deps.asks.status("r1", None).unwrap()
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x")
+            };
+            assert_eq!(said["ok"], json!(approved), "{said}");
+            if !approved {
+                assert_eq!(said.get("submitted"), Some(&Value::Null), "{said}");
+            }
+            let said = said.to_string();
+            assert!(said.contains("cannot tell whether it ran"), "{said}");
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes.len(), 2, "{writes:?}");
+            let sent = String::from_utf8_lossy(&writes[1]);
+            assert!(sent.contains(" 3 pwd\u{1e}"), "{sent:?}");
+            assert!(!sent.contains('\r'), "{sent:?}");
         }
     }
 
@@ -1259,6 +1305,7 @@ mod tests {
                 shell: None,
                 clear_key: None,
                 cleared: 0,
+                taken: None,
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

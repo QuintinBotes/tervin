@@ -1173,6 +1173,190 @@ fn a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound() {
     }
 }
 
+/// Wait until the shell [`injected`] opened is at a prompt its editor reads.
+fn at_its_prompt(ws: &Workspace, output: &Arc<Mutex<String>>, at: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let placed = || {
+        let rows = ws.state.ctl_pane_rows();
+        rows.iter().any(|row| row.unplaced.is_none())
+    };
+    while !placed() {
+        assert!(Instant::now() < deadline, "{at}: {}", snapshot(output));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The mark comes a little before the editor that reads the keys.
+    std::thread::sleep(GRACE);
+}
+
+/// #942: the command is not typed, so no binding of the person's on letters or on Return changes
+/// it, and no history expansion does. What runs, and what the history keeps, is the decided line.
+#[test]
+fn a_submit_runs_exactly_the_decided_line_whatever_the_persons_keys_are_bound_to() {
+    let _lock = one_at_a_time();
+    let every = r#"printf '%s|' jjabc "q\"x" '\n $HOME' $((1+2)) `echo bt` é漢 "a!b" !! ^a^b  two"#;
+    let printed = r"jjabc|q'x|\n $HOME|3|bt|é漢|a!b|!!|^a^b|two|".replace('\'', "\"");
+    let zsh_bang = "[[ $histchars == '!^#' ]] && echo 'BANG'-on";
+    let bash_bang = "[[ $- == *H* ]] && echo 'BANG'-on";
+    // As long as a shell can still name in one mark.
+    let long = format!(": {}; echo 'LONG'-ran", "x y ".repeat(10_000));
+    for (nth, (program, rc)) in [
+        // The two inputs of the issue.
+        ("zsh", "bindkey -v; bindkey -M viins jj vi-cmd-mode"),
+        (
+            "zsh",
+            "bindkey -e; bindkey '^M' self-insert; bindkey '^J' self-insert",
+        ),
+        (
+            "bash",
+            r#"set -o vi; bind -m vi-insert '"jj": vi-movement-mode'"#,
+        ),
+        (
+            "bash",
+            r#"bind '"\C-m": self-insert'; bind '"\C-j": self-insert'"#,
+        ),
+        // Default bindings.
+        ("zsh", "bindkey -e"),
+        ("bash", ""),
+        // Widgets of the person's that a plugin wraps, one that does not accept the line, and options
+        // that give a function's own back when it ends.
+        (
+            "zsh",
+            "setopt localoptions; accept-line() { zle -M held }; zle -N accept-line; \
+             zle-line-finish() { : }; zle -N zle-line-finish",
+        ),
+        ("bash", "set -eu; bind 'set comment-begin //'"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // Both routes use the same two functions, so the second is held for the issue's inputs.
+        for approved in [false, true].into_iter().filter(|held| !held || nth < 4) {
+            let at = format!("{program}, {rc:?}, approved: {approved}");
+            let ws = Workspace::open();
+            if approved {
+                for prefix in ["echo jj", "printf '%s|' jj", "\"printf\" "] {
+                    let prefix = prefix.to_string();
+                    ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+                        "Ask about these",
+                        rules_engine::Pattern::Prefix { prefix },
+                        rules_engine::Effect::RequireApproval,
+                    ));
+                }
+            }
+            let mut client = ws.serve();
+            let Some((pane_id, output)) = injected(&ws, program, rc) else {
+                continue;
+            };
+            at_its_prompt(&ws, &output, &at);
+            for (line, wanted) in [
+                ("echo jjabc", "\u{7}jjabc\r\n"),
+                (every, printed.as_str()),
+                // Readline takes a value in quotes as the whole of it.
+                (r#""printf" 'quoted %s\n' first "#, "quoted first"),
+            ] {
+                let reply = client.call(json!({
+                    "verb": "send-text", "pane_id": pane_id.as_str(), "text": line, "submit": true,
+                }));
+                if approved {
+                    let id = reply["request_id"].as_str().expect("not held").to_string();
+                    assert_eq!(approve(&ws, &id)["result"], json!("approved"), "{at}");
+                    let sent = wait_for_state(&mut client, &id, "allowed");
+                    assert_eq!(sent["sent"], json!(true), "{at}: {sent}");
+                } else {
+                    let seen = snapshot(&output);
+                    assert_eq!(reply["submitted"], json!(true), "{at}: {reply}\n{seen}");
+                    let block = reply["block_id"].as_str().expect("another line ran");
+                    let said = client.call(json!({ "verb": "read-block", "block_id": block }));
+                    assert_eq!(said["block"]["command"], json!(line), "{at}");
+                }
+                wait_for_output(&output, wanted);
+                at_its_prompt(&ws, &output, &at);
+            }
+            // History expansion is the person's again, the history has the line, and readline's
+            // value and key are back.
+            let kept = ws.home().join("kept");
+            let bang = if program == "zsh" {
+                zsh_bang
+            } else {
+                bash_bang
+            };
+            for line in [
+                bang.to_string(),
+                long.clone(),
+                format!("fc -ln -5 > {}", kept.display()),
+                format!("bind -p >> {0}; bind -v >> {0}", kept.display()),
+            ] {
+                if program == "zsh" && line.starts_with("bind") {
+                    continue;
+                }
+                let sent = client.call(json!({
+                    "verb": "send-text", "pane_id": pane_id.as_str(), "text": line, "submit": true,
+                }));
+                assert_eq!(sent["submitted"], json!(true), "{at}: {sent}");
+                at_its_prompt(&ws, &output, &at);
+            }
+            wait_for_output(&output, "BANG-on");
+            wait_for_output(&output, "LONG-ran");
+            // zsh lists the letters outside ASCII in a form of its own where no locale is set.
+            let kept = std::fs::read(kept).unwrap();
+            let kept = String::from_utf8_lossy(&kept);
+            assert!(kept.contains("echo jjabc\n"), "{at}: {kept}");
+            let (ascii, rest) = every.split_once("é漢").unwrap();
+            for part in [ascii, &format!("{rest}\n")] {
+                assert!(kept.contains(part), "{at}: {kept}");
+            }
+        }
+    }
+}
+
+/// #942: a widget of the person's that changes the line gets nothing run, and the answer says so.
+#[test]
+fn a_line_a_widget_of_the_persons_changed_is_not_run_and_the_answer_says_so() {
+    let _lock = one_at_a_time();
+    let changed = "BUFFER=\"echo 'JOIN'-CHANGED\"";
+    for rc in [
+        format!("accept-line() {{ {changed}; zle .accept-line }}; zle -N accept-line"),
+        format!(
+            "accept-line() {{ {changed}; zle .accept-line; zle .send-break }}; zle -N accept-line"
+        ),
+        format!("zle-line-finish() {{ {changed} }}; zle -N zle-line-finish"),
+        // One that fails after it, which ends the widget that called it too.
+        format!("zle-line-finish() {{ {changed}; : /none/*/of/it }}; zle -N zle-line-finish"),
+    ] {
+        for approved in [false, true] {
+            let at = format!("{rc}, approved: {approved}");
+            let ws = Workspace::open();
+            if approved {
+                ask_about_asked(&ws);
+            }
+            let mut client = ws.serve();
+            let Some((pane_id, output)) = injected(&ws, "zsh", &rc) else {
+                return;
+            };
+            at_its_prompt(&ws, &output, &at);
+            let reply = submit_asked(&mut client, &pane_id, "agent-x");
+            let said = if approved {
+                let id = reply["request_id"].as_str().unwrap();
+                assert_eq!(approve(&ws, id)["result"], json!("approved"), "{at}");
+                let said = wait_for_state(&mut client, id, "allowed");
+                assert_eq!(said["sent"], json!(false), "{at}: {said}");
+                said
+            } else {
+                assert_eq!(reply["ok"], json!(false), "{at}: {reply}");
+                reply
+            };
+            assert!(said.to_string().contains("Nothing ran"), "{at}: {said}");
+            // At a prompt again, so the pane takes the next one.
+            at_its_prompt(&ws, &output, &at);
+            let seen = snapshot(&output);
+            assert!(
+                !seen.contains("JOIN-") && !seen.contains(ASKED_OUTPUT),
+                "{at}: it ran:\n{seen}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_control_character_that_would_run_the_line_is_refused_like_a_return() {
     let _lock = one_at_a_time();
@@ -7071,8 +7255,14 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
 fn a_submit_nobody_answered_is_not_said_as_refused() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
-    for args in [&RUN_LS[..], &["send-text", "--pane", "p", "--submit", "ls"]] {
-        let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, args, None);
+    // Nor is one whose shell did not say that it took the line (#942).
+    let untold = r#"{"ok":false,"submitted":null,"error":"it cannot tell"}"#;
+    for (args, answer) in [
+        (&RUN_LS[..], None),
+        (&["send-text", "--pane", "p", "--submit", "ls"], None),
+        (&RUN_LS[..], Some(untold)),
+    ] {
+        let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, args, answer);
         assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
         let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
         assert_eq!(reply, json!({ "ok": false, "submitted": null }));

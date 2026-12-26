@@ -89,7 +89,8 @@
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
 //! trailing return is appended here after the rules have answered, the way
-//! `steprunner` appends it for a consented sequence. Every *other* control character
+//! `steprunner` appends it for a consented sequence (zsh and bash get none: Tervin's hook takes
+//! the command and runs it, see [`clearing`]). Every *other* control character
 //! is refused with them, because a return is not the only byte that runs a line: a
 //! prompt reads C0 as editing commands, and `0x0F` is accept-line in both bash and
 //! zsh.
@@ -188,6 +189,9 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// in place the submit is refused. The Emacs keys are for the other shells, whose hooks bind
 /// nothing.
 ///
+/// Those two do not get the command as typing either, which a binding such as `jj` would read
+/// (#942): a second key of Tervin's own takes it, and the hook runs it without a Return.
+///
 /// Not sent to a shell known to be fish, where `0x18` copies the line to the clipboard. Before a pane's
 /// first command its shell is not known, and it is sent: a line nobody decided on would be worse.
 ///
@@ -198,26 +202,45 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// shortcut: in fish, Nushell or PowerShell a line left at a prompt in vi mode, or with these keys
 /// rebound, is not cleared and runs with the one sent; their hooks need a key as the others have.
 fn clearing(pane: &PaneRow) -> Result<Clearing, String> {
-    let (keys, asks): (&[u8], &[u8]) = match (pane.clear_key.as_deref(), pane.shell.as_deref()) {
-        // Twice: a key waiting for the next one, such as `^V`, takes the first.
-        (Some("zsh"), _) => (b"\x1b[7373~\x1b[7373~", b"\x1b[7373~\x1b[7373~"),
-        // Three times: that, and in vi command mode the next only goes back to inserting.
-        (Some("bash"), _) => (
-            b"\x18\x1e\x18\x1e\x18\x1e",
-            b"\x18\x1e\x18\x1e\x18\x1e\x18\x1f",
-        ),
-        (Some(_), _) | (None, Some("zsh" | "bash")) => {
-            return Err(format!(
+    type Keys = &'static [u8];
+    let (keys, asks, takes): (Keys, Keys, Option<(Keys, Keys)>) =
+        match (pane.clear_key.as_deref(), pane.shell.as_deref()) {
+            // Twice: a key waiting for the next one, such as `^V`, takes the first.
+            (Some("zsh-takes"), _) => (
+                b"\x1b[7373~\x1b[7373~",
+                b"\x1b[7373~\x1b[7373~",
+                Some((ZSH_TAKES, b"\x1e")),
+            ),
+            // Three times: that, and in vi command mode the next only goes back to inserting.
+            (Some("bash-takes"), _) => (
+                b"\x18\x1e\x18\x1e\x18\x1e",
+                b"\x18\x1e\x18\x1e\x18\x1e\x18\x1f",
+                // The end, and the key that runs what was taken. The hook binds that one only then.
+                Some((BASH_TAKES, b"\x1e\x18\x00")),
+            ),
+            (Some(_), _) | (None, Some("zsh" | "bash")) => {
+                return Err(format!(
                 "the shell in pane {} does not have the key Tervin empties its line with (another \
                  key binding is in its place, line editing is off, or the shell started before \
                  Tervin was updated), so what is typed there could run with the command",
                 pane.id
             ))
-        }
-        (None, Some("fish")) => (b"\x05\x15", b""),
-        (None, _) => (b"\x18\x0b\x05\x15", b""),
-    };
-    Ok(Clearing { keys, asks })
+            }
+            (None, Some("fish")) => (b"\x05\x15", b"", None),
+            (None, _) => (b"\x18\x0b\x05\x15", b"", None),
+        };
+    Ok(Clearing { keys, asks, takes })
+}
+
+/// The key each hook takes a command with.
+const ZSH_TAKES: &[u8] = b"\x1b[7374~";
+const BASH_TAKES: &[u8] = b"\x18\x1d";
+
+/// Whether `data` has a command run with one of those keys, and so with no Return in it.
+pub(crate) fn runs_a_line(data: &[u8]) -> bool {
+    [ZSH_TAKES, BASH_TAKES]
+        .iter()
+        .any(|key| data.windows(key.len()).any(|at| at == *key))
 }
 
 /// What [`clearing`] answers.
@@ -226,9 +249,12 @@ struct Clearing {
     keys: &'static [u8],
     /// Written first, for the shell to answer that its line is empty; empty where it cannot.
     asks: &'static [u8],
+    /// Before and after the command, where the shell's hook takes it and runs it itself (#942).
+    takes: Option<(&'static [u8], &'static [u8])>,
 }
 
-/// How long a shell is given to answer that its line is empty. [`REPLY_TIMEOUT`] has room for it.
+/// How long a shell is given to answer that its line is empty, and then that it took the command.
+/// [`REPLY_TIMEOUT`] has room for both.
 const CLEARED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Have the shell in `pane_id` empty its line and answer that it did, where it can, and give back
@@ -253,7 +279,7 @@ fn clear_line(
     let clearing = clearing(&pane).map_err(|why| (why, NOTHING))?;
     if clearing.asks.is_empty() {
         return Ok(Emptied {
-            keys: clearing.keys,
+            clearing,
             answered: false,
             sent: NOTHING,
         });
@@ -264,7 +290,7 @@ fn clear_line(
     while std::time::Instant::now() < until {
         if row().is_some_and(|now| now.cleared > pane.cleared) {
             return Ok(Emptied {
-                keys: clearing.keys,
+                clearing,
                 answered: true,
                 sent: ONLY_KEYS,
             });
@@ -284,13 +310,29 @@ const ONLY_KEYS: &str = "Only the keys that empty the line were sent, and not th
 
 /// A line [`clear_line`] had emptied.
 struct Emptied {
-    keys: &'static [u8],
+    clearing: Clearing,
     answered: bool,
     /// What a refusal after this says was written.
     sent: &'static str,
 }
 
 impl Emptied {
+    /// What runs `text` on that line, in one write, and the token its shell answers with where the
+    /// hook takes the command. No Return then: were the key gone, the command would only be typed.
+    fn running(&self, text: &str) -> (Vec<u8>, Option<String>) {
+        let mut bytes = self.clearing.keys.to_vec();
+        let Some((before, after)) = self.clearing.takes else {
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(b'\r');
+            return (bytes, None);
+        };
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        bytes.extend_from_slice(before);
+        bytes.extend_from_slice(format!("{token} {} {text}", text.len()).as_bytes());
+        bytes.extend_from_slice(after);
+        (bytes, Some(token))
+    }
+
     /// Why the answer does not count any more: it was about a prompt that has been left, and at
     /// the next one the key can be gone.
     fn gone(&self, deps: &CtlDeps, pane_id: &str) -> Option<String> {
@@ -300,6 +342,42 @@ impl Emptied {
             .map_or(0, |p| p.cleared);
         (self.answered && answers == 0)
             .then(|| format!("pane {pane_id} came to another prompt after its line was emptied"))
+    }
+}
+
+/// What the shell said of a command written with [`Emptied::running`].
+#[derive(PartialEq)]
+enum Taken {
+    /// It accepted that line and no other. Every shell that is not asked is here too.
+    Ran,
+    /// It did not, and ran nothing.
+    Refused,
+    /// It has not said, so it may still run it.
+    Unknown,
+}
+
+const NOT_TAKEN: &str = "the shell did not get the command whole, or a widget of its own changed \
+     the line. Nothing ran";
+
+const UNKNOWN: &str = "the shell did not answer that it took the command, so Tervin cannot tell \
+     whether it ran. Read the pane before you send it again";
+
+fn taken(deps: &CtlDeps, pane_id: &str, token: Option<&str>) -> Taken {
+    let Some(token) = token else {
+        return Taken::Ran;
+    };
+    let until = std::time::Instant::now() + CLEARED_WITHIN;
+    loop {
+        let said = (deps.panes)()
+            .into_iter()
+            .find(|p| p.id == pane_id)
+            .and_then(|p| p.taken);
+        match said.as_deref().and_then(|said| said.split_once('.')) {
+            Some(("ran", of)) if of == token => return Taken::Ran,
+            Some((_, of)) if of == token => return Taken::Refused,
+            _ if std::time::Instant::now() >= until => return Taken::Unknown,
+            _ => std::thread::sleep(std::time::Duration::from_millis(5)),
+        }
     }
 }
 
@@ -365,6 +443,9 @@ pub struct PaneRow {
     pub clear_key: Option<String>,
     #[serde(skip)]
     pub cleared: u64,
+    /// `block_engine::BlockBuilder::line_taken`, for [`taken`]. Not listed either.
+    #[serde(skip)]
+    pub taken: Option<String>,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -2809,14 +2890,12 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     return error(said);
                 }
             };
-            let mut bytes = emptied.keys.to_vec();
-            bytes.extend_from_slice(text.as_bytes());
-            bytes.push(b'\r');
+            let (bytes, token) = emptied.running(text);
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
             // Filed, written and settled in one step, so no other dispatch is filed between
             // and the oldest that fits a Block is the one its shell ran first (#306).
-            let (ticket, wrote, withdrawn) = {
+            let (ticket, dispatch, wrote, withdrawn) = {
                 let order = deps.origins.in_order();
                 // The rules answered for where the pane stood; somewhere else, another project's
                 // rules speak, and the dispatch filed below would name the wrong place (#630).
@@ -2848,22 +2927,41 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     }
                     Err(_) => deps.origins.withdraw(dispatch),
                 };
-                (ticket, wrote, withdrawn)
+                (ticket, dispatch, wrote, withdrawn)
             };
             match wrote {
-                Ok(()) => match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
-                    Some(block_id) => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": block_id.as_str(),
-                    }),
-                    None => json!({
-                        "ok": true,
-                        "submitted": true,
-                        "block_id": Value::Null,
-                        "block": NO_BLOCK_SEEN,
-                    }),
-                },
+                Ok(()) => {
+                    let taken = taken(deps, pane_id, token.as_deref());
+                    if taken == Taken::Refused {
+                        deps.blocks.withdraw(ticket);
+                        deps.origins.withdraw(dispatch);
+                        let said = format!("Tervin Rules allowed the command, but {NOT_TAKEN}.");
+                        ask::decided(&deps.store, effective, "denied", &said);
+                        return error(said);
+                    }
+                    // A Block of it settles what the shell did not say.
+                    match deps.blocks.started_by(ticket, SUBMIT_BLOCK_WAIT) {
+                        Some(block_id) => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": block_id.as_str(),
+                        }),
+                        None if taken == Taken::Unknown => {
+                            // `null`, as the client says of a submit nobody answered.
+                            json!({
+                                "ok": false,
+                                "submitted": Value::Null,
+                                "error": format!("Tervin Rules allowed the command, but {UNKNOWN}."),
+                            })
+                        }
+                        None => json!({
+                            "ok": true,
+                            "submitted": true,
+                            "block_id": Value::Null,
+                            "block": NO_BLOCK_SEEN,
+                        }),
+                    }
+                }
                 // Allowed and then not delivered is two facts; the reply carries the
                 // second and claims nothing about a command that never arrived.
                 Err(e) => {
@@ -3074,11 +3172,11 @@ const CLI_TOOL: &str = "tervin ctl";
 /// How long the client waits to send the line and to read the one-line answer.
 ///
 /// Every verb is answered from memory or one SQLite read plus one rules evaluation —
-/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and two more
-/// are a submit's, for [`CLEARED_WITHIN`];
+/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and four more
+/// are a submit's, for the two answers it waits [`CLEARED_WITHIN`] for;
 /// reaching it means the server is wedged. A script blocked forever on a wedged
 /// server is strictly worse than one told so.
-const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(14);
 
 /// Handle `tervin ctl <verb>`, or hand the arguments back.
 ///
@@ -4068,7 +4166,10 @@ fn asked(request: &Value) -> Result<(String, Value), NoAnswer> {
                     .and_then(Value::as_str)
                     .unwrap_or("the server said no and gave no reason");
                 eprintln!("tervin: {reason}");
-                Err(refused(crate::cli::EXIT_FAILED))
+                Err(NoAnswer {
+                    code: crate::cli::EXIT_FAILED,
+                    unknown: response.get("submitted") == Some(&Value::Null),
+                })
             }
             Err(e) => {
                 eprintln!("tervin: the answer was not readable: {e}");
@@ -4260,6 +4361,7 @@ mod tests {
             shell: None,
             clear_key: None,
             cleared: 0,
+            taken: None,
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -4291,6 +4393,7 @@ mod tests {
                 shell: None,
                 clear_key: None,
                 cleared: 0,
+                taken: None,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -4469,6 +4572,7 @@ mod tests {
                 shell: None,
                 clear_key: None,
                 cleared: 0,
+                taken: None,
             }]
         });
         deps.origins = origins;
@@ -4586,6 +4690,7 @@ mod tests {
                 shell: None,
                 clear_key: None,
                 cleared: 0,
+                taken: None,
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -4686,6 +4791,7 @@ mod tests {
             shell: None,
             clear_key: None,
             cleared: 0,
+            taken: None,
         }
     }
 

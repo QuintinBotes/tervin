@@ -2176,7 +2176,7 @@ impl AppState {
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
         // Before the write, so that the prompt or command it brings is seen after it.
-        if data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) {
+        if data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data) {
             if let Some(pane) = self.panes.write().get_mut(pane_id) {
                 pane.builder.return_written();
             }
@@ -2331,6 +2331,7 @@ impl AppState {
                 shell: pane.builder.shell().map(str::to_string),
                 clear_key: pane.builder.line_clearing().0.map(str::to_string),
                 cleared: pane.builder.line_clearing().1,
+                taken: pane.builder.line_taken().map(str::to_string),
             })
             .collect()
     }
