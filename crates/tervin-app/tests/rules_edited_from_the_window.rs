@@ -1631,8 +1631,10 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
     let step = decided("touch busy");
     write("sleep 1", None).unwrap();
     while !matches!(
-        events.recv_timeout(std::time::Duration::from_secs(30)),
-        Ok(BlockEvent::Started(_))
+        events
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("`sleep 1` never started"),
+        BlockEvent::Started(_)
     ) {}
     let said = write("touch busy", Some(step)).unwrap_err();
     assert!(said.contains("A command is running"), "{said}");

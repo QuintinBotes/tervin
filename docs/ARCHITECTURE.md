@@ -3634,11 +3634,14 @@ and from another trigger's write of the same line, is the id the gate's answer c
 
 **A step's dispatch is written only where it was decided (#920).** It keeps the host and directory
 the rules answered for, and `pty_write` compares them with `BlockBuilder::standing` under the
-dispatch order, immediately before the bytes go; `tervin ctl` compares its own (#630). `standing` is
-the pane's place only at a prompt its shell has started since its last command, and anything else is
-refused as not known. `rules_evaluate` waits up to two seconds for that prompt, because a command's
-end reaches the runner before the directory its shell reports after it. A person's own Return
-between the check and the write still wins that race.
+dispatch order, immediately before the bytes go. `standing` is the pane's place only at a prompt
+whose shell reported its directory on the way there, with no command seen since; anything else is
+refused as not known. `rules_evaluate` waits up to fifteen seconds for that prompt, because a
+command's end reaches the runner before the directory its shell reports after it, and refuses at once
+where a command is running. `tervin ctl` compares its pane's last reported place (#630) and not
+`standing`. Not covered: a person's own Return between the check and the write, a bash
+`PROMPT_COMMAND` that moves the shell after Tervin's hook has reported, and PowerShell, whose hook
+marks a command only once it has ended.
 
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block to start after the write is then another

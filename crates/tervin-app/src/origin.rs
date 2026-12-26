@@ -1916,14 +1916,16 @@ mod tests {
         // filed as the user's again, no test red, nothing on screen — which is the failure
         // nobody notices. Read out of the source for the reason `block-engine`'s
         // `no_route_here_writes_or_runs_anything` is.
-        let after = include_str!("commands.rs")
-            .split_once("pub fn pty_write(")
-            .expect("`pty_write` is no longer spelled that way")
-            .1;
-        let body = after.split_once("\n}\n").expect("`pty_write` has no end").0;
+        let body = |of: &str| {
+            let (_, after) = include_str!("commands.rs")
+                .split_once(&format!("pub fn {of}("))
+                .expect("it is no longer spelled that way");
+            after.split_once("\n}\n").expect("it has no end").0
+        };
 
         assert!(
-            body.contains("write_in_order(pane.as_str(), origin"),
+            body("pty_write").contains("write_to_pane(&state, &pane, &data, origin)")
+                && body("write_to_pane").contains("write_in_order(pane.as_str(), origin"),
             "`pty_write` is the door a renderer-side dispatch is observed at, and it no \
              longer tells `PendingOrigins` about the write"
         );

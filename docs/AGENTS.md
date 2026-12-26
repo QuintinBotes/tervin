@@ -464,10 +464,12 @@ itself. A step's Run still says which decision let its command through.
 
 **A step is written only where it was decided.** If the shell has moved to another directory or
 host by then, nothing is written, and the run stops and names both places. It stops the same way
-while a command is running in the pane, or before Tervin has seen that shell draw a prompt, because
-it cannot tell where the line would run. A step that changes directory itself is fine: the next one
-is decided for the directory it left the shell in. The directory is the one the shell last
-reported.
+where Tervin sees a command running in the pane, or where that shell has not said which directory
+its prompt is in. A step that changes directory itself is fine: the next one is decided for the
+directory it left the shell in. The directory is the one the shell reported on the way to its
+prompt, and that is the limit of this check: a `PROMPT_COMMAND` or prompt of yours that changes
+directory after the report is not seen, and PowerShell tells Tervin of a command only once it has
+ended, so one that is still running there is not seen either.
 
 ## Multiple accounts
 

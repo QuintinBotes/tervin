@@ -126,14 +126,14 @@ beforeEach(() => {
     // The engine inserts into its pending set as it decides, not when a sheet draws the
     // question — `policy.rs` does it in `evaluate`.
     if (decision.decision === "require_approval") pending = [...pending, decision.request];
-    return { decision, expansion: null };
+    return { decision, expansion: null, origin: 1 };
   });
 
   vi.spyOn(api, "rulesPending").mockImplementation(async () => [...pending]);
 
   vi.spyOn(api, "rulesResolve").mockImplementation(async (requestId, outcome) => {
     pending = pending.filter((request) => request.id !== requestId);
-    if (outcome.outcome === "approve") return { result: "approved", command: null };
+    if (outcome.outcome === "approve") return { result: "approved", command: null, origin: 1 };
     if (outcome.outcome === "edit_and_run") {
       return { result: "re_evaluate", command: String(outcome.command) };
     }

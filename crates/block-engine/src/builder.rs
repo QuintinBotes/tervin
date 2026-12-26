@@ -266,6 +266,8 @@ struct PromptCycle {
     ended: bool,
     /// A `133;C` arrived: the shell said a command was submitted.
     executed: bool,
+    /// The shell said where it stands on the way to this prompt, and not only at an earlier one.
+    placed: bool,
     /// Bytes were drawn, off the alternate screen.
     ///
     /// The condition that keeps this an observation about a *prompt* rather than
@@ -337,6 +339,8 @@ pub struct BlockBuilder {
     /// Whether an unsigned prompt has started since this pane's shell last marked its own.
     unsigned_prompt: bool,
     cwd: String,
+    /// Whether the shell has reported `cwd` since its last prompt began.
+    told_cwd: bool,
     shell: Option<String>,
     project: Option<String>,
     git: GitContext,
@@ -434,6 +438,7 @@ impl BlockBuilder {
             away: None,
             unsigned_prompt: false,
             cwd: cwd.into(),
+            told_cwd: false,
             shell: None,
             project: None,
             git: GitContext::default(),
@@ -519,16 +524,19 @@ impl BlockBuilder {
     }
 
     /// The host and directory a line written now would run in: the ones this pane's own shell
-    /// reported, while it is at a prompt it has started since its last command.
+    /// reported on the way to the prompt it is at, with no command seen since (#920).
     ///
     /// `None` while a command runs, which can move the shell; between a command's end and the
-    /// prompt after it, because the directory is reported there and later than the end (#920); and
-    /// where another machine's unsigned report is the last word.
+    /// prompt after it, because the directory is reported there and later than the end; at a
+    /// prompt that came without a report, as PowerShell's does outside the filesystem; and where
+    /// another machine's unsigned report is the last word.
     pub fn standing(&self) -> Option<(&str, &str)> {
         let at_a_prompt = self.phase == Phase::AtPrompt
             && self.current.is_none()
             && self.away.is_none()
-            && self.cycle.is_some_and(|cycle| !cycle.executed);
+            && self
+                .cycle
+                .is_some_and(|cycle| cycle.placed && !cycle.executed);
         at_a_prompt.then_some((&self.host, &self.cwd))
     }
 
@@ -676,7 +684,10 @@ impl BlockBuilder {
                     }
                 }
                 self.prompt_marks = self.prompt_marks.saturating_add(1);
-                self.cycle = Some(PromptCycle::default());
+                self.cycle = Some(PromptCycle {
+                    placed: std::mem::take(&mut self.told_cwd),
+                    ..Default::default()
+                });
                 // The way back from a nested shell, and the one a person actually
                 // types: `exit` ends the far side, the outer shell draws its prompt,
                 // and this is the mark it draws it with.
@@ -698,6 +709,7 @@ impl BlockBuilder {
 
             ShellSignal::CommandExecuted => {
                 self.unsigned_prompt = false;
+                self.told_cwd = false;
                 if let Some(cycle) = self.cycle {
                     // A prompt was drawn and a command started after it with no end
                     // mark between the two. Blocks still form — this signal is what
@@ -726,6 +738,7 @@ impl BlockBuilder {
 
             ShellSignal::Cwd { host, path } => {
                 self.cwd = path.clone();
+                self.told_cwd = true;
                 // Assigned on every OSC 7, including the ones naming no remote host.
                 // `None` means this machine — `remote_host` returns it for the local
                 // hostname and for `localhost` — and reading that as "unchanged" left a
@@ -1719,6 +1732,12 @@ mod tests {
             b"\x1b]7;file://build-server/b\x07\x1b]133;A\x07",
         ));
         assert_eq!(b.standing(), Some(("build-server", "/b")));
+        // A prompt that says nothing of where it is does not stand where the last one did.
+        b.consume(&chunk(
+            &pane,
+            b"\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(b.standing(), None);
     }
 
     #[test]

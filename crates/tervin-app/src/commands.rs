@@ -2119,6 +2119,10 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    // Before the match is counted: a step refused for where its pane stands ran nothing.
+    if let Some(id) = origin {
+        still_there(&state, &pane, state.origins.decided_for(id))?;
+    }
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
     write_to_pane(&state, &pane, &data, origin)
 }
@@ -2136,38 +2140,40 @@ pub fn write_to_pane(
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
     state.origins.write_in_order(pane.as_str(), origin, || {
-        if let Some(decided) = &decided {
-            let now = step_place(state, pane)?;
-            match decided {
-                Some(decided) if *decided == now => {}
-                Some(decided) => {
-                    let named = |(host, cwd): &(String, String)| match host.as_str() {
-                        LOCAL_HOST => cwd.clone(),
-                        host => format!("{cwd} on {host}"),
-                    };
-                    return Err(CommandError::new(
-                        "step_moved",
-                        format!(
-                            "This step was decided for {}, and the pane is in {} now. Start it \
-                             again to have it decided there.",
-                            named(decided),
-                            named(&now)
-                        ),
-                    ));
-                }
-                None => {
-                    return Err(CommandError::new(
-                        "step_moved",
-                        "Tervin no longer knows which directory this step was decided for. Start \
-                         it again.",
-                    ))
-                }
-            }
+        if let Some(decided) = decided {
+            still_there(state, pane, decided)?;
         }
         state
             .pane_write(pane, data)
             .map_err(|e| CommandError::new("pty_write", e))
     })
+}
+
+/// Refuse a step where `pane` does not stand at the host and directory it was `decided` for.
+fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)>) -> Result<()> {
+    let Some(decided) = decided else {
+        return Err(CommandError::new(
+            "step_moved",
+            "Tervin no longer knows which directory this step was decided for. Start it again.",
+        ));
+    };
+    let now = step_place(state, pane)?;
+    if decided == now {
+        return Ok(());
+    }
+    let named = |(host, cwd): &(String, String)| match host.as_str() {
+        LOCAL_HOST => cwd.clone(),
+        host => format!("{cwd} on {host}"),
+    };
+    Err(CommandError::new(
+        "step_moved",
+        format!(
+            "This step was decided for {}, and the pane is in {} now. Start it again to have it \
+             decided there.",
+            named(&decided),
+            named(&now)
+        ),
+    ))
 }
 
 /// The host and directory a step written to `pane` now would run in, or why that is not known.
@@ -2180,32 +2186,36 @@ fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
     if let Some((host, cwd)) = builder.standing() {
         return Ok((host.to_string(), cwd.to_string()));
     }
-    Err(CommandError::new(
-        "step_place_unknown",
-        match builder.open_block_id() {
-            Some(_) => {
-                "A command is running in this pane, so Tervin cannot tell which directory the \
-                 step would run in. Start it again once that command ends."
-            }
-            None => {
-                "Tervin has not seen this pane's shell draw a prompt, so it cannot tell which \
-                 directory the step would run in. Press Return there, then start it again."
-            }
-        },
-    ))
+    Err(match builder.open_block_id() {
+        Some(_) => CommandError::new(
+            "step_pane_busy",
+            "A command is running in this pane, so Tervin cannot tell which directory the step \
+             would run in. Start it again once that command ends.",
+        ),
+        None => CommandError::new(
+            STEP_PLACE_UNKNOWN,
+            "This pane's shell has not said which directory its prompt is in, so Tervin cannot \
+             tell where the step would run. Press Return there, then start it again.",
+        ),
+    })
 }
 
-/// How long a step waits for its pane's prompt. The prompt follows the command's end by what the
-/// shell does between them, a `git` call at most, and a person is waiting for the answer.
-const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// The code of the one refusal [`await_step_place`] waits out.
+const STEP_PLACE_UNKNOWN: &str = "step_place_unknown";
+
+/// How long a step waits for its pane's prompt. What the shell does between a command's end and
+/// that prompt is the person's own: a theme's `git` calls on a slow disk take seconds, and one
+/// past this is a shell that is not going to say.
+const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Wait for `pane` to stand somewhere a step can be decided for (#920). A command's end reaches
-/// the step runner before its shell has reported the directory it left it in.
+/// the step runner before its shell has reported the directory it left it in. A running command
+/// is refused at once: how long it takes is nothing to wait for.
 pub fn await_step_place(state: &AppState, pane: &PaneId) -> Result<()> {
     let until = std::time::Instant::now() + PROMPT_WAIT;
     loop {
         match step_place(state, pane) {
-            Err(why) if why.code == "step_place_unknown" => {
+            Err(why) if why.code == STEP_PLACE_UNKNOWN => {
                 if std::time::Instant::now() >= until {
                     return Err(why);
                 }
