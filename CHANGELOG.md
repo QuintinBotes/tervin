@@ -50,6 +50,7 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Small corrections
 
 - An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
+- When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
 
 ### Tab groups from the command palette
 

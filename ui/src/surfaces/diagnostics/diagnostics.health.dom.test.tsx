@@ -70,6 +70,27 @@ describe("Diagnostics health", () => {
     await waitFor(() => expect(daemon().textContent).toContain("2 panes are alive in the daemon and not attached by this window."));
   });
 
+  it("an_answer_from_before_the_daemon_was_lost_no_longer_says_its_panes_are_alive", async () => {
+    const pane = (id: string, more = {}) => ({ id, title: "Shell", backendId: id, ...more });
+    const hold = (panes: object) => useWorkspace.setState({ panes: panes as unknown as Record<string, never> });
+    hold({ p1: pane("p1"), p2: pane("p2") });
+    answers.daemon_status = {
+      kind: "daemon", socket: "/tmp/t.sock", reachable: true, error: null,
+      panes: [{ pane_id: "p1", alive: true }, { pane_id: "p2", alive: true }],
+    };
+    render(<DebugSurface />);
+    await waitFor(() => expect(within(daemon()).getByText("Connected")).toBeTruthy());
+
+    // The daemon dies: the panes hear of it first, and nothing has been asked again yet.
+    let reply!: (status: api.DaemonStatus) => void;
+    answers.daemon_status = new Promise((resolve) => { reply = resolve; });
+    act(() => hold({ p1: pane("p1", { supervisorLost: "closed" }), p2: pane("p2", { supervisorLost: "closed" }) }));
+    expect(daemon().textContent).not.toContain("alive in the daemon");
+    expect(daemon().textContent).not.toContain("Connected");
+    await act(async () => reply({ kind: "daemon", socket: "/tmp/t.sock", reachable: false, panes: [], error: "refused" }));
+    await waitFor(() => expect(within(daemon()).getByText("Not reachable")).toBeTruthy());
+  });
+
   it("with_no_output_the_renderer_reads_idle_nothing_to_measure", async () => {
     answers.daemon_status = { kind: "daemon", socket: "/tmp/t.sock", reachable: true, panes: [], error: null };
     render(<DebugSurface />);
