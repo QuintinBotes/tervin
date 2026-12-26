@@ -18,13 +18,14 @@ the reply is kept, shown or logged.
 
 Off until the switch in Settings, Advanced, About is on. While on, the host looks every ten minutes
 at one stored row and asks at most once in 24 hours, counted from the last time it asked, answered
-or not, and across restarts. Releases came days apart at their fastest, so asking more often would
+or not, and across restarts, by this Mac's clock; a clock set back starts
+the day again and sends nothing. Releases came days apart at their fastest, so asking more often would
 only tell GitHub more often that this machine is on. Check now, which is a person's press, is not
 held to the day. Neither route sends anything while the switch is off.
 
 The row is claimed (`kv_swap`) before the request goes, so two Tervin processes on one database send
-one automatic request, and a crash in the middle does not ask again. The answer is written only over
-that claim, so an answer that arrives after the switch went off is dropped.
+one automatic request, and a crash in the middle does not ask again. The row is read again as the
+request goes, and the answer is written only over that claim, so an answer that arrives after the switch went off is dropped.
 
 ## The answers
 
@@ -55,8 +56,9 @@ In About beside the version, and one line beside the version in the More menu wh
 is known. Not the attention colour, no toast, no banner, no sidebar row. It shows the parsed number,
 the fixed releases address as text, the README's build commands, and what a restart ends:
 
-- agents Tervin started end (README, "A Thread does not survive the window"), and saved port
-  forwards, gates and sidecars are stopped (`RunEvent::Exit` in `lib.rs`);
+- Threads do not carry on (README, "A Thread does not survive the window"). Quitting closes the
+  agents' connection and does not wait for their processes, so the notice does not say they ended;
+- port forwards, gates, sidecars, reviews and partner runs are stopped (`RunEvent::Exit` in `lib.rs`);
 - shells in panes end, unless `tervin daemon` holds them;
 - a build whose daemon protocol differs cannot use the running daemon, and stopping that daemon ends
   the shells it holds (`ClientError::VersionSkew`).

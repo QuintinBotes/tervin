@@ -64,9 +64,13 @@ impl std::fmt::Display for Version {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Row {
     on: bool,
-    /// Unix seconds of the last request, kept when the switch goes off so that turning it off and
-    /// on does not buy another automatic check.
+    /// Unix seconds of the last request.
     asked_at: Option<i64>,
+    /// Where the day before the next automatic request is counted from. Kept when the switch goes
+    /// off, so that turning it off and on does not buy another one.
+    counted_from: Option<i64>,
+    /// One more at each claim, so two in one second are two different rows.
+    claims: u64,
     last: Option<Last>,
 }
 
@@ -172,17 +176,27 @@ fn claim(store: &Store, now: i64, pressed: bool) -> Result<Option<(String, Row)>
     if !row.on {
         return Ok(None);
     }
-    // A time in the future is a clock that has been set back since, and would hold the check off
-    // until it came round again.
-    let asked_today = row
-        .asked_at
-        .is_some_and(|at| at <= now && now.saturating_sub(at) < EVERY_SECS);
-    if asked_today && !pressed {
-        return Ok(None);
+    if !pressed {
+        match row.counted_from {
+            // The clock has been set back since. Counted from here, and nothing is sent: asking
+            // now would break the day, and waiting for the old time could take years.
+            Some(from) if from > now => {
+                let row = Row {
+                    counted_from: Some(now),
+                    ..row
+                };
+                store.kv_swap(KEY, before.as_deref(), &serde_json::to_string(&row)?)?;
+                return Ok(None);
+            }
+            Some(from) if now.saturating_sub(from) < EVERY_SECS => return Ok(None),
+            _ => {}
+        }
     }
     let row = Row {
         on: true,
         asked_at: Some(now),
+        counted_from: Some(now),
+        claims: row.claims.wrapping_add(1),
         last: Some(Last::Failed(UNFINISHED.to_string())),
     };
     let text = serde_json::to_string(&row)?;
@@ -197,9 +211,24 @@ fn claim(store: &Store, now: i64, pressed: bool) -> Result<Option<(String, Row)>
 async fn check(store: &Arc<Store>, url: &str, deadline: Duration, pressed: bool) -> Result<()> {
     let own = Arc::clone(store);
     let now = tervin_core::now().timestamp();
-    let Some((claimed, row)) = blocking(move || claim(&own, now, pressed)).await? else {
+    match blocking(move || claim(&own, now, pressed)).await? {
+        Some(claimed) => ask(store, url, deadline, claimed).await,
+        None => Ok(()),
+    }
+}
+
+/// The request a claim was made for, and its answer.
+async fn ask(
+    store: &Arc<Store>,
+    url: &str,
+    deadline: Duration,
+    (claimed, row): (String, Row),
+) -> Result<()> {
+    // Read again, because the switch may have gone off since the claim, in any window or process.
+    let (own, mine) = (Arc::clone(store), claimed.clone());
+    if blocking(move || Ok(own.kv_get(KEY)? != Some(mine))).await? {
         return Ok(());
-    };
+    }
     let last = Some(match latest(url, deadline).await {
         Ok(version) => Last::Found(version),
         Err(reason) => Last::Failed(reason),
@@ -216,10 +245,6 @@ async fn check(store: &Arc<Store>, url: &str, deadline: Duration, pressed: bool)
 
 /// The last published release's number, or why there is none to give.
 async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, String> {
-    #[derive(Deserialize)]
-    struct Release {
-        tag_name: String,
-    }
     let body = tokio::time::timeout(deadline, body_of(url))
         .await
         .map_err(|_| {
@@ -228,12 +253,14 @@ async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, S
                 deadline.as_secs()
             )
         })??;
-    let release: Release = serde_json::from_slice(&body)
-        .map_err(|_| "GitHub's reply is not a release Tervin can read.".to_string())?;
+    // By name out of the object: a derived struct would take a bare array as well.
+    let release: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    let tag = release
+        .get("tag_name")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("GitHub's reply is not a release Tervin can read.")?;
     // The tag is not repeated in the reason: it is somebody else's text.
-    release
-        .tag_name
-        .strip_prefix('v')
+    tag.strip_prefix('v')
         .and_then(Version::parse)
         .ok_or_else(|| {
             "Tervin could not compare: the last release is not named v and three numbers."
@@ -477,15 +504,38 @@ mod tests {
     }
 
     #[test]
-    fn a_day_is_counted_from_the_last_request_and_a_clock_set_back_does_not_stop_it() {
+    fn a_day_is_counted_from_the_last_request_and_a_clock_set_back_starts_it_again() {
         let store = store(true);
+        let day = |now| claim(&store, now, false).unwrap().is_some();
         let now = 1_800_000_000;
-        assert!(claim(&store, now, false).unwrap().is_some());
-        assert!(claim(&store, now + EVERY_SECS - 1, false)
-            .unwrap()
-            .is_none());
-        assert!(claim(&store, now + EVERY_SECS, false).unwrap().is_some());
-        assert!(claim(&store, now, false).unwrap().is_some());
+        assert!(day(now));
+        assert!(!day(now + EVERY_SECS - 1));
+        assert!(day(now + EVERY_SECS));
+        // Set back: nothing is sent early, and it is not held off until the old time either.
+        assert!(!day(now));
+        assert!(!day(now + EVERY_SECS - 1));
+        assert!(day(now + EVERY_SECS));
+    }
+
+    #[tokio::test]
+    async fn a_switch_turned_off_between_the_claim_and_the_request_sends_nothing() {
+        let (url, seen) = serve_release("v9.9.9");
+        let store = store(true);
+        let claimed = claim(&store, 1_800_000_000, false).unwrap().unwrap();
+        switch(&store, false).unwrap();
+        ask(&store, &url, PATIENT, claimed).await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        assert!(!current(&store).unwrap().on);
+    }
+
+    #[test]
+    fn two_checks_in_one_second_do_not_share_a_claim() {
+        let store = store(true);
+        let (first, _) = claim(&store, 1_800_000_000, false).unwrap().unwrap();
+        let (second, _) = claim(&store, 1_800_000_000, true).unwrap().unwrap();
+        // The answer is written over the claim's own text, so the earlier check's finds nothing.
+        assert_ne!(first, second);
+        assert!(!store.kv_swap(KEY, Some(&first), "{}").unwrap());
     }
 
     #[tokio::test]
@@ -520,6 +570,7 @@ mod tests {
             ("200 OK", "<html>", "not a release"),
             ("200 OK", "{}", "not a release"),
             ("200 OK", "{\"tag_name\":7}", "not a release"),
+            ("200 OK", "[\"v2.2.0\"]", "not a release"),
         ] {
             let (head, body) = (head.to_string(), body.to_string());
             let (url, _) = serve(move |stream| reply(stream, &head, &body));

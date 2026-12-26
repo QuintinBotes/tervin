@@ -47,7 +47,7 @@ it("a_newer_release_says_what_to_run_and_what_a_restart_ends", async () => {
   const steps = screen.getByTestId("newer-steps").textContent!;
   expect(steps).toContain("git checkout v2.3.0");
   expect(steps).toContain("pnpm app:build");
-  expect(steps).toContain("Quitting ends the agents Tervin started");
+  expect(steps).toContain("Threads do not carry on when Tervin quits");
   expect(steps).toContain("tervin daemon");
 });
 
@@ -76,4 +76,21 @@ it("a_check_the_host_refused_leaves_no_older_answer_standing", async () => {
   await act(async () => {});
   expect(screen.getByTestId("newer-answer").textContent).toBe("the database is locked");
   expect(document.body.textContent).not.toContain("No newer release");
+});
+
+it("an_automatic_failure_replaces_the_answer_already_on_screen", async () => {
+  vi.useFakeTimers();
+  try {
+    expect(await draw({ kind: "none_newer", latest: "2.2.0", ahead: false })).toContain("No newer release");
+    vi.spyOn(api, "newerVersionRead").mockResolvedValue(
+      state({ answer: { kind: "could_not_check", reason: "GitHub answered 500." } }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByTestId("newer-answer").textContent).toContain("Could not check. GitHub answered 500.");
+    expect(document.body.textContent).not.toContain("No newer release");
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -2734,7 +2734,7 @@ export const STRINGS = {
   // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
   "settings.newer": "Check for a newer version",
   "settings.newer.hint":
-    "Asks api.github.com for Tervin's latest published release, at most once a day while Tervin is open. It sends nothing about you, this Mac or this version. GitHub sees your network address and the time.",
+    "Asks api.github.com for Tervin's latest release, once a day while Tervin is open and on Check now. Nothing about you, this Mac or this version is sent; GitHub sees your network address.",
   "settings.newer.check": "Check now",
   "settings.newer.checking": "Checking…",
   "settings.newer.notChecked": "Not checked yet.",
@@ -2750,7 +2750,7 @@ export const STRINGS = {
   "settings.newer.releases":
     "Then quit Tervin and open the new build. The releases are at https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Quitting ends the agents Tervin started on this Mac, the port forwards it started, and the shells in its panes. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
+    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes end. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":

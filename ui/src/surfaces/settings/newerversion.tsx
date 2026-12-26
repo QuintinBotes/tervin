@@ -5,7 +5,7 @@
  * address here is Tervin's.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { OnOff } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
@@ -27,12 +27,19 @@ function sentence({ answer, build }: api.NewerVersion): string {
   }
 }
 
+/** The daily check and another window both write the answer while this one is open. */
+const READ_AGAIN = 60_000;
+
 export function NewerVersion() {
   const [found, setFound] = useState<api.NewerVersion | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** Counts what this window asked for, so an older read never lands over a newer answer. */
+  const asked = useRef(0);
+
   const take = async (read: Promise<api.NewerVersion>) => {
+    asked.current++;
     setBusy(true);
     setRefusal(null);
     try {
@@ -47,6 +54,12 @@ export function NewerVersion() {
   };
   useEffect(() => {
     void take(api.newerVersionRead());
+    const timer = setInterval(() => {
+      const mine = asked.current;
+      // Quiet, so the button is not taken away once a minute.
+      api.newerVersionRead().then((now) => mine === asked.current && setFound(now), () => {});
+    }, READ_AGAIN);
+    return () => clearInterval(timer);
   }, []);
 
   const answer = found?.answer;
