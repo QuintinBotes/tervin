@@ -161,3 +161,9 @@ version = 25
 file = "v25.sqlite3"
 commit = "feat-grill-questions"
 reason = "v24.sqlite3 opened by feat-grill-questions' own Store (the first tree stamping 25: the three spec_questions columns), then one question a Grill of the first Task raised filed through Store::ask_questions; checkpointed, WAL as v24."
+
+[[fixture]]
+version = 26
+file = "v26.sqlite3"
+commit = "fan-out-829"
+reason = "v25.sqlite3 opened by fan-out-829's own Store (the first tree stamping 26: the merge_set_tasks table), then the two fixture Tasks put in one set through Store::make_merge_set; checkpointed, WAL as v25."

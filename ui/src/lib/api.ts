@@ -7534,10 +7534,39 @@ export interface MergeQueueRow {
   lane: string | null;
   /** Orbit's candidate, which an approval given again checks again. */
   candidate: boolean;
+  /** The set it merges with. */
+  set: string | null;
+  /** Another Task of that set is not approved yet. */
+  waits: boolean;
 }
+
+/** Tasks a person chose to merge together (#829). */
+export interface MergeSet {
+  id: string;
+  /** `status` is null where the Task was deleted since. */
+  tasks: { task_id: string; key: string; approved: boolean; status: TaskStatus | null }[];
+}
+
+/** What was seen of Tasks a person might merge together. None of it says they are independent. */
+export interface MergeSetLook {
+  target: string;
+  /** Direct dependencies the Board records between them. */
+  dependencies: { key: string; waits_on: string }[];
+  /** Files more than one of them changed, committed or not. */
+  shared: { path: string; keys: string[] }[];
+  /** The first that did not merge after the ones before it. */
+  conflict: { key: string; after: string[]; files: string[] } | null;
+  /** Those with changes no commit holds, which the trial did not see. */
+  uncommitted: string[];
+}
+
+export const mergeSetLook = (tasks: string[]) => invoke<MergeSetLook>("merge_set_look", { tasks });
+export const mergeSetMake = (tasks: string[]) => invoke<void>("merge_set_make", { tasks });
+export const mergeSetBreak = (set: string) => invoke<void>("merge_set_break", { set });
 
 export interface MergeQueue {
   rows: MergeQueueRow[];
+  sets: MergeSet[];
   /** How many checks this project has. */
   checks: number;
 }

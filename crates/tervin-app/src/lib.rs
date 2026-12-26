@@ -1633,6 +1633,9 @@ pub fn run() -> anyhow::Result<()> {
             work::gate_answer,
             work::merge_queue::merge_queue_list,
             work::merge_queue::merge_queue_next,
+            work::merge_queue::merge_set_look,
+            work::merge_queue::merge_set_make,
+            work::merge_queue::merge_set_break,
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             knowledge::memory_list,

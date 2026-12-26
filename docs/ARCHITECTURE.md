@@ -831,7 +831,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. Schema 26 (#829) adds `merge_set_tasks`: the Tasks a person chose to merge together, with no foreign key, so a deleted Task still keeps its set from landing without it. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -1167,7 +1167,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 25 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 26 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -2009,6 +2009,21 @@ could not be read, is said on the row and in the sentence a merge ends with, and
 verified. No answer of `cb` skips a check. A step that rebased and then stopped, or a conflict a person
 settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
 an approval that merges without the queue, above, does not ask `cb` at all.
+
+**Tasks a person chose land together or not at all** (#829, `tervin-app/src/work/merge_queue/set.rs`).
+No plan and no coordinator makes a set, because nothing Tervin records shows that two Tasks are
+independent (spec 012 D11). Review's Look says what was seen: a dependency the Board records, files
+both changed, and whether the branches merge in turn in a trial that moves nothing
+(`GitService::merges_in_turn`). Every Approve of a member is a row, the set takes its turn when each
+has one, and one that waits holds up nobody. Its step asks of every member what a step asks of one
+Task, makes each one commit on the one before it in a detached scratch worktree under `board.sets`
+beside the board file, and runs the project's checks once on the last commit. No Task's branch is
+written, so a set that stops leaves nothing to put back. Every verdict is written in one board
+transaction with one fast-forward of the target inside it. The rows hold their commits before the
+checks start, so a crash after the fast-forward is recorded by the next step. Where the target was
+moved back into the middle of a set, the step says so and the set is taken apart. The commits before
+the last are not checked alone, and the scratch worktree has no installed packages, so a check that
+needs them has to install them.
 
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 

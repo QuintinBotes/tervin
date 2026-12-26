@@ -3462,9 +3462,9 @@ export const STRINGS = {
   "mergeQueue.reading": "Reading the merge queue.",
   "mergeQueue.unread": "The merge queue could not be read: {why}",
   "mergeQueue.empty":
-    "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it and its branch has the target's newest commit. Any other waits here.",
+    "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it, it is in no set and its branch has the target's newest commit. Any other waits here.",
   "mergeQueue.how":
-    "Branches merge one at a time. Each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
+    "Branches merge one at a time, and a set in one move. Outside a set, each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
   "mergeQueue.checks.none": "is not checked, because this project has no checks",
   "mergeQueue.checks.one": "has the project's 1 check run on it",
   "mergeQueue.checks.many": "has the project's {n} checks run on it",
@@ -3478,12 +3478,37 @@ export const STRINGS = {
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
   "mergeQueue.stopped.candidate":
     "Merge next tries it again. Approve and merge in the verdict starts again from Orbit's candidate, and these checks run again.",
-  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the merge: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
+  "mergeQueue.with": "Merges together with {key}, all or none.",
+  "mergeQueue.waits": "Approved. Waits for {keys} of its set.",
+  "mergeQueue.stopped.set":
+    "Merge next tries the whole set again. Take the set apart to merge each on its own.",
+  "mergeSet.title": "Merge together",
+  "mergeSet.how":
+    "Choose Tasks in Review for the queue to merge all together or not at all. Tervin does not know whether Tasks are independent. Look shows what it sees of them.",
+  "mergeSet.look": "Look",
+  "mergeSet.looking": "Looking",
+  "mergeSet.dependency": "The Board records that {key} waits on {on}.",
+  "mergeSet.dependency.none":
+    "The Board records no direct dependency between them. Only Tasks imported from one tasks.md can have one.",
+  "mergeSet.shared": "{keys} each changed {path}.",
+  "mergeSet.shared.none": "Not seen to overlap: no file is changed by more than one of them.",
+  "mergeSet.trial": "Tried on {target} at {at}, their commits merged one after another with no conflict. Nothing was moved.",
+  "mergeSet.trial.conflict": "Tried at {at}, {key} did not merge after {after}: conflict in {files}.",
+  "mergeSet.uncommitted": "Not in that trial: changes no commit holds, on {keys}.",
+  "mergeSet.then":
+    "A set waits until each Task is approved. The project's checks then run once, on all of them together in a fresh checkout, and all merge or none does.",
+  "mergeSet.make": "Make a set",
+  "mergeSet.break": "Take apart",
+  "mergeSet.approved": "{key}: approved",
+  "mergeSet.unapproved": "{key}: not approved yet",
+  "mergeSet.left": "{key}: no longer in Review",
+  "mergeSet.deleted": "{key}: deleted from the Board",
   "mergeQueue.approved":
-    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
+    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it. A Task in a set waits for the rest of its set.",
   "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
   "verdict.approve.reading": "Reading this Task's change",
   "verdict.approve.unread": "This Task's change could not be read here, so there is nothing to approve yet. {why}",

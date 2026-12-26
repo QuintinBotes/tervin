@@ -24,6 +24,7 @@ import { useBreaker, useBreakerSession } from "./useBreaker";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
 import { useMergeQueue } from "./useMergeQueue";
+import { useMergeSets } from "./useMergeSets";
 import { useOverlap } from "./useOverlap";
 import { t } from "../../lib/strings";
 import { UnknotReach } from "../../design/tervin/UnknotReach";
@@ -60,6 +61,7 @@ function Changes() {
   // A settled conflict changes the files the change sets below are drawn from.
   const conflicts = useConflicts(review.onRefresh);
   const queue = useMergeQueue(review.verdict.rows, overlap.shared);
+  const together = useMergeSets(review.verdict.rows, queue.sets, queue.again);
   // A merge that stops sends the person to Conflicts, which read before the rebase left one.
   const { again: readConflicts } = conflicts;
   const { again: readOverlap } = overlap;
@@ -101,7 +103,7 @@ function Changes() {
           <ReviewVoiceSection voice={voice} />
           <ConflictsSection conflicts={conflicts} />
           <ChecksSection check={review.check} onPartner={review.onPartner} />
-          <MergeQueueSection queue={queue} />
+          <MergeQueueSection queue={queue} together={together} />
           {review.leftovers && (
             <div
               className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
