@@ -246,7 +246,7 @@ export interface Entry {
    * {@link Ask.answered}. Escape closes the palette outright — `overlay.close` answers
    * it on `window` in capture, so there is no smaller step for it to take.
    *
-   * Two rows use it, renaming the active tab and opening a preview, which have nowhere
+   * Three rows use it, naming the active tab or its group and opening a preview, which have nowhere
    * else to take a name or an address from, and it is deliberately a field on the row rather
    * than a surface of its own: a second overlay over an overlay would take the keyboard from
    * the one that already has it.
@@ -1204,6 +1204,54 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             s.renameTab(activeTab.id, name);
           },
         },
+      });
+    }
+    // A tab group from the keyboard (#935): the tab menu's own rows for the tab in front, and the
+    // strip's collapse control for each group. Typed only, so the untyped menu keeps its places.
+    const groups = [...new Set(s.tabs.flatMap((tab) => (tab.group ? [tab.group] : [])))];
+    // Read from the group's first tab, as the strip draws it.
+    const isCollapsed = (group: string) => !!s.tabs.find((tab) => tab.group === group)?.groupCollapsed;
+    const groupRow = (id: string, label: string, act: () => void, ask?: Ask) =>
+      out.push({
+        id: `tab.group.${id}`,
+        label,
+        category: "Tab",
+        typedOnly: true,
+        run: () => {
+          // The strip is the terminal surface's, so a change made from Review would be unseen.
+          s.setSurface("terminal");
+          act();
+        },
+        ...(ask ? { ask } : {}),
+      });
+    if (activeTab) {
+      groupRow("new", t("palette.group.new"), () => {}, {
+        prompt: t("palette.group.prompt"),
+        placeholder: t("palette.group.placeholder"),
+        answered: (name) => {
+          s.setSurface("terminal");
+          s.setTabGroup(activeTab.id, name);
+        },
+      });
+      for (const group of groups) {
+        if (group === activeTab.group) continue;
+        groupRow(`join.${group}`, t("palette.group.join", { group }), () => s.setTabGroup(activeTab.id, group));
+      }
+      if (activeTab.group) groupRow("leave", t("palette.group.leave"), () => s.setTabGroup(activeTab.id, ""));
+    }
+    for (const group of groups) {
+      const collapsed = isCollapsed(group);
+      groupRow(`collapse.${group}`, t(collapsed ? "palette.group.expand" : "palette.group.collapse", { group }), () =>
+        s.setGroupCollapsed(group, !collapsed),
+      );
+      groupRow(`goto.${group}`, t("palette.group.goto", { group }), () =>
+        s.setActiveTab(s.tabs.find((tab) => tab.group === group)!.id),
+      );
+    }
+    const others = groups.filter((group) => group !== activeTab?.group && !isCollapsed(group));
+    if (others.length > 0) {
+      groupRow("collapse-others", t("palette.group.collapseOthers"), () => {
+        for (const group of others) s.setGroupCollapsed(group, true);
       });
     }
     // Naming the pane the keyboard is in. `setPaneTitle` was in the store with no

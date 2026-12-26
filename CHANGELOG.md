@@ -47,6 +47,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
   connection and says why; the session on the host keeps running.
 
+### Tab groups from the command palette
+
+- Type "group" in the command palette to group this tab, move it to a group or leave one, to collapse or expand
+  a group or all the others, and to go to a group.
+
 ### Your rules reach the places they missed
 
 - If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
@@ -60,6 +65,11 @@ marked superseded. Each entry below says what a person who used one of them does
   runs a command itself and does not submit it to its own pane. If Tervin never answers a submit, both print
   `"submitted": null`: the line may have run. A line you approve later is not sent either if its pane is busy by then.
 - A partner's review of a Task meets the rules of the Task's checkout, where it runs, and not only the open project's.
+- A partner run starts only on what its sheet showed. If the Task's checkout, its commit or the brief changed, Tervin
+  starts nothing and asks you to read the sheet again. A Task whose checkout is gone no longer gets a review of
+  the open project instead.
+- A deny or ask rule you add by hand to a project's `.tervin/policy.yaml` is met by the next command. One you take
+  out still holds until you open the project again or open Settings.
 - After a restart, a line in a Thread's worktree meets its project's deny and ask rules at once, not only after you open Review.
 - A Task's check is not run when Git cannot find the project's repository. It says so and counts as unverified.
 - A command whose shell was killed ends with its status unknown. It took the shell's own before.

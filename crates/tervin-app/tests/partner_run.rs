@@ -161,17 +161,23 @@ impl Fixture {
 
     async fn launch(&self, draft: Draft) -> Result<partner::Sheet, CommandError> {
         let sheet = partner::sheet(&self.host, &self.task, &draft).await?;
-        let shown = Shown {
-            draft,
-            slug: sheet.slug.clone(),
-            line: sheet.line.clone(),
-        };
+        let shown = shown(draft, &sheet);
         partner::launch(&self.host, &self.task, &shown).await?;
         Ok(sheet)
     }
 
     fn finished(&self) -> partner::RunView {
         partner::finished(&self.host, &self.task, WAIT).expect("the run did not end in time")
+    }
+}
+
+/// What the press sends back for the sheet it was drawn on.
+fn shown(draft: Draft, sheet: &partner::Sheet) -> Shown {
+    Shown {
+        draft,
+        slug: sheet.slug.clone(),
+        line: sheet.line.clone(),
+        mark: sheet.mark.clone(),
     }
 }
 
@@ -255,17 +261,14 @@ fn an_allowed_launch_still_waits_for_the_sheet_and_spawns_exactly_the_command_th
         draft: f.review(),
         slug: sheet.slug.clone(),
         line: format!("{} --retry", sheet.line),
+        mark: sheet.mark.clone(),
     };
     assert!(rt
         .block_on(partner::launch(&f.host, &f.task, &wrong))
         .is_err());
     assert!(f.asked.lock().unwrap().is_empty());
 
-    let shown = Shown {
-        draft: f.review(),
-        slug: sheet.slug.clone(),
-        line: sheet.line.clone(),
-    };
+    let shown = shown(f.review(), &sheet);
     rt.block_on(partner::launch(&f.host, &f.task, &shown))
         .unwrap();
     assert_eq!(*f.asked.lock().unwrap(), vec![sheet.line.clone()]);
@@ -306,11 +309,7 @@ fn a_partner_the_wrapper_reports_off_or_skipped_cannot_be_confirmed_and_the_wrap
         "off: codex not allowed in this config (STACK_PARTNERS=unset)"
     );
     // And a launch from such a sheet is refused by Tervin before Rules are asked.
-    let shown = Shown {
-        draft: f.review(),
-        slug: sheet.slug.clone(),
-        line: sheet.line.clone(),
-    };
+    let shown = shown(f.review(), &sheet);
     assert!(runtime()
         .block_on(partner::launch(&f.host, &f.task, &shown))
         .is_err());
@@ -666,11 +665,7 @@ fn a_dirty_tree_is_refused_by_tervin_with_the_wrappers_reason_before_anything_is
         sheet.refusal.as_deref(),
         Some("The working tree has uncommitted changes; stack-partner refuses to start on one")
     );
-    let shown = Shown {
-        draft: f.implement(),
-        slug: sheet.slug.clone(),
-        line: sheet.line.clone(),
-    };
+    let shown = shown(f.implement(), &sheet);
     assert!(runtime()
         .block_on(partner::launch(&f.host, &f.task, &shown))
         .is_err());
@@ -890,11 +885,7 @@ fn a_confirmed_sheet_launches_once_and_pressing_it_again_is_refused() {
     let sheet = runtime()
         .block_on(partner::sheet(&f.host, &f.task, &draft))
         .unwrap();
-    let shown = Shown {
-        draft,
-        slug: sheet.slug.clone(),
-        line: sheet.line.clone(),
-    };
+    let shown = shown(draft, &sheet);
     runtime()
         .block_on(partner::launch(&f.host, &f.task, &shown))
         .unwrap();
@@ -1121,4 +1112,205 @@ fn settled(f: &Fixture) -> partner::RunView {
         assert!(std::time::Instant::now() < until, "{view:?}");
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
+}
+
+/// A Task with its own checkout beside a project that has work of its own, and a stand-in for the
+/// wrapper that says where it was started: no code goes anywhere, and no claude-stack is needed.
+fn checked_out() -> (Fixture, PathBuf) {
+    let mut f = Fixture::with_stack(
+        Err("set below".into()),
+        Some("codex"),
+        false,
+        Behaviour::default(),
+    );
+    let stack = f.dir.path().join("stack");
+    let program = stack.join("bin/stack-partner");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(
+        &program,
+        "#!/bin/sh\n[ \"$1\" = check ] && { echo 'ok: codex'; exit; }\nprintf '%s%s' \"$PWD\" \"$GIT_DIR\" > \"$HOME/started\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Arc::get_mut(&mut f.host).unwrap().stack = Ok(stack);
+    let tree = f.dir.path().join("task-tree");
+    let at = tree.to_str().unwrap();
+    git(&f.host.root, &["worktree", "add", "-q", "-b", "task", at]);
+    commit(&tree, "task");
+    f.host
+        .board
+        .set_task_checkout(&f.task, "task", at, tervin_core::now())
+        .unwrap();
+    f.something_to_review();
+    (f, tree)
+}
+
+/// Record `at` as the Task's checkout, in place of any it has.
+fn moved_to(board: &tervin_work::Store, task: &TaskId, at: Option<&Path>) {
+    let mut task = board.task(task).unwrap().unwrap();
+    task.branch = at.map(|_| "other".into());
+    task.worktree = at.map(|at| at.display().to_string());
+    board.update_task(&task).unwrap();
+}
+
+/// Another checkout of the same commit.
+fn another_checkout(f: &Fixture) -> PathBuf {
+    let other = f.dir.path().join("other");
+    let at = other.to_str().unwrap();
+    let args = ["worktree", "add", "-q", "-b", "other", at, "task"];
+    git(&f.host.root, &args);
+    other
+}
+
+fn commit(at: &Path, text: &str) {
+    std::fs::write(at.join("source.txt"), format!("{text}\n")).unwrap();
+    git(at, &["commit", "-q", "-am", text]);
+}
+
+fn started(f: &Fixture) -> Option<String> {
+    std::fs::read_to_string(f.dir.path().join("home/started")).ok()
+}
+
+/// What the person confirmed is the checkout and the commits the sheet named. Either one changed
+/// is refused, and nothing is started: not there, and not in the open project (#937).
+#[test]
+fn a_review_whose_checkout_or_commits_changed_since_the_sheet_starts_nothing() {
+    type Change = fn(&Fixture, &Path);
+    let changes: [(&str, Change); 6] = [
+        ("the checkout is gone", |_, tree| {
+            std::fs::remove_dir_all(tree).unwrap()
+        }),
+        ("the Task has another checkout", |f, _| {
+            moved_to(&f.host.board, &f.task, Some(&another_checkout(f)));
+        }),
+        ("another directory is at its path", |f, tree| {
+            std::fs::remove_dir_all(tree).unwrap();
+            let (root, at) = (f.host.root.to_str().unwrap(), tree.to_str().unwrap());
+            git(f.dir.path(), &["clone", "-q", "-b", "task", root, at]);
+            git(tree, &["branch", "-q", "main", "origin/main"]);
+        }),
+        ("a commit was added", |_, tree| commit(tree, "more")),
+        ("the base moved past the change", |f, _| {
+            git(&f.host.root, &["branch", "-f", "main", "task"]);
+        }),
+        ("the brief was edited", |f, _| {
+            std::fs::write(f.dir.path().join("brief.md"), "Something else.\n").unwrap()
+        }),
+    ];
+    for (what, change) in changes {
+        let (f, tree) = checked_out();
+        let mut draft = f.review();
+        draft.spec = Some(f.spec());
+        let sheet = runtime()
+            .block_on(partner::sheet(&f.host, &f.task, &draft))
+            .unwrap();
+        assert!(sheet.confirm, "{sheet:?}");
+        change(&f, &tree);
+        let refused = runtime().block_on(partner::launch(&f.host, &f.task, &shown(draft, &sheet)));
+        if refused.is_ok() {
+            f.finished();
+        }
+        assert_eq!(started(&f), None, "{what}: a review was started");
+        assert!(refused.is_err(), "{what}");
+        assert!(
+            f.asked.lock().unwrap().is_empty(),
+            "{what}: put to the rules"
+        );
+    }
+}
+
+/// Tervin Rules can hold a press for as long as a fingerprint takes, so what the sheet showed is
+/// looked at again once they have answered (#937).
+#[test]
+fn a_checkout_that_changes_while_the_rules_answer_starts_nothing() {
+    for committed in [true, false] {
+        let (mut f, tree) = checked_out();
+        let other = another_checkout(&f);
+        let (board, task) = (f.host.board.clone(), f.task.clone());
+        Arc::get_mut(&mut f.host).unwrap().permit = Arc::new(move |_, _| {
+            match committed {
+                true => commit(&tree, "while the prompt was up"),
+                false => moved_to(&board, &task, Some(&other)),
+            }
+            Ok(Gate::EnforcedAllow)
+        });
+        let sheet = runtime()
+            .block_on(partner::sheet(&f.host, &f.task, &f.review()))
+            .unwrap();
+        let press = shown(f.review(), &sheet);
+        let refused = runtime().block_on(partner::launch(&f.host, &f.task, &press));
+        if refused.is_ok() {
+            f.finished();
+        }
+        assert_eq!(started(&f), None, "committed {committed}: it was started");
+        assert_eq!(refused.unwrap_err().code, "partner_line_changed");
+        assert!(partner::view(&f.host, &f.task).is_none());
+    }
+}
+
+/// A Task whose checkout is gone has no review to draw: the open project is not its change (#937),
+/// nor is it through a directory left inside it, which Git reads as the project.
+#[test]
+fn a_task_whose_checkout_is_gone_draws_no_sheet_for_the_open_project() {
+    let (f, tree) = checked_out();
+    std::fs::remove_dir_all(&tree).unwrap();
+    let left = f.host.root.join("left");
+    std::fs::create_dir(&left).unwrap();
+    for gone in [tree, left] {
+        moved_to(&f.host.board, &f.task, Some(&gone));
+        let refused = runtime()
+            .block_on(partner::sheet(&f.host, &f.task, &f.review()))
+            .unwrap_err();
+        assert_eq!(refused.code, "partner_checkout_gone");
+        assert!(
+            refused.message.contains(gone.to_str().unwrap()),
+            "{}",
+            refused.message
+        );
+    }
+}
+
+/// The partner's branch is cut from HEAD, so a hand-off is held to the commit the sheet read (#937).
+#[test]
+fn a_hand_off_whose_head_moved_since_the_sheet_starts_nothing() {
+    let (f, _) = checked_out();
+    moved_to(&f.host.board, &f.task, None);
+    let draft = f.implement();
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &draft))
+        .unwrap();
+    assert!(sheet.confirm, "{sheet:?}");
+    commit(&f.host.root, "moved");
+    let refused = runtime().block_on(partner::launch(&f.host, &f.task, &shown(draft, &sheet)));
+    if refused.is_ok() {
+        f.finished();
+    }
+    assert_eq!(started(&f), None, "a hand-off was started");
+    assert!(refused.is_err());
+}
+
+/// Work landing on the base that leaves the reviewed diff as it was asks for no fresh sheet, and
+/// the run starts in the Task's checkout, whatever repository Tervin's own environment names (#937).
+#[test]
+fn a_review_whose_diff_is_unchanged_starts_in_the_checkout_the_sheet_named() {
+    let (mut f, tree) = checked_out();
+    let project = f.host.root.join(".git").into_os_string();
+    let host = Arc::get_mut(&mut f.host).unwrap();
+    host.env.push(("GIT_DIR".into(), project));
+    let sheet = runtime()
+        .block_on(partner::sheet(&f.host, &f.task, &f.review()))
+        .unwrap();
+    git(&f.host.root, &["checkout", "-q", "main"]);
+    commit(&f.host.root, "landed meanwhile");
+    runtime()
+        .block_on(partner::launch(
+            &f.host,
+            &f.task,
+            &shown(f.review(), &sheet),
+        ))
+        .unwrap();
+    f.finished();
+    let tree = tree.canonicalize().unwrap();
+    assert_eq!(started(&f).unwrap().trim(), tree.to_str().unwrap());
 }
