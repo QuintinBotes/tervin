@@ -1881,9 +1881,11 @@ project or your home, nothing else.
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text is sent with a Return. The allowed command is written after a
-kill-line, so what the shell runs is the line the rules read rather than that line
-appended to whatever was sitting at the prompt; and it goes through Tervin Rules
+`--submit` is the one way outside text is sent with a Return. The allowed command is written after
+end-of-line and kill-line, so what the shell runs is the line the rules read rather than that line
+joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
+there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. In a shell in vi mode a line left
+there is not cleared and can run with the one sent, whoever approved it ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval

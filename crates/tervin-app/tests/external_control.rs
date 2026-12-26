@@ -807,6 +807,155 @@ fn a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it() {
     assert_eq!(decided.action, "printf 'ctl alone %s\\n' ok");
 }
 
+/// `program` as a pane opens it, with Tervin's integration and its Blocks told to `ctl` as
+/// `commands::handle_block_events` tells them. `None`, and said, where it is not installed.
+fn injected(ws: &Workspace, program: &str) -> Option<(PaneId, Arc<Mutex<String>>)> {
+    let on_path = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()));
+    if !on_path {
+        eprintln!("note: {program} is not installed, so its prompt was not tried");
+        return None;
+    }
+    let shell = shell_integration::Shell::detect(program).unwrap();
+    let injection = shell_integration::prepare_injection(
+        shell,
+        program,
+        &ws.home().join("inject"),
+        shell_integration::InjectionMode::Automatic,
+    );
+    assert!(injection.unavailable.is_none(), "no injection: {program}");
+    let pane_id = PaneId::new();
+    let cwd = std::env::temp_dir().canonicalize().unwrap();
+    let cwd = cwd.display().to_string();
+    // The shell's own startup files are the throwaway home's, so what is tried is the shell's
+    // default line editor and not this machine's configuration of it.
+    std::fs::write(ws.home().join(".zshrc"), "").unwrap();
+    ws.state.open_pane(
+        pane_id.clone(),
+        PaneState {
+            builder: BlockBuilder::new(
+                pane_id.clone(),
+                SessionId::new(),
+                cwd.clone(),
+                ws.state.spill_dir.clone(),
+            ),
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+    let output = Arc::new(Mutex::new(String::new()));
+    let (sink_output, state, pane) = (Arc::clone(&output), Arc::clone(&ws.state), pane_id.clone());
+    let mut config = terminal_core::PtyConfig::command(
+        pane_id.clone(),
+        program,
+        vec!["-l".to_string()],
+        Some(cwd),
+    );
+    config.args = injection.apply_args(&config.args);
+    config.env.extend(injection.env.clone());
+    config
+        .env
+        .push(("DISABLE_AUTO_UPDATE".to_string(), "true".to_string()));
+    config.mark_key_dir = Some(ws.home().join("run"));
+    config.cols = 200;
+    config.rows = 50;
+    ws.state
+        .terminals
+        .spawn(
+            config,
+            Arc::new(move |event| {
+                let terminal_core::PtyEvent::Chunk(chunk) = event else {
+                    return;
+                };
+                let events = match state.panes.write().get_mut(&pane) {
+                    Some(held) => held.builder.consume(&chunk),
+                    None => Vec::new(),
+                };
+                for event in events {
+                    match event {
+                        block_engine::BlockEvent::Started(block) => state.blocks.started(&block),
+                        block_engine::BlockEvent::Finished(block) => state.blocks.finished(&block),
+                        _ => {}
+                    }
+                }
+                sink_output
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push_str(&String::from_utf8_lossy(&chunk.bytes));
+            }),
+        )
+        .expect("could not open the shell on a pty");
+    Some((pane_id, output))
+}
+
+/// #936: the rules read one line, so one line runs, whatever the person had typed and wherever
+/// they left the cursor in it. Read from the command the shell itself reports.
+#[test]
+fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor() {
+    let _lock = one_at_a_time();
+    for program in ["bash", "zsh", "fish", "pwsh", "nu"] {
+        let ws = Workspace::open();
+        let mut client = ws.serve();
+        let Some((pane_id, output)) = injected(&ws, program) else {
+            continue;
+        };
+        let submit = |client: &mut Client, line: &str| {
+            client.call(json!({
+                "verb": "send-text", "pane_id": pane_id.as_str(), "text": line, "submit": true,
+            }))
+        };
+        // The first submit waits for the prompt, three seconds at most; a login shell can be
+        // slower than that, so it is asked again while nothing was sent.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while submit(&mut client, "true")["ok"] != json!(true) {
+            assert!(
+                Instant::now() < deadline,
+                "{program}: {}",
+                snapshot(&output)
+            );
+        }
+
+        for (at, round) in [("both", 11), ("right", 22)] {
+            // Written through the pane's own door, as the person's keys are. Backwards one
+            // character at a time (^B), which every one of these shells binds by default.
+            let (before, after) = match at {
+                "both" => ("echo 'JOIN'-LEFT; ", format!("; echo 'JOIN'-RIGHT{round}")),
+                _ => ("", format!("; echo 'JOIN'-RIGHT{round}")),
+            };
+            let mut keys = format!("{before}{after}");
+            keys.extend(std::iter::repeat_n('\x02', after.len()));
+            ws.state.pane_write(&pane_id, keys.as_bytes()).unwrap();
+            wait_for_output(&output, &format!("-RIGHT{round}"));
+            std::thread::sleep(GRACE);
+
+            let line = format!("printf 'decided %s\\n' {round}");
+            let submitted = submit(&mut client, &line);
+            assert_eq!(
+                submitted["submitted"],
+                json!(true),
+                "{program}: {submitted}"
+            );
+            let block = submitted["block_id"].as_str().unwrap_or_else(|| {
+                panic!("{program}, {at}: another line ran:\n{}", snapshot(&output))
+            });
+            let ended = client.call(json!({
+                "verb": "wait-block", "block_id": block, "timeout_s": 5,
+            }));
+            assert_eq!(ended["exit_code"], json!(0), "{program}, {at}: {ended}");
+            let said = client.call(json!({ "verb": "read-block", "block_id": block }));
+            assert_eq!(said["block"]["command"], json!(line), "{program}, {at}");
+            let seen = snapshot(&output);
+            assert!(
+                !seen.contains("JOIN-"),
+                "{program}, {at}: it ran too:\n{seen}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_control_character_that_would_run_the_line_is_refused_like_a_return() {
     let _lock = one_at_a_time();

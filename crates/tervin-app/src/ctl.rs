@@ -84,7 +84,7 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
+//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x05 and 0x15, the text, then 0x0D): a payload carrying
 //! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
@@ -176,19 +176,17 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// audit rows would then name a command that never ran and say nothing about the one
 /// that did, which is the record this whole module exists to be able to trust.
 ///
-/// `0x15` is the one byte that discards the line in the default keymap of every shell
-/// Tervin hooks: zsh's `kill-whole-line`, readline's `unix-line-discard` in bash under
-/// both emacs and vi-insert, fish's `backward-kill-line`, PSReadLine's
-/// `BackwardDeleteLine`. Nothing binds it to self-insert, so at a prompt that is
-/// already empty it is a no-op rather than a stray character.
+/// End of line, then kill the line backwards: `0x15` alone leaves whatever was right of the cursor
+/// in bash, fish and PSReadLine, which is text the rules never read (#936). Both are the default
+/// keymap's in every shell Tervin hooks, and do nothing at a prompt that is already empty.
 ///
-/// What it does not close, said rather than left to be discovered: readline, fish and
-/// PSReadLine kill *backwards from the cursor*, so text the user typed and then moved
-/// the cursor back into survives after the command. zsh — the login shell on the only
-/// platform this ships on — kills the whole line whatever the cursor is doing. Bytes
-/// this module wrote are always fully covered, because writing them left the cursor at
-/// their end.
-const CLEAR_LINE: u8 = 0x15;
+/// The person's unfinished line is lost, and Tervin does not refuse instead because it cannot
+/// know there is one: no shell reports its edit buffer, and what was written to the pty since the
+/// prompt says nothing (a typed line can be erased, and history or a completion puts one there).
+///
+/// shortcut: a line left at a prompt in vi mode, or with these keys rebound, is not cleared and
+/// runs with the one sent; closing it needs a key of Tervin's own, bound by the shell hooks.
+const CLEAR_LINE: [u8; 2] = [0x05, 0x15];
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -2496,10 +2494,10 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // The pane gets the text as sent, not the expansion: the shell applies
             // its own aliases, and a prompt showing words nobody sent would be a
             // different line from the one the audit names having assessed. Preceded
-            // by the kill-line so what runs is this command and not this command
+            // by the clearing so what runs is this command and not this command
             // concatenated onto whatever was already there — see [`CLEAR_LINE`].
-            let mut bytes = Vec::with_capacity(text.len() + 2);
-            bytes.push(CLEAR_LINE);
+            let mut bytes = Vec::with_capacity(text.len() + 3);
+            bytes.extend_from_slice(&CLEAR_LINE);
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
             // Audited, stamped and filed before the write, and settled after it: written, or

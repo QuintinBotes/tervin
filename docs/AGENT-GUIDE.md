@@ -39,7 +39,8 @@ and the name of the variable its token is read from. No token or `env` value is 
 One call submits the line, waits for it and prints one JSON object. `<id>` comes from `list-panes`,
 also for a pane `open-tab` asked the window for. The pane has to be at a prompt whose directory
 Tervin knows, because the rules answer for that directory. Otherwise the line is refused and has not
-run (below). Do not submit to your own pane: it is busy running you. Read the answer:
+run (below). Do not submit to your own pane: it is busy running you. A line the
+person was typing at that prompt is discarded: Tervin cannot see that there is one. Read the answer:
 
 | The answer | What happened |
 | --- | --- |

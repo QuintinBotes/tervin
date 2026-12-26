@@ -39,10 +39,6 @@ pub const MOST_WAITING: usize = 8;
 const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 const MOST_KEPT: usize = 256;
 
-/// What is written before the Return: end of line, then kill the line backwards. A kill-line
-/// alone leaves whatever was right of the cursor in bash, fish and PSReadLine.
-const CLEAR_WHOLE_LINE: [u8; 2] = [0x05, CLEAR_LINE];
-
 pub const EXPIRED: &str =
     "Nobody answered it in Tervin within ten minutes, so it expired. Nothing was sent.";
 pub const WITHDRAWN: &str = "External control was switched off while it waited, so it was \
@@ -715,7 +711,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         return not_sent(why);
     }
     let mut bytes = Vec::with_capacity(text.len() + 3);
-    bytes.extend_from_slice(&CLEAR_WHOLE_LINE);
+    bytes.extend_from_slice(&CLEAR_LINE);
     bytes.extend_from_slice(text.as_bytes());
     bytes.push(b'\r');
     // Recorded and filed before the write, for `send_text`'s reason (#586).

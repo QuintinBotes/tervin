@@ -49,6 +49,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - `tervin ctl run-command` runs one line in a pane and answers with how it ended. It meets the same rules as
   `send-text --submit`, and never gives what the command printed. The command's exit code is in the answer and
   not in Tervin's own exit status, so `run-command && next` does not test the command.
+- **A line sent with `send-text --submit` or `run-command` no longer runs what was right of the cursor.** Your
+  half-typed line is discarded, as it is for one you approve. In a shell in vi mode it is not, and can still run.
 - `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.
 
 ### What agents used, by the work it was for
