@@ -2259,6 +2259,7 @@ impl AppState {
                 supervisor_lost: pane.supervisor_lost.clone(),
                 window: pane.window.clone(),
                 host: pane.builder.host().to_string(),
+                unplaced: crate::commands::Unplaced::of(&pane.builder),
             })
             .collect()
     }

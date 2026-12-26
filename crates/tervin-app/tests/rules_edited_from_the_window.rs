@@ -1802,3 +1802,134 @@ fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
     assert!(!other.join("moved").exists() && !other.join("busy").exists());
     let _ = state.terminals.close(&pane);
 }
+
+/// A line from outside is submitted only where it was decided, against a real zsh and the real
+/// socket: not while a command that could move the shell runs, not on an approval given while one
+/// does, and right after a `cd` it is decided for the new directory (#922).
+#[test]
+fn an_outside_line_is_submitted_only_while_its_pane_stands_where_it_was_decided() {
+    use serde_json::{json, Value};
+    use std::io::{BufRead, BufReader, Write};
+    use tervin_app::ctl;
+    if tervin_core::binaries::which("zsh").is_none() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let state = &ws.state;
+    for (name, prefix, effect) in [
+        ("cd", "cd", Effect::Allow),
+        ("touch", "touch", Effect::Allow),
+        ("asked", "touch asked", Effect::RequireApproval),
+    ] {
+        let prefix = prefix.to_string();
+        state
+            .rules
+            .add_rule(PolicyRule::new(name, Pattern::Prefix { prefix }, effect));
+    }
+    let home = std::fs::canonicalize(ws.home.path()).unwrap();
+    let (start, other) = (home.join("start"), home.join("other"));
+    for dir in [&start, &other] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let (pane, events) = zsh_at(&ws, &start);
+
+    // The test process is in no pane, which the default access mode refuses.
+    let mode = tervin_app::state::ACCESS_MODE_KEY;
+    state.store.kv_set(mode, "same-user").unwrap();
+    let deps = || ctl::CtlDeps::for_state(state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    ctl::apply(state, deps(), true).unwrap();
+    let call = |request: Value| -> Value {
+        let mut stream = std::os::unix::net::UnixStream::connect(ctl::socket_path()).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    let submit = |text: &str| {
+        call(json!({
+            "verb": "send-text", "pane_id": pane.as_str(), "text": text, "submit": true,
+            "tool": "agent-x",
+        }))
+    };
+    let typed = |line: &str| {
+        state
+            .pane_write(&pane, format!("{line}\r").as_bytes())
+            .unwrap();
+        while !matches!(
+            events
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .expect("the line never started"),
+            block_engine::BlockEvent::Started(_)
+        ) {}
+    };
+    let last_word = |action: &str| {
+        let row = ws
+            .audit()
+            .into_iter()
+            .rfind(|row| row.phase == "decided" && row.action == action)
+            .expect("no decided row");
+        (row.decision.unwrap(), row.detail.unwrap())
+    };
+
+    // The issue's input: the shell leaves `start` while the line is on its way.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while submit("touch ready")["ok"] != json!(true) {
+        assert!(std::time::Instant::now() < until, "zsh drew no prompt");
+    }
+    until_ended(&events, "touch ready");
+    let away = format!("sleep 2; cd {}", other.display());
+    typed(&away);
+    let refused = submit("touch busy");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    let said = refused["error"].as_str().unwrap();
+    assert!(
+        said.contains("A command is running") && said.contains("Nothing was sent"),
+        "{said}"
+    );
+    assert_eq!(last_word("touch busy"), ("denied".into(), said.into()));
+    until_ended(&events, &away);
+
+    // Straight after it, before the shell has said where it is: decided for the new directory.
+    let made = submit("touch made");
+    assert_eq!(made["submitted"], json!(true), "{made}");
+    until_ended(&events, "touch made");
+    assert!(other.join("made").exists());
+
+    // Held for the person, who approves it while a command runs that ends back in `start`.
+    let held = submit("touch asked");
+    let id = held["request_id"].as_str().expect("not held").to_string();
+    let back = format!("sleep 2; cd {}", start.display());
+    typed(&back);
+    tervin_app::commands::resolve_request(
+        state,
+        &id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        let status = call(json!({ "verb": "request-status", "request_id": id }));
+        if status["state"] != json!("waiting") && !status["sent"].is_null() {
+            break status;
+        }
+        assert!(std::time::Instant::now() < until, "{status}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(status["sent"], json!(false), "{status}");
+    let said = status["detail"].as_str().unwrap();
+    assert!(
+        said.contains("a command is running") && said.contains("Nothing was sent"),
+        "{said}"
+    );
+    assert_eq!(last_word("touch asked"), ("denied".into(), said.into()));
+    until_ended(&events, &back);
+
+    for dir in [&start, &other] {
+        assert!(!dir.join("busy").exists() && !dir.join("asked").exists());
+    }
+    let _ = ctl::apply(state, deps(), false);
+    let _ = state.terminals.close(&pane);
+}

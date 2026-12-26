@@ -446,7 +446,7 @@ pub(super) fn where_it_runs(pane: &PaneRow) -> String {
     // The id and not the title: a title is whatever the program in the pane announced.
     format!(
         "On approval Tervin types it into pane {} on a cleared line and presses Return, if the \
-         pane is still in {}.",
+         pane is still in {} and at a prompt.",
         pane.id, pane.cwd
     )
 }
@@ -620,6 +620,23 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
     (deps.notify)(News::Ended(why));
 }
 
+/// Why a line decided for `cwd` on `host` cannot be written to `pane_id` now, as the end of a
+/// sentence, or `None` when it can.
+pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -> Option<String> {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return Some(format!("pane {pane_id} is no longer open"));
+    };
+    if (deps.secure_input)(pane_id) {
+        return Some(format!("pane {pane_id} is reading a password"));
+    }
+    if let Some(why) = pane.unplaced {
+        return Some(super::unplaced_because(pane_id, why));
+    }
+    // A relative path in the line means somewhere else once the shell has moved, and the
+    // same path on another host is another machine (#653).
+    (pane.cwd != cwd || pane.host != host).then(|| MOVED.to_string())
+}
+
 /// Send the approved line, as [`super::send_text`] sends an allowed one, or do the approved act,
 /// if its pane can still take it.
 fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
@@ -633,15 +650,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         if let Some(why) = deps.nonces.retired() {
             return Some(why);
         }
-        let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) else {
-            return Some(format!("pane {} is no longer open", d.pane_id));
-        };
-        // A relative path in the line means somewhere else once the shell has moved, and the
-        // same path on another host is another machine (#653).
-        if pane.cwd != d.cwd || pane.host != d.host {
-            return Some(MOVED.to_string());
-        }
-        (deps.secure_input)(&d.pane_id).then(|| format!("pane {} is reading a password", d.pane_id))
+        line_unfit(deps, &d.pane_id, &d.cwd, &d.host)
     };
     let text = match &d.what {
         What::Attach {
@@ -698,6 +707,10 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             return deliver_act(deps, id, d, act, not_sent);
         }
     };
+    // The approval can come between a command's end and the prompt after it.
+    if let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == d.pane_id) {
+        super::placed(deps, pane);
+    }
     if let Some(why) = unfit() {
         return not_sent(why);
     }
@@ -832,6 +845,7 @@ mod tests {
                     supervisor_lost: None,
                     window: "main".to_string(),
                     host: "local".to_string(),
+                    unplaced: None,
                 }]
             }),
             pane_write: Arc::new(move |_, bytes| {
@@ -1192,6 +1206,7 @@ mod tests {
                 supervisor_lost: None,
                 window: "main".to_string(),
                 host: "local".to_string(),
+                unplaced: None,
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();
