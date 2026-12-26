@@ -1097,6 +1097,7 @@ export const STRINGS = {
   "approval.heading.required": "Approval required",
   "approval.heading.observed": "Action observed",
   "approval.held": "It is held on your answer. Refusing actually refuses.",
+  "approval.heldPast": "It was held on your answer, and its deadline has passed.",
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",

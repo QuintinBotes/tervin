@@ -787,7 +787,8 @@ pub fn run_bounded(
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, max_bytes, false).map(|(status, stdout, _)| (status, stdout))
+    run_bounded_with(command, limit, max_bytes, None, false)
+        .map(|(status, stdout, _)| (status, stdout))
 }
 
 /// How much of standard error [`run_bounded_keeping_stderr`] holds. A first line is what its
@@ -801,16 +802,27 @@ pub fn run_bounded_keeping_stderr(
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, max_bytes, true)
+    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), false)
+}
+
+/// The program's whole answer within `limit`, or none. For a caller that acts on what is *not* in
+/// the output: where [`run_bounded`] answers with what was read when something still holds the
+/// pipe after the exit, this is a timeout, and no error text is cut.
+pub fn run_bounded_whole(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
+    run_bounded_with(command, limit, u64::MAX, Some(u64::MAX), true)
 }
 
 fn run_bounded_with(
     command: &mut std::process::Command,
     limit: std::time::Duration,
     max_bytes: u64,
-    keep_stderr: bool,
+    keep_stderr: Option<u64>,
+    whole: bool,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
-    let stderr = if keep_stderr {
+    let stderr = if keep_stderr.is_some() {
         std::process::Stdio::piped()
     } else {
         std::process::Stdio::null()
@@ -829,7 +841,8 @@ fn run_bounded_with(
     let kept = child
         .stderr
         .take()
-        .map(|pipe| drain_head(pipe, STDERR_KEPT));
+        .zip(keep_stderr)
+        .map(|(pipe, keep)| drain_head(pipe, keep));
     let stop = |child: &mut std::process::Child, failure: RunFailure| {
         end_whole(child);
         Err(failure)
@@ -871,8 +884,15 @@ fn run_bounded_with(
     // thread started while the pipe was being made, because macOS marks it close-on-exec in
     // a second step (#423). Neither is this child running late, so what was read by then is
     // the answer.
-    let after_exit = std::time::Instant::now() + limit;
-    let _ = ended.recv_timeout(limit);
+    let after_exit = if whole {
+        deadline
+    } else {
+        std::time::Instant::now() + limit
+    };
+    let left = || after_exit.saturating_duration_since(std::time::Instant::now());
+    if ended.recv_timeout(left()) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) && whole {
+        return Err(RunFailure::TimedOut);
+    }
     if past() {
         return Err(RunFailure::Overflow { limit: max_bytes });
     }
@@ -881,11 +901,11 @@ fn run_bounded_with(
     // one pipe usually holds both.
     let stderr = kept
         .map(|(kept, ended)| {
-            let _ =
-                ended.recv_timeout(after_exit.saturating_duration_since(std::time::Instant::now()));
-            std::mem::take(&mut *lock(&kept))
+            let cut = ended.recv_timeout(left()) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+            (!(cut && whole)).then(|| std::mem::take(&mut *lock(&kept)))
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| Some(Vec::new()))
+        .ok_or(RunFailure::TimedOut)?;
     Ok((status, stdout, stderr))
 }
 
@@ -912,6 +932,15 @@ fn in_its_own_session(command: &mut std::process::Command) -> &mut std::process:
         });
     }
     command
+}
+
+/// `command.spawn()` [in its own session](in_its_own_session), so that [`end_whole`] ends what it
+/// starts; `None` where the start itself took longer than `limit`, and `command` is spent.
+pub fn spawn_whole(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<std::io::Result<std::process::Child>> {
+    spawn_before(in_its_own_session(command), limit)
 }
 
 /// `command.spawn()`, waited for no longer than `limit`; `None` past it, and `command` is spent.
@@ -946,7 +975,7 @@ fn spawn_before(
 ///
 /// Only for a child that has not been reaped: until then its id, and so its group's, cannot be
 /// another process's.
-fn end_whole(child: &mut std::process::Child) {
+pub fn end_whole(child: &mut std::process::Child) {
     #[cfg(unix)]
     // SAFETY: only sends a signal, to the group the unreaped child leads.
     unsafe {
@@ -2046,6 +2075,30 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn an_answer_something_still_holds_the_pipe_of_is_not_a_whole_one() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let run = |script: &str| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", script]);
+            run_bounded_whole(&mut command, Duration::from_secs(1))
+        };
+        // The program is gone with a good status and what it started has the rest still to say.
+        assert_eq!(
+            run("(sleep 5; echo 0) & echo 1").unwrap_err(),
+            RunFailure::TimedOut
+        );
+        assert_eq!(
+            run("sleep 5 >/dev/null & echo 1").unwrap_err(),
+            RunFailure::TimedOut,
+            "standard error is part of it"
+        );
+        let (_, stdout, stderr) = run("echo 1; head -c 102400 /dev/zero >&2").unwrap();
+        assert_eq!((stdout.as_slice(), stderr.len()), (&b"1\n"[..], 102_400));
     }
 
     #[test]

@@ -76,6 +76,18 @@ marked superseded. Each entry below says what a person who used one of them does
 - A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
   connection and says why; the session on the host keeps running.
 
+### Small corrections
+
+- An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
+- When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
+- Settings says it is reading the audit log, not that there is no entry, until it has read it.
+- A reviewer's finding on a file with Windows line endings is drawn on its hunk in Review.
+- A workflow step in a pane of an attached tmux session is refused for what that pane is, not as a pane that
+  does not exist.
+- After a reload, a pane whose shell printed the secret that signs its marks says again that it records nothing.
+- A Task on another machine is no longer held until the window closes when `git` or `tmux` hangs there. Tervin
+  stops waiting after five minutes, or thirty for a fetch, and says that it stopped waiting.
+
 ### Tab groups from the command palette
 
 - Type "group" in the command palette to group this tab, move it to a group or leave one, to collapse or expand

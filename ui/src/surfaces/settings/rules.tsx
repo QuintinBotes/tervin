@@ -120,7 +120,7 @@ function AuditRow({ row: r, answeredIn = null }: { row: api.AuditRecord; answere
 export function RulesSection() {
   const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
-  const [audit, setAudit] = useState<api.AuditRecord[]>([]);
+  const [audit, setAudit] = useState<api.AuditRecord[] | null>(null);
   const [unsaved, setUnsaved] = useState<api.AuditRecord[]>([]);
   /**
    * Why a list below is empty, when the reason is that it was never read.
@@ -255,6 +255,8 @@ export function RulesSection() {
               Tervin could not read the audit log, so this shows none of it. Entries are
               written by the rules engine and are not lost by a failed read. {unread.audit}
             </div>
+          ) : audit === null ? (
+            <div className="px-4 py-1 text-xs text-muted-foreground">Reading the audit log…</div>
           ) : audit.length === 0 ? (
             <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="audit-empty">
               No audit entry. One is written when a Thread asks to run something and when

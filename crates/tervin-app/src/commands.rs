@@ -2209,12 +2209,25 @@ impl Unplaced {
     }
 }
 
+/// Why `pane`, which this process records no shell for, cannot have a line decided in it.
+fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
+    let why = if state.tmux_cc.holds(pane.as_str()) {
+        "This is a pane of a tmux session attached in control mode. Tervin records no commands \
+         there and cannot tell which directory its prompt is in, so it cannot decide a line for \
+         it. Use a pane Tervin opened itself."
+            .to_string()
+    } else {
+        format!("No pane {pane} in this window.")
+    };
+    CommandError::new("no_pane", why)
+}
+
 /// The host and directory a step written to `pane` now would run in, or why that is not known.
 fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
     let panes = state.panes.read();
     let builder = &panes
         .get(pane)
-        .ok_or_else(|| CommandError::new("no_pane", format!("No pane {pane} in this window.")))?
+        .ok_or_else(|| no_shell_known(state, pane))?
         .builder;
     Err(match Unplaced::of(builder) {
         None => return Ok((builder.host().to_string(), builder.cwd().to_string())),
@@ -4493,7 +4506,7 @@ pub fn line_place(
             .read()
             .get(&PaneId::from_external(id))
             .map(|p| (p.builder.cwd().to_string(), p.builder.host().to_string()))
-            .ok_or_else(|| CommandError::new("no_pane", format!("No pane {id} in this window.")))?,
+            .ok_or_else(|| no_shell_known(state, &PaneId::from_external(id)))?,
         None => (
             cwd.unwrap_or_else(|| state.project_root().display().to_string()),
             LOCAL_HOST.to_string(),
