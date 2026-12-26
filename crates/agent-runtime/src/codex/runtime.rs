@@ -489,6 +489,13 @@ impl AgentRuntime for CodexRuntime {
         start(config, Some(resume_id.to_string()), false, self).await
     }
 
+    async fn take_back(
+        &self,
+        config: LaunchConfig,
+    ) -> Result<(LaunchedSession, serde_json::Value)> {
+        super::app_server::take_back(&config, self.arbiter.clone(), self.forms.clone()).await
+    }
+
     async fn fork(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
         start(config, Some(resume_id.to_string()), true, self).await
     }

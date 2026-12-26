@@ -1691,6 +1691,31 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
+### An agent's pipes can be held by a process that is not the window, and no launch asks for it yet
+
+Spec 056 (#911) is a Codex turn that goes on through a quit. What is built is the process that holds
+the agent (`agent-runtime/src/holder.rs`), its protocol and the window's end of it (`hold.rs`), and
+Codex's half (`AgentSession::detach` and `hand_over`, `AgentRuntime::take_back`). **Nothing sets
+`LaunchConfig.hold`**: there is no switch, no capability claims it, and a quit ends every agent.
+
+- `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
+  before a window or database exists. It is the agent's parent, so an exit status is read and never
+  guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
+  open nothing can answer a question.
+- **Only a `Detach` leaves an agent running.** An owner's connection that ends any other way, a crash
+  included, ends the agent. One nobody comes back to is ended after 24 hours.
+- Output is numbered by byte. An owner says how far it handled it, and the next one is sent the rest,
+  with the time each piece was printed. Past 64 MiB unhandled the holder stops reading and the agent
+  waits on its own pipe. A single line past 32 MiB is discarded, and said.
+- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`.
+- Ending an agent is a closed stdin, 3 s, then a kill of its process group. A command that left the
+  group is not seen.
+- Who may attach is read from the kernel for every message: Tervin's own program file, not descended
+  from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
+  and is not a boundary.** A program running as the same person can get inside Tervin's own process.
+- The adapter's state and the output are in the holder's memory only. On disk there is a socket and
+  an empty lock file, both `0600`.
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability

@@ -42,6 +42,13 @@ fn main() {
         std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
     }
 
+    // The process that holds one agent's pipes while no window is open (#911). Here for the
+    // reason the daemon below is: it must never reach a window or a database.
+    #[cfg(unix)]
+    if let Some(code) = agent_runtime::holder::serve_from_args(&args) {
+        std::process::exit(code);
+    }
+
     // Daemon mode, for the same reasons and in the same place. This process owns the
     // pseudo-terminals and outlives the app, so it must reach `serve` without opening a
     // window, a database or a Tauri context — each of which would be a second copy of

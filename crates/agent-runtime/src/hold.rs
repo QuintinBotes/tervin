@@ -1,0 +1,703 @@
+//! Reaching the process that holds an agent's pipes, so the agent can outlive the window
+//! (issue #911, `specs/056-thread-survives-window`).
+//!
+//! The process is [`crate::holder`]. This is its protocol, the window's end of it, and what
+//! both read about the process on the other end of the socket. Neither side names an agent:
+//! what crosses is lines to write, bytes that were printed, and a state the holder keeps
+//! without reading.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::UnixStream;
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::isolation::{read_process, KernelRead};
+
+/// The holder's own protocol, apart from the pane daemon's so neither refuses the other's.
+pub const PROTOCOL: u32 = 1;
+
+/// Whether an agent can be held here. Who is on the other end of a socket is read the way
+/// macOS answers it, and a holder that cannot tell refuses everyone.
+pub const SUPPORTED: bool = cfg!(target_os = "macos");
+
+/// How long an agent runs with no Tervin attached before its holder ends it (Q2).
+pub const UNATTENDED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The longest frame. A handed-over state holds the output of commands still running, and a
+/// longer one is refused, which ends the agent rather than cutting what it said.
+pub(crate) const MAX_FRAME: usize = 64 * 1024 * 1024;
+
+/// How long the holder has to say its agent started: a process start on a loaded machine.
+const READY: Duration = Duration::from_secs(15);
+
+/// How long the holder has to answer a question about itself. It reads no disk to do it.
+const ANSWER: Duration = Duration::from_secs(5);
+
+const CONTROL: u8 = 0;
+const OUTPUT: u8 = 1;
+
+/// A process, told from a later one with the same id by when it started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Process {
+    pub pid: u32,
+    pub start_sec: u64,
+    pub start_usec: u64,
+}
+
+/// What a recorded process is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Now {
+    Running,
+    Gone,
+    /// Never read as gone, and why it could not be told.
+    Unknown(String),
+}
+
+impl Process {
+    pub fn read(pid: u32) -> Result<Self, String> {
+        match read_process(pid) {
+            KernelRead::Running(at) => Ok(Self {
+                pid,
+                start_sec: at.start_sec,
+                start_usec: at.start_usec,
+            }),
+            KernelRead::Zombie | KernelRead::NoSuchProcess => {
+                Err(format!("process {pid} is not running"))
+            }
+            KernelRead::Refused(why) => Err(why),
+        }
+    }
+
+    pub fn now(&self) -> Now {
+        match read_process(self.pid) {
+            KernelRead::Running(at)
+                if (at.start_sec, at.start_usec) == (self.start_sec, self.start_usec) =>
+            {
+                Now::Running
+            }
+            KernelRead::Refused(why) => Now::Unknown(why),
+            _ => Now::Gone,
+        }
+    }
+}
+
+/// Where one agent's holder is, and what starting one needs.
+#[derive(Debug, Clone)]
+pub struct Hold {
+    /// The executable the holder runs, which is Tervin's own.
+    pub tervin: PathBuf,
+    /// The program allowed to attach: the one asking for the agent to be held.
+    pub client: PathBuf,
+    /// Which build of Tervin this is. Only the same one may take an agent back.
+    pub build: String,
+    pub socket: PathBuf,
+    /// Locked by the holder for its whole life, so its absence is an observation.
+    pub lock: PathBuf,
+    /// How long the agent may run with nobody attached. See [`UNATTENDED`].
+    pub unattended: Duration,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ToHolder {
+    /// Look, and own nothing.
+    Hello,
+    /// Become the owner.
+    Take {
+        build: String,
+    },
+    Write {
+        id: u64,
+        line: String,
+    },
+    /// Everything before this byte was handled, so it need not be kept.
+    Done {
+        through: u64,
+    },
+    Detach {
+        through: u64,
+        state: Value,
+    },
+    /// The one message whose meaning no version may change: any build can end an agent.
+    Stop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FromHolder {
+    Welcome(Welcome),
+    Taken {
+        through: u64,
+        state: Value,
+    },
+    Wrote {
+        id: u64,
+    },
+    WriteFailed {
+        id: u64,
+        reason: String,
+    },
+    /// Everything printed before this owner took the agent has been sent.
+    CaughtUp,
+    Detached,
+    Exited(Ended),
+    Refused {
+        reason: String,
+    },
+}
+
+/// What a holder says of itself to anyone allowed to look.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Welcome {
+    pub protocol: u32,
+    pub build: String,
+    pub agent: Process,
+    /// How many times the agent has been taken, the first launch included.
+    pub owners: u32,
+    /// The process that has it now.
+    pub owned_by: Option<u32>,
+    pub ended: Option<Ended>,
+}
+
+/// How the agent ended, as its parent read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    /// Milliseconds since the epoch.
+    pub at: u64,
+    /// Something in the agent's process group was still there when the holder last looked.
+    pub left: bool,
+    /// Whether no Tervin was attached when it ended.
+    pub unattended: bool,
+}
+
+impl Ended {
+    pub fn describe(&self) -> String {
+        match (self.code, self.signal) {
+            (Some(code), _) => format!("exit status: {code}"),
+            (None, Some(signal)) => format!("signal: {signal}"),
+            (None, None) => "its status could not be read".into(),
+        }
+    }
+}
+
+/// The first line on a holder's stdout.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Ready {
+    Agent(Process),
+    Failed { not_found: bool, message: String },
+}
+
+/// One thing the agent printed, or the point where what it printed unattended ends.
+#[derive(Debug)]
+pub enum Piece {
+    Out {
+        offset: u64,
+        at: u64,
+        bytes: Vec<u8>,
+    },
+    CaughtUp,
+    Err(Vec<u8>),
+}
+
+/// How a link ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    Exited(Ended),
+    /// The holder is gone and said nothing of the agent.
+    Lost,
+}
+
+pub(crate) fn control(message: &impl Serialize) -> io::Result<Vec<u8>> {
+    let json = serde_json::to_vec(message)?;
+    framed(CONTROL, &[&json])
+}
+
+pub(crate) fn output(stream: u8, offset: u64, at: u64, bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let head = [&[stream][..], &offset.to_be_bytes(), &at.to_be_bytes()].concat();
+    framed(OUTPUT, &[&head, bytes])
+}
+
+fn framed(kind: u8, parts: &[&[u8]]) -> io::Result<Vec<u8>> {
+    let len = 1 + parts.iter().map(|p| p.len()).sum::<usize>();
+    let head = u32::try_from(len)
+        .ok()
+        .filter(|_| len <= MAX_FRAME)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "a message is too long"))?;
+    let mut frame = Vec::with_capacity(4 + len);
+    frame.extend_from_slice(&head.to_be_bytes());
+    frame.push(kind);
+    for part in parts {
+        frame.extend_from_slice(part);
+    }
+    Ok(frame)
+}
+
+/// The length a frame's first four bytes say, refused past [`MAX_FRAME`].
+pub(crate) fn frame_len(head: [u8; 4]) -> io::Result<usize> {
+    let len = u32::from_be_bytes(head) as usize;
+    if (1..=MAX_FRAME).contains(&len) {
+        Ok(len)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a holder's message",
+        ))
+    }
+}
+
+/// A control message, or `None` for a frame of another kind.
+pub(crate) fn read_control<T: serde::de::DeserializeOwned>(frame: &[u8]) -> Option<T> {
+    match frame.split_first() {
+        Some((&CONTROL, json)) => serde_json::from_slice(json).ok(),
+        _ => None,
+    }
+}
+
+enum Frame {
+    Control(FromHolder),
+    Piece(Piece),
+}
+
+async fn read_frame(from: &mut OwnedReadHalf) -> io::Result<Frame> {
+    let bad = || io::Error::new(io::ErrorKind::InvalidData, "not a holder's message");
+    let mut head = [0; 4];
+    from.read_exact(&mut head).await?;
+    let mut frame = vec![0; frame_len(head)?];
+    from.read_exact(&mut frame).await?;
+    if frame[0] != OUTPUT {
+        return read_control(&frame).map(Frame::Control).ok_or_else(bad);
+    }
+    let number = |at: usize| -> Option<u64> {
+        Some(u64::from_be_bytes(frame.get(at..at + 8)?.try_into().ok()?))
+    };
+    let (Some(stream), Some(offset), Some(at)) = (frame.get(1).copied(), number(2), number(10))
+    else {
+        return Err(bad());
+    };
+    let bytes = frame.split_off(18);
+    Ok(Frame::Piece(match stream {
+        0 => Piece::Out { offset, at, bytes },
+        _ => Piece::Err(bytes),
+    }))
+}
+
+// ------------------------------------------------------------------- who is on the socket
+
+/// The process on the other end of `fd`, refused unless it runs `program` and nothing it
+/// descends from is `agent`. **This narrows who may attach and is not a boundary**: a program
+/// running as the same person can still get inside Tervin's own (spec 056, D5).
+#[cfg(target_os = "macos")]
+pub(crate) fn check_peer(
+    fd: std::os::fd::RawFd,
+    program: &Path,
+    agent: Option<u32>,
+) -> Result<u32, String> {
+    let (pid, path) = peer(fd)?;
+    if path != program {
+        return Err(format!("process {pid} is not Tervin"));
+    }
+    let mut at = pid;
+    // Far more parents than any real chain has; a longer one is a loop in what was read.
+    for _ in 0..64 {
+        if Some(at) == agent {
+            return Err(format!("process {pid} was started by the agent"));
+        }
+        if at <= 1 {
+            return Ok(pid);
+        }
+        at = parent(at)?;
+    }
+    Err(format!("the parents of process {pid} could not be read"))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn check_peer(
+    _fd: std::os::fd::RawFd,
+    _program: &Path,
+    _agent: Option<u32>,
+) -> Result<u32, String> {
+    Err("this platform does not say which program is on the other end".into())
+}
+
+/// The peer by its audit token, which a reused process id does not share.
+#[cfg(target_os = "macos")]
+fn peer(fd: std::os::fd::RawFd) -> Result<(u32, PathBuf), String> {
+    /// `LOCAL_PEERTOKEN` in XNU's `sys/un.h`, which `libc` does not carry.
+    const LOCAL_PEERTOKEN: libc::c_int = 0x006;
+    extern "C" {
+        fn proc_pidpath_audittoken(
+            token: *mut [u32; 8],
+            buffer: *mut libc::c_void,
+            size: u32,
+        ) -> libc::c_int;
+    }
+    let mut token = [0u32; 8];
+    let mut len = std::mem::size_of_val(&token) as libc::socklen_t;
+    // SAFETY: `token` is the 32-byte `audit_token_t` the option writes and `len` its size.
+    let got = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_LOCAL,
+            LOCAL_PEERTOKEN,
+            token.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    if got != 0 || len as usize != std::mem::size_of_val(&token) {
+        return Err(format!(
+            "the process on the other end could not be read: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `token` is as above and `path` a buffer of the size passed.
+    let wrote =
+        unsafe { proc_pidpath_audittoken(&mut token, path.as_mut_ptr().cast(), path.len() as u32) };
+    let len = usize::try_from(wrote).unwrap_or(0);
+    if len == 0 {
+        return Err("the program on the other end could not be read".into());
+    }
+    use std::os::unix::ffi::OsStrExt;
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(&path[..len]));
+    Ok((token[5], path))
+}
+
+/// A process's parent. The short form, which the kernel answers for another user's process
+/// too: `login`, above every shell in Terminal, is root's.
+#[cfg(target_os = "macos")]
+fn parent(pid: u32) -> Result<u32, String> {
+    /// `PROC_PIDT_SHORTBSDINFO` in XNU's `sys/proc_info.h`, and the size of its answer.
+    const SHORT_INFO: libc::c_int = 13;
+    const WORDS: usize = 16;
+    let size = (WORDS * 4) as libc::c_int;
+    let mut info = [0u32; WORDS];
+    // SAFETY: `info` is `proc_bsdshortinfo`'s 64 bytes, and the call writes at most `size`.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            SHORT_INFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if got != size || info[0] != pid {
+        return Err(format!(
+            "process {pid}, a parent of the caller, could not be read"
+        ));
+    }
+    Ok(info[1])
+}
+
+// ------------------------------------------------------------------------- the window's end
+
+/// Start a holder for `command`'s agent and wait until it says the agent runs. `Err(None)` is
+/// an agent program that was not found.
+pub async fn start(
+    hold: &Hold,
+    env: &[(String, String)],
+    cwd: &str,
+    program: &str,
+    args: &[String],
+) -> Result<Process, Option<String>> {
+    let said = |e: io::Error| {
+        Some(format!(
+            "Tervin could not start the process that holds it: {e}"
+        ))
+    };
+    let mut command = tokio::process::Command::new(&hold.tervin);
+    // On the holder as on the agent, which inherits them: no value of it crosses the socket.
+    crate::runtime::apply_env(&mut command, env);
+    command
+        .arg(crate::holder::FLAG)
+        .arg(&hold.socket)
+        .arg(&hold.lock)
+        .arg(&hold.client)
+        .arg(&hold.build)
+        .arg(hold.unattended.as_millis().to_string())
+        .arg(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: `setsid` is async-signal-safe, and the error holds an integer.
+    unsafe {
+        command.pre_exec(|| {
+            // Its own session, so nothing that ends the window's ends it.
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().map_err(said)?;
+    let mut line = Vec::new();
+    let ready = async {
+        let mut out = child.stdout.take()?.take(64 * 1024);
+        out.read_to_end(&mut line).await.ok()?;
+        serde_json::from_slice::<Ready>(&line).ok()
+    };
+    match tokio::time::timeout(READY, ready).await {
+        Ok(Some(Ready::Agent(agent))) => Ok(agent),
+        Ok(Some(Ready::Failed {
+            not_found: true, ..
+        })) => Err(None),
+        Ok(Some(Ready::Failed { message, .. })) => Err(Some(message)),
+        _ => {
+            let mut why = "the process that holds the agent did not say it started".to_string();
+            if let Some(pid) = child.id() {
+                // SAFETY: a signal to this process's own child, which is not reaped yet. The one
+                // that lets it end its agent, which a kill would leave running.
+                unsafe {
+                    libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                }
+                if tokio::time::timeout(ENDS, child.wait()).await.is_err() {
+                    why.push_str(&format!(", and process {pid} did not end"));
+                }
+            }
+            Err(Some(why))
+        }
+    }
+}
+
+async fn connect(socket: &Path, tervin: &Path) -> Result<(UnixStream, u32), String> {
+    let stream = UnixStream::connect(socket)
+        .await
+        .map_err(|e| format!("the process holding the agent does not answer: {e}"))?;
+    let tervin = tervin.canonicalize().unwrap_or_else(|_| tervin.into());
+    use std::os::fd::AsRawFd;
+    let pid = check_peer(stream.as_raw_fd(), &tervin, None)?;
+    Ok((stream, pid))
+}
+
+/// Ask a holder about itself, on a connection of its own that changes nothing when it goes.
+/// Which process answered is part of the answer, for a caller that recorded one.
+pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
+    let asked = async {
+        let (stream, pid) = connect(&hold.socket, &hold.tervin).await?;
+        let (mut from, mut to) = stream.into_split();
+        match ask(&mut from, &mut to, &ToHolder::Hello).await? {
+            FromHolder::Welcome(welcome) => Ok((pid, welcome)),
+            FromHolder::Refused { reason } => Err(reason),
+            _ => Err("the process holding the agent answered something else".into()),
+        }
+    };
+    tokio::time::timeout(ANSWER, asked)
+        .await
+        .unwrap_or_else(|_| Err("the process holding the agent did not answer".into()))
+}
+
+/// End an agent this Tervin does not own, whichever build holds it, and wait for the ending.
+pub async fn stop_unowned(hold: &Hold) -> Result<Ended, String> {
+    let (stream, _) = connect(&hold.socket, &hold.tervin).await?;
+    let (mut from, mut to) = stream.into_split();
+    let answer = tokio::time::timeout(ENDS, ask(&mut from, &mut to, &ToHolder::Stop));
+    match answer.await {
+        Ok(Ok(FromHolder::Exited(ended))) => Ok(ended),
+        Ok(Ok(FromHolder::Refused { reason })) | Ok(Err(reason)) => Err(reason),
+        _ => Err("the process holding the agent did not say it ended".into()),
+    }
+}
+
+/// Past the holder's own grace, its kill and its last look at the group.
+pub const ENDS: Duration = Duration::from_secs(10);
+
+async fn ask(
+    from: &mut OwnedReadHalf,
+    to: &mut OwnedWriteHalf,
+    message: &ToHolder,
+) -> Result<FromHolder, String> {
+    let lost = |e: io::Error| format!("the process holding the agent went away: {e}");
+    to.write_all(&control(message).map_err(lost)?)
+        .await
+        .map_err(lost)?;
+    loop {
+        if let Frame::Control(answer) = read_frame(from).await.map_err(lost)? {
+            return Ok(answer);
+        }
+    }
+}
+
+type Waiting = Mutex<HashMap<u64, oneshot::Sender<Result<(), String>>>>;
+
+/// The owner's connection to a holder.
+pub struct Link {
+    to: tokio::sync::Mutex<OwnedWriteHalf>,
+    next: AtomicU64,
+    waiting: Arc<Waiting>,
+    detached: watch::Receiver<bool>,
+    end: watch::Receiver<Option<End>>,
+    pub agent: Process,
+}
+
+/// An agent this window now owns.
+pub struct Taken {
+    pub link: Arc<Link>,
+    pub pieces: mpsc::UnboundedReceiver<Piece>,
+    pub through: u64,
+    pub state: Value,
+}
+
+/// Become the owner of a held agent.
+pub async fn take(hold: &Hold) -> Result<Taken, String> {
+    let taking = async {
+        let (stream, _) = connect(&hold.socket, &hold.tervin).await?;
+        let (mut from, mut to) = stream.into_split();
+        let agent = match ask(&mut from, &mut to, &ToHolder::Hello).await? {
+            FromHolder::Welcome(welcome) => welcome.agent,
+            FromHolder::Refused { reason } => return Err(reason),
+            _ => return Err("the process holding the agent answered something else".into()),
+        };
+        let build = hold.build.clone();
+        match ask(&mut from, &mut to, &ToHolder::Take { build }).await? {
+            FromHolder::Taken { through, state } => Ok((from, to, agent, through, state)),
+            FromHolder::Refused { reason } => Err(reason),
+            _ => Err("the process holding the agent answered something else".into()),
+        }
+    };
+    let (mut from, to, agent, through, state) = tokio::time::timeout(ANSWER, taking)
+        .await
+        .unwrap_or_else(|_| Err("the process holding the agent did not answer".into()))?;
+    let (pieces_tx, pieces) = mpsc::unbounded_channel();
+    let (detached_tx, detached) = watch::channel(false);
+    let (end_tx, end) = watch::channel(None);
+    let waiting: Arc<Waiting> = Arc::default();
+    let answers = waiting.clone();
+    tokio::spawn(async move {
+        let mut ended = End::Lost;
+        while let Ok(frame) = read_frame(&mut from).await {
+            match frame {
+                Frame::Piece(piece) => {
+                    let _ = pieces_tx.send(piece);
+                }
+                Frame::Control(FromHolder::CaughtUp) => {
+                    let _ = pieces_tx.send(Piece::CaughtUp);
+                }
+                Frame::Control(FromHolder::Wrote { id }) => {
+                    if let Some(tx) = answers.lock().remove(&id) {
+                        let _ = tx.send(Ok(()));
+                    }
+                }
+                Frame::Control(FromHolder::WriteFailed { id, reason }) => {
+                    if let Some(tx) = answers.lock().remove(&id) {
+                        let _ = tx.send(Err(reason));
+                    }
+                }
+                Frame::Control(FromHolder::Detached) => {
+                    let _ = detached_tx.send(true);
+                }
+                Frame::Control(FromHolder::Exited(how)) => {
+                    ended = End::Exited(how);
+                    break;
+                }
+                Frame::Control(_) => {}
+            }
+        }
+        // The output first, so its reader has the last line before anything hears of an end.
+        drop(pieces_tx);
+        let _ = end_tx.send(Some(ended));
+        answers.lock().clear();
+    });
+    Ok(Taken {
+        link: Arc::new(Link {
+            to: tokio::sync::Mutex::new(to),
+            next: AtomicU64::new(1),
+            waiting,
+            detached,
+            end,
+            agent,
+        }),
+        pieces,
+        through,
+        state,
+    })
+}
+
+impl Link {
+    async fn send(&self, message: &ToHolder) -> io::Result<()> {
+        let frame = control(message)?;
+        self.to.lock().await.write_all(&frame).await
+    }
+
+    /// Returns once the bytes are in the agent's pipe.
+    pub async fn write(&self, line: String) -> Result<(), String> {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().insert(id, tx);
+        if let Err(e) = self.send(&ToHolder::Write { id, line }).await {
+            self.waiting.lock().remove(&id);
+            return Err(e.to_string());
+        }
+        rx.await
+            .unwrap_or_else(|_| Err("the process holding the agent went away".into()))
+    }
+
+    pub async fn done(&self, through: u64) {
+        let _ = self.send(&ToHolder::Done { through }).await;
+    }
+
+    pub async fn stop(&self) {
+        let _ = self.send(&ToHolder::Stop).await;
+    }
+
+    /// Hand the agent over. An answer that was lost is still a hand-over if the holder read
+    /// the message: the next Tervin asks it.
+    pub async fn detach(&self, through: u64, state: Value) -> Result<(), String> {
+        self.send(&ToHolder::Detach { through, state })
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut detached = self.detached.clone();
+        let done = detached.wait_for(|done| *done).await.map(drop);
+        done.map_err(|_| "the process holding the agent went away".into())
+    }
+
+    pub async fn ended(&self) -> End {
+        let mut end = self.end.clone();
+        let ended = end.wait_for(Option::is_some).await;
+        ended.ok().and_then(|e| e.clone()).unwrap_or(End::Lost)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::os::fd::AsRawFd;
+
+    #[test]
+    fn a_client_that_cannot_be_read_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let nc = Path::new("/usr/bin/nc");
+        let mut client = std::process::Command::new(nc)
+            .arg("-U")
+            .arg(&socket)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let fd = stream.as_raw_fd();
+        assert_eq!(check_peer(fd, nc, None), Ok(client.id()));
+        assert!(check_peer(fd, nc, Some(std::process::id())).is_err());
+        client.kill().unwrap();
+        client.wait().unwrap();
+        assert!(
+            check_peer(fd, nc, None).is_err(),
+            "a process that is gone was let in"
+        );
+    }
+}

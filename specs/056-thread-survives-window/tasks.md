@@ -13,7 +13,7 @@ lets anyone turn it on, waits for Q5.
 
 ### The holder
 
-- [ ] T001 Tests in `crates/tervin-app/tests/thread_hold.rs`:
+- [x] T001 Tests in `crates/tervin-app/tests/thread_hold.rs`:
   `every_line_an_agent_prints_across_a_detach_is_delivered_once_and_in_order` (SC-001; detaches in the
   middle of a line too), `a_connection_that_ends_without_a_detach_ends_the_agent`,
   `a_held_agent_that_prints_past_the_bound_is_paused_and_loses_nothing`,
@@ -25,9 +25,9 @@ lets anyone turn it on, waits for Q5.
   `an_agent_that_ignores_a_closed_stdin_is_killed_with_its_group_before_it_is_reported_ended`,
   `an_agent_that_is_not_reading_does_not_hold_up_a_stop`,
   `a_held_agent_nobody_returns_to_is_ended_at_the_cap` (the cap shortened by a test-only argument).
-- [ ] T002 `agent-runtime/src/hold.rs`, the `main.rs` dispatch, and its row in ARCHITECTURE.md
+- [x] T002 `agent-runtime/src/hold.rs`, the `main.rs` dispatch, and its row in ARCHITECTURE.md
   (`docs.cratemap.test.ts` binds them). T001 passes.
-- [ ] T003 Tests, then the check: `a_client_that_is_not_tervins_own_program_is_refused`,
+- [x] T003 Tests, then the check: `a_client_that_is_not_tervins_own_program_is_refused`,
   `a_client_that_descends_from_the_agent_is_refused`, `a_client_that_cannot_be_read_is_refused`,
   `everything_a_holder_leaves_on_disk_is_owner_only_and_holds_no_output_or_environment`,
   `a_holder_never_writes_to_its_agent_unasked` (the agent records its stdin through an hour of a
@@ -35,7 +35,7 @@ lets anyone turn it on, waits for Q5.
 
 ### The adapter
 
-- [ ] T004 Tests in `crates/agent-runtime/tests/codex_app_server.rs`, then `detach` and `take_back`:
+- [x] T004 Tests in `crates/tervin-app/tests/thread_hold_codex.rs`, where the real `tervin` binary is, then `detach` and `take_back`:
   `a_detached_codex_is_answered_nothing`,
   `a_codex_taken_back_is_sent_no_handshake_and_no_prompt`,
   `an_open_request_is_asked_again_with_no_second_timeline_row`,
@@ -43,7 +43,6 @@ lets anyone turn it on, waits for Q5.
   `what_happened_while_away_keeps_the_time_it_happened`,
   `a_line_past_the_limit_is_discarded_and_said_and_the_next_one_is_read`,
   `a_steer_not_yet_acknowledged_stops_the_detach`, `an_open_form_stops_the_detach`.
-  The `hold` capability is `Partial` on the app-server and `Unsupported`, with what to do instead, everywhere else.
 
 ### The app
 
@@ -72,6 +71,8 @@ lets anyone turn it on, waits for Q5.
 ### The window and the documents
 
 - [ ] T010 [US1] The Settings switch, off, with the text D2 and D5 require. `a_new_profile_holds_nothing`.
+  With it, and not before, the `hold` capability: `Partial` on the app-server and `Unsupported`, with what to
+  do instead, everywhere else.
 - [ ] T011 [US3] The Deck's four sentences, the inspector, the Slack notice and the return notice, tested
   for the words SC-004 forbids. `events_from_before_the_quit_are_still_on_the_timeline_after_it`.
 - [ ] T012 [US1] e2e in the real window, `tests/e2e/thread-hold.e2e.ts`: start a scripted Codex turn, quit,
