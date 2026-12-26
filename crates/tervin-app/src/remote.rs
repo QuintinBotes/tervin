@@ -18,6 +18,8 @@
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -644,7 +646,12 @@ pub fn fetch(
         )
         .map_err(|e| {
             let why = match e {
-                git_service::GitError::TimedOut { limit, .. } => stopped_waiting(alias, limit),
+                // The fetch, and not the `rev-parse` on this machine that follows it.
+                git_service::GitError::TimedOut { args, limit }
+                    if args.iter().any(|arg| arg == "fetch") =>
+                {
+                    stopped_waiting(alias, limit)
+                }
                 e => e.to_string(),
             };
             CommandError::new(
@@ -1166,7 +1173,7 @@ impl Ssh {
         let mut command = self.command(alias, words)?;
         command.stdin(Stdio::null());
         let limit = self.wait.unwrap_or(HOST_LIMIT);
-        match binaries::run_bounded_keeping_stderr(&mut command, limit, u64::MAX) {
+        match binaries::run_bounded_whole(&mut command, limit) {
             Ok((status, stdout, stderr)) => Ok(Output {
                 status,
                 stdout,
@@ -1996,7 +2003,10 @@ pub fn launch(
             run.outcome = Outcome::Ok;
             recorded.last_seen_at = Some(run.ended_at);
         }
-        Some(why) => run.intent = intent(Some(why)),
+        Some(why) => {
+            run.intent = intent(Some(why));
+            run.outcome = Outcome::Unobserved;
+        }
     }
     if let Err(e) = ledger.append_run(&run) {
         problems.push(format!("the launch ledger row could not be written: {e}"));
@@ -2171,77 +2181,95 @@ enum Unsent {
 ///
 /// The script goes in two parts, the second only once the host has answered [`READY`] to the
 /// first, which makes nothing there. So a connection lost before that is known to have started
-/// nothing, and one lost after it is not. One that is there and does not answer is ended at
-/// [`HOST_LIMIT`], and is then a lost one.
+/// nothing, and one lost after it is not. The whole exchange has [`HOST_LIMIT`], and one that is
+/// not over by then is a lost one.
 fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
     if let Some(why) = unsendable(shown) {
         return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
     }
     let mut command = ssh.command(alias, &["sh", "-s"]).map_err(Unsent::Refused)?;
-    let mut child = binaries::in_its_own_session(&mut command)
+    let limit = ssh.wait.unwrap_or(HOST_LIMIT);
+    let deadline = std::time::Instant::now() + limit;
+    let unreached = |why: String| {
+        Unsent::Refused(CommandError::new(
+            "host_unreached",
+            format!("Tervin could not check {alias}: {why}"),
+        ))
+    };
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            Unsent::Refused(CommandError::new(
-                "host_unreached",
-                format!("Tervin could not check {alias}: ssh did not start: {e}"),
-            ))
-        })?;
+        .stderr(Stdio::piped());
+    let mut child = binaries::spawn_whole(&mut command, limit)
+        .ok_or_else(|| unreached(stopped_waiting(alias, limit)))?
+        .map_err(|e| unreached(format!("ssh did not start: {e}")))?;
     let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
         // All three were asked for above. Nothing was sent, so nothing started there.
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Unsent::Refused(CommandError::new(
-            "host_unreached",
-            format!("Tervin could not check {alias}: ssh gave no pipe to speak through"),
-        )));
+        binaries::end_whole(&mut child);
+        return Err(unreached("ssh gave no pipe to speak through".to_string()));
     };
-    let limit = ssh.wait.unwrap_or(HOST_LIMIT);
-    let (answered, waited) = std::sync::mpsc::channel::<()>();
-    // Ending it closes the pipes every read and write below waits on.
-    let ending = std::thread::spawn(move || {
-        let late = waited.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
-        match late {
-            true => binaries::end_whole(&mut child),
-            false => drop(child.wait()),
-        }
-        late
-    });
-    let mut stdout = std::io::BufReader::new(stdout);
-    // Read beside stdout, so neither pipe fills while the other is waited for.
-    let errors = std::thread::spawn(move || {
-        let mut said = Vec::new();
-        let _ = stderr.read_to_end(&mut said);
-        said
-    });
     let (asked, rest) = match shown.stdin.find(READY) {
         Some(at) => shown.stdin.split_at(at + READY.len()),
         None => ("", shown.stdin.as_str()),
     };
-    // A write that fails is a connection that ended; what was read below says so.
-    let _ = stdin.write_all(asked.as_bytes());
-    let mut heard = String::new();
-    let mut line = Vec::new();
-    let mut ready = asked.is_empty();
-    while !ready && matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
-        let text = String::from_utf8_lossy(&line).into_owned();
-        ready = text.trim_end() == "tervin: ready";
-        heard.push_str(&text);
-        line.clear();
+    let (asked, rest) = (asked.to_string(), rest.to_string());
+    let started = Arc::new(AtomicBool::new(false));
+    let starting = Arc::clone(&started);
+    let (answer, answered) = std::sync::mpsc::channel();
+    // On threads of their own, because a pipe can outlive the `ssh` that is ended: whatever else
+    // holds its other end keeps a read here waiting.
+    std::thread::spawn(move || {
+        let mut stdout = std::io::BufReader::new(stdout);
+        // Read beside stdout, so neither pipe fills while the other is waited for.
+        let errors = std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = stderr.read_to_end(&mut said);
+            said
+        });
+        // A write that fails is a connection that ended; what was read below says so.
+        let _ = stdin.write_all(asked.as_bytes());
+        let mut heard = String::new();
+        let mut line = Vec::new();
+        let mut ready = asked.is_empty();
+        while !ready && matches!(stdout.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+            let text = String::from_utf8_lossy(&line).into_owned();
+            ready = text.trim_end() == "tervin: ready";
+            heard.push_str(&text);
+            line.clear();
+        }
+        if ready {
+            // Before the write, so a script that was sent is never one that reads as unsent.
+            starting.store(true, Ordering::SeqCst);
+            let _ = stdin.write_all(rest.as_bytes());
+        }
+        drop(stdin);
+        let mut left = Vec::new();
+        let _ = stdout.read_to_end(&mut left);
+        heard.push_str(&String::from_utf8_lossy(&left));
+        let _ = answer.send((heard, errors.join().unwrap_or_default()));
+    });
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    let said = answered.recv_timeout(left);
+    if said.is_ok() {
+        // Reaped whenever it goes and waited for by nobody: with `ControlMaster` in the person's
+        // config it can stay to carry their other sessions, which ending it would cut.
+        std::thread::spawn(move || child.wait());
+    } else {
+        binaries::end_whole(&mut child);
     }
-    if ready {
-        let _ = stdin.write_all(rest.as_bytes());
-    }
-    drop(stdin);
-    let mut left = Vec::new();
-    let _ = stdout.read_to_end(&mut left);
-    heard.push_str(&String::from_utf8_lossy(&left));
-    let stderr = errors.join().unwrap_or_default();
-    drop(answered);
-    let late = ending.join().unwrap_or(false);
+    // Read once `ssh` is gone or has answered, after which nothing more can reach the host.
+    let ready = started.load(Ordering::SeqCst);
+    let unsure = |why: &str| {
+        Unsent::Unsure(format!(
+            "Tervin sent {alias} what starts the agent and did not hear that it had: {why}."
+        ))
+    };
+    let Ok((heard, stderr)) = said else {
+        // Whatever it said until then may be half a line, so none of it settles anything.
+        let why = stopped_waiting(alias, limit);
+        return Err(if ready { unsure(&why) } else { unreached(why) });
+    };
     let stderr = String::from_utf8_lossy(&stderr);
     let stderr = stderr.trim();
     let refused =
@@ -2281,23 +2309,16 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
             ),
         ),
         _ => {
-            let why = if late {
-                stopped_waiting(alias, limit)
-            } else if stderr.is_empty() {
-                "the connection ended without an answer".to_string()
+            let why = if stderr.is_empty() {
+                "the connection ended without an answer"
             } else {
-                stderr.to_string()
+                stderr
             };
-            if ready {
-                Err(Unsent::Unsure(format!(
-                    "Tervin sent {alias} what starts the agent and did not hear that it had: {why}."
-                )))
+            Err(if ready {
+                unsure(why)
             } else {
-                refused(
-                    "host_unreached",
-                    format!("Tervin could not check {alias}: {why}"),
-                )
-            }
+                unreached(why.to_string())
+            })
         }
     }
 }

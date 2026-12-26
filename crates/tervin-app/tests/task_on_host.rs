@@ -3497,7 +3497,9 @@ fn a_listing_the_hosts_tmux_does_not_give_starts_and_fetches_nothing() {
 #[test]
 fn a_host_that_never_answers_a_fetch_or_a_resume_lets_the_task_go() {
     let host = host_or_return!(Options::default());
-    let board = ended_run(&host, "claude-code");
+    // On disk, where a Task is really held.
+    let dir = tempfile::tempdir().unwrap();
+    let board = ended_run_on(&host, board_in(&host, dir.path()));
     let run = board.board.remote_run(&board.task).unwrap().unwrap();
     let trees = tempfile::tempdir().unwrap();
     let ssh = host.impatient();
@@ -3551,6 +3553,55 @@ fn a_host_that_never_answers_a_fetch_or_a_resume_lets_the_task_go() {
     // Nothing holds the Task any longer.
     reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
     fetch().unwrap();
+
+    approve(&board);
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *'worktree remove'*) exec sleep 60;; esac\nexec '{}' \"$@\"\n",
+        host.git.display()
+    );
+    stand_in(&host, "git", &script);
+    let e = remote::remove_after_merge(&board.board, &board.task, &ssh, |_| true)
+        .expect_err("removed")
+        .message;
+    assert!(
+        e.contains("does not know whether") && e.contains("stopped waiting"),
+        "{e}"
+    );
+}
+
+/// A process that left `ssh`'s session and kept its standard error: ending `ssh` ends no read of it.
+#[test]
+fn a_launch_is_let_go_where_something_else_holds_what_ssh_wrote_to() {
+    let host = host_or_return!(Options::default());
+    let board = host.board();
+    let prepared = host.preview(&board).unwrap();
+    let ssh = host.impatient();
+    let config = ssh.config.as_ref().unwrap();
+    let helper = host.home.path().join("proxy");
+    std::fs::write(
+        &helper,
+        "#!/bin/sh\nperl -MPOSIX -e 'fork and exit; setsid(); sleep 40' >/dev/null\nexec nc \"$1\" \"$2\"\n",
+    )
+    .unwrap();
+    let before = std::fs::read_to_string(config).unwrap();
+    std::fs::write(
+        config,
+        format!("ProxyCommand /bin/sh {} %h %p\n{before}", helper.display()),
+    )
+    .unwrap();
+    let asked = std::time::Instant::now();
+    let e = remote::launch(&board.board, &board.ledger, &prepared, &ssh, || ())
+        .expect_err("launched")
+        .message;
+    assert!(
+        e.contains("may have started") && e.contains("stopped waiting"),
+        "{e}"
+    );
+    assert!(
+        asked.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        asked.elapsed()
+    );
 }
 
 #[test]
@@ -3585,12 +3636,14 @@ fn a_launch_the_host_never_answers_is_let_go_before_the_start_and_kept_claimed_a
     assert_eq!(card_task(&board).thread_id, None);
 
     std::fs::remove_file(host.repo.with_file_name("bin").join("git")).unwrap();
+    // The agent did start, and half a line that reads as a refusal is not one.
+    let tmux = host.tmux.display();
     stand_in(
         &host,
         "tmux",
         &format!(
-            "#!/bin/sh\ncase $1 in new-session) exec sleep 60;; esac\nexec '{}' \"$@\"\n",
-            host.tmux.display()
+            "#!/bin/sh\ncase $1 in new-session) '{tmux}' \"$@\"; printf 'tervin: no session'; exec \
+             sleep 60;; esac\nexec '{tmux}' \"$@\"\n"
         ),
     );
     let e = launch(&board);
@@ -3599,6 +3652,12 @@ fn a_launch_the_host_never_answers_is_let_go_before_the_start_and_kept_claimed_a
         "{e}"
     );
     assert!(card_task(&board).thread_id.is_some(), "released");
+    let runs = board.ledger.recent_runs(10).unwrap();
+    let outcomes: Vec<_> = runs.iter().map(|row| row.run.outcome).collect();
+    assert!(
+        outcomes.contains(&block_engine::run::Outcome::Unobserved),
+        "{outcomes:?}"
+    );
 }
 
 /// Send `board`'s Task back, as the verdict bar does.

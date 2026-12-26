@@ -1472,15 +1472,13 @@ impl GitService {
             .args(args)
             .stdin(Stdio::null());
         let (status, _, stderr) =
-            binaries::run_bounded_keeping_stderr(&mut command, limit, u64::MAX).map_err(
-                |e| match e {
-                    RunFailure::NotStarted(why) => spawn_failed(root, std::io::Error::other(why)),
-                    RunFailure::TimedOut | RunFailure::Overflow { .. } => GitError::TimedOut {
-                        args: args.iter().map(|s| s.to_string()).collect(),
-                        limit,
-                    },
+            binaries::run_bounded_whole(&mut command, limit).map_err(|e| match e {
+                RunFailure::NotStarted(why) => spawn_failed(root, std::io::Error::other(why)),
+                RunFailure::TimedOut | RunFailure::Overflow { .. } => GitError::TimedOut {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    limit,
                 },
-            )?;
+            })?;
         if !status.success() {
             return Err(GitError::CommandFailed {
                 args: args.iter().map(|s| s.to_string()).collect(),
