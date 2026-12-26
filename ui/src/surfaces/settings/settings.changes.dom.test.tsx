@@ -225,4 +225,11 @@ describe("the settings history", () => {
     render(<ChangesSection />);
     expect(screen.getByTestId("settings-changes-none").textContent).toContain("could not be read");
   });
+
+  it("lists_a_font_typed_letter_by_letter_as_one_change", () => {
+    const from = store().appearance.fontFamily;
+    for (const typed of ["M", "Me", "Men", "Menl", "Menlo"]) store().setAppearance({ fontFamily: typed });
+    expect(history()).toHaveLength(1);
+    expect(history()[0]).toMatchObject({ before: from, after: "Menlo" });
+  });
 });

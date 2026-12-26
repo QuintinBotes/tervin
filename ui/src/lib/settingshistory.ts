@@ -39,6 +39,7 @@ export const SETTINGS_HISTORY_CAP = 50;
 /**
  * Two seconds, because a slider or a held zoom chord writes every step it passes, and one
  * drag of the font size would otherwise be a dozen changes that pushed out a dozen others.
+ * The terminal font's field writes every letter typed, for the same result.
  */
 export const ONE_ADJUSTMENT_MS = 2_000;
 
@@ -131,7 +132,7 @@ export function withChanges(
     // back straight away is a change of its own, and joined to the first it would be neither.
     const joins =
       last?.setting === setting &&
-      typeof change.after === "number" &&
+      (typeof change.after === "number" || setting === "appearance.fontFamily") &&
       last.after === change.before &&
       last.before !== change.after &&
       at - last.at < ONE_ADJUSTMENT_MS;
