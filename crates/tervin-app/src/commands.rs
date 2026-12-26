@@ -6380,14 +6380,11 @@ pub fn add_acp_agent(
         state.agents.write().add_acp_agent(spec, arbiter);
     }
 
+    let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    state.secret_address.keep_if_unchanged(&config);
-    *state.profiles.write() = config;
+    crate::secret_address::put_in_force(state, config)?;
     Ok(runtime_id)
 }
 
@@ -6539,24 +6536,22 @@ pub async fn add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
-    let added = added_local_model(
-        &state.profiles.read(),
-        &display_name,
-        &base_url,
-        api_key,
-        api_key_env,
-    )?;
-    let runtime_id = added.saved.id.clone();
-
-    state
-        .agents
-        .write()
-        .add_saved_endpoint(&added.saved, added.api_key);
-    added
-        .config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = added.config;
+    let runtime_id = {
+        let _changing = state.secret_address.changing();
+        let added = added_local_model(
+            &state.profiles.read(),
+            &display_name,
+            &base_url,
+            api_key,
+            api_key_env,
+        )?;
+        state
+            .agents
+            .write()
+            .add_saved_endpoint(&added.saved, added.api_key);
+        crate::secret_address::put_in_force(state, added.config)?;
+        added.saved.id
+    };
 
     let discovery = state
         .agents
@@ -6670,15 +6665,12 @@ pub fn agents_save_profiles(
     // Saved endpoints share this file but not this panel, and the panel sends back
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
+    let _changing = state.secret_address.changing();
     let config = state
         .profiles
         .read()
         .replacing_profiles(profiles, default_profile);
-    let path = config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    state.secret_address.keep_if_unchanged(&config);
-    *state.profiles.write() = config;
+    let path = crate::secret_address::put_in_force(&state, config)?;
     Ok(path.display().to_string())
 }
 
@@ -8042,6 +8034,16 @@ pub async fn start_thread_agent(
     if !request.by_hand {
         crate::secret_address::refuse_elsewhere(profile)?;
     }
+    // Before the checkpoint, whose commit is named after the prompt.
+    state.secret_address.refuse_copy_in(
+        profile,
+        &(
+            &prompt,
+            &request.prompt,
+            &request.attachments,
+            &request.task_title,
+        ),
+    )?;
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -8216,7 +8218,10 @@ pub async fn start_thread_agent(
         )
     });
     let may = match may {
-        Ok(()) => state.secret_address.issue(profile, &mut config).await,
+        Ok(()) => {
+            state.secret_address.expect(&thread_id);
+            state.secret_address.issue(profile, &mut config).await
+        }
         refused => refused,
     };
     let launched = match may {
@@ -9140,6 +9145,8 @@ pub async fn thread_resume(
 ) -> Result<ThreadStartResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
+    // Before the wait, so a Stop pressed during it or during the resume is the later of the two.
+    state.secret_address.expect(&id);
     let _verdict = state.verdicts.lock().await;
     let resumed = resume_thread_agent(&state, &id).await?;
     let mut response = register_launched_thread(
@@ -9159,7 +9166,8 @@ pub async fn thread_resume(
 }
 
 /// [`thread_resume`] up to registration, for the reason [`start_thread_agent`] is apart.
-/// The caller holds `state.verdicts`.
+/// The caller holds `state.verdicts`, and told [`crate::secret_address::Desk::expect`] of it when
+/// the person asked: without that a profile's secret is refused.
 pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result<ResumedThread> {
     if state.threads.read().contains_key(id) {
         return Err(CommandError::new(
@@ -10677,7 +10685,7 @@ where
 {
     // Refusals that touch nothing come first; the packet is not taken for them.
     enum Ready {
-        Launch(ResolvedLaunch, Box<ThreadStartRequest>),
+        Launch(Box<ResolvedLaunch>, Box<ThreadStartRequest>),
         Running(
             ThreadId,
             Arc<dyn agent_runtime::AgentSession>,
@@ -10700,7 +10708,7 @@ where
                 effort.as_deref(),
             )?;
             Ready::Launch(
-                resolved,
+                Box::new(resolved),
                 Box::new(ThreadStartRequest {
                     profile_id,
                     cwd,
@@ -10759,7 +10767,7 @@ where
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| "an earlier Thread".to_string());
             request.task_title = Some(format!("Handoff from {source}"));
-            let started = match launch(resolved, *request).await {
+            let started = match launch(*resolved, *request).await {
                 Ok(started) => started,
                 Err(e) => {
                     let kept = taken.put_back();

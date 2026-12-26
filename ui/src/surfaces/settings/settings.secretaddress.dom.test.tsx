@@ -66,6 +66,16 @@ it("a_route_with_no_value_held_asks_for_one_and_never_says_it_is_held", async ()
   expect(view.queryByText("Forget the secret")).toBeNull();
 });
 
+it("a_value_pasted_for_one_site_is_gone_when_the_file_names_another", async () => {
+  withProfiles(profile({ secret_address: ROUTE }));
+  const view = render(<SecretAddressGroup />);
+  await act(async () => {});
+  fireEvent.change(view.getByLabelText("The secret itself"), { target: { value: VALUE } });
+  act(() => withProfiles(profile({ secret_address: { ...ROUTE, host: "other.example.com" } })));
+  expect(view.container.textContent).toContain("to other.example.com only");
+  expect((view.getByLabelText("The secret itself") as HTMLInputElement).value).toBe("");
+});
+
 it("forget_asks_the_host_and_the_limits_are_said_while_a_value_is_held", async () => {
   withProfiles(profile({ secret_address: ROUTE }));
   vi.mocked(api.secretAddressState).mockResolvedValue({ held_for: "claude", threads: 2 });

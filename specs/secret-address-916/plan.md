@@ -24,8 +24,8 @@ built and what was left open there.
 
 ## Lifetimes
 
-The value: from the paste until Forget, Remove, any change to that profile, or quit. A grant: from just before the
-adapter starts until Stop, a failed launch, a resume, Forget, or the session no longer being there or running. It is
+The value: from the paste until Forget, Remove, any change to that profile, or quit. A grant: made just before the
+adapter starts, usable once the launch has finished, until Stop, a failed launch, a resume, Forget, or the session no longer being there or running. It is
 checked just before each request goes out, again before the answer is passed back, and once a second, when the
 listener closes. Ending one also drops its open connections.
 
@@ -46,5 +46,7 @@ listener closes. Ending one also drops its open connections.
 
 ## Less than the design
 
+- Codex's `exec` mode ends its process after each turn, and the right with it. A turn that starts within a second of
+  the last one's end keeps it, which is the same Thread's.
 - The sheet with the host and what is allowed is in Settings, where the value is pasted, and not in front of each
   launch. A launch with no value held is refused and says where to paste.

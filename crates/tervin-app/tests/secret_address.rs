@@ -22,7 +22,9 @@ use tervin_app::commands::{
     launched_thread, resolve_launch, resolve_launch_by_hand, resume_thread_agent,
     start_thread_agent, CommandError, StartedThread, ThreadStartRequest,
 };
-use tervin_app::secret_address::{client, with_route, Pasted, LONGEST_ANSWER, STAND_IN};
+use tervin_app::secret_address::{
+    client, put_in_force, remove, set, with_route, Pasted, LONGEST_ANSWER, STAND_IN,
+};
 use tervin_app::state::AppState;
 use tervin_core::binaries::LoginVar;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -33,7 +35,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 mod throwaway_home;
 
 /// `HOME` belongs to one test at a time.
-static HOME: Mutex<()> = Mutex::new(());
+static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const PYTHON: &str = "/usr/bin/python3";
 const HOST: &str = "api.example.test";
@@ -208,7 +210,7 @@ fn said(path: &str) -> Vec<Vec<u8>> {
 // ------------------------------------------------------------------ Tervin, and a Thread
 
 struct World {
-    _turn: std::sync::MutexGuard<'static, ()>,
+    _turn: tokio::sync::MutexGuard<'static, ()>,
     home: throwaway_home::ThrowawayHome,
     project: PathBuf,
     state: Arc<AppState>,
@@ -261,7 +263,7 @@ impl World {
             }
         }
         log();
-        let turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+        let turn = HOME.lock().await;
         let home = throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
         let project = home.path().join("project");
@@ -633,15 +635,16 @@ async fn an_answer_that_holds_the_value_or_cannot_be_read_whole_is_withheld() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_request_is_sent_once() {
-    let Some(world) = World::start().await else {
+async fn a_failed_request_is_sent_once_and_by_no_proxy() {
+    // Nothing listens there, so a client that read it when it was made would send nothing at all.
+    std::env::set_var("HTTPS_PROXY", "http://127.0.0.1:9");
+    let world = World::start().await;
+    std::env::remove_var("HTTPS_PROXY");
+    let Some(world) = world else {
         return;
     };
     let agent = world.launched().await;
-    // Nothing listens there, so a client that read it would send nothing at all.
-    std::env::set_var("HTTPS_PROXY", "http://127.0.0.1:9");
     let (said, _) = agent.curl("/hangs-up", &[]).await;
-    std::env::remove_var("HTTPS_PROXY");
     assert_eq!(status(&said), "502", "{said}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(world.host.heads().len(), 1);
@@ -741,6 +744,193 @@ async fn an_answer_that_arrives_after_forget_is_not_passed_on() {
     world.state.secret_address.forget();
     let said = read_all(&mut socket).await;
     assert!(!said.contains("items"), "{said}");
+
+    // Sent, so it has both its rows, and the second says it was not passed on.
+    let mut last = None;
+    for _ in 0..100 {
+        last = world.state.store.recent_audit(1).unwrap().pop();
+        if last.as_ref().is_some_and(|row| row.phase == "completed") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let detail = last.and_then(|row| row.detail).unwrap_or_default();
+    assert!(detail.contains("ended while the site"), "{detail}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_sent_before_the_launch_has_finished() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    // Started, and not yet registered: a launch can still fail here.
+    let asks_early = |started: StartedThread| {
+        let env = std::fs::read_to_string(world.project.join("agent-env.txt")).unwrap();
+        let var = |name: &str| {
+            let line = env
+                .lines()
+                .find_map(|l| l.strip_prefix(&format!("{name}=")));
+            line.unwrap().to_string()
+        };
+        let agent = Agent {
+            thread: started.thread_id,
+            session: Arc::from(started.launched.session),
+            stand_in: var("MADE_UP_TOKEN"),
+            url: var("MADE_UP_URL"),
+            env: String::new(),
+        };
+        async {
+            let mut socket = TcpStream::connect(agent.at()).await.unwrap();
+            let asked = agent.get("/v1/items");
+            socket.write_all(asked.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            (agent, socket)
+        }
+    };
+
+    let (agent, mut socket) = asks_early(world.launch_with(world.request("")).await.unwrap()).await;
+    assert_eq!((world.usable_by(), world.host.dialled()), (0, 0));
+    world.state.secret_address.end(&agent.thread);
+    let said = read_all(&mut socket).await;
+    assert!(said.is_empty() || status(&said) == "401", "{said}");
+    assert_eq!(world.host.dialled(), 0);
+
+    // One whose launch does finish is answered then.
+    let (agent, mut socket) = asks_early(world.launch_with(world.request("")).await.unwrap()).await;
+    assert_eq!(world.host.dialled(), 0);
+    let desk = &world.state.secret_address;
+    desk.attach(&agent.thread, &agent.session);
+    assert_eq!(status(&read_all(&mut socket).await), "200");
+}
+
+/// The Thread a Stop is pressed for while the login shell is being asked.
+static STOPPED: Mutex<Option<(Arc<AppState>, tervin_core::ThreadId)>> = Mutex::new(None);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_pressed_while_a_launch_is_on_its_way_leaves_it_no_right() {
+    let stops = |_: &str| {
+        if let Some((state, thread)) = &*STOPPED.lock().unwrap() {
+            state.secret_address.end(thread);
+        }
+        Ok(LoginVar::Unset)
+    };
+    let Some(world) = World::start_with(stops).await else {
+        return;
+    };
+    let thread = tervin_core::ThreadId::new();
+    let mut config: agent_runtime::LaunchConfig = serde_json::from_value(serde_json::json!({
+        "thread_id": thread, "cwd": "/", "extra_args": [], "attachments": [], "env": [],
+        "allowed_tools": [], "disallowed_tools": [],
+    }))
+    .unwrap();
+    let desk = &world.state.secret_address;
+    desk.expect(&thread);
+    *STOPPED.lock().unwrap() = Some((world.state.clone(), thread));
+    let refused = desk.issue(&world.profile(), &mut config).await;
+    *STOPPED.lock().unwrap() = None;
+    let said = refused.unwrap_err().message;
+    assert!(said.contains("was stopped while"), "{said}");
+    assert!(config.env.is_empty());
+
+    // And one that was never asked for is given nothing, rather than the benefit of the doubt.
+    config.thread_id = tervin_core::ThreadId::new();
+    assert!(desk.issue(&world.profile(), &mut config).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_change_to_the_profile_forgets_the_value() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    let held = || world.state.secret_address.state().held_for;
+    let paste = || set(&world.state, "fixture-acp", route(), Pasted::new(VALUE)).unwrap();
+    let kept = world.state.profiles.read().clone();
+
+    // Saved again as it was, it is the profile that was approved.
+    paste();
+    put_in_force(&world.state, kept.clone()).unwrap();
+    assert_eq!(held().as_deref(), Some("fixture-acp"));
+
+    let mut moded = kept.clone();
+    moded.profiles[0].permission_mode = Some("plan".into());
+    let mut modelled = kept.clone();
+    modelled.profiles[0].model = Some("another".into());
+    // A model endpoint takes the place of a profile that has its id.
+    let endpoint = kept.adding_endpoint(agent_runtime::SavedEndpoint {
+        id: "fixture-acp".into(),
+        name: "Fixture".into(),
+        base_url: "http://127.0.0.1:9".into(),
+        api_key_env: None,
+    });
+    for changed in [moded, modelled, endpoint] {
+        put_in_force(&world.state, kept.clone()).unwrap();
+        paste();
+        let agent = world.launched().await;
+        put_in_force(&world.state, changed).unwrap();
+        assert_eq!((held(), world.usable_by()), (None, 0));
+        drop(agent);
+    }
+
+    put_in_force(&world.state, kept).unwrap();
+    paste();
+    remove(&world.state, "fixture-acp").unwrap();
+    assert_eq!(held(), None);
+    assert_eq!(world.profile().secret_address, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_pasted_in_the_wrong_field_too_is_not_saved_as_a_name() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    const NAME_AND_VALUE: &str = "MADE_UP_TOKEN_0001";
+    let route = SecretAddress {
+        name: NAME_AND_VALUE.into(),
+        ..route()
+    };
+    let refused = set(
+        &world.state,
+        "fixture-acp",
+        route,
+        Pasted::new(NAME_AND_VALUE),
+    );
+    assert!(!refused.unwrap_err().message.contains(NAME_AND_VALUE));
+    let mut found = Vec::new();
+    holding(world.home.path(), NAME_AND_VALUE.as_bytes(), &mut found);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_that_holds_the_value_is_refused_before_a_checkpoint_is_named_after_it() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .current_dir(&world.project)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+    let request = |prompt: &str| ThreadStartRequest {
+        share_worktree: false,
+        ..world.request(prompt)
+    };
+    let trees = tervin_core::paths::worktrees_dir();
+    let cut = || std::fs::read_dir(&trees).map_or(0, |all| all.count());
+    let said = why(world
+        .launch_with(request(&format!("use {VALUE} to read")))
+        .await);
+    assert!(said.contains("the prompt"), "{said}");
+    // Nothing was made for it at all, which is what comes before the checkpoint.
+    assert_eq!(cut(), 0);
+    // The same request without the value does get as far as one.
+    let _ = world.launch_with(request("read the items")).await;
+    assert!(cut() > 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -792,6 +982,8 @@ async fn a_failed_launch_leaves_no_right_and_a_resume_makes_a_new_one() {
     first.session.shutdown_and_wait().await.unwrap();
     world.state.starting.write().remove(&first.thread);
 
+    // As the command does when the person asks.
+    world.state.secret_address.expect(&first.thread);
     let resumed = resume_thread_agent(&world.state, &first.thread).await;
     let resumed = resumed.unwrap_or_else(|e| panic!("{}", e.message));
     let session: Arc<dyn AgentSession> = Arc::from(resumed.launched.session);

@@ -230,6 +230,8 @@ impl WatchedConfigs {
 /// Re-read `agents.toml` into [`AppState::profiles`], or keep what is there.
 fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
     let path = tervin_core::paths::abbreviate(&watched.path);
+    // Since before the file is read, so a secret pasted meanwhile is not held for what it said then.
+    let _changing = state.secret_address.changing();
     match ProfileConfig::read(&watched.path) {
         Ok(config) => {
             let recovered = std::mem::replace(&mut watched.failing, false);
@@ -246,13 +248,10 @@ fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigRelo
             // does not rebuild adapters that nothing in the file asked to change.
             let endpoints = (live.endpoints != config.endpoints).then(|| config.endpoints.clone());
             if changed {
+                state.secret_address.keep_if_unchanged(&config);
                 *live = config;
             }
             drop(live);
-            if changed {
-                let profiles = state.profiles.read().clone();
-                state.secret_address.keep_if_unchanged(&profiles);
-            }
 
             if let Some(endpoints) = endpoints {
                 // The profiles above are in force the instant they are stored, because

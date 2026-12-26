@@ -1202,8 +1202,10 @@ What the site answers is read whole first. An answer over 4 MiB, a compressed on
 address are not passed on, and `Set-Cookie` never is. The launch itself is refused when no value is held, when the
 profile changed since you pasted it, when either name is already set in the profile, in Tervin's environment or in your login shell,
 when the login shell cannot be asked, and when any variable, argument or the prompt holds the value. A fork, a
-handoff, a trigger, a container, a check and everything the Board or a routine launches are refused too.
-The stand-in stops working at Stop, when the agent exits, at a resume, which makes a new one, and at Forget.
+Thread started by a handoff, a trigger, a container, a check and everything the Board or a routine launches are refused too.
+Nothing is sent until the agent has finished starting. The stand-in stops working at Stop, when the agent
+exits, at a resume, which makes a new one, at any change to the profile and at Forget. Codex in its `exec` mode exits
+after each turn, so there it works for the first turn at most.
 
 **What it does not protect against:**
 
@@ -1217,8 +1219,11 @@ The stand-in stops working at Stop, when the agent exits, at a resume, which mak
 - **A site that gives the value back changed.** An answer that holds the value exactly as pasted is withheld. One
   that holds it encoded, split or escaped **is passed on**, and so is a new token the site hands out in an
   answer's body.
+- **The value typed to the agent.** A first prompt that holds it is refused. A later message to a running agent is
+  not looked at, and is sent and recorded like any other.
 - **What the site logs.** Tervin's own audit log has the name, the site, the method, the outcome and the time of
-  each request sent, and never the path or the query.
+  each request sent, and never the path or the query. Closing Tervin while a site answers leaves that request
+  without its outcome.
 
 `crates/tervin-app/tests/secret_address.rs` drives this with a real agent process, real `curl` and a real HTTPS
 server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets

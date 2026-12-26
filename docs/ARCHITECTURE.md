@@ -575,8 +575,9 @@ Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not
 nothing on the board reads it.
 
 `tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. The route, three
-names, is on the `AgentProfile`; the value is in `Desk`, in memory, with a digest of the whole profile it was
-pasted for (`execution_identity`, so any change to what runs asks for a new paste). `start_thread_agent` and
+names, is on the `AgentProfile`; the value is in `Desk`, in memory, with the whole profile it was
+pasted for, so any change to it asks for a new paste. Whoever replaces the profiles does it through
+`put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
 `resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
 stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is
 false unless `thread_start` set it, so a launch path that says nothing is refused, and `resolve_launch` refuses

@@ -20,12 +20,14 @@ const EMPTY: api.SecretAddress = { name: "", host: "", address_env: "" };
 export function SecretAddressGroup() {
   const agents = useWorkspace((s) => s.agents);
   const refreshAgents = useWorkspace((s) => s.refreshAgents);
+  const threads = useWorkspace((s) => Object.values(s.threads).map((th) => `${th.id} ${th.state}`).join());
   const [state, setState] = useState<api.SecretAddressState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [draft, setDraft] = useState(EMPTY);
   const [picked, setPicked] = useState("");
 
-  // Again when the profiles change, because a profile that changed is a value forgotten.
+  // Again when the profiles change, because a profile that changed is a value forgotten, and when a
+  // Thread starts or ends, because the count of those that may use it is drawn.
   useEffect(() => {
     let live = true;
     api.secretAddressState().then(
@@ -33,7 +35,7 @@ export function SecretAddressGroup() {
       (e) => { if (live) setProblem(describeError(e)); },
     );
     return () => { live = false; };
-  }, [agents]);
+  }, [agents, threads]);
 
   // One that starts no program has nothing to give an address to.
   const profiles = (agents?.profiles ?? []).filter((p) => !p.endpoint);
@@ -74,7 +76,9 @@ export function SecretAddressGroup() {
             {t("settings.secretAddress.held", { n: state?.threads ?? 0 })}
           </p>
         ) : (
-          <form className="flex flex-col gap-3" onSubmit={paste}>
+          // Another profile, or this one changed under the field, empties it: a value pasted for one
+          // site is never sent as if it had been pasted for the next.
+          <form key={JSON.stringify(profile)} className="flex flex-col gap-3" onSubmit={paste}>
             {!routed && (
               <div className="flex flex-wrap items-end gap-2">
                 <label className={`flex flex-col gap-1 ${NOTE}`}>
