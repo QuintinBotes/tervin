@@ -1238,3 +1238,20 @@ async fn what_a_runtime_calls_its_session_is_not_written_down_unless_it_is_an_id
     assert!(started.is_err());
     assert!(holds::threads().unwrap().is_empty());
 }
+
+/// Loosening the rules is this window's own commands' alone (`rules_edited_from_the_window.rs`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reading_the_rules_again_takes_no_deny_out_that_another_tervin_removed() {
+    let mut world = world!();
+    world.launched().await;
+    world.say(&[asks(600, LINE)]).await;
+    let request = world.asked().await;
+    world.deny(&world.state);
+    let second = World::tervin();
+    let saved = |r: &rules_engine::PolicyRule| r.source == rules_engine::RuleSource::User;
+    let rule = second.rules.rules().into_iter().find(saved).unwrap();
+    assert!(tervin_app::commands::remove_user_rule(&second, &rule.id).unwrap());
+    let answer = world.answer(&request, once());
+    assert_ne!(answer["result"], "approved", "{answer}");
+    assert!(world.state.rules.rules().contains(&rule));
+}

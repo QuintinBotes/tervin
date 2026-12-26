@@ -3394,20 +3394,24 @@ fn stored_rules(store: &Store, notices: &mut Vec<String>) -> Vec<rules_engine::P
     rules
 }
 
-/// Read the rules saved in Settings again and put them in force, so what another Tervin saved is
-/// met, or say which could not be read (#911). The projects' own stay as they are.
+/// Read the rules saved in Settings again and put in force each deny and ask another Tervin saved
+/// since, or say which could not be read (#911).
+///
+/// Only ever adds. Taking a rule out, or an allow in, is for a person's press in this window, so
+/// what another Tervin removed or allowed is met at the next start and not before.
 pub fn read_rules_again(store: &Store, rules: &RulesEngine) -> Result<(), String> {
-    // Read inside the edit, so a rule saved here meanwhile is not taken out by an older read.
-    rules.edit_rules(|set| {
-        let mut problems = Vec::new();
-        let mut next = stored_rules(store, &mut problems);
-        if !problems.is_empty() {
-            return Err(problems.join(" "));
+    let mut problems = Vec::new();
+    let stored = stored_rules(store, &mut problems);
+    if !problems.is_empty() {
+        return Err(problems.join(" "));
+    }
+    let held = rules.rules();
+    for rule in stored {
+        if rule.enabled && rule.effect != rules_engine::Effect::Allow && !held.contains(&rule) {
+            rules.add_rule(rule);
         }
-        next.extend((set.drain(..)).filter(|r| r.source == rules_engine::RuleSource::Project));
-        *set = next;
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// What the user has said about this project's `.tervin/`, if anything.

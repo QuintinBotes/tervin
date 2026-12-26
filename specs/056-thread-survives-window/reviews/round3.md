@@ -25,6 +25,10 @@ table. The brief allows one review, so the answers here have not been reviewed. 
 | 16 what goes on unasked | Said beside the switch. `the_switch_is_off_and_the_risk_is_said_beside_it` (`settings.keeprunning.dom.test.tsx`) |
 | P3 | The three sentences are corrected |
 
+Not in the review, found by the suite afterwards: reading the rules again replaced them, so a deny removed
+in another Tervin was taken out here too. It only adds now.
+`reading_the_rules_again_takes_no_deny_out_that_another_tervin_removed`.
+
 Not done: one explicit lifecycle per held Thread, which the review suggests as a simplification. The tests
 still drain a session with a copy of what registration does, because that needs an `AppHandle`.
 

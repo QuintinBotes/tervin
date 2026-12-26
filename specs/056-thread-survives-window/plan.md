@@ -176,6 +176,8 @@ timeline merges the stored events with the new ones by id, because a launch anno
   leaving an answer is `not_now`, the request stays, and a wait that ends writes `left_waiting` alone: no
   refusal Run, because nothing was refused. If the agent is ended after all, the row and the Run any agent
   that stopped waiting leaves are written after it. A change of mode is counted as an answer is.
+- **Reading the rules again only adds denies and asks.** Taking one out, or an allow in, stays the
+  window's own commands' (`only_the_windows_commands_can_loosen_the_rules`).
 - **Rules are read again strictly** at a take-back and before each approval of a held Thread: the stored
   ones and every project file the action would meet. One that cannot be read answers `not_now`.
 - **At quit the launch record moves into the file, then off the row**, in that order, so a crash
