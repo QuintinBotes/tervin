@@ -504,6 +504,7 @@ export const STRINGS = {
   "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",
   "menu.heading": "Tervin",
   "menu.version": "Version {version}",
+  "menu.newer": "Tervin {latest} is published",
 
   "menu.settings": "Settings",
   "menu.settings.title": "Opens Settings over whatever surface you are on.",
@@ -2766,6 +2767,27 @@ export const STRINGS = {
     "Unsigned by decision. The checksum is doing the job a signature would.",
   "settings.signature.why":
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
+  // Whether a newer Tervin is published (#928). The commands are the README's; what a restart
+  // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
+  "settings.newer": "Check for a newer version",
+  "settings.newer.hint":
+    "Asks api.github.com for Tervin's latest release, once a day while Tervin is open and on Check now. Nothing about you, this Mac or this version is sent; GitHub sees your network address.",
+  "settings.newer.check": "Check now",
+  "settings.newer.checking": "Checking…",
+  "settings.newer.notChecked": "Not checked yet.",
+  "settings.newer.newer": "Tervin {latest} is published. This build says {build}.",
+  "settings.newer.same": "No newer release. The latest is {latest}, which is what this build says it is.",
+  "settings.newer.ahead":
+    "No newer release. This build says {build}, which is ahead of the latest release, {latest}.",
+  "settings.newer.failed": "Could not check. {reason}",
+  "settings.newer.asked": "Asked {time}.",
+  "settings.newer.numbers":
+    "Only the version numbers are compared. A build from source can hold other code than its number says.",
+  "settings.newer.steps": "Tervin does not install it. To build it, in your checkout of Tervin:",
+  "settings.newer.releases":
+    "Then quit Tervin and open the new build. The releases are at https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes end. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
@@ -4196,6 +4218,11 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // until you say so.
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
+  "settings.newer.hint",
+  "settings.newer.ahead",
+  "settings.newer.failed",
+  "settings.newer.numbers",
+  "settings.newer.stops",
   "settings.localFirst.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",

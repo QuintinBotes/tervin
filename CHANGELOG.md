@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Tervin can say when a newer version is published
+
+- Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its
+  latest published release at most once a day, or when you press Check now. The request says nothing about you,
+  this Mac or this version; GitHub sees your network address.
+- When there is a newer one, About names it, the commands that build it and what quitting Tervin ends, and
+  the More menu shows it beside the version. Nothing is downloaded or installed.
+- A check that failed says why, and never that nothing is newer.
+
 ### Output can no longer invent a command or a pass
 
 - A program's output, a file you print or a folder with a specially made name could make Tervin record
