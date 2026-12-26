@@ -40,12 +40,13 @@ for the Tasks looked at.
    Unknot, circuit-breaker, review-voice, no pull request.
 3. The members are tried in turn with `merge-tree`. A conflict stops the set and names the Task,
    the ones before it and the files.
-4. In a detached scratch worktree each member becomes one commit on the one before it, with the
-   project's hooks. **No Task's branch or worktree is written before the set lands**, so there is
+4. In a detached scratch worktree each member becomes one commit on the one before it, of the files
+   the trial came to, with the project's hooks. One whose files a hook changed stops the set. **No Task's branch or worktree is written before the set lands**, so there is
    nothing to put back.
 5. The rows get their commits (`landing`) in one transaction. Then the project's checks run once, on
    the last commit, which holds all of them.
-6. Everything in 2 is asked again. In one board transaction every member's verdict is written, then
+6. Everything in 2 but circuit-breaker is asked again, and that the project's checks are still the
+   ones that ran. In one board transaction every member's verdict is written, then
    the target is fast-forwarded once to the last commit, then the transaction commits.
 
 **A crash.**
@@ -68,7 +69,7 @@ path. `merge_queue_list` also answers the sets. Make and Break hold the reposito
 neither comes between a step and its rows.
 
 **Refused as members:** a Task outside Review, with no worktree or branch, in another set, with an
-open pull request (GitHub merges that one), or with Orbit's candidate in Review. A set with a member
+open or merged pull request, or with Orbit's candidate in Review. A set with a member
 whose agent works in a container stops where the project has checks, as such a Task does alone.
 
 ## Not built

@@ -3,13 +3,13 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 
-const sentences = (look: api.MergeSetLook) => [
+const sentences = (look: api.MergeSetLook, at: string) => [
   ...(look.dependencies.length === 0 ? [t("mergeSet.dependency.none")]
     : look.dependencies.map((d) => t("mergeSet.dependency", { key: d.key, on: d.waits_on }))),
   ...(look.shared.length === 0 ? [t("mergeSet.shared.none")]
     : look.shared.map((file) => t("mergeSet.shared", { keys: file.keys.join(", "), path: file.path }))),
-  look.conflict === null ? t("mergeSet.trial", { target: look.target })
-    : t("mergeSet.trial.conflict", { key: look.conflict.key, files: look.conflict.files.join(", "),
+  look.conflict === null ? t("mergeSet.trial", { at, target: look.target })
+    : t("mergeSet.trial.conflict", { at, key: look.conflict.key, files: look.conflict.files.join(", "),
       after: [look.target, ...look.conflict.after].join(", ") }),
   ...(look.uncommitted.length === 0 ? [] : [t("mergeSet.uncommitted", { keys: look.uncommitted.join(", ") })]),
 ];
@@ -21,14 +21,16 @@ const sentences = (look: api.MergeSetLook) => [
 export function useMergeSets(reviews: api.GateReview[], sets: api.MergeSet[], again: () => void) {
   const project = useWorkspace((s) => `${s.projectSwitches}`);
   const [picked, setPicked] = useState<string[]>([]);
-  const [seen, setSeen] = useState<{ project: string; ids: string; look: api.MergeSetLook } | null>(null);
+  const [seen, setSeen] = useState<{ project: string; ids: string; reviews: unknown; at: string; look: api.MergeSetLook } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const taken = new Set(sets.flatMap((set) => set.tasks.map((task) => task.task_id)));
   const free = reviews.filter((row) => !taken.has(row.task.id));
   const chosen = free.map((row) => row.task.id).filter((id) => picked.includes(id));
-  const current = seen !== null && seen.project === project && seen.ids === chosen.join() ? seen.look : null;
+  // A refresh of Review can bring other commits, so what was seen before it is not shown after it.
+  const current = seen !== null && seen.project === project && seen.ids === chosen.join() && seen.reviews === reviews
+    ? seen : null;
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -71,9 +73,11 @@ export function useMergeSets(reviews: api.GateReview[], sets: api.MergeSet[], ag
     })),
     onLook: busy || chosen.length < 2 ? null : () => void run(async () => {
       setSeen(null);
-      setSeen({ project, ids: chosen.join(), look: await api.mergeSetLook(chosen) });
+      const look = await api.mergeSetLook(chosen);
+      const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      setSeen({ project, ids: chosen.join(), reviews, at, look });
     }),
-    seen: current && sentences(current),
+    seen: current && sentences(current.look, current.at),
     onMake: () => change(async () => {
       await api.mergeSetMake(chosen);
       setPicked([]);

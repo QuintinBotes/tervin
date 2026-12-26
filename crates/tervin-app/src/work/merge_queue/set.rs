@@ -13,7 +13,8 @@
 
 use super::*;
 use crate::work::{own_checkout, TaskHold};
-use tervin_work::{Isolation, MergeSet};
+use git_service::InTurn;
+use tervin_work::{GateResult, Isolation, MergeSet, ProjectGate};
 
 /// What was seen of Tasks a person is thinking of merging together.
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +100,7 @@ fn chosen(
     orbit_dir: &Path,
     ids: &[TaskId],
 ) -> Result<Vec<Task>> {
+    let repo = repo_of(git, root)?;
     let project = project_key(root);
     let sets = board.merge_sets(&project).map_err(board_error)?;
     let mut tasks: Vec<Task> = Vec::new();
@@ -111,15 +113,23 @@ fn chosen(
         if task.status != TaskStatus::InReview || task.archived_at.is_some() {
             return no("is not in Review.");
         }
-        if own_checkout(&task)?.is_none() {
+        let Some((path, branch)) = own_checkout(&task)? else {
             return no("has no branch of its own to merge.");
-        }
+        };
+        task_checkout(git, &repo, path, branch)
+            .map_err(|e| refuse(format!("{}: {}", task.key, e.message)))?;
         if sets.iter().any(|s| s.tasks.iter().any(|(of, _)| of == id)) {
             return no("is in a set already. Take that one apart first.");
         }
         let pull = board.pull_request(id).map_err(board_error)?;
-        if pull.is_some_and(|pr| pr.state == PullRequestState::Open) {
-            return no("has an open pull request, so it merges on GitHub and not in a set.");
+        match pull.map(|pr| pr.state) {
+            Some(PullRequestState::Open) => {
+                return no("has an open pull request, so it merges on GitHub and not in a set.")
+            }
+            Some(PullRequestState::Merged) => {
+                return no("has a pull request that is merged already.")
+            }
+            _ => {}
         }
         if orbit::cut(git, board, orbit_dir, root, &task)?.is_some() {
             return no("has Orbit's candidate in Review, which merges on its own.");
@@ -166,7 +176,10 @@ pub fn look(
     };
     let dependencies = board.dependencies_among(ids).map_err(board_error)?;
     let tips: Vec<&str> = tips.iter().map(String::as_str).collect();
-    let conflict = git.merges_in_turn(&repo, &onto, &tips).map_err(unread)?;
+    let conflict = match git.merges_in_turn(&repo, &onto, &tips).map_err(unread)? {
+        InTurn::Merged(_) => None,
+        InTurn::Conflict { at, files } => Some((at, files)),
+    };
     Ok(SetLook {
         target,
         dependencies: dependencies
@@ -234,7 +247,18 @@ pub fn take_apart(board: &Board, git: &GitService, root: &Path, set: &str) -> Re
             "This set is merged already, and Tervin ended before it could record that. Press Merge next, which records it.",
         ));
     }
-    board.break_merge_set(&project, set).map_err(board_error)
+    let merging: Vec<_> = board
+        .merge_queue(&project)
+        .map_err(board_error)?
+        .into_iter()
+        .filter(|row| row.set.as_deref() == Some(set) && row.state == MergeState::Merging)
+        .collect();
+    board.break_merge_set(&project, set).map_err(board_error)?;
+    // A step that ended with its process can have left what its checks said of all of them.
+    for row in merging {
+        board.clear_task_gates(&row.task_id).map_err(board_error)?;
+    }
+    Ok(())
 }
 
 /// One Task of the set a step is merging.
@@ -268,8 +292,13 @@ fn keys(members: &[Member]) -> String {
 /// Every row of `head`'s set, with its Task. The step holds the rows.
 fn members(board: &Board, project: &str, head: &QueuedMerge) -> Result<Vec<Member>> {
     let rows = board.merge_queue(project).map_err(board_error)?;
+    let rows: Vec<_> = rows.into_iter().filter(|row| row.set == head.set).collect();
+    if rows.is_empty() || rows.iter().any(|row| row.waits) {
+        return Err(refuse(
+            "An approval of this set was taken out as it began to merge.",
+        ));
+    }
     rows.into_iter()
-        .filter(|row| row.set == head.set)
         .map(|row| {
             Ok(Member {
                 own: Placed {
@@ -295,12 +324,21 @@ pub(super) async fn step(
 ) -> Result<Ended> {
     let (board, project, of) = (host.board.clone(), project_key(&host.root), head.clone());
     let read = blocking(move || members(&board, &project, &of)).await;
+    let recorder = checks.recorder.clone();
+    let mut tried = Vec::new();
     let (key, done) = match read {
         Ok(set) => {
+            let named = |m: &Member| (m.row.task_id.clone(), m.key().to_owned());
+            tried = set.iter().map(named).collect();
             let set = Arc::new(set);
             let done = merge(host, checks, find, id, repo, &set, started).await;
-            if let Err(e) = clear_off_thread(host, repo).await {
-                tracing::warn!("a set's scratch worktree was left behind: {e}");
+            let (board, git, at) = (host.board.clone(), host.git.clone(), repo.to_path_buf());
+            let cleared = off_thread(move || {
+                clear(&git, &at, &scratch_dir(&board)?);
+                Ok(())
+            });
+            if let Err(e) = cleared.await {
+                tracing::warn!("a set's scratch worktree was left behind: {}", e.why);
             }
             (keys(&set), done)
         }
@@ -320,54 +358,61 @@ pub(super) async fn step(
             })
         }
         Err(stopped) => {
+            let merged = stopped.landed;
             let (board, id, why) = (host.board.clone(), id.to_owned(), stopped.why.clone());
+            let (repo, target, last) = (repo.to_path_buf(), target.clone(), why.clone());
             blocking(move || {
+                if let Some((last, _)) = tried.last().filter(|_| !stopped.landed) {
+                    // What this step's checks said was of all of them, and is in the reason.
+                    let ran = board.task_gates(last).map_err(board_error)?;
+                    if ran.iter().any(|check| check.at >= started) {
+                        board.clear_task_gates(last).map_err(board_error)?;
+                    }
+                }
+                for (task, key) in tried.iter().filter(|_| !stopped.landed) {
+                    let run = run_of(&repo, task, key, &target, started, Outcome::Failed);
+                    if let Err(e) = recorder.rows().store.append_run(&run) {
+                        tracing::warn!("a set's step could not be recorded in the ledger: {e}");
+                    }
+                }
                 board
                     .stop_merge(&id, &why, None, tervin_core::now())
                     .map_err(board_error)
             })
             .await?;
-            let said = match stopped.landed {
-                true => format!("{key}: {}", stopped.why),
-                false => format!("Nothing of {key} is merged. {}", stopped.why),
+            let said = match merged {
+                true => format!("{key}: {last}"),
+                false => format!("{key} are not merged together. {last}"),
             };
-            Ok(Ended {
-                key,
-                merged: stopped.landed,
-                said,
-            })
+            Ok(Ended { key, merged, said })
         }
     }
 }
 
-/// Where a set is put together: one place per repository, whose merge lock the step holds.
-fn scratch(board: &Board, git: &GitService, repo: &Path) -> Stepped<PathBuf> {
+/// Where sets are put together, beside the board file.
+fn scratch_dir(board: &Board) -> Stepped<PathBuf> {
     let dir = board
         .path()
         .ok_or_else(|| stop("This board has no folder to put the set together in."))?
         .with_extension("sets");
     std::fs::create_dir_all(&dir).map_err(stop)?;
-    Ok(dir.canonicalize().map_err(stop)?.join(repo_id(git, repo)))
+    dir.canonicalize().map_err(stop)
 }
 
-/// Remove the scratch worktree, one that a step left as Tervin ended included.
-fn clear(git: &GitService, repo: &Path, at: &Path) -> Stepped<()> {
-    // Listed without its directory it still keeps the next one from being made.
-    let removed = git.remove_worktree(repo, at, true);
-    match (at.exists(), removed) {
-        (true, Err(e)) => Err(stop(format!(
-            "The checkout this set is put together in, {}, could not be removed: {e}",
-            at.display()
-        ))),
-        _ => Ok(()),
+/// Remove every scratch worktree of this repository, one that a step left as Tervin ended
+/// included: the caller holds the merge lock, so none is in use. One that cannot be removed keeps
+/// no later set from starting, because each step has a name of its own.
+fn clear(git: &GitService, repo: &Path, dir: &Path) {
+    let of = format!("{}.", repo_id(git, repo));
+    let found = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for entry in found.filter(|e| e.file_name().to_string_lossy().starts_with(&of)) {
+        let at = entry.path();
+        if let Err(e) = git.remove_worktree(repo, &at, true) {
+            // Git keeps one it was still making locked, and its files are nobody's.
+            let gone = std::fs::remove_dir_all(&at);
+            tracing::warn!("{} was not removed by git ({e}): {gone:?}", at.display());
+        }
     }
-}
-
-async fn clear_off_thread(host: &VerdictHost<'_>, repo: &Path) -> std::result::Result<(), String> {
-    let (board, git, repo) = (host.board.clone(), host.git.clone(), repo.to_path_buf());
-    off_thread(move || clear(&git, &repo, &scratch(&board, &git, &repo)?))
-        .await
-        .map_err(|e| e.why)
 }
 
 /// Whether every member's approval stands now, and what each is of.
@@ -465,11 +510,11 @@ async fn merge(
             .await?
     };
     let ready = Arc::new(ready);
-    {
+    let gates = {
         let (set, ready) = (set.clone(), ready.clone());
-        off_thread(move || check(checks, &set, &ready.scratch)).await?;
-    }
-    let checked = tervin_core::now();
+        off_thread(move || check(checks, &set, &ready.scratch)).await?
+    };
+    let checked = (tervin_core::now(), gates);
     // Asked again: the checks can take an hour, or wait for a person.
     unknot_stands_for_all(host, set).await?;
     let _serial = host.serial.lock().await;
@@ -486,6 +531,9 @@ async fn merge(
     )
     .await
 }
+
+/// When the checks ended, and which they were.
+type Checked = (Timestamp, Vec<ProjectGate>);
 
 /// A set as the commits that would land, the last of which holds all of them.
 struct Together {
@@ -525,24 +573,29 @@ fn put_together(
         said(&m.row.task_id, started, |said| said.voice = Some(words));
     }
     let tips: Vec<&str> = found.iter().map(|found| found.tip.as_str()).collect();
-    if let Some((at, files)) = git.merges_in_turn(repo, &onto, &tips).map_err(stop)? {
-        let after = match at {
-            0 => target,
-            _ => format!("{target} with {}", keys(&set[..at])),
-        };
-        return Err(format!(
+    let merged = git.merges_in_turn(repo, &onto, &tips).map_err(stop)?;
+    let trees = match merged {
+        InTurn::Merged(trees) => trees,
+        InTurn::Conflict { at, files } => {
+            let after = match at {
+                0 => target,
+                _ => format!("{target} with {}", keys(&set[..at])),
+            };
+            return Err(format!(
             "{} does not merge after {after}: both changed {}. Send one back with a note, or take the set apart and settle it on its own.",
             set[at].key(),
             files.join(", ")
         )
         .into());
-    }
-    let scratch = scratch(board, git, repo)?;
-    clear(git, repo, &scratch)?;
+        }
+    };
+    let dir = scratch_dir(board)?;
+    clear(git, repo, &dir);
+    let scratch = dir.join(format!("{}.{step}", repo_id(git, repo)));
     git.add_detached_worktree(repo, &scratch, &onto)
         .map_err(stop)?;
     let mut commits = Vec::new();
-    for (m, found) in set.iter().zip(found) {
+    for (m, tree) in set.iter().zip(&trees) {
         let task = &m.own.task;
         let spec = match &task.spec_id {
             Some(id) => board.spec(id).map_err(stop)?.map(|spec| spec.slug),
@@ -554,15 +607,20 @@ fn put_together(
             spec_slug: spec.as_deref(),
             runtime_id: &m.row.runtime,
         };
-        let made = git
-            .merge_squash(&scratch, &found.tip, &message)
-            .map_err(|e| {
-                m.stop(hook_changed(&e, false).unwrap_or_else(|| {
-                    format!("It could not be made one commit after the ones before it: {e}")
-                }))
-            })?;
-        commits.push(made.commit_sha);
+        // The files the trial came to and no others, whatever a hook writes meanwhile.
+        let made = git.commit_tree(&scratch, tree, &message).map_err(|e| {
+            m.stop(hook_changed(&e, false).unwrap_or_else(|| {
+                format!("It could not be made one commit after the ones before it: {e}")
+            }))
+        })?;
+        commits.push(made);
     }
+    // A hook can leave files that no commit holds, and checks would pass or fail on those.
+    clean(
+        git,
+        &scratch,
+        "A hook of the project left it there as the set was put together",
+    )?;
     let rows: Vec<_> = set
         .iter()
         .zip(found)
@@ -582,27 +640,37 @@ fn put_together(
     })
 }
 
-/// Run the project's checks once, on the commit that holds every member. They are kept as the last
-/// member's, whose commit that is.
-fn check(checks: gates::Host, set: &[Member], scratch: &Path) -> Stepped<()> {
+/// Run the project's checks once, on the commit that holds every member, and answer with what they
+/// were. They run as the last member's, and what they said is taken off it where they do not pass:
+/// its card would draw a failure of all of them as its own.
+fn check(checks: gates::Host, set: &[Member], scratch: &Path) -> Stepped<Vec<ProjectGate>> {
     let Some(last) = set.last() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
-    let project = &last.own.task.project_root;
-    if checks
-        .board
-        .project_gates(project)
-        .map_err(stop)?
-        .is_empty()
-    {
-        return Ok(());
+    let board = checks.board.clone();
+    let gates = board
+        .project_gates(&last.own.task.project_root)
+        .map_err(stop)?;
+    if gates.is_empty() {
+        return Ok(gates);
     }
     let contained = |m: &&Member| m.own.task.isolation != Isolation::Worktree;
     if let Some(m) = set.iter().find(contained) {
         return Err(m.stop("Its agent works in a container, and this project's checks would run its code on this Mac. Take the set apart."));
     }
-    gates::pass_now(&checks, &last.row.task_id, Some(scratch))
-        .map_err(|why| stop(format!("On all of them together: {why}.")))
+    let id = &last.row.task_id;
+    let Err(why) = gates::pass_now(&checks, id, Some(scratch)) else {
+        return Ok(gates);
+    };
+    let ran = board.task_gates(id).map_err(stop)?;
+    let words = match ran.iter().find(|check| check.result != GateResult::Pass) {
+        Some(check) => format!(
+            "The check \"{}\" did not pass on all of them together: {}\n{}",
+            check.name, check.said, check.output
+        ),
+        None => format!("On all of them together: {why}."),
+    };
+    Err(words.trim_end().into())
 }
 
 /// Move the target to the last commit and record every member, in one board transaction. `ready`
@@ -613,7 +681,7 @@ async fn land(
     step: &str,
     repo: &Path,
     set: &Arc<Vec<Member>>,
-    ready: Option<(Arc<Together>, Timestamp)>,
+    ready: Option<(Arc<Together>, Checked)>,
     started: Timestamp,
 ) -> Stepped<Vec<String>> {
     let (git, board) = (host.git.clone(), host.board.clone());
@@ -650,7 +718,7 @@ fn land_now(
     step: &str,
     repo: &Path,
     set: &[Member],
-    ready: Option<(Arc<Together>, Timestamp)>,
+    ready: Option<(Arc<Together>, Checked)>,
     started: Timestamp,
 ) -> Stepped<Vec<String>> {
     let mut committed = ready.is_none();
@@ -675,7 +743,7 @@ fn land_now(
             crate::containers::quarantine(records, &task.id, task.thread_id.is_some())
                 .map_err(|e| m.stop(e.message))?;
         }
-        if let Some((ready, checked)) = &ready {
+        if let Some((ready, (checked, _))) = &ready {
             if let Some(last) = set.last() {
                 // Another run of its own checks is of its own branch and not of the set.
                 let ran = board.task_gates(&last.row.task_id).map_err(stop)?;
@@ -700,8 +768,9 @@ fn land_now(
             .iter()
             .map(|m| (&m.own.task, m.row.note.as_deref()))
             .collect();
+        let gates = ready.as_ref().map(|(_, (_, gates))| gates.as_slice());
         board
-            .land_merge_set(&members, step, tervin_core::now(), |findings| {
+            .land_merge_set(&members, gates, step, tervin_core::now(), |findings| {
                 if let Some((ready, _)) = &ready {
                     // Asked last, where nothing can be kept until this commits (#829).
                     for ((m, line), found) in set.iter().zip(&lines).zip(findings) {
@@ -770,8 +839,9 @@ impl Together {
                 repo: repo.to_path_buf(),
                 path: Some(self.scratch.clone()),
                 branch: String::new(),
-                source_tip: self.commits.last().cloned().unwrap_or_default(),
+                source_tip: String::new(),
             },
+            commit: self.commits.last().cloned().unwrap_or_default(),
             target: self.target.clone(),
             onto: self.onto.clone(),
             tip: String::new(),

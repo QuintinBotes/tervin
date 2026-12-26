@@ -5,10 +5,10 @@
 //! other verdict, removes the row in that verdict's own transaction.
 
 use super::{
-    add_column_if_missing, findings, mint_id, parse_ts, rfc3339, settle, task_row, unwire, wire,
-    writing, Result, Store, WorkError,
+    add_column_if_missing, findings, mint_id, parse_ts, project_gates, rfc3339, settle, task_row,
+    unwire, wire, writing, Result, Store, WorkError,
 };
-use crate::model::{KeptFinding, MergeSet, MergeState, QueuedMerge, Task};
+use crate::model::{KeptFinding, MergeSet, MergeState, ProjectGate, QueuedMerge, Task};
 use crate::status::TaskStatus;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tervin_core::{TaskId, Timestamp, Verdict};
@@ -112,7 +112,8 @@ fn row_of(row: &Row<'_>) -> Result<QueuedMerge> {
 }
 
 /// A set takes its turn at its newest approval, which is when it was whole, and one that is not
-/// whole is behind everything that could merge.
+/// whole is behind everything that could merge. Its Tasks are in the order they were chosen, which
+/// is the order Review tried.
 fn read(conn: &Connection, project_root: &str) -> Result<Vec<QueuedMerge>> {
     let mut stmt = conn.prepare(
         "SELECT q.*, m.set_id, EXISTS (
@@ -124,7 +125,7 @@ fn read(conn: &Connection, project_root: &str) -> Result<Vec<QueuedMerge>> {
           ORDER BY waits, COALESCE((
                     SELECT MAX(p.position) FROM merge_queue p
                       JOIN merge_set_tasks o ON o.task_id = p.task_id
-                     WHERE o.set_id = m.set_id), q.position), q.position",
+                     WHERE o.set_id = m.set_id), q.position), COALESCE(m.rowid, q.position)",
     )?;
     let rows = stmt.query_map([project_root], |row| Ok(row_of(row)))?;
     rows.collect::<std::result::Result<Vec<_>, _>>()?
@@ -457,15 +458,35 @@ impl Store {
 
     /// [`Self::land_merge`] for a whole set: every member's verdict, or none. `before_commit` runs
     /// once, after every row is written, with each Task's findings in the order of `members`.
+    /// Refused where they are not a whole set, or the project's checks are not `checked` any more.
     pub fn land_merge_set(
         &self,
         members: &[(&Task, Option<&str>)],
+        checked: Option<&[ProjectGate]>,
         step: &str,
         at: Timestamp,
         before_commit: impl FnOnce(Vec<Result<Vec<KeptFinding>>>) -> Result<()>,
     ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        let Some((first, _)) = members.first() else {
+            return Err(gone());
+        };
+        if let Some(checked) = checked {
+            if project_gates(&tx, &first.project_root)? != checked {
+                return Err(WorkError::Invalid(
+                    "The project's checks changed since they ran. Merge next runs them again."
+                        .into(),
+                ));
+            }
+        }
+        let set: Option<String> = tx
+            .query_row(
+                "SELECT set_id FROM merge_set_tasks WHERE task_id = ?1",
+                [first.id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
         for (task, note) in members {
             settle(
                 &tx,
@@ -482,6 +503,14 @@ impl Store {
                 "DELETE FROM merge_set_tasks WHERE task_id = ?1",
                 [task.id.as_str()],
             )?;
+        }
+        let left: i64 = tx.query_row(
+            "SELECT count(*) FROM merge_set_tasks WHERE set_id = ?1",
+            [&set],
+            |row| row.get(0),
+        )?;
+        if set.is_none() || left > 0 {
+            return Err(gone());
         }
         let findings = members.iter().map(|(task, _)| findings::of(&tx, &task.id));
         before_commit(findings.collect())?;
@@ -783,7 +812,10 @@ mod tests {
             })
             .unwrap();
         let members = [(&a, None), (&b, None)];
-        let landed = store.land_merge_set(&members, "s", now, |_| panic!("merged"));
+        let landed = store.land_merge_set(&members, None, "s", now, |_| panic!("merged"));
+        assert!(landed.is_err());
+        // Nor what is left of it on its own.
+        let landed = store.land_merge_set(&members[..1], None, "s", now, |_| panic!("merged"));
         assert!(landed.is_err());
         assert!(store.verdicts(&a.id).unwrap().is_empty());
         assert_eq!(
@@ -791,5 +823,27 @@ mod tests {
             TaskStatus::InReview
         );
         assert_eq!(store.merge_sets("/p").unwrap()[0].tasks.len(), 2);
+    }
+
+    #[test]
+    fn a_set_does_not_land_on_checks_that_are_no_longer_the_projects() {
+        let (_dir, store) = board();
+        let (a, b) = (task(&store, "A"), task(&store, "B"));
+        let now = tervin_core::now();
+        store.make_merge_set("/p", &[a.clone(), b.clone()]).unwrap();
+        for t in [&a, &b] {
+            store
+                .queue_merge(t, &at(None, "x", "1"), false, now)
+                .unwrap();
+        }
+        store.begin_merge("/p", "s", now).unwrap().unwrap();
+        let ran = [ProjectGate {
+            name: "check".into(),
+            command: "true".into(),
+        }];
+        let members = [(&a, None), (&b, None)];
+        let landed = store.land_merge_set(&members, Some(&ran), "s", now, |_| panic!("merged"));
+        let said = landed.unwrap_err().to_string();
+        assert!(said.contains("checks changed"), "{said}");
     }
 }

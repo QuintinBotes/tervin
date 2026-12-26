@@ -281,18 +281,19 @@ pub(super) async fn admit(
     );
     let (note, runtime, shown) = (note.map(str::to_owned), runtime.to_owned(), shown.cloned());
     blocking(move || {
-        let sets = board.merge_sets(&task.project_root).map_err(board_error)?;
-        let in_set = sets
-            .iter()
-            .any(|set| set.tasks.iter().any(|(of, _)| *of == task.id));
-        let now = |target, held| match in_set {
+        let in_set = || {
+            let sets = board.merge_sets(&task.project_root).map_err(board_error)?;
+            let mut tasks = sets.iter().flat_map(|set| &set.tasks);
+            Ok::<_, CommandError>(tasks.any(|(of, _)| *of == task.id))
+        };
+        let now = |target, held| match in_set()? {
             true => Err(CommandError::new(
                 "verdict_checkout",
                 format!("{} is in a set that merges together, and it has no branch here to wait with. Take the set apart under Merge queue to approve it on its own.", task.key),
             )),
             false => Ok(Admitted::Now { target, held }),
         };
-        if in_set && cut.is_some() {
+        if cut.is_some() && in_set()? {
             return now(None, None);
         }
         // Neither case has a branch to queue, and the squash says what is wrong with each.
@@ -342,7 +343,8 @@ pub(super) async fn admit(
         if cut.is_some() && own.is_some() && matches!(held, Held::Elsewhere) {
             return Err(busy());
         }
-        if first && !in_set {
+        // Read under the lock a set is made under, so none is made of it before it has merged.
+        if first && !in_set()? {
             let up_to_date = git.contains(&repo, &tip, &target);
             let waiting = cut.as_ref().and(waiting.as_ref());
             match held {
@@ -435,6 +437,8 @@ pub struct Ended {
 /// A row that is ready to be squashed.
 struct Ready {
     merge: VerdictMerge,
+    /// The one commit that is checked and lands.
+    commit: String,
     target: String,
     onto: String,
     /// The branch as it was before it was made one commit, which is where a step that does not
@@ -447,9 +451,8 @@ struct Ready {
 }
 
 impl Ready {
-    /// The one commit that is checked and lands.
     fn commit(&self) -> &str {
-        &self.merge.source_tip
+        &self.commit
     }
 }
 
@@ -580,7 +583,7 @@ fn tools_said(task: &TaskId) -> Option<String> {
     let voice = tools.voice.map(|words| format!("review-voice: {words}."));
     let breaker = tools
         .breaker
-        .map(|words| format!("circuit-breaker, asked before the rebase: {words}."));
+        .map(|words| format!("circuit-breaker, asked before the merge: {words}."));
     let words: Vec<String> = voice.into_iter().chain(breaker).collect();
     (!words.is_empty()).then(|| words.join(" "))
 }
@@ -793,14 +796,23 @@ fn recovered(git: &GitService, repo: &Path, row: &QueuedMerge, own: &Placed) -> 
     if !landed(git, repo, row) {
         return None;
     }
+    let commit = row.landing.clone()?;
+    // Without one there is nothing to clean up, and still a merge to record.
+    let branch = own.task.branch.clone().unwrap_or_default();
+    // A set that was taken apart since leaves each branch at what was approved.
+    let at = git.resolve_commit(repo, &format!("refs/heads/{branch}"));
+    let source_tip = match at.is_ok_and(|at| at == row.tip) {
+        true => row.tip.clone(),
+        false => commit.clone(),
+    };
     Some(Ready {
         merge: VerdictMerge {
             repo: repo.to_path_buf(),
             path: own.task.worktree.as_ref().map(PathBuf::from),
-            // Without one there is nothing to clean up, and still a merge to record.
-            branch: own.task.branch.clone().unwrap_or_default(),
-            source_tip: row.landing.clone()?,
+            branch,
+            source_tip,
         },
+        commit,
         target: row.target.clone(),
         onto: row.onto.clone().unwrap_or_default(),
         tip: row.tip.clone(),
@@ -1158,8 +1170,9 @@ fn prepare(
             repo: repo.to_path_buf(),
             path: Some(PathBuf::from(path)),
             branch,
-            source_tip: commit,
+            source_tip: commit.clone(),
         },
+        commit,
         target,
         onto,
         tip,

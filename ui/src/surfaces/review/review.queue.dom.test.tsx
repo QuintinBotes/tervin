@@ -110,7 +110,7 @@ it("what_circuit_breaker_said_is_a_line_of_its_own_and_an_unknown_is_not_drawn_a
     state: "merging", breaker: "honestly unverified: reproduction, and the report says so",
   }), row("T-2")]);
   expect(queue.getByText(
-    "circuit-breaker, asked before the rebase: honestly unverified: reproduction, and the report says so.")).toBeTruthy();
+    "circuit-breaker, asked before the merge: honestly unverified: reproduction, and the report says so.")).toBeTruthy();
   expect(queue.getAllByText(/circuit-breaker/)).toHaveLength(1);
 });
 
@@ -238,7 +238,7 @@ it("a_look_names_what_overlaps_what_waits_and_what_did_not_merge", async () => {
   fireEvent.click(queue.getByRole("button", { name: "Look" }));
   await queue.findByText("The Board records that T-2 waits on T-1.");
   expect(queue.getByText("T-1, T-2 each changed src/pay.rs.")).toBeTruthy();
-  expect(queue.getByText("Tried just now, T-2 did not merge after main, T-1: conflict in src/pay.rs.")).toBeTruthy();
+  expect(queue.getByText(/^Tried at .+, T-2 did not merge after main, T-1: conflict in src\/pay\.rs\.$/)).toBeTruthy();
   expect(queue.getByText("Not in that trial: changes no commit holds, on T-1.")).toBeTruthy();
   expect(queue.queryByText(/^Not seen to overlap/)).toBeNull();
 });

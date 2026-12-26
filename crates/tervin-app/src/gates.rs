@@ -460,11 +460,12 @@ fn once(host: &Host, id: &TaskId, queued: Option<&Path>) -> Result<Option<String
 }
 
 /// Whether a Task is still in progress or in review with the Thread whose work this is, or where
-/// it is no Thread's, still approved and in the merge queue: any other answer takes its row out.
+/// it is no Thread's, still approved and in the merge queue with all of its set: any other answer
+/// takes its row out.
 fn still_on(host: &Host, task: &Task, work: Work<'_>) -> bool {
     let Some(thread) = work.thread else {
         let queue = host.board.merge_queue(&task.project_root);
-        return matches!(queue, Ok(rows) if rows.iter().any(|row| row.task_id == task.id));
+        return matches!(queue, Ok(rows) if rows.iter().any(|row| row.task_id == task.id && !row.waits));
     };
     let on = host.board.task_on_thread(thread);
     matches!(on, Ok(Some(on)) if on.id == task.id)
