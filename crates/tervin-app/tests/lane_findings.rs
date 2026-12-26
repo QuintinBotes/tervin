@@ -541,11 +541,15 @@ fn a_claude_without_ponytail_enabled_starts_no_check_and_says_which_it_is() {
                     marketplace: None,
                     source_url: None,
                     skills: Vec::new(),
+                    family: None,
+                    review: Vec::new(),
                     install_path: None,
                 }],
             })
             .into_iter()
             .collect(),
+        muse_marketplaces: None,
+        muse_skills: None,
         read_at: String::new(),
     };
     let why = |read: HostPlugins| ponytail_on_claude(&read).unwrap_err().message;

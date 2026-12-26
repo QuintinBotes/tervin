@@ -200,7 +200,11 @@ that program sends. **A reviewer is one too** (spec 043): a program you name by 
 change set the sheet listed on its standard input, a working directory, `HOME` and
 `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no other variable. It can read your files and reach the
 network on its own, and the sheet says so. One that is an MCP tool is called by a Claude Code Thread you
-start from its sheet, and Tervin hands the change set to that Thread and to no server. And **the model endpoint client respects proxy settings** in the environment
+start from its sheet, and Tervin hands the change set to that Thread and to no server. **Your own `claude`, `codex` and `muse` are asked for their
+plugin lists** when Settings, Agent tools opens and by the features that look for an installed plugin.
+Tervin sends nothing, but Codex, with its own sign-in, asks chatgpt.com which of its plugins your
+account has (observed on 0.180.0); Tervin turns off the larger catalogue request it would also make.
+What `claude` and `muse` send while listing was not observed. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind. The ACP registry

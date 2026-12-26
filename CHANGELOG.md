@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Settings lists Muse's plugins too
+
+- Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the
+  open project, or Muse's reason where it skipped them. You can install a plugin on Muse, and approve the hooks
+  and MCP servers it holds; each is shown with what it runs, and every line is listed before you press Run.
+- Codex's plugins appear again. Codex had begun to ask OpenAI for its whole catalogue first and did not answer in
+  time. A plugin Codex keeps at OpenAI is not in the list, and the page says so.
+- The list of instruction files knows Muse, and says in one line what Claude, Codex and Muse do with `AGENTS.md`.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

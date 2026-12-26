@@ -1216,9 +1216,11 @@ edited it behind your back would turn a reviewable artefact into one with two au
 for Claude Code and ignored by Codex, so an undifferentiated list is how somebody comes
 to believe an instruction file is governing an agent that has never seen it. Every file
 is therefore reported against a runtime — the active Thread's, unless you pick another —
-and there are four answers:
+and there are five answers:
 
 - **the runtime reads it itself**, in which case Tervin must not also inject it;
+- **the runtime reads it once you trust the workspace in it**, which is Muse's rule; Tervin does not
+  read whether you have, so it is not called in force;
 - **the runtime ignores it**, reported so nobody assumes it is in force;
 - **the runtime reads no instruction files**, so Tervin *could* pass this one in;
 - **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
@@ -1237,6 +1239,12 @@ recorded beside the claim, so a change in behaviour becomes a stale note instead
 confident wrong answer. The same binary knows
 about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which is why
 those are reported as ignored for it.
+
+**Muse reads one file per folder**: `AGENTS.md`, or `CLAUDE.md` where there is no `AGENTS.md`
+beside it, and none of a project's until you trust the workspace in Muse. That was observed on
+1.5.5 with its echo provider and no network. For a file in your home directory or below the
+project root the list says it cannot tell. The `AGENTS.md` row at the root also says, in one
+line, what Claude, Codex and Muse each do with it.
 
 **Discovery reads names and sizes, never contents.** A file's text is read when you ask to
 see it, or when you ask Tervin to pass it into a runtime that reads nothing; both are
