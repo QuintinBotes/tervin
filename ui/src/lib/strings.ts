@@ -1904,6 +1904,8 @@ export const STRINGS = {
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "pane.duplicate.noCommand":
     "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
+  "pane.link.remoteFile":
+    "That file is on the pane's host. Tervin opened nothing, since the same path on this machine is another file.",
   "pane.attachScreen": "Let an agent read this screen once",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":

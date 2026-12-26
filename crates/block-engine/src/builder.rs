@@ -340,6 +340,12 @@ pub struct BlockBuilder {
     /// not from a report (#932). Only a mark its own shell signed ends it, because a far side
     /// that says nothing, or calls itself `localhost`, looks just like this machine.
     unplaced: bool,
+    /// The last directory this pane's own shell reported, which is what a line meets the denies
+    /// of while the pane is unplaced: a far side could otherwise name its way out of them.
+    local_cwd: String,
+    /// Whether [`Self::cwd`] was reported as a directory of this machine while unplaced, and
+    /// waits for a mark of this pane's shell to be believed.
+    withheld: bool,
     /// The person's aliases, put into a typed line before it is read for [`Self::unplaced`]:
     /// the shell reports the line as it was typed.
     expand: Option<ExpandAliases>,
@@ -441,15 +447,18 @@ impl BlockBuilder {
         cwd: impl Into<String>,
         spill_dir: impl Into<PathBuf>,
     ) -> Self {
+        let cwd = cwd.into();
         Self {
             pane_id,
             session_id,
             host: LOCAL_HOST.to_string(),
             away: None,
             unplaced: false,
+            local_cwd: cwd.clone(),
+            withheld: false,
             expand: None,
             unsigned_prompt: false,
-            cwd: cwd.into(),
+            cwd,
             told_cwd: false,
             shell: None,
             project: None,
@@ -555,8 +564,14 @@ impl BlockBuilder {
         }
     }
 
+    /// Where a line written now stands: this shell's own last directory while [`Self::host`] is
+    /// empty, and the last one reported otherwise.
     pub fn cwd(&self) -> &str {
-        &self.cwd
+        if self.host().is_empty() {
+            &self.local_cwd
+        } else {
+            &self.cwd
+        }
     }
 
     /// The host and directory a line written now would run in: the ones this pane's own shell
@@ -567,7 +582,8 @@ impl BlockBuilder {
     /// prompt that came without a report, as PowerShell's does outside the filesystem; and where
     /// another machine's unsigned report is the last word.
     pub fn standing(&self) -> Option<(&str, &str)> {
-        let at_a_prompt = self.phase == Phase::AtPrompt
+        let at_a_prompt = !self.unplaced
+            && self.phase == Phase::AtPrompt
             && self.current.is_none()
             && self.away.is_none()
             && self
@@ -691,18 +707,18 @@ impl BlockBuilder {
     }
 
     fn handle_signal(&mut self, signal: &ShellSignal, events: &mut Vec<BlockEvent>) {
-        // Signed, so written by the shell Tervin started here.
-        if matches!(
-            signal,
-            ShellSignal::PromptStart
-                | ShellSignal::PromptEnd
-                | ShellSignal::CommandExecuted
-                | ShellSignal::CommandFinished { .. }
-        ) && std::mem::take(&mut self.unplaced)
-            && self.told_cwd
-            && self.away.is_none()
-        {
+        // Signed, so written by the shell Tervin started here. Not the first prompt start: the
+        // hook writes that one as it loads, and a startup file after it can still `ssh`.
+        let its_own = match signal {
+            ShellSignal::PromptStart => self.prompt_marks > 0,
+            ShellSignal::PromptEnd
+            | ShellSignal::CommandExecuted
+            | ShellSignal::CommandFinished { .. } => true,
+            _ => false,
+        };
+        if its_own && std::mem::take(&mut self.unplaced) && std::mem::take(&mut self.withheld) {
             // The report withheld below, now known to be this shell's.
+            self.local_cwd.clone_from(&self.cwd);
             events.push(BlockEvent::CwdChanged {
                 pane_id: self.pane_id.clone(),
                 cwd: self.cwd.clone(),
@@ -809,8 +825,12 @@ impl BlockBuilder {
                     if let Some(name) = &named {
                         self.host.clone_from(name);
                     }
+                    self.withheld = named.is_none();
                     self.away = named;
                 } else {
+                    if named.is_none() {
+                        self.local_cwd.clone_from(path);
+                    }
                     self.host = named.unwrap_or_else(|| LOCAL_HOST.to_string());
                     self.away = None;
                 }
@@ -864,6 +884,7 @@ impl BlockBuilder {
             ShellSignal::SecretPrinted => {
                 // No mark counts from here on, so an `ssh` typed next would not be seen.
                 self.unplaced = true;
+                self.away = None;
                 self.set_integration(PaneIntegration::SecretPrinted, events);
             }
 
@@ -1035,10 +1056,13 @@ impl BlockBuilder {
         // no marker of its own. `None` is the ordinary case and says nothing about
         // the pane — the mark that opened this Block already did, which is why the
         // other arm returns to `Reporting` rather than staying silent.
-        self.unplaced = match &self.expand {
-            Some(expand) => nested::may_reach_another_host(&expand(&command)),
-            None => nested::may_reach_another_host(&command),
-        };
+        // A line whose text did not arrive, one too long for its mark, says nothing of where it
+        // goes.
+        self.unplaced = command.is_empty()
+            || match &self.expand {
+                Some(expand) => nested::may_reach_another_host(&expand(&command)),
+                None => nested::may_reach_another_host(&command),
+            };
         let entered = nested::classify(&command).map(|env| PaneIntegration::Entered {
             env,
             command: command.clone(),
@@ -2536,10 +2560,14 @@ mod tests {
         ] {
             let (mut b, pane) = builder();
             b.set_launch_place(&launch);
+            let home = b.cwd().to_string();
+            assert!(!home.is_empty());
             assert_eq!(b.host(), "", "{launch:?}");
             // No secret in this pane, so its directory reports are taken unsigned.
             let events = b.consume(&chunk(&pane, b"\x1b]7;file://localhost/srv\x07"));
             assert_eq!(b.host(), "", "{launch:?}");
+            // Nor does it move the pane out of the denies of the directory it was opened in.
+            assert_eq!(b.cwd(), home, "{launch:?}");
             // Nor is that directory told to the window as one of this machine's.
             assert!(!events
                 .iter()
@@ -2567,10 +2595,50 @@ mod tests {
             &pane,
             b"\x1b]7;file://localhost/a\x07\x1b]133;A\x07",
         ));
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, BlockEvent::CwdChanged { .. })));
+        assert_eq!((b.host(), b.standing()), ("", None));
+        let events = b.consume(&chunk(&pane, b"$ \x1b]133;B\x07"));
         assert_eq!((b.host(), b.cwd()), (LOCAL_HOST, "/a"));
+        assert_eq!(b.standing(), Some((LOCAL_HOST, "/a")));
         assert!(events
             .iter()
             .any(|e| matches!(e, BlockEvent::CwdChanged { cwd, host: None, .. } if cwd == "/a")));
+    }
+
+    /// The hook marks a prompt as it loads, and `.zlogin` runs after it.
+    #[test]
+    fn a_startup_file_that_goes_to_a_host_leaves_the_pane_unplaced() {
+        let (mut b, pane) = builder();
+        b.set_place_unseen();
+        let mark = b"\x1b]7;file://localhost/a\x07\x1b]133;A\x07";
+        b.consume(&chunk(&pane, mark));
+        b.consume(&chunk(&pane, b"far$ "));
+        assert_eq!((b.host(), b.standing()), ("", None));
+        // The `ssh` ended, and this is the shell's first prompt.
+        b.consume(&chunk(&pane, mark));
+        assert_eq!((b.host(), b.cwd()), (LOCAL_HOST, "/a"));
+    }
+
+    #[test]
+    fn a_line_whose_text_did_not_arrive_leaves_the_pane_unplaced_until_it_ends() {
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, b"\x1b]133;A\x07\x1b]133;C\x07"));
+        assert_eq!(b.host(), "");
+        b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(b.host(), LOCAL_HOST);
+    }
+
+    #[test]
+    fn a_pane_whose_secret_was_printed_keeps_no_name_a_host_gave_before() {
+        let (mut b, pane) = builder();
+        let away = ShellSignal::Away {
+            host: "build-1".into(),
+            path: "/srv".into(),
+        };
+        b.consume(&signalled(&pane, [away, ShellSignal::SecretPrinted]));
+        assert_eq!(b.host(), "");
     }
 
     #[test]

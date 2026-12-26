@@ -188,7 +188,7 @@ const UNCLASSIFIED_LOG_CHARS: usize = 200;
 /// How much of tmux's history a replay asks for: the most lines Settings lets a pane keep
 /// (`SCROLLBACK_MAX`). More would be drawn and dropped at once, and a host that keeps a million
 /// lines would answer past what `tmux_control` reads in one reply (#934).
-pub(crate) const REPLAY_ROWS: u32 = 100_000;
+const REPLAY_ROWS: u32 = 100_000;
 
 /// The line as the log carries it: bounded, marked when it was cut, and quoted.
 ///
@@ -471,10 +471,17 @@ impl TmuxCc {
             None => capture_pane_command(&tmux_pane),
         };
         conn.control.command_with(&capture, move |reply| {
-            if let Some(gap) = replay.as_ref().and_then(|r| r.gap.as_ref()) {
-                sink(format!("{gap}\r\n").as_bytes());
-            }
+            // Said only of a capture that arrived: nothing was replayed by one that failed.
             if let Ok(reply) = reply {
+                if let Some(gap) = replay.as_ref().and_then(|r| r.gap.as_ref()) {
+                    sink(format!("{gap}\r\n").as_bytes());
+                }
+                if reply.body.iter().filter(|&&b| b == b'\n').count() >= REPLAY_ROWS as usize {
+                    let most = format!(
+                        "[tmux was asked for the last {REPLAY_ROWS} lines of its history]\r\n"
+                    );
+                    sink(most.as_bytes());
+                }
                 // The capture is screen rows joined with \n; the pane is a
                 // terminal, so rows end in \r\n on its wire.
                 let mut painted = Vec::with_capacity(reply.body.len() + 64);
@@ -485,9 +492,9 @@ impl TmuxCc {
                     painted.extend_from_slice(line);
                 }
                 sink(&painted);
-            }
-            if let Some(replay) = &replay {
-                sink(format!("\r\n{}\r\n", replay.marker).as_bytes());
+                if let Some(replay) = &replay {
+                    sink(format!("\r\n{}\r\n", replay.marker).as_bytes());
+                }
             }
             if let Some(binding) = lock(&panes).get_mut(&tmux_pane) {
                 binding.sink = Some(sink);

@@ -1059,10 +1059,6 @@ pub fn reconnect(
     let drawn = panes.iter().find(|pane| pane.get(5) == Some(&"1"));
     let drawn = drawn.map_or(&[][..], Vec::as_slice);
     let gap = match (number(drawn, 1), number(drawn, 2)) {
-        (Some(size), _) if size > crate::tmux_cc::REPLAY_ROWS.into() => Some(format!(
-            "[only the last {} lines of tmux's history on {alias} are shown]",
-            crate::tmux_cc::REPLAY_ROWS
-        )),
         (Some(size), Some(limit)) if limit > 0 && size >= limit => Some(format!(
             "[earlier output went past tmux's history of {limit} lines on {alias} and is not \
              shown]"

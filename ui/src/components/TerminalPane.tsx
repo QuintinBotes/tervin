@@ -8064,7 +8064,7 @@ function ContextMenu({
     // is. Second rather than first: the press with no menu behind it stays the common
     // one, and this is the deliberate one.
     const link = state.link;
-    if ((link.kind === "file" || link.kind === "stack-frame") && link.path) {
+    if ((link.kind === "file" || link.kind === "stack-frame") && link.path && !s.panes[paneId]?.remote) {
       const cwd = s.panes[paneId]?.cwd ?? ".";
       const absolute = link.path.startsWith("/")
         ? link.path
@@ -8407,6 +8407,10 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
     case "file":
     case "stack-frame": {
       if (!match.path) return;
+      if (useWorkspace.getState().panes[paneId]?.remote) {
+        useWorkspace.getState().pushNotice(t("pane.link.remoteFile"));
+        return;
+      }
       const absolute = match.path.startsWith("/")
         ? match.path
         : `${cwd.replace(/\/$/, "")}/${match.path.replace(/^\.\//, "")}`;

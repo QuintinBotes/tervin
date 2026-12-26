@@ -7860,7 +7860,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // been edited by hand — or written by an older build — must not be able to put
         // something unrecognisable into it and have it compared against a hostname.
         if (Array.isArray(parsedHosts)) {
-          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string") });
+          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string" && h !== "") });
         }
       }
 

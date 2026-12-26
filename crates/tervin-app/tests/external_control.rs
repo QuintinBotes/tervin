@@ -6825,15 +6825,18 @@ fn a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host() {
     config.mark_key_dir = Some(scratch.path().join("run"));
     config.cols = 200;
     config.rows = 50;
+    let mut builder = BlockBuilder::new(
+        pane.clone(),
+        SessionId::new(),
+        cwd,
+        ws.state.spill_dir.clone(),
+    );
+    // As `pty_spawn` leaves a shell that loads the hook.
+    builder.set_place_unseen();
     ws.state.open_pane(
         pane.clone(),
         PaneState {
-            builder: BlockBuilder::new(
-                pane.clone(),
-                SessionId::new(),
-                cwd,
-                ws.state.spill_dir.clone(),
-            ),
+            builder,
             thread_id: None,
             title: None,
             exited: false,

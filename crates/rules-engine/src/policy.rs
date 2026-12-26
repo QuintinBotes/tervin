@@ -2706,6 +2706,19 @@ mod tests {
         let request = require(e.evaluate("rm -rf build", ActionKind::Command, &nowhere));
         assert_eq!(request.available_scopes, [ApprovalScope::Once]);
 
+        // The Thread's own approval, given where the machine was known, is one of those too.
+        let known = ActionContext {
+            host: "build-1".into(),
+            ..nowhere.clone()
+        };
+        let given = require(e.evaluate("rm -rf dist", ActionKind::Command, &known));
+        let scope = ApprovalScope::Task {
+            thread_id: ThreadId::from_external("t1"),
+        };
+        e.resolve(&given.id, ApprovalOutcome::Approve { scope });
+        assert!(!asked(&e, "rm -rf dist", &known));
+        assert!(asked(&e, "rm -rf dist", &nowhere));
+
         let mut deny = PolicyRule::new(
             "no make",
             Pattern::Program {

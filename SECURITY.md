@@ -545,17 +545,19 @@ OSC 7 and title, which printed the directory raw (`nushell_s_title_writes_no_mar
 **A pane that may be on another machine is not judged as this one.** A host with no Tervin hook says
 nothing, so Tervin does not wait for it to (#932). From the moment a pane is opened with, or its shell is
 given, a line that holds the word `ssh`, `slogin`, `autossh`, `mosh`, `telnet` or `fg`, after your aliases
-are put in, Tervin says it cannot tell which machine the pane is on, until the shell here signs its next mark
-or the far side names itself. The same holds before a new pane's first prompt, since a startup file can
+are put in as they stood when Tervin last read them, Tervin says it cannot tell which machine the pane is on, until the shell here signs its next mark
+or the far side names itself. The same holds for a line too long to be reported, before a new pane's first prompt, since a startup file can
 `ssh`, for a pane taken back from the daemon until its next prompt, and for good in a pane whose shell
 printed its secret. While it cannot tell, no allow of your project's file and no earlier approval lets a line
-run, an approval is for that line only, your denies and your asks still speak, the request says "a machine
+run, an approval is for that line only, your denies and your asks still speak for the last directory the shell
+here reported, whatever the far side calls its own, the request says "a machine
 Tervin cannot name", and no answer about the clipboard is remembered. `tervin ctl` and the window read the
 same place (`a_projects_allow_does_not_speak_in_a_pane_on_a_silent_ssh_host`, over a real `ssh`). An allow
 rule you wrote for every project speaks everywhere, as before.
 
 What it does not see, and still judges as this machine until the far side names itself: an `ssh` started by a
-script, a shell function or another program under a name of its own; one typed into a shell that does not sign,
+script, a shell function or another program under a name of its own, or by an alias made in that pane; any
+`ssh` typed in PowerShell, whose hook reports a line only once it has ended; one typed into a shell that does not sign,
 such as a second shell, one left by `exec`, or a shell Tervin has no hook for; and one typed inside `tmux` or
 `screen`. A shell in a container, a cluster or `sudo` is judged as this machine too, its denies and its
 allows alike.
@@ -827,7 +829,7 @@ no sink (`output_from_a_pane_this_connection_never_mapped_reaches_no_sink`); a w
 elsewhere is not drawn as a tab, and a notice says so; and the end of the stream tells each pane
 that control mode ended and nothing at all about any process, exactly as a lost supervisor does
 (`a_detach_ends_control_mode_without_claiming_any_process_exited`). What it sends is held only so far: a line
-past 1 MiB or an answer past 64 MiB ends the connection and stops the client here, with that said, and the
+past 1 MiB or an answer past 128 MiB ends the connection and stops the client here, with that said, and the
 session is left alone (`a_line_without_end_closes_the_connection_in_bounded_memory`,
 `a_reply_without_end_closes_the_connection_in_bounded_memory`). **No Block forms in a
 control-mode pane**, which the capability note says in Connections rather than leaving it to be

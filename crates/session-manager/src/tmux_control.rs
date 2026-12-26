@@ -30,7 +30,7 @@ use std::time::Duration;
 use tervin_core::binaries::Located;
 use tervin_core::CapabilityLevel;
 
-/// The longest line read from the stream. The longest a real tmux sends is one captured row,
+/// The longest line read from the stream, its newline counted. The longest a real tmux sends is one captured row,
 /// and tmux makes no window wider than 10,000 columns: at 72 bytes a cell, a full colour change
 /// and a character of several code points in every one, that is 700 KB. `%output` carries at
 /// most a few KB a line, four times over once escaped. Past this it is not tmux talking, and a
@@ -38,9 +38,11 @@ use tervin_core::CapabilityLevel;
 const LINE_LIMIT: usize = 1024 * 1024;
 
 /// The longest reply held. The largest Tervin asks for is a replay of 100,000 rows, the most
-/// scrollback a window here can keep; at 670 bytes a row, a 200-column line in several
-/// colours, that is 64 MiB. Only one reply is ever open, so this is per connection.
-const REPLY_LIMIT: usize = 64 * 1024 * 1024;
+/// scrollback a window here can keep; at 1,340 bytes a row, a 200-column line that changes
+/// 24-bit colour every four columns, that is 128 MiB. A history painted heavier than that in
+/// every row does not fit, and its connection ends each time. Only one reply is ever open, so
+/// this is per connection.
+const REPLY_LIMIT: usize = 128 * 1024 * 1024;
 
 /// How much of the client's stderr is kept: enough for `ssh`'s banner and the sentence saying
 /// why it failed.
@@ -700,7 +702,9 @@ fn read_stream(
         }
         match parser.feed(&line) {
             Some(Parsed::Reply(reply)) => {
-                if let Some(on_reply) = lock(pending).pop_front() {
+                // Out of the queue before it runs: a reply's handler may send a command.
+                let waiting = lock(pending).pop_front();
+                if let Some(on_reply) = waiting {
                     if reply.error {
                         on_reply(Err(ControlError::Refused(reply.text().into_owned())));
                     } else {
@@ -710,7 +714,9 @@ fn read_stream(
             }
             Some(Parsed::Notification(n)) => {
                 if matches!(n, Notification::Exit { .. }) {
-                    exit_seen = true;
+                    if std::mem::replace(&mut exit_seen, true) {
+                        continue;
+                    }
                     ended.store(true, Ordering::Release);
                 }
                 sink(n);
@@ -746,11 +752,10 @@ fn read_stream(
             text.trim().to_string()
         }
     };
-    let mut queue = lock(pending);
-    while let Some(on_reply) = queue.pop_front() {
+    let waiting = std::mem::take(&mut *lock(pending));
+    for on_reply in waiting {
         on_reply(Err(ControlError::Ended(reason.clone())));
     }
-    drop(queue);
     // EOF without `%exit` — the child was killed, or the server died — is still the
     // stream ending, and the sink hears it exactly once either way.
     if !exit_seen {

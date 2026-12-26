@@ -593,8 +593,8 @@ fn resident_mib() -> u64 {
 /// The command waiting on a stand-in that writes without end is failed with the reason, in
 /// bounded memory, and the end is said once and as no exit of anything there.
 fn ends_in_bounded_memory(then: &str, reason: &str) {
-    // The reply's own 64 MiB, the copy a growing buffer makes, and the other tests beside it.
-    const MOST_MIB: u64 = 400;
+    // The reply's own 128 MiB, the copy a growing buffer makes, and the other tests beside it.
+    const MOST_MIB: u64 = 700;
     let (dir, spec) = stand_in(then);
     let heard = Heard::default();
     let control = ControlMode::attach(&spec, heard.sink()).unwrap();
@@ -643,33 +643,62 @@ fn a_line_without_end_closes_the_connection_in_bounded_memory() {
 fn a_reply_without_end_closes_the_connection_in_bounded_memory() {
     ends_in_bounded_memory(
         "printf '%%begin 1 2 0\\n'\nexec yes \"$(printf '%0100d' 0)\"",
-        "an answer longer than 64 MiB",
+        "an answer longer than 128 MiB",
     );
 }
 
-/// What a host says on stderr is read for the reason an attach failed, and no further.
+/// What a host says on stderr is read for the reason an attach failed, and no further. The
+/// answer comes only once all of it was taken, and this process never held it.
 #[test]
-fn a_host_that_writes_stderr_without_end_is_drained_and_not_kept() {
+fn a_host_that_writes_much_to_stderr_is_drained_and_not_kept() {
     let (_dir, spec) = stand_in(
-        "(exec yes \"$(printf '%0100d' 0)\" >&2) &\nsleep 1\nprintf '%%begin 1 2 0\\nstill here\\n%%end 1 2 0\\n'\nread -r _\nkill $!",
+        "yes \"$(printf '%0100d' 0)\" | head -c 1500000000 >&2\n\
+         printf '%%begin 1 2 0\\n%%end 1 2 0\\n'\nread -r _",
     );
     let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
     let before = resident_mib();
-    let reply = control.command("list-windows").unwrap();
-    assert_eq!(reply.text(), "still here");
-    std::thread::sleep(Duration::from_secs(1));
+    let (send, answer) = std::sync::mpsc::channel();
+    control
+        .command_with("list-windows", move |reply| {
+            let _ = send.send(reply.is_ok());
+        })
+        .unwrap();
+    assert!(answer.recv_timeout(Duration::from_secs(60)).unwrap());
     let grown = resident_mib().saturating_sub(before);
-    let _ = control.command_with("done", |_| {});
-    assert!(grown < 400, "{grown} MiB of stderr held");
-    // Let the script stop its writer before the drop kills the script.
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(grown < 700, "{grown} MiB of stderr held");
 }
 
-/// The largest capture a replay asks for: 100,000 rows, each as heavy as a coloured line.
+/// A reply's handler may send the next command, and an end said twice is heard once.
+#[test]
+fn a_reply_handler_can_send_a_command_and_the_end_is_heard_once() {
+    let (_dir, spec) = stand_in(
+        "printf '%%begin 1 2 0\\n%%end 1 2 0\\n'\nread -r _\n\
+         printf '%%begin 1 3 0\\n%%end 1 3 0\\n%%exit\\n%%exit\\n'",
+    );
+    let heard = Heard::default();
+    let control = Arc::new(ControlMode::attach(&spec, heard.sink()).unwrap());
+    let (send, answer) = std::sync::mpsc::channel();
+    let again = Arc::clone(&control);
+    control
+        .command_with("first", move |_| {
+            let _ = again.command_with("second", move |reply| {
+                let _ = send.send(reply.is_ok());
+            });
+        })
+        .unwrap();
+    assert!(answer.recv_timeout(Duration::from_secs(10)).unwrap());
+    heard.wait_for("the stream's end", |n| {
+        matches!(n, Notification::Exit { .. })
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(heard.notifications.lock().unwrap().len(), 1);
+}
+
+/// The largest capture a replay asks for is 100,000 rows; these are as heavy as coloured lines.
 #[test]
 fn the_largest_capture_tervin_asks_for_is_answered_whole() {
     let (_dir, spec) = stand_in(
-        "printf '%%begin 1 2 0\\n'\nyes \"$(printf '%0600d' 0)\" | head -n 100000\n\
+        "printf '%%begin 1 2 0\\n'\nyes \"$(printf '%01200d' 0)\" | head -n 100000\n\
          printf '%%end 1 2 0\\n'\nread -r _",
     );
     let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
@@ -680,5 +709,5 @@ fn the_largest_capture_tervin_asks_for_is_answered_whole() {
         })
         .unwrap();
     let length = answer.recv_timeout(Duration::from_secs(60)).unwrap();
-    assert_eq!(length.unwrap(), 100_000 * 601 - 1);
+    assert_eq!(length.unwrap(), 100_000 * 1201 - 1);
 }
