@@ -807,7 +807,10 @@ cannot do is make Tervin claim something. Output for a pane this connection neve
 no sink (`output_from_a_pane_this_connection_never_mapped_reaches_no_sink`); a window created
 elsewhere is not drawn as a tab, and a notice says so; and the end of the stream tells each pane
 that control mode ended and nothing at all about any process, exactly as a lost supervisor does
-(`a_detach_ends_control_mode_without_claiming_any_process_exited`). **No Block forms in a
+(`a_detach_ends_control_mode_without_claiming_any_process_exited`). What it sends is held only so far: a line
+past 1 MiB or an answer past 64 MiB ends the connection and stops the client here, with that said, and the
+session is left alone (`a_line_without_end_closes_the_connection_in_bounded_memory`,
+`a_reply_without_end_closes_the_connection_in_bounded_memory`). **No Block forms in a
 control-mode pane**, which the capability note says in Connections rather than leaving it to be
 discovered (`the_connections_payload_carries_the_control_mode_note_never_a_bare_level`): those
 bytes go from the control stream to the pane's own channel and pass no `BlockBuilder`, so nothing

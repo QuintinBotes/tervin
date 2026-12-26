@@ -554,3 +554,131 @@ fn every_word_reaches_the_hosts_tmux_as_one_word_and_a_cut_ssh_ends_the_stream()
         matches!(n, Notification::Exit { .. })
     });
 }
+
+/// A stand-in tmux that acknowledges the attach, waits for one command and then runs `then`,
+/// for what no real tmux sends (#934). A script, and not a remote one: the reader is the same.
+fn stand_in(then: &str) -> (tempfile::TempDir, Attach) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("tmux");
+    std::fs::write(
+        &binary,
+        format!(
+            "#!/bin/sh\necho $$ > \"$(dirname \"$0\")/pid\"\n\
+             printf '%%begin 1 1 0\\n%%end 1 1 0\\n'\nread -r _\n{then}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let spec = Attach {
+        session: "endless".to_string(),
+        binary: Some(binary),
+        ..Attach::default()
+    };
+    (dir, spec)
+}
+
+fn resident_mib() -> u64 {
+    let out = Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u64>()
+        .unwrap()
+        / 1024
+}
+
+/// The command waiting on a stand-in that writes without end is failed with the reason, in
+/// bounded memory, and the end is said once and as no exit of anything there.
+fn ends_in_bounded_memory(then: &str, reason: &str) {
+    // The reply's own 64 MiB, the copy a growing buffer makes, and the other tests beside it.
+    const MOST_MIB: u64 = 400;
+    let (dir, spec) = stand_in(then);
+    let heard = Heard::default();
+    let control = ControlMode::attach(&spec, heard.sink()).unwrap();
+    let before = resident_mib();
+    let (send, answer) = std::sync::mpsc::channel();
+    control
+        .command_with("list-windows", move |reply| {
+            let _ = send.send(reply);
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let failed = loop {
+        if let Ok(reply) = answer.recv_timeout(Duration::from_millis(20)) {
+            break reply.expect_err("nothing was answered").to_string();
+        }
+        let grown = resident_mib().saturating_sub(before);
+        assert!(grown < MOST_MIB, "{grown} MiB held and still reading");
+        assert!(Instant::now() < deadline, "still reading after a minute");
+    };
+    assert!(failed.contains(reason), "{failed}");
+    heard.wait_for("the stream's end", |n| {
+        matches!(n, Notification::Exit { .. })
+    });
+    assert!(control.is_ended());
+    let said = heard.notifications.lock().unwrap().clone();
+    let [Notification::Exit { reason: Some(said) }] = said.as_slice() else {
+        panic!("said more than the connection's end: {}", said.len());
+    };
+    assert!(said.contains(reason), "{said}");
+    // The client is stopped too, while the connection is still held here.
+    let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+    assert!(!Command::new("ps")
+        .args(["-p", pid.trim()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+}
+
+#[test]
+fn a_line_without_end_closes_the_connection_in_bounded_memory() {
+    ends_in_bounded_memory("exec cat /dev/zero", "a line longer than 1 MiB");
+}
+
+#[test]
+fn a_reply_without_end_closes_the_connection_in_bounded_memory() {
+    ends_in_bounded_memory(
+        "printf '%%begin 1 2 0\\n'\nexec yes \"$(printf '%0100d' 0)\"",
+        "an answer longer than 64 MiB",
+    );
+}
+
+/// What a host says on stderr is read for the reason an attach failed, and no further.
+#[test]
+fn a_host_that_writes_stderr_without_end_is_drained_and_not_kept() {
+    let (_dir, spec) = stand_in(
+        "(exec yes \"$(printf '%0100d' 0)\" >&2) &\nsleep 1\nprintf '%%begin 1 2 0\\nstill here\\n%%end 1 2 0\\n'\nread -r _\nkill $!",
+    );
+    let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
+    let before = resident_mib();
+    let reply = control.command("list-windows").unwrap();
+    assert_eq!(reply.text(), "still here");
+    std::thread::sleep(Duration::from_secs(1));
+    let grown = resident_mib().saturating_sub(before);
+    let _ = control.command_with("done", |_| {});
+    assert!(grown < 400, "{grown} MiB of stderr held");
+    // Let the script stop its writer before the drop kills the script.
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// The largest capture a replay asks for: 100,000 rows, each as heavy as a coloured line.
+#[test]
+fn the_largest_capture_tervin_asks_for_is_answered_whole() {
+    let (_dir, spec) = stand_in(
+        "printf '%%begin 1 2 0\\n'\nyes \"$(printf '%0600d' 0)\" | head -n 100000\n\
+         printf '%%end 1 2 0\\n'\nread -r _",
+    );
+    let control = ControlMode::attach(&spec, Heard::default().sink()).unwrap();
+    let (send, answer) = std::sync::mpsc::channel();
+    control
+        .command_with("capture-pane", move |reply| {
+            let _ = send.send(reply.map(|r| r.body.len()));
+        })
+        .unwrap();
+    let length = answer.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert_eq!(length.unwrap(), 100_000 * 601 - 1);
+}

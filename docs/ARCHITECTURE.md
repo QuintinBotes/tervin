@@ -2557,6 +2557,11 @@ cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prom
 worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
 exit status is tmux's record. The preview composes that script byte for byte and the launch sends
 it unchanged; the script answers with one `tervin: ` line, so "not installed" is only said when the
+The stream is a host's, so what is held of it is bounded: `LINE_LIMIT`, `REPLY_LIMIT` and `STDERR_LIMIT`,
+each with the reason for its number. Past one of the first two the reader stops the client, fails every
+waiting command with that reason and reports the connection's end once (#934). A replay asks for
+`REPLAY_ROWS` of history, the most a pane here can keep, so a full one fits.
+
 check ran, and a connection that ended says "could not check". Tervin never pushes for the person.
 The Task records the alias and the remote fields through `set_task_remote`, its local worktree stays
 empty, and one Ledger Run marked "not gated by Tervin" with gate `Observed` records the launch.

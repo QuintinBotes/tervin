@@ -185,6 +185,11 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// stating it here is cheaper than a reader inferring 200 from a record that is longer.
 const UNCLASSIFIED_LOG_CHARS: usize = 200;
 
+/// How much of tmux's history a replay asks for: the most lines Settings lets a pane keep
+/// (`SCROLLBACK_MAX`). More would be drawn and dropped at once, and a host that keeps a million
+/// lines would answer past what `tmux_control` reads in one reply (#934).
+pub(crate) const REPLAY_ROWS: u32 = 100_000;
+
 /// The line as the log carries it: bounded, marked when it was cut, and quoted.
 ///
 /// Three properties, and the third is the one that reads as a formatting preference. The
@@ -461,8 +466,8 @@ impl TmuxCc {
         let panes = Arc::clone(&conn.panes);
         let replay = lock(&conn.replay).clone();
         let capture = match &replay {
-            // From the start of tmux's history, not only the screen.
-            Some(_) => format!("{} -S -", capture_pane_command(&tmux_pane)),
+            // tmux's history, not only the screen.
+            Some(_) => format!("{} -S -{REPLAY_ROWS}", capture_pane_command(&tmux_pane)),
             None => capture_pane_command(&tmux_pane),
         };
         conn.control.command_with(&capture, move |reply| {
