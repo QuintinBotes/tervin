@@ -694,6 +694,61 @@ async fn a_live_thread_receives_only_the_return_note_and_stop_observes_its_exit(
     assert!(!f.threads.read().contains_key(&id));
 }
 
+/// A Thread that belongs to no Task lets its checkout go as soon as it is stopped, so its agent
+/// must have exited by then, as a Task's must.
+#[tokio::test]
+async fn stopping_a_thread_with_no_task_waits_for_its_agent_before_its_worktree_goes() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let id = ThreadId::new();
+    let path = f.dir.path().join(id.as_str());
+    f.git
+        .add_worktree_from(&f.root(), &path, "tervin/loose", "HEAD")
+        .unwrap();
+    let path = path.canonicalize().unwrap();
+    let checkout = tervin_app::state::ThreadWorktree {
+        path: path.clone(),
+        cwd: path.clone(),
+        repo: f.root(),
+        branch: "tervin/loose".into(),
+    };
+    f.worktrees.write().insert(id.clone(), checkout.clone());
+    // Only names the Thread and where it runs, for the fixture; the board never sees it.
+    let mut loose = f.task(false);
+    loose.thread_id = Some(id.clone());
+    loose.worktree = Some(path.display().to_string());
+    let Some((_session, received)) = live_agent(&f, &loose).await else {
+        return;
+    };
+    let pid = wait_file(Path::new(&format!("{}.pid", received.display()))).await;
+
+    work::stop_before_retirement(f.host(), &id).await.unwrap();
+
+    let remains = Command::new("/bin/kill")
+        .args(["-0", &pid])
+        .output()
+        .unwrap()
+        .status
+        .success();
+    if remains {
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+    }
+    assert!(
+        !remains,
+        "the agent could still write to a worktree about to be removed"
+    );
+    assert!(!f.threads.read().contains_key(&id));
+    let outcome = work::retire_unowned_worktree(&f.board, &f.git, &checkout, Some(&id)).unwrap();
+    assert!(
+        matches!(
+            outcome,
+            tervin_app::commands::WorktreeOutcome::Removed { .. }
+        ),
+        "{outcome:?}"
+    );
+}
+
 fn hook(f: &Fixture, name: &str, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     let path = f.root().join(".git/hooks").join(name);
