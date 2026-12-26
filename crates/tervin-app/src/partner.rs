@@ -23,7 +23,6 @@ use tervin_work::{FindingState, KeptFinding};
 
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::lane_findings::PARTNER_PREFIX;
-use crate::orbit::Permit;
 use crate::work::task_row;
 
 const MIB: u64 = 1024 * 1024;
@@ -64,8 +63,19 @@ pub struct Draft {
     pub timeout: Option<u32>,
 }
 
-/// The reason Tervin Rules would deny a line, or nothing.
-pub type Preview = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Where a run is put to Tervin Rules: the open project, or its directory in the Task's checkout
+/// a review reads, with that checkout and the repository it was cut from (#922).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub cwd: PathBuf,
+    pub worktree: Option<(PathBuf, PathBuf)>,
+}
+
+/// Put a line to Tervin Rules at a place, on the press.
+pub type Permit = Arc<dyn Fn(&str, &Place) -> CommandResult<Gate> + Send + Sync>;
+
+/// The reason Tervin Rules would deny a line at a place, or nothing.
+pub type Preview = Arc<dyn Fn(&str, &Place) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Host {
@@ -107,6 +117,8 @@ pub struct Sheet {
     /// Where the wrapper runs: a review's Task checkout when it has one, otherwise the project.
     #[serde(skip)]
     pub checkout: PathBuf,
+    #[serde(skip)]
+    pub place: Place,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -876,6 +888,7 @@ fn prepare(
         .map(PathBuf::from)
         .filter(|tree| !implement && tree.is_dir())
         .unwrap_or_else(|| host.root.clone());
+    let place = place(host, &checkout)?;
     let asking = match implement {
         true => {
             let asked = crate::clarify::asked(&host.board, &host.store, &task.project_root);
@@ -901,7 +914,10 @@ fn prepare(
     if shown.is_some_and(|shown| shown.line != line) {
         return Err(line_changed());
     }
-    if let Some(reason) = (!line.is_empty()).then(|| (host.preview)(&line)).flatten() {
+    if let Some(reason) = (!line.is_empty())
+        .then(|| (host.preview)(&line, &place))
+        .flatten()
+    {
         return Err(CommandError::new(
             "rules",
             format!("Tervin Rules would stop it: {reason}"),
@@ -928,6 +944,27 @@ fn prepare(
         argv,
         line,
         checkout,
+        place,
+    })
+}
+
+/// Where a run started in `checkout` is put to the rules. The wrapper works on the whole checkout
+/// from its top, and for a project below its repository the rules are asked at that project's
+/// directory in it: every rule that speaks at the top speaks there as well, and the project's own
+/// speak nowhere above it.
+fn place(host: &Host, checkout: &Path) -> CommandResult<Place> {
+    if checkout == host.root {
+        return Ok(Place {
+            cwd: host.root.clone(),
+            worktree: None,
+        });
+    }
+    let (cwd, repo) = crate::gates::working_directory(checkout, &host.root).map_err(|why| {
+        CommandError::new("partner_place", format!("This review cannot start. {why}"))
+    })?;
+    Ok(Place {
+        cwd,
+        worktree: Some((checkout.to_path_buf(), repo)),
     })
 }
 
@@ -1317,7 +1354,7 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
         ));
     }
     let (program, args) = sheet.argv.split_first().ok_or_else(line_changed)?;
-    let gate = (host.permit)(&sheet.line)?;
+    let gate = (host.permit)(&sheet.line, &sheet.place)?;
     let base = if sheet.branch.is_some() {
         let status = GitService::new().status(&host.root)?;
         status.head_sha.map(|head| Base {

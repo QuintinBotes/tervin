@@ -88,7 +88,7 @@ impl Fixture {
             partners_from: "STACK_PARTNERS is read from your login shell.".into(),
             permit: Arc::new({
                 let asked = asked.clone();
-                move |command: &str| {
+                move |command: &str, _| {
                     asked.lock().unwrap().push(command.to_string());
                     if deny {
                         Err(CommandError::from(
@@ -101,7 +101,7 @@ impl Fixture {
             }),
             preview: Arc::new({
                 let previewed = previewed.clone();
-                move |_: &str| previewed.lock().unwrap().clone()
+                move |_, _| previewed.lock().unwrap().clone()
             }),
             changed: Arc::new(|| {}),
         });
