@@ -35,6 +35,11 @@ marked superseded. Each entry below says what a person who used one of them does
   in that pane and says so; open a new one.
 - A program that runs as you and sets out to defeat this can still do so. `SECURITY.md` lists how.
 
+### Tab groups from the command palette
+
+- Type "group" in the command palette to group this tab, move it to a group or leave one, to collapse or expand
+  a group or all the others, and to go to a group.
+
 ### Your rules reach the places they missed
 
 - If you add a deny rule while a request is waiting, approving that request no longer runs it. Tervin refuses it,
