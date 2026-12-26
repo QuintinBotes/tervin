@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, PlanStep, RawRef, Severity,
-    TestOutcome,
+    TestOutcome, TokenScope,
 };
 use tervin_core::{
     AgentIdentity, DiagnosticId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId,
@@ -1737,6 +1737,10 @@ impl Normalizer {
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
         // smaller than the first while `modelUsage` grows, and taking the larger of each
         // field read the second turn as adding nothing (#194).
+        //
+        // Marked as that total only where this result states all of it: the fallback is short of
+        // subagents, and a count kept from an earlier result is that result's (#914).
+        self.cost.token_scope = None;
         match value.get("modelUsage").and_then(Value::as_object) {
             Some(models) if !models.is_empty() => {
                 self.unsettled.clear();
@@ -1747,16 +1751,19 @@ impl Normalizer {
                         .reduce(|a, b| a + b)
                 };
                 let cost = &mut self.cost;
+                let mut stated = true;
                 for (field, key) in [
                     (&mut cost.input_tokens, "inputTokens"),
                     (&mut cost.output_tokens, "outputTokens"),
                     (&mut cost.cache_read_tokens, "cacheReadInputTokens"),
                     (&mut cost.cache_write_tokens, "cacheCreationInputTokens"),
                 ] {
-                    if let Some(total) = sum(key) {
-                        *field = Some(total);
+                    match sum(key) {
+                        Some(total) => *field = Some(total),
+                        None => stated &= field.is_none(),
                     }
                 }
+                cost.token_scope = stated.then_some(TokenScope::RunningTotal);
             }
             // shortcut: without `modelUsage` the turns' own counts are added up, which leaves
             // out a subagent's tokens; upgrade if a release is seen sending `usage` alone.
@@ -1777,9 +1784,8 @@ impl Normalizer {
                 }
             }
         }
-        if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
-            self.cost.total_cost_usd = Some(cost);
-        }
+        // Not the last result's where this one states none: it would read as unchanged.
+        self.cost.total_cost_usd = value.get("total_cost_usd").and_then(Value::as_f64);
         if let Some(models) = value.get("modelUsage").and_then(Value::as_object) {
             if let Some((_, first)) = models.iter().next() {
                 self.cost.context_window = first.get("contextWindow").and_then(Value::as_u64);
@@ -2454,6 +2460,7 @@ mod tests {
             ]
         };
         assert_eq!(snapshots.len(), 2, "one report per recorded result");
+        assert_eq!(snapshots[1].token_scope, Some(TokenScope::RunningTotal));
         // The session's running totals as `modelUsage` states them, subagents included.
         assert_eq!(
             tokens(&snapshots[0]),
@@ -2486,6 +2493,27 @@ mod tests {
         n.ingest(&subagents);
         n.ingest(&serde_json::json!({"type": "result", "modelUsage": {},
             "usage": {"input_tokens": 4, "output_tokens": 4, "cache_read_input_tokens": 200}}));
+        // Short of the subagent's, so not reported as the session's total, and no money is
+        // carried over from the result before (#914).
+        assert_eq!((n.cost.token_scope, n.cost.total_cost_usd), (None, None));
+        for (models, scope) in [
+            (serde_json::json!({"inputTokens": 900}), None),
+            (
+                serde_json::json!({"inputTokens": 900, "outputTokens": 9,
+                    "cacheReadInputTokens": 9, "cacheCreationInputTokens": 9}),
+                Some(TokenScope::RunningTotal),
+            ),
+        ] {
+            let mut n = Normalizer {
+                cost: n.cost.clone(),
+                ..normalizer()
+            };
+            n.ingest(&serde_json::json!({"type": "result", "modelUsage": {"m": models}}));
+            assert_eq!(
+                n.cost.token_scope, scope,
+                "a count kept from before is not this total"
+            );
+        }
         assert_eq!(n.tokens(), Some(total(&snapshots[1]) + 208 + 109));
         assert_eq!(normalizer().tokens(), None, "nothing reported is not zero");
         // The prompt of the newest main-thread call, not a total: 4 + 19180 + 1249.

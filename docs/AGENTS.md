@@ -151,6 +151,18 @@ cannot be resumed at all, because Codex wrote nothing for it. When the binary do
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
 
+**Fork into a new worktree**, in a Codex Thread's menu, copies the conversation into a new Thread
+with a worktree of its own. It starts at the last commit where the original runs, under the same
+profile, model, effort and sandbox. **Uncommitted changes are not carried over**, and the card says
+so before you confirm. No prompt is sent, and the original conversation, Thread and worktree are not
+touched. The new Thread's card names the one it was forked from. Fork is off during a turn, for a
+Thread that works on a Task, and for one Tervin has no launch record of. It is refused where no
+worktree can be cut, and where the rules in the original's worktree are not the committed ones. It never falls back to `codex exec`, which can only go on with the original.
+A real codex-cli 0.169.0 took a fork of a real conversation and answered with a new id
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
+sent it a prompt, so what a copy remembers is not observed and the capability is partial. No other runtime
+has been seen to fork, so for those Fork is off, and the menu says to use Copy context bundle.
+
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
 policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex on
@@ -1749,7 +1761,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-five verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-six verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1781,6 +1793,7 @@ tervin ctl read-screen --pane <pane-id>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
+tervin ctl run-command --pane <pane-id> [--timeout <seconds>] "cargo test --workspace"
 tervin ctl open-tab [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
@@ -1832,13 +1845,15 @@ values, `declined` or `cancelled`. Neither verb can run a command or grant an ap
 
 `capabilities` lists every verb, whether it is answered now and why not, and what a person can do
 in a pane that an agent cannot; it prints that table even when nothing is serving, with every verb
-off. `watch` keeps the connection and prints one JSON line per approval answered, Block finished and
-pane exited, facts only, until Tervin quits or external control goes off. Every pane names the binary
-and the socket in `TERVIN_BIN` and `TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short
-version of this section, written for the agent.
+off. Its `contract` is the version of these answers and of `tervin mcp`'s: it goes up when one loses
+or retypes a field, and the guide below lists what else moves it. `watch` keeps the connection and
+prints one JSON line per approval answered, Block finished and pane exited, facts only, until Tervin
+quits or external control goes off. Every pane names the binary and the socket in `TERVIN_BIN` and
+`TERVIN_CTL_SOCKET`. [AGENT-GUIDE.md](AGENT-GUIDE.md) is the short version of this section, written
+for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** `send-text` and `open-tab` reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text`, `run-command` and `open-tab` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
@@ -1931,6 +1946,34 @@ at the deadline (60 seconds unless `--timeout` says otherwise, 600 at most; ask 
 longer). `read-block`, `wait-block` and `list-blocks` read and never act, like the five below,
 and none of them serves what a command printed: `read-block` gives its size and whether it was
 cut off, and says `"withheld": "command_output"`.
+
+`run-command` is those two calls in one. It submits the line exactly as `send-text --submit` does,
+under the same rules, audit rows and name, then waits for its Block:
+
+```sh
+$ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
+{"ok":true,"submitted":true,"block_id":"…","finished":true,"status":"failed","exit_code":101,…}
+```
+
+- **The command's exit code is only in the answer**, as `exit_code`. `tervin` itself exits 0 when
+  Tervin answered, whatever the command did, because its own 1 and 3 already mean refused and not
+  running. So read `exit_code` before you go on; `&&` after `run-command` does not test the command.
+- `"exit_code": null` with `"status": "unknown"` means no status was reported: the shell gave none,
+  or its pane closed while the command ran. Tervin does not guess one, or say that the command ended.
+- `"finished": false` means no end was reported before the wait ran out. Nothing stops the command;
+  ask `wait-block`.
+- A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
+  run. `run-command` does not wait for you.
+- A denied line is refused on stderr with exit 1 and has not run.
+- Where no Block is seen, the answer is `send-text`'s, with `"block_id": null` and why: the line was
+  sent, and how it ended cannot be told.
+- If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
+  the line is not sent twice.
+- If Tervin does not answer the submit, it exits 1 and prints `"submitted": null`: the line may have
+  run. Exit 1 with nothing on stdout is the only one that says it has not.
+
+It returns nothing the command printed. It is a word of the command line only: a program that speaks
+the socket sends the two requests itself.
 
 `try-command` asks Tervin Rules what they would answer if the line were submitted in that pane
 (the open project when no pane is named), under the context `send-text --submit` is decided under:

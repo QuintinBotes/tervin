@@ -649,6 +649,8 @@ export interface Capabilities {
   tier: "structured" | "enhanced_cli" | "generic_terminal" | "conversational";
   plan_mode: CapabilityLevel;
   resume: CapabilityLevel;
+  /** Whether a conversation can be copied into another worktree, leaving the original as it was. */
+  fork: CapabilityLevel;
   tool_events: CapabilityLevel;
   file_edits: CapabilityLevel;
   native_permission_bridge: CapabilityLevel;
@@ -902,6 +904,8 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
+  forks?: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
    * (#434). Absent is "not known", never "none".
@@ -4381,6 +4385,12 @@ export interface ThreadLaunched extends ThreadStartResponse {
   cwd: string;
   /** The Role a board launch started it under, as it was then; null from the composer. */
   role?: ThreadRole | null;
+  /** The Thread it was forked from; null or absent for every other. */
+  parent?: string | null;
+  /** `idle` for a fork, which is sent nothing; `starting` for every other. */
+  state?: ThreadState;
+  /** Whether a Task holds it, with or without a Role. */
+  on_task?: boolean;
 }
 
 let threadStarts = 0;
@@ -4452,6 +4462,14 @@ export const threadStop = (threadId: string) =>
 export const threadResume = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_resume", { threadId });
 
+/**
+ * Copy a Thread's conversation into a new Thread with a worktree of its own, cut at the last
+ * commit where the original runs. Uncommitted changes are not carried over, no prompt is sent and
+ * the original is not touched. Only a confirmed press calls this. A refusal says why.
+ */
+export const threadFork = (threadId: string) =>
+  invoke<ThreadStartResponse>("thread_fork", { threadId });
+
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
   path: string;
@@ -4502,7 +4520,9 @@ export interface StoredThread {
    * How Tervin launched it, kept so it can be resumed after a restart. Absent for a Thread
    * Tervin did not launch, one run in a container, one stopped since, or one from before.
    */
-  launch?: { profile_id: string } | null;
+  launch?: { profile_id: string; task_id?: string | null; can_fork?: boolean } | null;
+  /** `parent` is the Thread it was forked from (#915), the one place that link is kept. */
+  lineage?: { parent: string | null };
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -7679,6 +7699,50 @@ export interface InsightsSeries {
  * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
  */
 export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
+/** One total. `total` is null where nothing was reported, which is not zero. */
+export interface WorkFigure {
+  total: number | null;
+  /** How many of the row's conversations reported one. */
+  reported: number;
+  /** How many of those reported only part of theirs, as far as the host can tell. */
+  partial: number;
+}
+
+/** What the conversations of one Task, branch or pull request reported (#914). */
+export interface WorkUsage {
+  /** Empty on `not_linked`. */
+  name: string;
+  detail: string | null;
+  conversations: number;
+  tokens: WorkFigure;
+  cost_usd: WorkFigure;
+  /** Of a few of its newest Threads, on `not_linked` alone. */
+  titles: string[];
+}
+
+export interface WorkGrouping {
+  linked: WorkUsage[];
+  not_linked: WorkUsage | null;
+}
+
+export interface UsageByWork {
+  tasks: WorkGrouping;
+  branches: WorkGrouping;
+  pull_requests: WorkGrouping;
+  /** Threads whose project was not recorded. */
+  unplaced: number;
+  /** Conversations that also ran outside the project, so they are in no total. */
+  shared: number;
+  /** Conversations counted whose later totals may or may not include the earlier ones. */
+  forked: number;
+  unreadable: number;
+  /** Tasks and pull request records that could not be read. */
+  unreadable_links: number;
+}
+
+/** What the open project's agents reported, each conversation counted once, by recorded links only. */
+export const usageByWork = () => invoke<UsageByWork>("usage_by_work");
 
 /** One verdict as History lists it: the decision and the Task it was on (spec 011 T005). */
 export interface VerdictEntry {

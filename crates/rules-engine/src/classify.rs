@@ -9366,6 +9366,7 @@ mod tests {
             "tervin ctl send-text --pane 1 --submit 'export FOO=1'",
             "tervin ctl send-text --submit --pane 1 x",
             "tervin ctl send-text --pane 1 x",
+            "tervin ctl run-command --pane 1 'export FOO=1'",
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
             "tervin ctl list-approvals",
@@ -9506,7 +9507,8 @@ mod tests {
             .filter_map(|l| l.trim().strip_prefix("pub const VERB_"))
             .filter_map(|l| l.split('"').nth(1))
             .collect();
-        let writes = ["send-text", "open-tab"];
+        // `run-command` is `send-text --submit` and then `wait-block` (#913).
+        let writes = ["send-text", "run-command", "open-tab"];
         // Added by spec 030 after FR-037 was reviewed: neither writes into a pane, and no
         // review has placed either among the reads, so each asks as any verb outside
         // `CTL_READS` does.

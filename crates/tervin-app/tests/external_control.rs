@@ -21,6 +21,8 @@
 //! this suite does not have — the verb's own containment refusal and audit rows are
 //! asserted, and its reply claims only that the request was handed on.
 
+#[path = "support/contract.rs"]
+mod contract;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -6003,4 +6005,754 @@ fn the_question_names_the_address_the_page_shows_now() {
         let kept = format!("{} {}", row.action, row.detail.as_deref().unwrap_or(""));
         assert!(!kept.contains("/account"), "{kept}");
     }
+}
+
+// ------------------------------------------------------- run-command (#913)
+
+/// `tervin ctl run-command` from the real binary, with this standing where the pane's shell would
+/// announce the command: started once `printed` reaches the pane, then ended with `ended`'s
+/// status, or left running for `None`.
+fn run_reported(
+    ws: &Workspace,
+    pane_id: &PaneId,
+    output: &Arc<Mutex<String>>,
+    command: &str,
+    printed: &str,
+    ended: Option<Option<i32>>,
+) -> (Option<i32>, String, String) {
+    let timeout = if ended.is_some() { "10" } else { "0" };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(output, printed);
+            let block = report_started(ws, pane_id, command);
+            if let Some(exit_code) = ended {
+                let mut done = block.clone();
+                done.exit_code = exit_code;
+                done.status = block_engine::BlockStatus::from_exit_code(exit_code);
+                done.ended_at = Some(tervin_core::now());
+                done.duration_ms = Some(1);
+                done.output.inline = b"what the command printed".to_vec();
+                ws.state.blocks.finished(&done);
+            }
+        });
+        run_ctl(
+            ws.home(),
+            &[
+                "run-command",
+                "--pane",
+                pane_id.as_str(),
+                "--timeout",
+                timeout,
+                command,
+            ],
+        )
+    })
+}
+
+#[test]
+fn run_command_answers_with_how_it_ended_and_never_exits_with_the_commands_own_status() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let _client = ws.serve();
+
+    // 1 and 3 are ctl's own words for refused and not running: a command that ends with either
+    // is an answer like any other, and a shell that reported none is told so.
+    for (exit_code, status) in [
+        (Some(0), "succeeded"),
+        (Some(1), "failed"),
+        (Some(3), "failed"),
+        (None, "unknown"),
+    ] {
+        let printed = format!("run proof {exit_code:?}");
+        let command = format!("printf 'run %s\\n' 'proof {exit_code:?}'");
+        let (code, stdout, stderr) =
+            run_reported(&ws, &pane_id, &output, &command, &printed, Some(exit_code));
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+        assert_eq!(reply["submitted"], json!(true), "{reply}");
+        assert_eq!(reply["finished"], json!(true), "{reply}");
+        assert_eq!(reply["status"], json!(status), "{reply}");
+        assert_eq!(reply["exit_code"], json!(exit_code), "{reply}");
+        assert!(reply["block_id"].is_string(), "{reply}");
+        // Neither what this Block printed nor what the pane did is in the answer (040 T032).
+        assert!(!stdout.contains("what the command printed"), "{stdout}");
+        assert!(!stdout.contains(&printed), "{stdout}");
+        // The rows `send-text --submit` leaves, under the same name.
+        assert_eq!(
+            rows_for(&ws, &command)
+                .iter()
+                .map(|(actor, phase, decision)| (
+                    actor.as_str(),
+                    phase.as_str(),
+                    decision.as_deref()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("external tool “tervin ctl”", "requested", None),
+                ("tervin", "decided", Some("allowed")),
+            ]
+        );
+    }
+
+    let command = "printf 'run %s\\n' unended";
+    let (code, stdout, stderr) = run_reported(&ws, &pane_id, &output, command, "run unended", None);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["finished"], json!(false), "{reply}");
+    assert_eq!(reply["status"], json!("running"), "{reply}");
+    assert_eq!(reply["timed_out_after_s"], json!(0), "{reply}");
+    assert!(reply.get("exit_code").is_none(), "{reply}");
+
+    // `/bin/sh` announces nothing, so with nobody standing in for it no Block is seen.
+    let (code, stdout, stderr) = run_ctl(
+        ws.home(),
+        &["run-command", "--pane", pane_id.as_str(), "true"],
+    );
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["submitted"], json!(true), "{reply}");
+    assert_eq!(reply["block_id"], Value::Null, "{reply}");
+    assert!(reply.get("finished").is_none(), "{reply}");
+}
+
+#[test]
+fn run_command_meets_the_rules_as_a_submit_does_and_a_held_or_denied_line_has_not_run() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    ws.rule(
+        "No refused",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf 'refused".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let _client = ws.serve();
+    let run = |command: &str| {
+        run_ctl(
+            ws.home(),
+            &["run-command", "--pane", pane_id.as_str(), command],
+        )
+    };
+
+    // Answered at once, not after the wait: nothing has started to wait for.
+    let (code, stdout, stderr) = run(ASKED);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["held"], json!(true), "{reply}");
+    assert_eq!(reply["submitted"], json!(false), "{reply}");
+    let id = reply["request_id"].as_str().expect("no request id");
+    let held = pending(&ws, id).expect("nothing is waiting on the person");
+    assert_eq!(held.action, ASKED);
+
+    let denied = "printf 'refused %s\\n' ran";
+    let (code, stdout, stderr) = run(denied);
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    ran_nothing(&output);
+    assert!(!snapshot(&output).contains("refused ran"));
+    assert_eq!(
+        rows_for(&ws, denied).last().map(|row| row.2.clone()),
+        Some(Some("denied".to_string()))
+    );
+
+    // Words it does not take are refused by its own name, `--submit` too: it always submits.
+    for (words, said) in [
+        (
+            vec!["--submit", "ls"],
+            "`--submit` is not something `run-command` takes",
+        ),
+        (vec!["ls", "--timeout", "601"], "up to 600"),
+        (vec!["ls", "-la"], "quote it"),
+        (vec!["--pane", "--timeout", "1", "P", "ls"], "quote it"),
+    ] {
+        let mut args = vec!["run-command", "--pane", pane_id.as_str()];
+        args.extend(words);
+        let (code, _, stderr) = run_ctl(ws.home(), &args);
+        assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+        assert!(stderr.contains(said), "{stderr}");
+    }
+}
+
+/// `run-command` against a server that takes the submit, answers it with `reply` or not at all,
+/// and is gone before the client asks anything else.
+fn run_against_a_server_that_goes(
+    ws: &Workspace,
+    reply: Option<&'static str>,
+) -> (Option<i32>, String, String) {
+    let socket = ctl::socket_path();
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&socket);
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let gone = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        // Closed before the answer, so the client's next connection finds nobody.
+        drop(listener);
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        if let Some(reply) = reply {
+            writeln!(&stream, "{reply}").unwrap();
+        }
+        serde_json::from_str::<Value>(&line).unwrap()
+    });
+    let ran = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
+    let _ = std::fs::remove_file(&socket);
+    let asked = gone.join().unwrap();
+    assert_eq!(asked["verb"], json!("send-text"), "{asked}");
+    assert_eq!(asked["submit"], json!(true), "{asked}");
+    ran
+}
+
+/// The one reading that must not come out of a lost wait is "nothing is running", which would
+/// have the caller submit again.
+#[test]
+fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_running() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let reply = r#"{"ok":true,"submitted":true,"block_id":"blk_sent"}"#;
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, Some(reply));
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    assert_eq!(stdout.trim(), reply);
+    assert!(stderr.contains("was submitted"), "{stderr}");
+}
+
+/// Nothing on stdout means the line has not run, so a submit nobody answered says otherwise there.
+#[test]
+fn a_submit_nobody_answered_is_not_said_as_refused() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, None);
+    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply, json!({ "ok": false, "submitted": null }));
+    assert!(stderr.contains("is not known"), "{stderr}");
+}
+
+// ------------------------------------------------- what the answers hold still (#912)
+
+/// One of each kind of timeline event, with every optional field given.
+fn every_event() -> Vec<Value> {
+    let risk = json!({
+        "level": "high", "categories": ["destructive"], "reasons": ["Deletes."],
+        "side_effects": [], "enforceable": true,
+    });
+    let change =
+        json!({ "path": "a.rs", "kind": "modified", "added_lines": 1, "removed_lines": 2 });
+    let cost = json!({
+        "input_tokens": 1, "output_tokens": 1, "cache_read_tokens": 1, "cache_write_tokens": 1,
+        "total_cost_usd": 0.5, "context_window": 9, "context_used": 1, "model": "m",
+        "token_scope": "turn",
+    });
+    vec![
+        json!({ "type": "thread.started", "tier": "structured" }),
+        json!({ "type": "user.prompted", "text": "x" }),
+        json!({ "type": "context.attached", "description": "1 block", "kinds": ["block"] }),
+        json!({ "type": "agent.message", "text": "x", "is_reasoning": true }),
+        json!({ "type": "reasoning.progress", "estimated_tokens": 5, "delta": 1 }),
+        json!({ "type": "plan.proposed", "raw_text": "# Plan",
+            "steps": [{ "description": "Read", "touches": ["a.rs"] }] }),
+        json!({ "type": "plan.approved", "authority": "tervin" }),
+        json!({ "type": "tool.requested", "tool_use_id": "t", "tool_name": "Read",
+            "input_summary": "a.rs" }),
+        json!({ "type": "tool.completed", "tool_use_id": "t", "tool_name": "Read",
+            "is_error": false, "output_summary": "x", "duration_ms": 1 }),
+        json!({ "type": "subagent.progress", "tool_use_id": "t", "subagent_type": "Explore",
+            "description": "x", "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
+        json!({ "type": "subagent.finished", "tool_use_id": "t", "subagent_type": "Explore",
+            "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
+        json!({ "type": "command.proposed", "command": "ls", "cwd": "/tmp", "risk": risk }),
+        json!({ "type": "command.started", "command": "ls", "block_id": "b" }),
+        json!({ "type": "command.output", "stream": "stdout", "excerpt": "x", "block_id": "b" }),
+        json!({ "type": "command.completed", "command": "ls", "exit_code": 0, "duration_ms": 1,
+            "exit_code_reported": true, "exit_observed": true, "block_id": "b" }),
+        json!({ "type": "file.read", "path": "a.rs", "lines": 3 }),
+        json!({ "type": "file.changed", "change": change }),
+        json!({ "type": "patch.proposed", "files": [change], "unified_diff": "x" }),
+        json!({ "type": "patch.applied", "files": [change], "authority": "tervin" }),
+        json!({ "type": "git.changed", "branch": "main", "dirty": true, "changed_files": 1,
+            "external_commits": ["abc"] }),
+        json!({ "type": "test.started", "suite": "s", "block_id": "b" }),
+        json!({ "type": "test.completed", "suite": "s", "outcome": "passed", "passed": 1,
+            "failed": 0, "skipped": 0, "duration_ms": 1, "block_id": "b" }),
+        json!({ "type": "diagnostic.detected", "diagnostic_id": "d", "severity": "error",
+            "message": "x", "path": "a.rs", "line": 1, "source": "rustc" }),
+        json!({ "type": "permission.requested", "request_id": "r", "action": "ls", "risk": risk,
+            "interceptable": true }),
+        json!({ "type": "permission.granted", "request_id": "r", "action": "ls",
+            "authority": "tervin", "scope": "once" }),
+        json!({ "type": "permission.denied", "request_id": "r", "action": "ls",
+            "authority": "tervin", "role": "Reviewer", "reason": "No." }),
+        json!({ "type": "artifact.created", "artifact_id": "a", "path": "a.png", "byte_len": 1 }),
+        json!({ "type": "cost.updated", "snapshot": cost }),
+        json!({ "type": "thread.completed", "result": "x", "duration_ms": 1, "cost": cost }),
+        json!({ "type": "thread.failed", "reason": "x", "recoverable": true }),
+        json!({ "type": "thread.state", "state": "planning" }),
+        json!({ "type": "runtime.unclassified", "source_type": "odd" }),
+        json!({ "type": "handoff.received", "prompt_event_id": "e", "edited": false,
+            "snapshot_built_at": "2026-12-25T00:00:00Z", "from_thread": "thr" }),
+        json!({ "type": "form.requested", "form_id": "f", "server": "s", "message": "m",
+            "fields": [{ "name": "n", "label": "l", "type": "one-of", "options": ["o"],
+                "required": true }] }),
+        json!({ "type": "question.asked", "question_id": "q", "header": "h", "question": "x",
+            "options": ["o"], "selection": "single" }),
+        json!({ "type": "question.answered", "question_id": "q", "answers": ["o"] }),
+        json!({ "type": "question.closed", "question_id": "q", "outcome": "timed_out" }),
+    ]
+}
+
+/// Every answer about Threads, plans and the ledger.
+fn thread_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::Answers) {
+    use tervin_core::Link;
+    let full = record_thread(ws, "codex", "Codex", "Full");
+    record_thread(ws, "claude-code", "Claude Code", "Bare");
+    let mut thread = ws.state.store.get_thread(&full).unwrap().unwrap();
+    thread.agent.model = Some("m".to_string());
+    thread.worktree = Some("/tmp/w".to_string());
+    thread.pane_id = Some(PaneId::from_external("p"));
+    ws.state.store.upsert_thread(&thread).unwrap();
+    let none = client.call(json!({ "verb": "read-plan", "thread_id": full.as_str() }));
+    answers.add("ctl read-plan", none);
+
+    let kinds: Vec<String> = every_event()
+        .into_iter()
+        .map(|payload| {
+            let kind = payload["type"].as_str().unwrap().to_string();
+            let payload = serde_json::from_value(payload).expect("not an event payload");
+            record_event(ws, &full, "codex", "x", payload);
+            kind
+        })
+        .collect();
+    let source = include_str!("../../tervin-core/src/events.rs");
+    let source = source.split("pub enum EventPayload {").nth(1).unwrap();
+    let source = source.split("impl EventPayload").next().unwrap();
+    for named in source.split("#[serde(rename = \"").skip(1) {
+        let kind = named.split('"').next().unwrap();
+        assert!(
+            kinds.iter().any(|k| k == kind),
+            "`{kind}` is a timeline event `every_event` has no sample of"
+        );
+    }
+    let mut linked = tervin_core::TervinEvent::new(
+        tervin_core::AgentIdentity::tervin(),
+        "x",
+        tervin_core::EventPayload::PlanApproved {
+            authority: tervin_core::events::DecisionAuthority::Tervin,
+        },
+    )
+    .with_thread(full.clone());
+    linked.links = vec![
+        Link::Block {
+            block_id: tervin_core::BlockId::new(),
+        },
+        Link::Pane {
+            pane_id: PaneId::new(),
+        },
+        Link::File {
+            path: "a.rs".into(),
+            line: Some(1),
+        },
+        Link::DiffHunk {
+            path: "a.rs".into(),
+            hunk_index: 0,
+        },
+        Link::Diagnostic {
+            diagnostic_id: serde_json::from_value(json!("d")).unwrap(),
+        },
+        Link::Artifact {
+            artifact_id: serde_json::from_value(json!("a")).unwrap(),
+        },
+        Link::Test {
+            suite: "s".into(),
+            case: Some("c".into()),
+        },
+        Link::Commit { sha: "abc".into() },
+        Link::Url {
+            url: "https://example.com".into(),
+        },
+    ];
+    ws.state.store.append_event(&linked, None).unwrap();
+
+    let mut run = block_engine::run::Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: block_engine::run::Actor::Human,
+        intent: "ls".into(),
+        cwd: "/tmp".into(),
+        repo_root: None,
+        worktree: None,
+        branch: Some("main".into()),
+        started_at: tervin_core::now(),
+        ended_at: tervin_core::now(),
+        exit_code: Some(0),
+        outcome: block_engine::run::Outcome::Ok,
+        gate: block_engine::run::Gate::Ungated,
+        thread_id: Some(full.clone()),
+        block_id: Some(tervin_core::BlockId::new()),
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+        role_id: None,
+        role_name: None,
+    };
+    ws.state.store.append_run(&run).unwrap();
+    run.id = tervin_core::RunId::new();
+    run.actor = block_engine::run::Actor::External { tool: "t".into() };
+    (run.thread_id, run.block_id, run.branch, run.exit_code) = (None, None, None, None);
+    ws.state.store.append_run(&run).unwrap();
+
+    // Withheld text and served text are two shapes of one field, so both are asked for.
+    for widened in [false, true] {
+        if widened {
+            for entry in ["prompt_text", "agent_messages", "plan_document"] {
+                let key = format!("disclosure.{entry}");
+                ws.state.store.kv_set(&key, "on").unwrap();
+            }
+        }
+        let mut read = client.call(json!({ "verb": "read-thread", "thread_id": full.as_str() }));
+        for event in read["events"].as_array_mut().expect("no events") {
+            let kind = event["kind"].as_str().unwrap().to_string();
+            let detail = event.as_object_mut().unwrap().remove("detail").unwrap();
+            answers.add(&format!("ctl read-thread {kind}"), detail);
+        }
+        answers.add("ctl read-thread", read);
+        let plan = client.call(json!({ "verb": "read-plan", "thread_id": full.as_str() }));
+        answers.add("ctl read-plan", plan);
+    }
+    answers.add(
+        "ctl list-threads",
+        client.call(json!({ "verb": "list-threads" })),
+    );
+    answers.add("ctl list-runs", client.call(json!({ "verb": "list-runs" })));
+}
+
+/// Every answer about a pane, its Blocks and a command sent to it.
+fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::Answers) {
+    let (pane_id, output) = ws.open_shell();
+    let (lost, _) = ws.open_shell();
+    {
+        let mut panes = ws.state.panes.write();
+        panes.get_mut(&pane_id).unwrap().title = Some("t".into());
+        panes.get_mut(&lost).unwrap().supervisor_lost = Some("gone".into());
+    }
+    answers.add(
+        "ctl list-panes",
+        client.call(json!({ "verb": "list-panes" })),
+    );
+
+    let mut done = block_engine::Block::new(
+        pane_id.clone(),
+        SessionId::new(),
+        "cargo test",
+        "/tmp",
+        "local",
+    );
+    done.status = block_engine::BlockStatus::Failed;
+    done.exit_code = Some(1);
+    done.ended_at = Some(tervin_core::now());
+    done.duration_ms = Some(5);
+    done.thread_id = Some(tervin_core::ThreadId::new());
+    done.git.repo_root = Some("/tmp".into());
+    done.git.branch = Some("main".into());
+    done.git.dirty = Some(true);
+    done.git.head_sha = Some("abc".into());
+    done.parsed.tests = Some(block_engine::TestSummary {
+        runner: "cargo".into(),
+        passed: 1,
+        failed: 1,
+        skipped: 0,
+    });
+    ws.state.store.upsert_block(&done).unwrap();
+    // One whose shell reported no status, and one still running.
+    let mut unreported =
+        block_engine::Block::new(pane_id.clone(), SessionId::new(), "x", "/tmp", "local");
+    unreported.status = block_engine::BlockStatus::Unknown;
+    ws.state.store.upsert_block(&unreported).unwrap();
+    let running = report_started(ws, &pane_id, "sleep 9");
+    for id in [&done.id, &unreported.id, &running.id] {
+        let read = client.call(json!({ "verb": "read-block", "block_id": id.as_str() }));
+        answers.add("ctl read-block", read);
+    }
+    for id in [&done.id, &unreported.id] {
+        let waited = client.call(json!({ "verb": "wait-block", "block_id": id.as_str() }));
+        assert_eq!(waited["finished"], json!(true), "{waited}");
+        answers.add("ctl wait-block, ended", waited);
+    }
+    let waited = client.call(json!({
+        "verb": "wait-block", "block_id": running.id.as_str(), "timeout_s": 0,
+    }));
+    assert_eq!(waited["finished"], json!(false), "{waited}");
+    answers.add("ctl wait-block, still running", waited);
+    answers.add("ctl list-blocks", on_pane(client, "list-blocks", &pane_id));
+
+    let mut send = |text: &str, submit: bool| {
+        client.call(json!({
+            "verb": "send-text", "pane_id": pane_id.as_str(), "text": text, "submit": submit,
+        }))
+    };
+    let line = "printf 'contract %s\\n' ok";
+    let submitted = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for_output(&output, "contract ok");
+            report_started(ws, &pane_id, line);
+        });
+        send(line, true)
+    });
+    assert!(submitted["block_id"].is_string(), "{submitted}");
+    answers.add("ctl send-text, submitted", submitted);
+    answers.add("ctl send-text, submitted", send("true", true));
+    ask_about_asked(ws);
+    let held = send(ASKED, true);
+    assert_eq!(held["held"], json!(true), "{held}");
+    answers.add("ctl send-text, held", held.clone());
+    answers.add("ctl send-text, typed", send("true", false));
+
+    hold_for(ws, &tervin_core::ThreadId::new());
+    let listed = client.call(json!({ "verb": "list-approvals" }));
+    answers.add("ctl list-approvals", listed);
+    let id = held["request_id"].as_str().unwrap();
+    answers.add("ctl request-status", status_of(client, id));
+    let deny = json!({ "verb": "answer", "request_id": id, "outcome": "deny" });
+    answers.add("ctl answer, denied", client.call(deny.clone()));
+    answers.add("ctl answer, unknown", client.call(deny));
+    answers.add("ctl request-status", wait_for_state(client, id, "denied"));
+
+    for command in ["sudo ls", "git status", "touch /etc/x", "contract-alias"] {
+        let tried = client.call(json!({ "verb": "try-command", "command": command }));
+        answers.add("ctl try-command", tried);
+    }
+    answers.add("ctl send-key", send_key(client, &pane_id, &["ctrl-c"]));
+    attach(ws, &pane_id);
+    answers.add("ctl read-screen", on_pane(client, "read-screen", &pane_id));
+    answers.add("ctl open-tab", client.call(json!({ "verb": "open-tab" })));
+    let refused = on_pane(client, "list-blocks", &PaneId::new());
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    answers.add("ctl refused", refused);
+}
+
+/// `run-command`'s answers, which the client puts together from two of the server's.
+fn run_command_answers(ws: &Workspace, answers: &mut contract::Answers) {
+    let (pane_id, output) = ws.open_shell();
+    for (n, ended) in [Some(Some(0)), Some(None), None].into_iter().enumerate() {
+        let command = format!("printf 'contract %s\\n' run{n}");
+        let (code, stdout, stderr) = run_reported(
+            ws,
+            &pane_id,
+            &output,
+            &command,
+            &format!("contract run{n}"),
+            ended,
+        );
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        let name = match ended {
+            Some(_) => "ctl run-command, ended",
+            None => "ctl run-command, still running",
+        };
+        answers.add(name, serde_json::from_str(stdout.trim()).unwrap());
+    }
+    for (name, command) in [
+        ("ctl run-command, held", ASKED),
+        ("ctl run-command, no Block", "true"),
+    ] {
+        let words = ["run-command", "--pane", pane_id.as_str(), command];
+        let (code, stdout, stderr) = run_ctl(ws.home(), &words);
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+        answers.add(name, serde_json::from_str(stdout.trim()).unwrap());
+    }
+}
+
+/// A request approved and still being written to its pane, which is the one time its `sent` is
+/// null: asked about from inside the write, since nothing else can be sure to be that early.
+fn approved_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    ask_about_asked(&ws);
+    let id = Arc::new(Mutex::new(String::new()));
+    let during = Arc::new(Mutex::new(Value::Null));
+    let mut deps = ws.deps();
+    let (asked, seen) = (id.clone(), during.clone());
+    deps.pane_write = Arc::new(move |_, _| {
+        *seen.lock().unwrap() = status_of(&mut Client::connect(), &asked.lock().unwrap());
+        Ok(())
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let mut client = Client::connect();
+    let held = submit_asked(&mut client, &pane_id, "t");
+    *id.lock().unwrap() = held["request_id"].as_str().unwrap().to_string();
+    let id = id.lock().unwrap().clone();
+    approve(&ws, &id);
+    let sent = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(sent["sent"], json!(true), "{sent}");
+    answers.add("ctl request-status", sent);
+    let during = during.lock().unwrap().clone();
+    assert_eq!(during["sent"], Value::Null, "{during}");
+    assert_eq!(during["state"], json!("allowed"), "{during}");
+    answers.add("ctl request-status", during);
+}
+
+/// `watch`'s lines, one name each.
+fn watch_answers(ws: &Workspace, answers: &mut contract::Answers) {
+    let mut watch = Client::connect();
+    let read = |watch: &mut Client| -> Value {
+        let mut line = String::new();
+        watch.read.read_line(&mut line).expect("no line arrived");
+        serde_json::from_str(&line).expect("a line was not JSON")
+    };
+    let started = watch.call(json!({ "verb": "watch" }));
+    answers.add("ctl watch", started);
+    let events = &ws.state.blocks.events;
+    let mut block =
+        block_engine::Block::new(PaneId::new(), SessionId::new(), "ls", "/tmp", "local");
+    events.block_finished(&block);
+    (block.exit_code, block.ended_at) = (Some(0), Some(tervin_core::now()));
+    events.block_finished(&block);
+    events.approval_answered("r", "denied", "user", Some("thr"));
+    events.approval_answered("r", "denied", "user", None);
+    events.pane_exited("p", Some(0));
+    events.pane_exited("p", None);
+    for _ in 0..6 {
+        let line = read(&mut watch);
+        let name = format!("ctl watch {}", line["event"].as_str().unwrap());
+        answers.add(&name, line);
+    }
+    // More at once than the queue holds, so the line that says some were lost is sent.
+    for _ in 0..2_000 {
+        events.pane_exited("p", None);
+    }
+    loop {
+        let line = read(&mut watch);
+        if line["event"] == json!("missed") {
+            answers.add("ctl watch missed", line);
+            break;
+        }
+    }
+}
+
+/// The verbs the window carries out, and `launch-task`.
+fn window_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let (pane_id, _) = ws.open_shell();
+    let (mut client, _) = ws.serve_windowed();
+    ws.exited(&pane_id);
+    ws.one_tab(&[&pane_id]);
+    for verb in [
+        "focus-pane",
+        "focus-tab",
+        "rename-pane",
+        "rename-tab",
+        "group-tab",
+        "collapse-group",
+        "expand-group",
+        "notify",
+        "set-status",
+        "close-pane",
+        "close-tab",
+    ] {
+        let reply = client.call(json!({
+            "verb": verb, "pane_id": pane_id.as_str(), "name": "n", "text": "t",
+        }));
+        assert_eq!(reply["ok"], json!(true), "{verb}: {reply}");
+        answers.add(&format!("ctl {verb}"), reply);
+    }
+    drop(ws);
+
+    let ws = Workspace::open();
+    ws.rule("Allowed", launch_rule(), rules_engine::Effect::Allow);
+    let (mut client, _) = ws.serve_launching(ctl::Launched::Started("thr_x".into()));
+    answers.add("ctl launch-task", launch_task(&mut client, TASK));
+}
+
+/// What a preview answers. The reads' own rows are the page's, labelled so.
+fn browser_answers(answers: &mut contract::Answers) {
+    let ws = Workspace::open();
+    let mut b = ws.serve_browsing("thr_contract_act");
+    let click = b.act(json!({ "kind": "click", "target": "#b" }), Some(1));
+    answers.add("ctl browser-act", click);
+    let refused = b.act(
+        json!({ "kind": "type", "target": "#pw", "text": "x" }),
+        Some(1),
+    );
+    assert_eq!(refused["held"], json!(true), "{refused}");
+    answers.add("ctl browser-act, held", refused);
+    drop(b);
+    drop(ws);
+
+    let ws = Workspace::open();
+    let mut b = ws.serve_reading(None);
+    answers.add("ctl browser-read list", b.read_as("list", "thr_contract"));
+    for read in ["screenshot", "snapshot", "console"] {
+        let asked = b.read_as(read, "thr_contract");
+        let id = held_id(&asked);
+        answers.add("ctl browser-read, held", asked);
+        approve(&ws, &id);
+        wait_for_state(&mut b.client, &id, "allowed");
+        let theirs = b.status_as(&id, "thr_contract");
+        assert!(!theirs["attached"].is_null(), "{theirs}");
+        answers.add(&format!("ctl browser-read {read}"), theirs);
+    }
+}
+
+/// `docs/AGENTS.md` calls these unstable, so the contract promises nothing about them.
+const UNSTABLE: [&str; 2] = [cli::VERB_CONTRIBUTE, cli::VERB_READ_FORM];
+
+#[test]
+fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
+    let _lock = one_at_a_time();
+    let mut answers = contract::Answers::default();
+    {
+        let ws = Workspace::open();
+        let mut deps = ws.deps();
+        // A line an alias changed is answered with fewer fields.
+        deps.aliases = Arc::new(|| {
+            let mut aliases = shell_integration::ShellAliases::default();
+            let (name, line) = ("contract-alias".to_string(), "git status".to_string());
+            aliases.aliases.insert(name, line);
+            aliases
+        });
+        ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+        let mut client = Client::connect();
+        let config = agent_runtime::McpConfig::path();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            &config,
+            r#"{"mcpServers":{"a":{"type":"http","url":"https://example.com/x",
+                "headers":{"X-A":"1"},"bearerTokenEnv":"T"},"b":{"command":"b"}}}"#,
+        )
+        .unwrap();
+        let capabilities = client.call(json!({ "verb": "capabilities" }));
+        assert_eq!(
+            capabilities["contract"],
+            json!(ctl::discovery::CONTRACT),
+            "{capabilities}"
+        );
+        answers.add("ctl capabilities", capabilities);
+        std::fs::write(&config, "{").unwrap();
+        // The table the client prints when nothing serves.
+        answers.add("ctl capabilities", ctl::discovery::report(false));
+        answers.add(
+            "ctl disclosure",
+            client.call(json!({ "verb": "disclosure" })),
+        );
+        block_answers(&ws, &mut client, &mut answers);
+        run_command_answers(&ws, &mut answers);
+        thread_answers(&ws, &mut client, &mut answers);
+        watch_answers(&ws, &mut answers);
+    }
+    approved_answers(&mut answers);
+    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), None);
+    answers.add(
+        "ctl run-command, not answered",
+        serde_json::from_str(unknown.trim()).unwrap(),
+    );
+    window_answers(&mut answers);
+    browser_answers(&mut answers);
+
+    for verb in cli::CTL.verbs.iter().map(|v| v.verb) {
+        assert!(
+            UNSTABLE.contains(&verb) || answers.names(&format!("ctl {verb}")),
+            "`{verb}` is a verb whose answer this test does not ask for"
+        );
+    }
+    answers.hold(|name| name.starts_with("ctl "));
 }

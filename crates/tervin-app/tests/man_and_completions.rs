@@ -158,6 +158,15 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
             }
+            "run-command" => {
+                let ran = run(home.path(), &["ctl", "run-command", "ls"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(
+                    ran.stderr.contains("`run-command` needs --pane"),
+                    "{}",
+                    ran.stderr
+                );
+            }
             "read-block" => {
                 let ran = run(home.path(), &["ctl", "read-block"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
@@ -541,7 +550,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 36] = [
+    const WORDS: [&str; 37] = [
         "zero",
         "one",
         "two",
@@ -578,6 +587,7 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "thirty-three",
         "thirty-four",
         "thirty-five",
+        "thirty-six",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(

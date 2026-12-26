@@ -437,6 +437,22 @@ fn mapped_place(ground: &rules_engine::Ground, here: &Path) -> Option<PathBuf> {
     )
 }
 
+/// Whether `cwd`, inside the checkout `theirs`, meets the same rules files as the same place in
+/// `ours`. A Thread's own worktree can hold a rule nobody committed, which it is held to and a
+/// checkout cut from its last commit is not (#915).
+pub fn same_files(theirs: &Path, cwd: &Path, ours: &Path) -> bool {
+    let (Ok(theirs), Ok(cwd)) = (std::fs::canonicalize(theirs), std::fs::canonicalize(cwd)) else {
+        return false;
+    };
+    let Ok(inside) = cwd.strip_prefix(&theirs) else {
+        return false;
+    };
+    let read = |root: &Path, dir: &Path| std::fs::read(root.join(dir).join(FILE)).ok();
+    inside
+        .ancestors()
+        .all(|dir| read(&theirs, dir) == read(ours, dir))
+}
+
 /// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
 /// is [`reload`]'s to drop.
 fn put_in_force_first(state: &AppState, root: &Path, within: &str) {

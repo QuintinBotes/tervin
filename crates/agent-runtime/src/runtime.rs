@@ -1100,6 +1100,16 @@ pub trait AgentRuntime: Send + Sync {
 
     /// Continue a previous session by its runtime-issued id.
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession>;
+
+    /// Copy a previous session into `config.cwd` under an id of its own, and leave the original
+    /// as it was. The default refuses: a runtime that cannot be told to copy must not be resumed
+    /// instead, which would go on with the original.
+    async fn fork(&self, _resume_id: &str, _config: LaunchConfig) -> Result<LaunchedSession> {
+        Err(RuntimeError::Unsupported {
+            runtime: self.identity().display_name,
+            feature: "a fork of a conversation".into(),
+        })
+    }
 }
 
 /// One option in a launch control, as the adapter defines it.

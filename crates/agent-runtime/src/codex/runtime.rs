@@ -262,6 +262,11 @@ pub fn codex_capabilities() -> Capabilities {
         // `codex_exec_starts_each_command_in_a_fresh_shell` (tests/fresh_shell.rs, live,
         // 2026-11-16).
         resume: CapabilityLevel::Supported,
+        fork: CapabilityLevel::unsupported(
+            "`codex exec` can only go on with the original conversation, not copy it. Run Codex \
+             as an app-server, or use Copy context bundle in the Thread's menu and paste it into \
+             a new Thread.",
+        ),
         // Observed: the two `codex_*_starts_each_command_in_a_fresh_shell` runs (live, codex-cli
         // 0.169.0, 2026-11-16) read each command Codex ran from this stream, on both transports.
         tool_events: CapabilityLevel::Supported,
@@ -477,11 +482,15 @@ impl AgentRuntime for CodexRuntime {
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, None, self).await
+        start(config, None, false, self).await
     }
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, Some(resume_id.to_string()), self).await
+        start(config, Some(resume_id.to_string()), false, self).await
+    }
+
+    async fn fork(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
+        start(config, Some(resume_id.to_string()), true, self).await
     }
 }
 
@@ -503,6 +512,7 @@ pub const EXEC_MODE: &str = "exec";
 async fn start(
     config: LaunchConfig,
     resume: Option<String>,
+    fork: bool,
     runtime: &CodexRuntime,
 ) -> Result<LaunchedSession> {
     // Resolved once, against Tervin's own directory, and used for everything after: Codex
@@ -541,12 +551,25 @@ async fn start(
             runtime.arbiter.clone(),
             runtime.forms.clone(),
             resume.as_deref(),
+            fork,
         )
         .await?
         {
             super::app_server::Opened::Session(launched) => return Ok(launched),
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
         }
+    }
+    // `codex exec resume` in the new directory would write into the original conversation.
+    if fork {
+        return Err(RuntimeError::Unsupported {
+            runtime: "Codex".into(),
+            feature: format!(
+                "a fork on `codex exec`, which can only go on with the original conversation{}",
+                fell_back.map_or(String::new(), |why| format!(
+                    " (this codex did not answer as an app-server: {why})"
+                ))
+            ),
+        });
     }
     // `exec` asks Tervin nothing, chosen or fallen back to, so nothing would hold the Role.
     if config.role_is_narrowed() && config.permission_level == tervin_core::PermissionLevel::AsRules

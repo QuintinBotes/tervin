@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tervin_core::events::CostSnapshot;
+use tervin_core::events::{CostSnapshot, TokenScope};
 use tervin_core::{
     AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, ThreadId, ThreadState,
     Tier,
@@ -402,6 +402,10 @@ impl LocalModelRuntime {
             resume: CapabilityLevel::unsupported(
                 "The conversation lives in Tervin, not on the server, so there is no \
                  session to resume; reopening the Thread keeps its history.",
+            ),
+            fork: CapabilityLevel::unsupported(
+                "This is a model endpoint, not an agent: it edits no files, so there is nothing \
+                 for a second worktree to hold. Start another Thread.",
             ),
             tool_events: cannot_act(),
             file_edits: cannot_act(),
@@ -1052,7 +1056,11 @@ impl AgentSession for LocalSession {
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
         // A new turn may be routed differently; only its answer can name its model.
-        self.shared.cost.lock().model = None;
+        // Nor may the last turn's counts stand for a turn whose server reports none (#914).
+        *self.shared.cost.lock() = CostSnapshot {
+            token_scope: Some(TokenScope::Turn),
+            ..CostSnapshot::default()
+        };
 
         // Attachments become visible prompt text. Nothing implicit is sent: a local
         // endpoint feels safe enough that including scrollback would be tempting,

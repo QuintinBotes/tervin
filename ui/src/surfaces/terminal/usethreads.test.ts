@@ -505,7 +505,8 @@ describe("the actions a card offers, and the one it refuses", () => {
     useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true }) } });
     const { card } = only();
     const off = card.kebab.filter((item) => item.disabled).map((item) => item.label);
-    expect(off).toEqual(["Pause", "Kill", "Open in new window"]);
+    expect(off).toEqual(["Pause", "Kill", "Fork into a new worktree", "Open in new window"]);
+    expect(card.kebabReason).toContain("Fork is off:");
     expect(card.kebabReason).toContain("holds no session for this Thread");
     expect(card.kebabReason).toContain("second window");
   });

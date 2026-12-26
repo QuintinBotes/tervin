@@ -447,6 +447,8 @@ pub fn capabilities() -> tervin_core::Capabilities {
     );
     caps.plan_mode = L::unsupported(STEER_IN_SCF);
     caps.resume = L::unsupported("Follow the run again from Board, SCF; SCF replays what it kept.");
+    caps.fork =
+        L::unsupported("This run is SCF's, and Tervin does not copy it. Start another run in SCF.");
     caps.file_edits = L::unsupported("SCF's run edits SCF's checkout, not this machine's.");
     caps.remote_execution = L::partial("The run is on the SCF server named in Settings.");
     caps.cost_reporting =

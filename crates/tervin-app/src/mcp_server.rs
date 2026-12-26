@@ -134,6 +134,10 @@ const APPEND: &str = "tervin_memory_append";
 /// The form's key in `inputRequests`, and the answer's in `inputResponses`.
 const FORM: &str = "proposal";
 
+/// The contract's version in a result's `_meta`, the field the protocol leaves to a server: the
+/// number `tervin ctl capabilities` gives, because both answer from the same rows (#912).
+pub const CONTRACT_META: &str = "tervin/contract";
+
 fn server_info() -> Value {
     json!({ "name": "tervin", "version": env!("CARGO_PKG_VERSION") })
 }
@@ -1100,6 +1104,7 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
             // serve is the fake feature parity the design brief rejects, in a handshake.
             "capabilities": { "tools": {} },
             "serverInfo": server_info(),
+            "_meta": { CONTRACT_META: crate::ctl::discovery::CONTRACT },
         })),
         // Removed by the modern revision, so a modern `ping` falls through to -32601.
         "ping" if !modern => Ok(json!({})),
@@ -1150,7 +1155,10 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
                 if result.get("resultType").is_none() {
                     result["resultType"] = json!("complete");
                 }
-                result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+                result["_meta"] = json!({
+                    "io.modelcontextprotocol/serverInfo": server_info(),
+                    CONTRACT_META: crate::ctl::discovery::CONTRACT,
+                });
             }
             json!({ "jsonrpc": "2.0", "id": id, "result": result })
         }

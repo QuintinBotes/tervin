@@ -1123,6 +1123,14 @@ again.
   anything is sent, or stopped. A mode the agent moves itself to is an event on the timeline and
   changes neither. Where neither is on record, as for a session stored before Tervin kept the
   reported one, the session goes on and a notice says its mode was not checked (#782).
+- **A fork is a launch, not a resume.** `thread_fork` (#915) builds a composer launch from the parent's
+  `LaunchRecord` and takes the same path, so `stored_session` holds it to the parent's profile and mode;
+  a Thread of a Task or a Role is refused, because its hold is one agent's. `AgentRuntime::fork` refuses
+  by default and is never replaced by `resume`, which would write into the original conversation. The
+  worktree is cut at the parent's own HEAD, and its recorded repository is the parent's, where the deny
+  rules are read. It never shares a tree. The link is `Thread.lineage.parent` and nowhere else: a runtime
+  may count a fork's tokens on from its parent's, so a sum over Threads has to read it
+  (`crates/tervin-app/tests/thread_fork.rs`).
 - **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
   fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The notice states that.
@@ -1653,7 +1661,20 @@ test inputs exercise both shapes, including an app-server example where `last` a
 differ. The checked-in captures do not establish the billing totals of a live multi-turn
 session. Legacy snapshots shared the same model-less shape across the two paths (issue #194).
 
-Only the app-server marks the scope. It attributes a complete total to a model selected
+Claude Code marks its counts a running total where `modelUsage` states them (#194's recorded session),
+the app-server marks a running total and a model endpoint marks one turn's. `codex exec` and Muse
+mark none. Money is always the conversation's so far.
+
+`tervin-app/src/usage_by_work.rs` adds stored reports up by Task, branch and pull request for the
+open project (#914). Its unit is the conversation: Threads under one session id, or that record in
+`launch.continues`, `lineage.parent` or `lineage.continued_from` the Thread they went on from. A running total counts by its
+largest report and only counts marked as a turn's are summed; reports with no scope count by the
+largest and are always marked incomplete. A conversation that also ran outside the project is in no
+total, because what it reported cannot be divided. A link is a record, the launch's Run,
+the branch Tervin cut, the pull request noted for a Task's branch, and never a matching name. A
+conversation with no such link, or with two, is "not linked".
+
+The app-server attributes a complete total to a model selected
 at fresh launch and loses that attribution on reroute. Resume and fork can inherit earlier
 work with an unknown model. Usage applies the Standard short-context rates in
 `crates/tervin-core/prices.toml` to the newest eligible snapshot and labels the amount with
@@ -4215,7 +4236,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
+start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -4252,7 +4273,9 @@ process that can connect to a 0600 socket inside a 0700 directory can open the d
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
 A Block reaches the database only when it ends, so `tervin-app/src/block_watch.rs` keeps the Blocks
 seen starting and ending, with their output cleared, for `read-block`, `wait-block`, `list-blocks`
-and for the Block id an allowed `send-text --submit` answers with (#552 to #554).
+and for the Block id an allowed `send-text --submit` answers with (#552 to #554). `run-command`
+(#913) is the client sending `send-text` with `submit` and then `wait-block`, so the socket has one
+way to submit; ctl's exit code stays its own and the command's is only in the answer.
 
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject

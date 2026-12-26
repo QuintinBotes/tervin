@@ -110,6 +110,8 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   tier: null,
   plan_mode: /\bplan mode\b/i,
   resume: /\bresum(?:e|es|ed|ing)\b/i,
+  // The noun is git's and GitHub's as well, so only a Thread being forked is the claim.
+  fork: /\bfork(?:s|ed|ing)?\b[^.]{0,40}\b(?:Threads?|conversations?)\b/i,
   tool_events: null,
   file_edits: null,
   native_permission_bridge: /\bgat(?:e|es|ed|ing)\b/i,

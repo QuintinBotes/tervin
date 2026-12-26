@@ -639,7 +639,8 @@ saying the same of bash (`a_control_character_that_would_run_the_line_is_refused
 A fill sends the text and nothing else; what your line editor then does with typed text, your key
 bindings included, is your configuration, as it would be had you typed it.
 `submit: true` is the one way `send-text` sends a Return, classified, gated and audited
-exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
+exactly as a trigger's command is, as an external tool rather than as you. `tervin ctl run-command`
+sends that same request and then `wait-block`; it is not a second way in. A `RequireApproval` verdict is
 put to you rather than refused (#555): the command waits in the pending set, the caller gets a random
 version 4 UUID id at once and asks `request-status` about it, and only an answer in the window grants
 it. It is held once-only, so no grant is made for the tool's self-reported name and no edit is taken;

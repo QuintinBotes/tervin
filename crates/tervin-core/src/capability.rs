@@ -100,6 +100,13 @@ pub struct Capabilities {
     pub tier: Tier,
     pub plan_mode: CapabilityLevel,
     pub resume: CapabilityLevel,
+    /// Whether the runtime can copy a conversation into another directory and leave the
+    /// original as it was.
+    ///
+    /// Not `resume`, which goes on with the original. A runtime whose documentation names a
+    /// fork and that nobody has watched make one is `Unsupported` here, because `is_usable`
+    /// is what offers the control.
+    pub fork: CapabilityLevel,
     pub tool_events: CapabilityLevel,
     pub file_edits: CapabilityLevel,
     /// Whether Tervin can gate the runtime's actions *before* they execute.
@@ -169,6 +176,7 @@ impl Capabilities {
             tier,
             plan_mode: CapabilityLevel::Unknown,
             resume: CapabilityLevel::Unknown,
+            fork: CapabilityLevel::Unknown,
             tool_events: CapabilityLevel::Unknown,
             file_edits: CapabilityLevel::Unknown,
             native_permission_bridge: CapabilityLevel::Unknown,
@@ -198,6 +206,10 @@ impl Capabilities {
             tier: Tier::GenericTerminal,
             plan_mode: no_adapter(),
             resume: no_adapter(),
+            fork: CapabilityLevel::unsupported(
+                "No adapter for this command, so Tervin cannot copy its conversation. Open \
+                 another pane and start it again there.",
+            ),
             tool_events: no_adapter(),
             file_edits: CapabilityLevel::partial(
                 "File changes are observed through Git, not reported by the agent.",
@@ -241,6 +253,7 @@ impl Capabilities {
         vec![
             ("Plan mode", &self.plan_mode),
             ("Resume", &self.resume),
+            ("Fork", &self.fork),
             ("Tool events", &self.tool_events),
             ("File edits", &self.file_edits),
             ("Permission bridge", &self.native_permission_bridge),
