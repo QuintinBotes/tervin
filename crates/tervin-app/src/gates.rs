@@ -515,11 +515,15 @@ fn check(
     if !still_on(host, task, work) {
         return None;
     }
-    if !matches!(working_directory(work.worktree, project), Ok((now, _)) if now == cwd) {
-        return unverified(format!(
-            "Not run. {} changed while it waited.",
-            cwd.display()
-        ));
+    match working_directory(work.worktree, project) {
+        Ok(now) if now == (cwd.clone(), repo) => {}
+        Ok(_) => {
+            return unverified(format!(
+                "Not run. {} changed while it waited.",
+                cwd.display()
+            ))
+        }
+        Err(why) => return unverified(format!("Not run. {why}")),
     }
 
     let started = tervin_core::now();
@@ -677,10 +681,7 @@ fn allowed(
 ///
 /// One answer for where a line runs and for whose rules it meets, so where the repository is not
 /// found neither is guessed (#922).
-pub(crate) fn working_directory(
-    worktree: &Path,
-    project: &Path,
-) -> Result<(PathBuf, PathBuf), String> {
+fn working_directory(worktree: &Path, project: &Path) -> Result<(PathBuf, PathBuf), String> {
     let lost = || {
         format!(
             "Git did not find the repository {} is in, so Tervin cannot tell which rules hold \
@@ -692,11 +693,19 @@ pub(crate) fn working_directory(
         .repo_root(project)
         .and_then(|repo| repo.canonicalize().ok())
         .ok_or_else(lost)?;
-    let project = project.canonicalize().map_err(|_| lost())?;
-    let below = project.strip_prefix(&repo).map_err(|_| lost())?;
+    // As it was recorded first: a link put where the project was does not move its checks. Resolved
+    // for one that was opened through a link.
+    let below = match project.strip_prefix(&repo) {
+        Ok(below) => below.to_path_buf(),
+        Err(_) => project
+            .canonicalize()
+            .ok()
+            .and_then(|real| real.strip_prefix(&repo).ok().map(Path::to_path_buf))
+            .ok_or_else(lost)?,
+    };
     let at = match below.as_os_str().is_empty() {
         true => worktree.to_path_buf(),
-        false => worktree.join(below),
+        false => worktree.join(&below),
     };
     let gone = |_| format!("{} is not there.", at.display());
     let (top, resolved) = (
@@ -889,6 +898,19 @@ mod tests {
         std::os::unix::fs::symlink("other", worktree.join("ui")).unwrap();
         let aside = working_directory(&worktree, &project).unwrap_err();
         assert!(aside.contains("is a link"), "{aside}");
+        // Nor is it another project's once a link stands where this one was (#922).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("ui")).unwrap();
+        std::fs::create_dir(repo.join("other")).unwrap();
+        std::fs::remove_dir(&project).unwrap();
+        std::os::unix::fs::symlink("other", &project).unwrap();
+        let (cwd, _) = working_directory(&worktree, &project).unwrap();
+        assert_eq!(cwd, worktree.join("ui"));
+        // One opened through a link outside its repository is where that link leads.
+        let opened = repo.with_file_name("opened");
+        std::os::unix::fs::symlink(repo.join("other"), &opened).unwrap();
+        let (cwd, _) = working_directory(&worktree, &opened).unwrap();
+        assert_eq!(cwd, worktree.join("other"));
     }
 
     #[test]
