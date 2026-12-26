@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import * as api from "./api";
+import { historyFromStored, withChanges, type SettingChange } from "./settingshistory";
 import {
   DEFAULT_PALETTE_ID,
   RENAMED_PALETTES,
@@ -793,6 +794,9 @@ export function describeBroadcast(
   }
   return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
 }
+
+/** The writes of the settings history, in the order the changes were made. */
+let historyWrite: Promise<void> = Promise.resolve();
 
 /** The last write of the appearance that was asked for, until it has answered. */
 let appearanceWrite: Promise<void> | null = null;
@@ -2719,6 +2723,12 @@ interface WorkspaceState {
    * `DEFAULT_BINDINGS` on every load instead.
    */
   keybindings: BindingOverrides;
+  /**
+   * The last changes to the ordinary settings, newest first (#926). Null until the stored
+   * row has been read, and while it is null nothing is recorded: what a launch reads is not
+   * a change, and a list started over an unread row would replace it.
+   */
+  settingsHistory: SettingChange[] | null;
   /**
    * Bindings the user authored whole — parameterized actions, two-chord sequences,
    * per-binding fall-through. Persisted.
@@ -4742,6 +4752,7 @@ const APPEARANCE_KEY = "appearance";
 
 /** Settings key holding the user's changes to the default keybindings. */
 const KEYBINDINGS_KEY = "keybindings";
+const SETTINGS_HISTORY_KEY = "settingsHistory";
 
 /** Settings key holding the bindings the user authored whole; see `CustomBinding`. */
 const CUSTOM_KEYBINDINGS_KEY = "keybindings.custom";
@@ -5558,18 +5569,23 @@ function tokensInSnapshot(payload: Record<string, unknown>): number | null {
   return total;
 }
 
+/** Whether a snapshot counts one turn alone, as a local model's does, by its own word. */
+function countsOneTurn(payload: Record<string, unknown>): boolean {
+  return (payload as { snapshot?: { token_scope?: unknown } | null }).snapshot?.token_scope === "turn";
+}
+
 /**
- * The token total of the newest `cost.updated` already on a Thread, or null where it has
- * none.
+ * The token total of the newest cumulative `cost.updated` already on a Thread, or null where
+ * it has none.
  *
- * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
- * one adds is the difference against the one before it, and the one before it is the last
- * event of this kind rather than the last event.
+ * Backwards and stopping at the first one: what the next one adds is the difference against
+ * the one before it, and the one before it is the last event of this kind rather than the
+ * last event.
  */
 function previousTokens(events: api.TervinEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
-    if (event?.payload.type !== "cost.updated") continue;
+    if (event?.payload.type !== "cost.updated" || countsOneTurn(event.payload)) continue;
     return tokensInSnapshot(event.payload);
   }
   return null;
@@ -5579,9 +5595,10 @@ function previousTokens(events: api.TervinEvent[]): number | null {
  * The Thread's series with this snapshot's contribution on the end.
  *
  * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
- * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
- * turn's usage rather than the session's makes the difference negative, and a negative
- * point in a series drawn as a rate is a picture of tokens being given back.
+ * absent key meaning *nothing was reported*. A turn's own count is its contribution whole.
+ * Any other is a difference, clamped at zero: a runtime that counts turns and does not say so
+ * makes it negative, and a negative point in a series drawn as a rate is a picture of tokens
+ * being given back.
  */
 function withCostPoint(
   points: Record<string, CostPoint[]>,
@@ -5591,7 +5608,7 @@ function withCostPoint(
 ): { costPoints: Record<string, CostPoint[]> } | null {
   const total = tokensInSnapshot(event.payload);
   if (total === null) return null;
-  const before = previousTokens(events);
+  const before = countsOneTurn(event.payload) ? null : previousTokens(events);
   const delta = Math.max(0, total - (before ?? 0));
   // The event's own clock rather than the window's. A reading is timed by when the
   // runtime said it, and `Date.now()` here would time it by when this window happened to
@@ -5788,6 +5805,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   clipboardRequests: [],
   clipboardAllowedHosts: [],
   keybindings: {},
+  settingsHistory: null,
   customKeybindings: [],
   pendingKeyPrefix: null,
   recordingBinding: null,
@@ -7897,6 +7915,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     } catch {
       // Corrupt settings fall back to defaults rather than failing startup.
     }
+
+    // Last, so what was just read above is not recorded as a change, and once: after a
+    // `settings.toml` reload this window's list is newer than a row it may still be writing.
+    if (get().settingsHistory === null) {
+      try {
+        const history = await api.settingsGet(SETTINGS_HISTORY_KEY);
+        let stored: unknown = [];
+        try {
+          stored = history ? JSON.parse(history) : [];
+        } catch {
+          // A row that does not parse holds nothing to lose; the next change replaces it.
+        }
+        set({ settingsHistory: historyFromStored(stored, get()) });
+      } catch {
+        // Left null: Settings says the list could not be read, and nothing overwrites it.
+      }
+    }
   },
 
   // -------------------------------------------------------------- refreshes
@@ -9777,6 +9812,33 @@ function followFocusChanges(
 }
 
 useWorkspace.subscribe(followFocusChanges);
+
+/**
+ * Add what a change moved to the settings history (#926).
+ *
+ * On the store rather than in each setter, so a control, a chord, the palette and a saved
+ * `settings.toml` are all recorded by the one path, and a setter added later cannot forget.
+ */
+function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void {
+  if (
+    s.settingsHistory === null ||
+    previous.settingsHistory === null ||
+    (s.appearance === previous.appearance &&
+      s.disclosure === previous.disclosure &&
+      s.keybindings === previous.keybindings)
+  )
+    return;
+  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now());
+  if (settingsHistory === s.settingsHistory) return;
+  useWorkspace.setState({ settingsHistory });
+  const json = JSON.stringify(settingsHistory);
+  // Best-effort like the settings themselves: the change is in force either way.
+  historyWrite = historyWrite
+    .then(() => api.settingsSet(SETTINGS_HISTORY_KEY, json))
+    .catch(() => {});
+}
+
+useWorkspace.subscribe(recordSettingChanges);
 
 /** Render an IPC error as one readable sentence. */
 /**

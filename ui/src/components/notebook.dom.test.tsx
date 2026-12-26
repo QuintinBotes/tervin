@@ -134,6 +134,7 @@ beforeEach(() => {
   vi.spyOn(api, "rulesEvaluate").mockResolvedValue({
     decision: { decision: "allow", reason: "No rule matched." },
     expansion: null,
+    origin: 1,
   });
   vi.spyOn(api, "on").mockImplementation((event, handler) => {
     const entry = { event, handler: handler as (payload: unknown) => void };

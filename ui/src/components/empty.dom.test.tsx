@@ -1430,6 +1430,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "One choice per host the connections editor above it lists; with no host that editor says " +
       "so, and this draws only the deny-only absence.",
   },
+  "surfaces/settings/changes.tsx": {
+    sites: false,
+    because: "With no change recorded it says so in one sentence of its own, or that the list could not be read.",
+  },
+  "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {

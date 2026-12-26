@@ -8,7 +8,7 @@ things that are genuinely unusual here: the honesty rule and the testing standar
 > change something badly designed: a pull request that replaces a decision is more
 > welcome now than it will ever be again.
 >
-> The repository is private and built from source: this tree builds v2.2.0 with
+> The repository is public and built from source: this tree builds v2.2.0 with
 > `pnpm app:build`, and the `curl` installer, Homebrew and the `.dmg` were removed on
 > 2026-09-01. `main` is ahead of that tag and no release carries the difference, so a
 > reviewer checking a claim against an installed Tervin will be reading the wrong build.

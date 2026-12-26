@@ -1094,7 +1094,8 @@ export function KeysSection() {
             <span>
               Remove all {stored.length} stored{" "}
               {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
-              defaults? There is no undo.
+              defaults? Nothing puts them all back at once; Change history, in Advanced,
+              puts back one at a time.
             </span>
             <div className="flex min-w-0 items-center gap-2">
               <Button

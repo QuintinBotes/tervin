@@ -10,8 +10,9 @@
 //! so one repository's rules never decide what happens in another.
 
 use crate::commands::CommandError;
+use crate::recorder::Recorder;
 use crate::state::AppState;
-use rules_engine::{Effect, Pattern, PolicyRule, RuleSource};
+use rules_engine::{Effect, Pattern, PolicyRule, RuleSource, RulesEngine};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -390,13 +391,12 @@ pub fn answer(
 /// recording itself (`denial_first.rs`, #629): the file is read, the approval is not read, and
 /// the audit row naming the rules is queued on the recorder, ahead of the row of the decision
 /// they serve. A file read before keeps what was read then.
-pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
+pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Ground) {
     let Ok(here) = std::fs::canonicalize(&ground.cwd) else {
         return;
     };
     let mapped = mapped_place(ground, &here);
-    let in_force: Vec<String> = state
-        .rules
+    let in_force: Vec<String> = rules
         .rules()
         .into_iter()
         .filter(|r| r.source == RuleSource::Project)
@@ -409,13 +409,16 @@ pub fn meet(state: &AppState, ground: &rules_engine::Ground) {
         .and_then(|h| std::fs::canonicalize(h).ok());
     // The checkout's own files as well as its repository's: a restriction either holds is one
     // the action meets (#626 review).
-    for place in std::iter::once(here).chain(mapped) {
+    for place in std::iter::once(here)
+        .chain(mapped)
+        .chain(ground.held_to.clone())
+    {
         for dir in place.ancestors() {
             if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
                 break;
             }
             if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
-                put_in_force_first(state, dir, within);
+                put_in_force_first(rules, recorder, dir, within);
             }
             if dir.join(".git").exists() {
                 break;
@@ -455,7 +458,7 @@ pub fn same_files(theirs: &Path, cwd: &Path, ours: &Path) -> bool {
 
 /// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
 /// is [`reload`]'s to drop.
-fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
+fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, within: &str) {
     let Some(Ok((_, _, rules))) = read_now(root, within) else {
         return;
     };
@@ -471,7 +474,7 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
     let Ok(detail) = serde_json::to_string(&next) else {
         return;
     };
-    state.rules.meet_rules(within, next, || {
+    engine.meet_rules(within, next, || {
         MET.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut row = crate::recorder::audit_row(
             None,
@@ -481,7 +484,7 @@ fn put_in_force_first(state: &AppState, root: &Path, within: &str) {
             None,
         );
         row.detail = Some(detail);
-        state.recorder.queue(move |rows| rows.audit(row));
+        recorder.queue(move |rows| rows.audit(row));
     });
 }
 

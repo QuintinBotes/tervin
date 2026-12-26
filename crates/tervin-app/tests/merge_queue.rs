@@ -1003,6 +1003,30 @@ async fn a_task_with_no_thread_has_its_checks_run_in_its_worktree() {
     assert!(f.source().contains("SEVEN"));
 }
 
+/// #919: no Thread stands in it, and it is the project's work all the same.
+#[tokio::test]
+async fn a_queued_tasks_check_meets_the_rules_of_its_project() {
+    let Some(f) = Fixture::new() else { return };
+    let mut second = f.waiting().await;
+    second.thread_id = None;
+    f.board.update_task(&second).unwrap();
+    // Ignored and not committed, so only the project holds it and no worktree does.
+    std::fs::write(f.root().join(".git/info/exclude"), ".tervin\n").unwrap();
+    std::fs::create_dir(f.root().join(".tervin")).unwrap();
+    std::fs::write(
+        f.root().join(".tervin/policy.yaml"),
+        "rules:\n  - name: No markers\n    match: prefix\n    prefix: sh -c 'touch\n    effect: deny\n    reason: Kept clean.\n",
+    )
+    .unwrap();
+    f.check_with("sh -c 'touch marker'");
+    let ended = f.next().await;
+    assert!(
+        !ended.merged && ended.said.contains("Kept clean."),
+        "{ended:?}"
+    );
+    assert!(!f.worktree(&second).join("marker").exists());
+}
+
 #[tokio::test]
 async fn a_thread_resumed_since_the_approval_keeps_its_checkout() {
     let Some(f) = Fixture::new() else { return };

@@ -128,7 +128,7 @@ describe("settings, one page", () => {
       notifications: [],
       readouts: [],
       agentTools: ["agents", "agentSkills", "providers", "isolation", "bridge"],
-      advanced: ["integrations", "roles", "boardRules", "routines", "checks", "reviewers", "reviewVoice", "keys", "shell", "hosts", "sidecars", "ledger", "macos", "about"],
+      advanced: ["integrations", "roles", "boardRules", "routines", "checks", "reviewers", "reviewVoice", "keys", "shell", "hosts", "sidecars", "ledger", "macos", "changes", "about"],
     };
     for (const [section, groups] of Object.entries(filed)) {
       const under = [

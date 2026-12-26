@@ -1768,12 +1768,19 @@ async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
 /// fingerprint still gets one.
 pub fn permit(state: &Arc<AppState>, command: &str) -> Result<Gate> {
     let cwd = state.project_root().display().to_string();
-    let ground = state.ground_for(None, &cwd);
-    let context = rules_engine::ActionContext::user(&cwd).standing_in(
-        ground.worktree_root,
-        ground.project_root,
-        ground.home,
-    );
+    permit_at(state, command, state.ground_for(None, &cwd))
+}
+
+/// The person's own line, standing at `ground`.
+fn as_user(ground: rules_engine::Ground) -> rules_engine::ActionContext {
+    let mut context = rules_engine::ActionContext::user(&ground.cwd);
+    context.ground = ground;
+    context
+}
+
+/// [`permit`] for a line that runs somewhere other than the open project.
+fn permit_at(state: &Arc<AppState>, command: &str, ground: rules_engine::Ground) -> Result<Gate> {
+    let context = as_user(ground);
     let refused =
         |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));
     match state
@@ -1958,6 +1965,51 @@ pub async fn orbit_verify(
     orbit::verify(&host, &TaskId::from_external(task_id)).await
 }
 
+/// How a partner run of the project at `root` is put to Tervin Rules: where it starts, which for
+/// a review of a Task is that Task's checkout and not the open project (#922).
+///
+/// The wrapper works on the whole checkout from its top. A project below its repository has its
+/// own denies and asks there as well, which speak nowhere above it.
+pub fn partner_rules(
+    state: &Arc<AppState>,
+    root: PathBuf,
+) -> (crate::partner::Permit, crate::partner::Preview) {
+    let project = root.clone();
+    let ground = move |state: &AppState, checkout: &Path| {
+        let cwd = checkout.display().to_string();
+        if checkout == project {
+            return state.ground_for(None, &cwd);
+        }
+        let repo = state.git.repo_root(&project);
+        let worktree = repo.map(|repo| (checkout.to_path_buf(), repo));
+        let held_to = project.canonicalize().unwrap_or_else(|_| project.clone());
+        state.ground_in(worktree, Some(held_to), &cwd)
+    };
+    let grounded = ground.clone();
+    let (permitting, previewing) = (state.clone(), state.clone());
+    (
+        Arc::new(move |line, checkout| {
+            if root != permitting.project_root() {
+                return Err(CommandError::new(
+                    "partner_project_changed",
+                    "The project changed. Open the partner sheet again.",
+                ));
+            }
+            permit_at(&permitting, line, ground(&permitting, checkout))
+        }),
+        Arc::new(move |line, checkout| {
+            let context = as_user(grounded(&previewing, checkout));
+            let answered = previewing
+                .rules
+                .preview(line, &context, tervin_core::Answering::Policy);
+            match answered.decision {
+                rules_engine::Decision::Deny { reason, .. } => Some(reason),
+                _ => None,
+            }
+        }),
+    )
+}
+
 /// The partner host for the open project. `stack` is looked up only for a sheet or a launch,
 /// because the plugin list takes a host's own time.
 fn partner_host(
@@ -1967,8 +2019,7 @@ fn partner_host(
 ) -> Arc<crate::partner::Host> {
     use tauri::Emitter;
     let root = state.project_root();
-    let project = root.clone();
-    let previewing = state.clone();
+    let (permit, preview) = partner_rules(&state, root.clone());
     // Only the sheet and the launch run the wrapper; a stop or a poll starts no login shell.
     let (env, partners_from) = if stack {
         crate::stack::partner_env()
@@ -1986,35 +2037,8 @@ fn partner_host(
         root,
         env,
         partners_from,
-        permit: Arc::new(move |line| {
-            if project != state.project_root() {
-                return Err(CommandError::new(
-                    "partner_project_changed",
-                    "The project changed. Open the partner sheet again.",
-                ));
-            }
-            permit(&state, line)
-        }),
-        preview: Arc::new({
-            let state = previewing;
-            move |line| {
-                let cwd = state.project_root().display().to_string();
-                let ground = state.ground_for(None, &cwd);
-                let context = rules_engine::ActionContext::user(&cwd).standing_in(
-                    ground.worktree_root,
-                    ground.project_root,
-                    ground.home,
-                );
-                match state
-                    .rules
-                    .preview(line, &context, tervin_core::Answering::Policy)
-                    .decision
-                {
-                    rules_engine::Decision::Deny { reason, .. } => Some(reason),
-                    _ => None,
-                }
-            }
-        }),
+        permit,
+        preview,
         changed: Arc::new(move || {
             let _ = app.emit("partner://changed", ());
         }),
@@ -4596,10 +4620,21 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         if let Some(task) = owner {
             stop_confirmed(&host, &session, &task, id).await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
         } else {
-            session
-                .shutdown()
-                .await
-                .map_err(|e| CommandError::new("thread_stop", e))?;
+            // A checkout no Task owns goes as soon as this returns, so its agent's last writes
+            // must be over. A runtime with no process to wait for has none.
+            let own = host.worktrees.read().contains_key(id);
+            let waited = match own {
+                true => session.shutdown_and_wait().await,
+                false => session.shutdown().await,
+            };
+            match waited {
+                Err(agent_runtime::runtime::RuntimeError::Unsupported { .. }) => {
+                    session.shutdown().await.map_err(|e| CommandError::new("thread_stop", e))?
+                }
+                Err(e) if own => return Err(CommandError::new("thread_stop", format!("The Thread could not be confirmed stopped; its registration and worktree are kept: {e}"))),
+                Err(e) => return Err(CommandError::new("thread_stop", e)),
+                Ok(()) => {}
+            }
         }
         let mut threads = host.threads.write();
         if threads

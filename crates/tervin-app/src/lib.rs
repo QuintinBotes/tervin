@@ -52,6 +52,7 @@ pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
+pub mod newer_version;
 pub mod open_files;
 pub mod orbit;
 pub mod origin;
@@ -1377,6 +1378,7 @@ pub fn run() -> anyhow::Result<()> {
 
             // After the project is known and the window is there: a fire's Threads are drawn in it.
             routines::watch(Arc::clone(&ctl_state), handle.clone());
+            newer_version::watch(Arc::clone(&ctl_state.store));
 
             config_watch::spawn(
                 watch_state,
@@ -1508,6 +1510,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::project_instructions,
             commands::skills_list,
             commands::acp_registry_read,
+            newer_version::newer_version_read,
+            newer_version::newer_version_switch,
+            newer_version::newer_version_check,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,

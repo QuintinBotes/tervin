@@ -339,7 +339,8 @@ export interface StepPorts {
   /**
    * Put text at this pane's prompt. The carriage return is the caller's.
    *
-   * `origin` is the one the gate's answer carried, so the host knows whose write it is,
+   * `origin` is the one the gate's answer carried, so the host knows whose write it is and
+   * refuses it where the pane no longer stands where it was decided (#920),
    * and `triggerMatch` is {@link StepRunRequest.triggerMatch}, which the host may refuse.
    */
   submit(
@@ -426,7 +427,17 @@ export interface StepRunHandle {
 export function livePorts(access: PaneAccess): StepPorts {
   return {
     observe: access.observe,
-    submit: access.submit,
+
+    submit(paneId, text, origin, triggerMatch) {
+      // Every allow and approval names its dispatch, and without one the host would take this for
+      // a keystroke and not check where the pane stands (#920).
+      if (origin === null) {
+        return Promise.reject(
+          new Error("Tervin did not say which directory this step was decided for. Start it again."),
+        );
+      }
+      return access.submit(paneId, text, origin, triggerMatch);
+    },
 
     async evaluate(command, cwd, trigger, paneId) {
       // `sequence` is true and is not a variant of `trigger`: it says this module will

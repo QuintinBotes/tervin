@@ -2,7 +2,7 @@
 
 A practical guide to the part that is genuinely different from other terminals.
 
-> **Tervin v2.2.0 was the last published release.** The repository is private and built from
+> **Tervin v2.2.0 was the last published release.** The repository is public and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
 > on 2026-09-01, and local data formats are not stable. This document describes the code as
 > it stands, including the parts that are deliberately incomplete.
@@ -461,6 +461,15 @@ that is the one place in Tervin allowed to press Return for you. So the approval
 step three says you asked, because you did, and the ledger files the commands under your
 name. The one caller that has nobody behind it is a trigger, and it is the one that names
 itself. A step's Run still says which decision let its command through.
+
+**A step is written only where it was decided.** If the shell has moved to another directory or
+host by then, nothing is written, and the run stops and names both places. It stops the same way
+where Tervin sees a command running in the pane, or where that shell has not said which directory
+its prompt is in. A step that changes directory itself is fine: the next one is decided for the
+directory it left the shell in. The directory is the one the shell reported on the way to its
+prompt, and that is the limit of this check: a `PROMPT_COMMAND` or prompt of yours that changes
+directory after the report is not seen, and PowerShell tells Tervin of a command only once it has
+ended, so one that is still running there is not seen either.
 
 ## Multiple accounts
 
@@ -1110,7 +1119,9 @@ row says, such as a plain `git push` or any delete, is not asked about again onc
 that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
-and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+and `tervin ctl send-text --submit`. A request already waiting for you stays yours to answer, with
+one exception: approve one a deny rule covers by then and it is denied, and the audit log names the
+rule rather than you. No fingerprint is asked for once such a rule is in force. It
 lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
 Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
 required for high-risk approvals, removing a rule or switching one off asks for it too. Another
@@ -1878,6 +1889,14 @@ audit log can never attribute a script's command to a person. A rule that denies
 actually denies it: the bytes never reach the pane. A command that needs an approval
 is put to you, below.
 
+**A submit is taken only by a pane at a prompt whose directory Tervin knows**, because the rules
+answer for that directory. Where a command is running, or the shell has not said where its prompt is
+(no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
+checked again immediately before the line is written. A prompt still being drawn is waited for, three
+seconds at most. A submit Tervin never answers exits 1 and prints `"submitted": null`: the line may
+have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
+asks `open-tab` for a shell. The limits are those of a workflow step, above.
+
 ### A command that needs your approval is put to you
 
 When Tervin Rules hold a submitted command, `send-text --submit` no longer refuses it. It
@@ -1909,16 +1928,18 @@ UUID and says nothing about the command.
   or workspace grant made for a name any caller can give itself, and no edit. Over the
   socket, `answer` still takes only `deny`, from the caller or from any other client.
 - **It runs exactly as shown**, on a line cleared first (end of line, then kill-line, so
-  nothing right of the cursor is left either), and only if the pane is still open, still in
-  the directory it was asked in, and not reading a password.
+  nothing right of the cursor is left either), and only if the pane is still open, at a prompt in
+  the directory it was asked in, and not reading a password. Otherwise nothing is sent, and
+  `request-status` says `"sent": false` and why.
 - **It expires after ten minutes** with nobody's answer, and **switching external control
   off withdraws** whatever is waiting, as does quitting Tervin. The deadline is checked on
   the wall clock, so a Mac that slept past it does not honour a late approval. Either way it
   is refused through the same decision every answer takes, and nothing is sent. At most eight
   wait at once; a ninth is refused.
 - **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
-  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
-  audit row that cannot be written does not stop the action.
+  the answer and who gave it, and what Tervin then did with it. A line, key, act or read of yours
+  that Tervin cannot record is not done: a request whose `held` row cannot be written is refused
+  before it is put to anyone, and an approved one is not sent, and `request-status` says why.
 
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a
@@ -1928,8 +1949,7 @@ Ledger. Polling is the only way to wait: there is no blocking wait verb.
 An allowed `--submit` answers with the Block its command started, `{"ok":true,
 "submitted":true,"block_id":"…"}`, once the pane's shell announces the command: zsh, bash and fish
 do so as it starts, PowerShell only at the next prompt. Where no Block is seen within two
-seconds, `block_id` is `null` and `block` says so in a sentence: the pane may have no shell
-integration, its shell was not at a prompt, or it announces late, and a Block that appears later
+seconds, `block_id` is `null` and `block` says so in a sentence: its shell may announce late, and a Block that appears later
 is listed by `list-blocks`. Submits are paired with Blocks in the order they were sent, by pane
 and by the line sent, so a person typing the byte-identical line at that prompt in that moment
 is the one case it can name wrongly. With the id:
@@ -1964,7 +1984,8 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
   ask `wait-block`.
 - A line that needs your approval answers `"held": true` and its `request_id`, as above, and has not
   run. `run-command` does not wait for you.
-- A denied line is refused on stderr with exit 1 and has not run.
+- A denied line is refused on stderr with exit 1 and has not run, and so is one for a pane that is
+  running a command or has not said where it is.
 - Where no Block is seen, the answer is `send-text`'s, with `"block_id": null` and why: the line was
   sent, and how it ended cannot be told.
 - If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so

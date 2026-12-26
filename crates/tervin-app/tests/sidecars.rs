@@ -13,6 +13,8 @@
 //! between the test and the control socket. A shell has no portable Unix-socket client (`nc -U`
 //! is not on every Mac).
 
+#[path = "support/marks.rs"]
+mod marks;
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
@@ -523,6 +525,56 @@ fn a_held_launch_waits_for_the_person_and_starts_only_on_their_approval() {
     project.reap();
 }
 
+/// #918: a rule in force by the time the person approves refuses the launch, and its row says a
+/// rule did, not that they declined it.
+#[test]
+fn a_held_launch_a_rule_refuses_on_approval_is_the_rules_refusal() {
+    let _lock = one_at_a_time();
+    let project = Project::with(ONE);
+    project.control_on();
+    project.consent();
+    let rule = |name: &str, effect| {
+        rules_engine::PolicyRule::new(
+            name,
+            rules_engine::Pattern::Prefix {
+                prefix: "bin/marker.sh".to_string(),
+            },
+            effect,
+        )
+    };
+    let rules = &project.state.rules;
+    rules.add_rule(rule(
+        "Ask about markers",
+        rules_engine::Effect::RequireApproval,
+    ));
+    let Ok(Started::Held { request_id }) = project.start("marker") else {
+        panic!("held for the person");
+    };
+    rules.add_rule(rule("No markers", rules_engine::Effect::Deny));
+
+    tervin_app::commands::resolve_request(
+        &project.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    until("the refusal to be said", || {
+        project.row("marker").stopped.is_some_and(|why| {
+            why.starts_with("Tervin Rules refused it") && why.contains("“No markers”")
+        })
+    });
+    let runs = project.state.store.recent_runs(10).unwrap();
+    assert!(
+        runs.iter()
+            .any(|r| r.run.gate == block_engine::run::Gate::EnforcedDeny),
+        "{runs:?}"
+    );
+    std::thread::sleep(GRACE);
+    assert!(project.read("started").is_empty());
+}
+
 #[test]
 fn a_sidecar_that_keeps_failing_is_stopped_and_said_to_be_stopped() {
     let _lock = one_at_a_time();
@@ -814,12 +866,13 @@ impl Project {
     fn open_shell(&self) -> (String, Arc<Mutex<String>>) {
         let pane_id = tervin_core::PaneId::new();
         let cwd = self.root().display().to_string();
-        let builder = block_engine::BlockBuilder::new(
+        let mut builder = block_engine::BlockBuilder::new(
             pane_id.clone(),
             tervin_core::SessionId::new(),
             cwd.clone(),
             self.state.spill_dir.clone(),
         );
+        builder.consume(&marks::prompt_in(&pane_id, &cwd));
         self.state.open_pane(
             pane_id.clone(),
             tervin_app::state::PaneState {

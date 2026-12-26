@@ -282,7 +282,7 @@ describe("your rules", () => {
     const view = await open();
     const said = view.getByTestId("settings-rules-contract").textContent ?? "";
     expect(said).toContain("Another Tervin that is already open reads the change when it next starts");
-    expect(said).toContain("a request already waiting for you is still yours to answer");
+    expect(said).toContain("approving one a deny rule now covers denies it");
   });
 });
 

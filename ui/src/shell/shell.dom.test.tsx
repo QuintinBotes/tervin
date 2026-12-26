@@ -400,6 +400,21 @@ describe("what More holds besides places", () => {
     expect(useWorkspace.getState().referenceOpen).toBe(true);
   });
 
+  it("names_a_newer_release_beside_the_version_and_no_other_answer", async () => {
+    const read = (answer: api.NewerVersion["answer"]) =>
+      vi.spyOn(api, "newerVersionRead").mockResolvedValue({ on: true, build: "2.2.0", asked_at: null, answer });
+    read({ kind: "newer", latest: "2.3.0" });
+    mountShell();
+    openMore();
+    expect((await screen.findByTestId("more-newer")).textContent).toBe("Tervin 2.3.0 is published");
+    cleanup();
+    read({ kind: "could_not_check", reason: "GitHub answered 500." });
+    mountShell();
+    openMore();
+    await screen.findByText(/Quintin Botes/);
+    expect(screen.queryByTestId("more-newer")).toBeNull();
+  });
+
   it("offers_no_account_no_login_and_no_paid_tier", () => {
     mountShell();
     // There is no account, no paid tier and no hosted half, and a row implying one would

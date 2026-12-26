@@ -63,6 +63,8 @@ const TERMINAL_TEXT = new Set([
   // A pane's resolved size and a profile's override.
   "lib/store.ts: pane?.fontSize ?? appearance.fontSize",
   "lib/store.ts: profile.font_size",
+  // The setting's name in the change history (#926): a catalogue key, and no size.
+  'lib/settingshistory.ts: "settings.field.terminalFontSize"',
   // Settings' slider and its sample, and the profile form's string while a size is typed.
   "surfaces/settings/appearance.tsx: a.fontSize",
   "surfaces/settings/appearance.tsx: Number(e.target.value)",

@@ -504,6 +504,7 @@ export const STRINGS = {
   "menu.title": "Tervin: this build, and where its settings, keyboard, log and documentation are.",
   "menu.heading": "Tervin",
   "menu.version": "Version {version}",
+  "menu.newer": "Tervin {latest} is published",
 
   "menu.settings": "Settings",
   "menu.settings.title": "Opens Settings over whatever surface you are on.",
@@ -2413,7 +2414,7 @@ export const STRINGS = {
   "settings.rules.kind.program": "Program",
   "settings.rules.kind.regex": "Regex",
   "settings.rules.contract":
-    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer. Another Tervin that is already open reads the change when it next starts.",
+    "A change here decides what is asked after it is made; a request already waiting for you is still yours to answer, except that approving one a deny rule now covers denies it. Another Tervin that is already open reads the change when it next starts.",
   "settings.rules.category.deleting": "Deleting files",
   "settings.rules.category.deleting.line":
     "rm with -r or -f, find -delete and git clean, in the project or outside it.",
@@ -2683,6 +2684,43 @@ export const STRINGS = {
     "Programs Review can hand a change set to, as your reviewers file names them, which Tervin only reads.",
   "settings.section.reviewVoice":
     "Your code reviewer's own store: what it has recorded, and the rules it proposes from your feedback.",
+  "settings.changes": "Change history",
+  "settings.changes.line": "The last changes to your ordinary settings, and a way to put one back.",
+  "settings.changes.covers":
+    "The last {n} changes to appearance, layout, readouts, how much Tervin explains and keyboard shortcuts, kept on this machine.",
+  "settings.changes.leftOut":
+    "Not recorded, and not put back from here: rules and approvals, clipboard writes, paste history, reopening the last session, triggers, notifications, agents and their permissions, external control, connectors, tokens, terminal profiles, your own bindings and palettes, the two shortcuts that approve a request or change an agent's mode, and whether the file explorer is open. Change those where they are set.",
+  "settings.changes.none": "No changes recorded yet.",
+  "settings.changes.unread":
+    "The change history could not be read, so changes are not being recorded in this window.",
+  "settings.changes.list": "Recent changes",
+  "settings.changes.fromTo": "{before} to {after}",
+  "settings.changes.putBack": "Put back",
+  "settings.changes.putBackNamed": "Put back {name}, to {value}",
+  "settings.changes.movedOn": "Changed again since. It is now {value}.",
+  "settings.changes.done": "{name} is back to {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} has changed again since, to {value}. Nothing was changed.",
+  "settings.changes.refused.palette":
+    "The palette {value} is not installed any more. Nothing was changed.",
+  "settings.changes.refused.chord":
+    "{value} now runs {rivals}. Change that shortcut first, under Keyboard. Nothing was changed.",
+  "settings.changes.chord": "Shortcut: {name}",
+  "settings.changes.chord.none": "no shortcut",
+  "settings.changes.chord.default": "the default ({value})",
+  "settings.changes.empty": "empty",
+  "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
+  "settings.changes.name.inlineSuggestions": "Inline suggestions",
+  "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
+  "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
+  "settings.changes.name.blocksEnabled": "Blocks",
+  "settings.changes.name.wordSeparators": "Characters that end a word",
+  "settings.changes.name.optionAsMeta": "Option as Meta",
+  "settings.changes.name.tabBarPosition": "Tab position",
+  "settings.changes.name.explorerSide": "File explorer side",
+  "settings.changes.name.explorerShowHidden": "Hidden files in the explorer",
+  "settings.changes.name.explorerShowIgnored": "Ignored files in the explorer",
+  "settings.changes.name.newButtonAction": "What the + button opens",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2729,6 +2767,27 @@ export const STRINGS = {
     "Unsigned by decision. The checksum is doing the job a signature would.",
   "settings.signature.why":
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
+  // Whether a newer Tervin is published (#928). The commands are the README's; what a restart
+  // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
+  "settings.newer": "Check for a newer version",
+  "settings.newer.hint":
+    "Asks api.github.com for Tervin's latest release, once a day while Tervin is open and on Check now. Nothing about you, this Mac or this version is sent; GitHub sees your network address.",
+  "settings.newer.check": "Check now",
+  "settings.newer.checking": "Checking…",
+  "settings.newer.notChecked": "Not checked yet.",
+  "settings.newer.newer": "Tervin {latest} is published. This build says {build}.",
+  "settings.newer.same": "No newer release. The latest is {latest}, which is what this build says it is.",
+  "settings.newer.ahead":
+    "No newer release. This build says {build}, which is ahead of the latest release, {latest}.",
+  "settings.newer.failed": "Could not check. {reason}",
+  "settings.newer.asked": "Asked {time}.",
+  "settings.newer.numbers":
+    "Only the version numbers are compared. A build from source can hold other code than its number says.",
+  "settings.newer.steps": "Tervin does not install it. To build it, in your checkout of Tervin:",
+  "settings.newer.releases":
+    "Then quit Tervin and open the new build. The releases are at https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes end. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
@@ -4159,6 +4218,11 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // until you say so.
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
+  "settings.newer.hint",
+  "settings.newer.ahead",
+  "settings.newer.failed",
+  "settings.newer.numbers",
+  "settings.newer.stops",
   "settings.localFirst.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",
