@@ -47,6 +47,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
   connection and says why; the session on the host keeps running.
 
+### Small corrections
+
+- An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
+
 ### Tab groups from the command palette
 
 - Type "group" in the command palette to group this tab, move it to a group or leave one, to collapse or expand
