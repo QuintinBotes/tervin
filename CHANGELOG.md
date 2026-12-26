@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A pane you cannot see gives memory back
+
+- A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to
+  it. Its program runs on, its output is still read, and its screen, scrollback and Blocks stay as they were.
+- With more than sixteen panes open, one could be left on the slower DOM renderer until it was closed. It is
+  now given WebGL again when you go back to it.
+- The lines of a finished command are no longer kept a second time once its card holds them.
+
 ### Settings lists Muse's plugins too
 
 - Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the

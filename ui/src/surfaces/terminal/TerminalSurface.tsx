@@ -137,6 +137,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
               // box to a shell.
               activePaneId={shown ? tab.activePaneId : null}
               zoomedPaneId={tab.zoomedPaneId}
+              shown={shown}
               onFocus={setActivePane}
               onResize={resizeFocusedSplit}
               onMoveDivider={moveFocusedDivider}
