@@ -167,8 +167,8 @@ export function ProjectInstructions() {
       ) : (
         <div className="flex min-w-0 flex-col">
           {paired.map(({ file, readership }) => (
-            <div key={file.path} className="flex min-w-0 flex-col px-4 py-1">
-              <div className="flex min-w-0 items-baseline gap-2">
+            <div key={file.path} className="flex min-w-0 flex-col">
+              <div className="flex min-w-0 items-baseline gap-2 px-4 py-1">
                 <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
                   {KIND_LABEL[file.kind]}
                 </span>
@@ -181,7 +181,7 @@ export function ProjectInstructions() {
                 <ReadershipTag readership={readership} />
               </div>
               {file.kind === "agents" && file.scope.scope === "project_root" && (
-                <span className="text-xs text-muted-foreground" data-testid="agents-md-per-host">
+                <span className="px-4 pb-1 text-xs text-muted-foreground" data-testid="agents-md-per-host">
                   {agentsMdPerHost(file, discovered.files)}
                 </span>
               )}
