@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Literal } from "@/design/tervin/Literal";
 import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
 import { activateSequence, installSequence, type InstallSequence } from "../../lib/hostinstall";
@@ -212,9 +213,9 @@ export function HostPluginRows() {
                 {row.cells
                   .flatMap((cell) => cell.review)
                   .map((held) => (
-                    // Its line breaks are part of what a command does, so they are kept.
-                    <span key={held.id} data-testid="host-plugin-held" className="block break-all whitespace-pre-wrap">
-                      {t("settings.hostPlugins.held", { runs: held.runs })}
+                    // This text is what the person approves, and a plugin's author wrote it.
+                    <span key={held.id} data-testid="host-plugin-held" className="block break-all">
+                      {t("settings.hostPlugins.held")} <Literal text={held.runs} preserveNewlines />
                     </span>
                   ))}
               </>

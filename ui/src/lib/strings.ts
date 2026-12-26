@@ -2494,7 +2494,7 @@ export const STRINGS = {
   "settings.hostPlugins.museSkills": "Muse's skills in this project: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse lists no skills in this project.",
   "settings.hostPlugins.museSaid": "Muse says: {said}",
-  "settings.hostPlugins.held": "Muse holds this until you approve it. {runs}",
+  "settings.hostPlugins.held": "Muse holds this until you approve it.",
   "settings.hostPlugins.activate": "Activate on Muse",
   "settings.hostPlugins.museMarketplaces":
     "Muse did not say which marketplaces it has, so no install on it is offered.",

@@ -104,7 +104,7 @@ describe("host plugin rows", () => {
   });
 
   it("a_muse_cell_names_its_family_and_what_muse_holds_with_what_it_runs", async () => {
-    const review = [{ id: "plugin:probe:hook:h1", hash: "", runs: "SessionStart: echo one\necho two" }];
+    const review = [{ id: "plugin:probe:hook:h1", hash: "", runs: "SessionStart: echo one\necho\u202e two" }];
     const view = await draw(
       answer([{ name: "probe", cells: [cell({ host: "muse", version: "0.0.2", family: "claude-compatible", review })] }]),
     );
@@ -112,9 +112,8 @@ describe("host plugin rows", () => {
       "Muse 0.0.2 from quintinbotes, read as claude-compatible",
     );
     expect(view.getByTestId("host-plugin-held").textContent).toBe(
-      "Muse holds this until you approve it. SessionStart: echo one\necho two",
+      "Muse holds this until you approve it. SessionStart: echo one\nechoU+202E two",
     );
-    expect(view.getByTestId("host-plugin-held").className).toContain("whitespace-pre-wrap");
   });
 
   it("the_skills_of_the_project_before_this_one_are_never_drawn_as_this_ones", async () => {
