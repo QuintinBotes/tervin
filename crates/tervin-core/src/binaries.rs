@@ -895,7 +895,7 @@ fn run_bounded_with(
 /// a terminal but is not in its foreground group stops itself until it is: from `pnpm app` or
 /// `tervin` in a terminal, a group alone would make the PATH probe time out. With no controlling
 /// terminal there is nothing to wait for, which is already what a `.app` gives it.
-fn in_its_own_session(command: &mut std::process::Command) -> &mut std::process::Command {
+pub fn in_its_own_session(command: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(unix)]
     // SAFETY: `pre_exec` runs between `fork` and `exec`, where only async-signal-safe calls are
     // allowed: `setsid`, `getpgrp` and `getpid` are, and the error is an integer from `errno`.
@@ -946,7 +946,7 @@ fn spawn_before(
 ///
 /// Only for a child that has not been reaped: until then its id, and so its group's, cannot be
 /// another process's.
-fn end_whole(child: &mut std::process::Child) {
+pub fn end_whole(child: &mut std::process::Child) {
     #[cfg(unix)]
     // SAFETY: only sends a signal, to the group the unreaped child leads.
     unsafe {

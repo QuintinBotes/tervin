@@ -17,10 +17,12 @@
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use session_manager::tmux_control::{host_command, sh_quote, ssh_env};
+use tervin_core::binaries::{self, RunFailure};
 use tervin_core::ThreadId;
 use tervin_work::{RemoteRun, Store as Board, Task};
 
@@ -390,10 +392,8 @@ fn refuse_going_on(run: &RemoteRun, ssh: &Ssh, so: &str) -> Result<()> {
         "#{pane_dead}",
     ];
     let panes = ssh
-        .command(&run.alias, &words)?
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| CommandError::new("host_unreached", e))?;
+        .output(&run.alias, &words)
+        .map_err(|e| not_said(run, &e.message, so))?;
     let said = String::from_utf8_lossy(&panes.stderr);
     if !panes.status.success() {
         return match session_gone(&said) {
@@ -634,11 +634,22 @@ pub fn fetch(
         }
     })?;
     let sha = git
-        .fetch_from_host(&repo, alias, &run.worktree, &branch, &env)
+        .fetch_from_host(
+            &repo,
+            alias,
+            &run.worktree,
+            &branch,
+            &env,
+            ssh.wait.unwrap_or(FETCH_LIMIT),
+        )
         .map_err(|e| {
+            let why = match e {
+                git_service::GitError::TimedOut { limit, .. } => stopped_waiting(alias, limit),
+                e => e.to_string(),
+            };
             CommandError::new(
                 "host_fetch",
-                format!("The branch {branch} could not be fetched from {alias}: {e}"),
+                format!("The branch {branch} could not be fetched from {alias}: {why}"),
             )
         })?;
     let thread = current
@@ -653,13 +664,10 @@ pub fn fetch(
     let task = board.set_fetched_worktree(task, &thread, &checkout.path, tervin_core::now())?;
     // What is left is only a sentence for the person, and no verdict waits on the host for it.
     drop(held);
-    let status = ssh
-        .command(
-            alias,
-            &["git", "-C", &run.worktree, "status", "--porcelain"],
-        )?
-        .stdin(Stdio::null())
-        .output();
+    let status = ssh.output(
+        alias,
+        &["git", "-C", &run.worktree, "status", "--porcelain"],
+    );
     let left = match status {
         Ok(out) if out.status.success() => {
             let dirty = String::from_utf8_lossy(&out.stdout);
@@ -676,7 +684,7 @@ pub fn fetch(
             run.worktree,
             match other {
                 Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                Err(e) => e.to_string(),
+                Err(e) => e.message,
             }
         )),
     };
@@ -754,11 +762,10 @@ pub fn remove_after_merge(
             ),
         ));
     }
-    let ask = |words: &[&str]| -> Result<std::process::Output> {
-        ssh.command(alias, words)?
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| CommandError::new("host_unreached", e))
+    let left = format!("The worktree {} is left on {alias}", run.worktree);
+    let ask = |words: &[&str]| {
+        ssh.output(alias, words)
+            .map_err(|e| CommandError::new(&e.code, format!("{left}: {}", e.message)))
     };
     // A pane still running there, a resumed agent say, is working in that worktree.
     refuse_going_on(
@@ -816,7 +823,21 @@ pub fn remove_after_merge(
             ),
         ));
     }
-    let removed = ask(&["git", "-C", &run.repo, "worktree", "remove", &run.worktree])?;
+    // Asked to go, so an answer that never came does not say it is left.
+    let removed = ssh
+        .output(
+            alias,
+            &["git", "-C", &run.repo, "worktree", "remove", &run.worktree],
+        )
+        .map_err(|e| {
+            CommandError::new(
+                &e.code,
+                format!(
+                    "Tervin does not know whether the worktree {} was removed: {}",
+                    run.worktree, e.message
+                ),
+            )
+        })?;
     if !removed.status.success() {
         return Err(CommandError::new(
             "host_worktree",
@@ -892,11 +913,7 @@ pub fn reconnect(
     let asked = tervin_core::now();
     check_host_key(&run, ssh)?;
     // The worktree first: a session can outlive it, and nothing here recreates it.
-    let out = ssh
-        .command(&alias, &["test", "-d", &run.worktree])?
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| CommandError::new("host_unreached", e))?;
+    let out = ssh.output(&alias, &["test", "-d", &run.worktree])?;
     let worktree_gone = match out.status.code() {
         Some(0) => false,
         Some(1) => true,
@@ -1112,12 +1129,55 @@ pub fn reconnect(
 #[derive(Debug, Clone, Default)]
 pub struct Ssh {
     pub config: Option<PathBuf>,
+    /// How long to wait for the host in place of [`HOST_LIMIT`] and [`FETCH_LIMIT`]. Tests only.
+    pub wait: Option<Duration>,
+}
+
+/// How long a program on a host may take to answer, a launch included, before Tervin stops waiting
+/// and lets the Task go (#884). `ssh` itself gives up on a host that is gone within a minute; this
+/// is for one that is there while its `git` or `tmux` hangs. As long as `git-service` gives a `git`
+/// on this machine, because a checkout of a large repository is slow and is not stalled.
+const HOST_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// The same for a `git fetch`, which moves what the agent committed: half an hour is about 3 GB at
+/// 2 MB/s. A fetch that is stopped starts from nothing the next time, so this errs long.
+const FETCH_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// What a wait that ran out says: what Tervin did, and nothing about what the host did.
+fn stopped_waiting(alias: &str, limit: Duration) -> String {
+    let after = match limit.as_secs() {
+        seconds if seconds < 60 => format!("{seconds} seconds"),
+        seconds => format!("{} minutes", seconds / 60),
+    };
+    format!(
+        "Tervin stopped waiting for {alias} after {after} without an answer; what it asked for may \
+         still be going on there"
+    )
 }
 
 impl Ssh {
     fn command(&self, alias: &str, words: &[&str]) -> Result<Command> {
         host_command(alias, self.config.as_deref(), words)
             .map_err(|e| CommandError::new("host_refused", e))
+    }
+
+    /// What `words` answered on the host, waited for no longer than [`HOST_LIMIT`].
+    fn output(&self, alias: &str, words: &[&str]) -> Result<Output> {
+        let mut command = self.command(alias, words)?;
+        command.stdin(Stdio::null());
+        let limit = self.wait.unwrap_or(HOST_LIMIT);
+        match binaries::run_bounded_keeping_stderr(&mut command, limit, u64::MAX) {
+            Ok((status, stdout, stderr)) => Ok(Output {
+                status,
+                stdout,
+                stderr,
+            }),
+            Err(RunFailure::NotStarted(why)) => Err(CommandError::new("host_unreached", why)),
+            Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
+                "host_unreached",
+                stopped_waiting(alias, limit),
+            )),
+        }
     }
 }
 
@@ -2111,13 +2171,14 @@ enum Unsent {
 ///
 /// The script goes in two parts, the second only once the host has answered [`READY`] to the
 /// first, which makes nothing there. So a connection lost before that is known to have started
-/// nothing, and one lost after it is not.
+/// nothing, and one lost after it is not. One that is there and does not answer is ended at
+/// [`HOST_LIMIT`], and is then a lost one.
 fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), Unsent> {
     if let Some(why) = unsendable(shown) {
         return Err(Unsent::Refused(CommandError::new("launch_unmet", why)));
     }
     let mut command = ssh.command(alias, &["sh", "-s"]).map_err(Unsent::Refused)?;
-    let mut child = command
+    let mut child = binaries::in_its_own_session(&mut command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2138,6 +2199,17 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
             format!("Tervin could not check {alias}: ssh gave no pipe to speak through"),
         )));
     };
+    let limit = ssh.wait.unwrap_or(HOST_LIMIT);
+    let (answered, waited) = std::sync::mpsc::channel::<()>();
+    // Ending it closes the pipes every read and write below waits on.
+    let ending = std::thread::spawn(move || {
+        let late = waited.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        match late {
+            true => binaries::end_whole(&mut child),
+            false => drop(child.wait()),
+        }
+        late
+    });
     let mut stdout = std::io::BufReader::new(stdout);
     // Read beside stdout, so neither pipe fills while the other is waited for.
     let errors = std::thread::spawn(move || {
@@ -2168,7 +2240,8 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
     let _ = stdout.read_to_end(&mut left);
     heard.push_str(&String::from_utf8_lossy(&left));
     let stderr = errors.join().unwrap_or_default();
-    let _ = child.wait();
+    drop(answered);
+    let late = ending.join().unwrap_or(false);
     let stderr = String::from_utf8_lossy(&stderr);
     let stderr = stderr.trim();
     let refused =
@@ -2208,10 +2281,12 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
             ),
         ),
         _ => {
-            let why = if stderr.is_empty() {
-                "the connection ended without an answer"
+            let why = if late {
+                stopped_waiting(alias, limit)
+            } else if stderr.is_empty() {
+                "the connection ended without an answer".to_string()
             } else {
-                stderr
+                stderr.to_string()
             };
             if ready {
                 Err(Unsent::Unsure(format!(

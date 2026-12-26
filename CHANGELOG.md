@@ -56,6 +56,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - A workflow step in a pane of an attached tmux session is refused for what that pane is, not as a pane that
   does not exist.
 - After a reload, a pane whose shell printed the secret that signs its marks says again that it records nothing.
+- A Task on another machine is no longer held until the window closes when `git` or `tmux` hangs there. Tervin
+  stops waiting after five minutes, or thirty for a fetch, and says that it stopped waiting.
 
 ### Tab groups from the command palette
 

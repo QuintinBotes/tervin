@@ -64,6 +64,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use tervin_core::binaries::{self, RunFailure};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -1440,7 +1441,9 @@ impl GitService {
     /// answer the commit it named. `git fetch ssh://<alias><path> refs/heads/<branch>` into
     /// `FETCH_HEAD` only: no ref of this repository moves, nothing is forced, and the alias
     /// is resolved by the person's ssh config. `env` is the whole environment `git` and its
-    /// `ssh` get, so a caller decides what a `SendEnv` could carry.
+    /// `ssh` get, so a caller decides what a `SendEnv` could carry. Past `limit` it is stopped with
+    /// its `ssh`, which would otherwise go on waiting for the host. No ref is being written, so what
+    /// that can leave is a temporary pack, which git clears away itself.
     pub fn fetch_from_host(
         &self,
         root: &Path,
@@ -1448,6 +1451,7 @@ impl GitService {
         path: &str,
         branch: &str,
         env: &[(std::ffi::OsString, std::ffi::OsString)],
+        limit: Duration,
     ) -> Result<String> {
         // git decodes `%41` in a URL's path, which would name another directory there.
         let url = format!("ssh://{alias}{}", path.replace('%', "%25"));
@@ -1460,17 +1464,27 @@ impl GitService {
             &url,
             &source,
         ];
-        let output = git(root)
+        let mut command = git(root);
+        command
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(args)
-            .output()
-            .map_err(|e| spawn_failed(root, e))?;
-        if !output.status.success() {
+            .stdin(Stdio::null());
+        let (status, _, stderr) =
+            binaries::run_bounded_keeping_stderr(&mut command, limit, u64::MAX).map_err(
+                |e| match e {
+                    RunFailure::NotStarted(why) => spawn_failed(root, std::io::Error::other(why)),
+                    RunFailure::TimedOut | RunFailure::Overflow { .. } => GitError::TimedOut {
+                        args: args.iter().map(|s| s.to_string()).collect(),
+                        limit,
+                    },
+                },
+            )?;
+        if !status.success() {
             return Err(GitError::CommandFailed {
                 args: args.iter().map(|s| s.to_string()).collect(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stderr: String::from_utf8_lossy(&stderr).trim().to_string(),
                 stdout: String::new(),
             });
         }

@@ -2629,6 +2629,12 @@ A resume that started writes `last_seen_at`, and a report of an end from before 
 drawn or acted on (`RemoteRun::seen_since`). A Reconnect's writes carry the run they are about and are
 refused where the board names another, or saw this one since (`set_task_last_seen`, `end_host_run`).
 
+A host can also be reached and never answer, because the program on it hangs. So each wait here has a
+limit, `HOST_LIMIT` for a question or a script and `FETCH_LIMIT` for the fetch, and past it Tervin ends
+its own `ssh` and lets the Task go. The answer says Tervin stopped waiting and nothing about the run: a
+question is one the host did not answer, and a launch or resume whose whole script was sent may have
+started. `ssh -G` and `ssh-keygen` ask this machine and have no limit.
+
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
