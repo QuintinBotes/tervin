@@ -728,10 +728,11 @@ export function useBoard(scf = false): BoardView {
   /** One press, one host: what its tmux says, and its session as tabs where it listed one. */
   async function reconnectCard(id: string) {
     if (!stillThisProject()) return;
+    const alias = cards.find(({ task }) => task.id === id)?.remote?.alias;
     try {
       // tmux's own size when no client states one; the panes resize once drawn.
       const back = await api.remoteReconnect(id, 80, 24);
-      if (back.attached && sameProject()) useWorkspace.getState().attachTmuxAsTabs(back.attached);
+      if (back.attached && sameProject()) useWorkspace.getState().attachTmuxAsTabs(back.attached, alias);
     } catch (error) {
       pushNotice(describeError(error));
     }

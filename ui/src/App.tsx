@@ -4098,6 +4098,12 @@ export function dispatchAction(
       s.splitFocusedPane("row", duplicateOf(current));
       return "done";
     }
+      // Without the command that reached the host, what would start is a shell on this machine
+      // wearing the host's name.
+      if (current.remote && !current.program) {
+        s.pushNotice(t("pane.duplicate.noCommand"));
+        return "done";
+      }
     // The pane keeps its shell, its scrollback and its Blocks; only where it is drawn
     // changes. Handled even when the store declines — it declines by saying why, and a
     // chord that sometimes reached the shell instead would send ⌥⌘T into whatever is

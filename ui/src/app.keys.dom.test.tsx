@@ -316,6 +316,14 @@ describe("duplicating a pane", () => {
     return s.panes[activeId!]!;
   }
 
+  it("opens nothing for a pane on a host this window has no command to reach", async () => {
+    const { container } = await mountApp();
+    seedActivePane({ title: "build-box", cwd: "/srv/app", remote: true, tmuxCc: { connectionId: "cc_1" } });
+    pressKey(paneInput(container), "t", { meta: true, alt: true, shift: true });
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+    expect(useWorkspace.getState().notices.join(" ")).toContain("Nothing was duplicated");
+  });
+
   it("opens another ssh session, rather than a local shell wearing its name", async () => {
     // The defect this covers, in full: duplicate built its pane with `makePane`, which
     // sets id, title, cwd and nothing else. `program`, `args`, `env` and `remote` are

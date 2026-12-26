@@ -4614,7 +4614,9 @@ interface WorkspaceActions {
    * id the attach minted as its own id, so the ordinary write path reaches it with
    * no translation.
    */
-  attachTmuxAsTabs: (attached: api.TmuxCcAttached) => void;
+   *
+   * `alias` is the host a Task's session is on, and absent for a tmux on this machine.
+  attachTmuxAsTabs: (attached: api.TmuxCcAttached, alias?: string) => void;
   /**
    * Apply one `tmuxcc://event` to the workspace.
    *
@@ -9541,7 +9543,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     );
   },
 
-  attachTmuxAsTabs: (attached) => {
+  attachTmuxAsTabs: (attached, alias) => {
     const byWindow = new Map<string, api.TmuxCcPane[]>();
     for (const pane of attached.panes) {
       byWindow.set(pane.window, [...(byWindow.get(pane.window) ?? []), pane]);
@@ -9581,6 +9583,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           tmuxCc: { connectionId: attached.connectionId },
           // Said at creation because it will never be said by a signal: nothing
           // local brackets commands in a pane whose bytes come through tmux, so no
+          // Its directory is the host's, whatever this machine keeps at the same path (#933).
+          ...(alias ? { remote: true, sshProfile: alias } : {}),
           // `pane://integration` event will ever arrive to explain the silence.
           noBlocksReason:
             "Commands here are not captured as Blocks: this pane's bytes arrive " +

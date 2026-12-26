@@ -1902,6 +1902,8 @@ export const STRINGS = {
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
   "pane.attachScreen": "Let an agent read this screen once",
+  "pane.duplicate.noCommand":
+    "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":
     "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",

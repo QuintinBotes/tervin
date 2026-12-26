@@ -184,6 +184,16 @@ describe("the composer, before anything has been sent", () => {
     expect(destination(getByTestId)).toContain(SCRATCH);
   });
 
+  it("does not start a Thread in a remote pane's directory, which is on the other machine", () => {
+    workspace(SCRATCH);
+    useWorkspace.setState((s) => ({
+      panes: { [FOCUSED]: { ...s.panes[FOCUSED]!, remote: true } },
+    }));
+    const { getByTestId } = openComposer();
+    expect(destination(getByTestId)).toContain(PROJECT);
+    expect(destination(getByTestId)).not.toContain(SCRATCH);
+  });
+
   it("names the path in full, where the header abbreviates away which checkout it is", () => {
     workspace(DEEP);
 

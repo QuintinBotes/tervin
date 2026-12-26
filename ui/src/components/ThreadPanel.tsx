@@ -279,7 +279,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const focusedCwd = useWorkspace((st) => {
     const tab = st.tabs.find((candidate) => candidate.id === st.activeTabId);
     const paneId = tab?.activePaneId;
-    return paneId ? (st.panes[paneId]?.cwd ?? null) : null;
+    const pane = paneId ? st.panes[paneId] : undefined;
+    // A Thread starts on this machine, and a remote pane's directory is on the other one.
+    return pane && !pane.remote ? pane.cwd : null;
   });
   const [vimMode, setVimMode] = useState<VimMode>("insert");
   // Refs rather than state: neither should cause a re-render, and both must be current

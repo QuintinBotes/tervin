@@ -1727,6 +1727,20 @@ describe("a Task on a host (spec 045)", () => {
     expect(asked.mock.calls[0]![0]).toBe("a");
   });
 
+  it("the_panes_a_reconnect_opens_are_marked_as_on_the_host", async () => {
+    vi.spyOn(api, "remoteReconnect").mockResolvedValue({
+      heard: "live", report: "live on build-box",
+      attached: {
+        connectionId: "cc_9", session: "tervin-a",
+        windows: [{ id: "@0", name: "agent", active: true }],
+        panes: [{ paneId: "pane_h", tmuxId: "%0", window: "@0", active: true, width: 80, height: 24, left: 0, top: 0, path: "/srv/app" }],
+      },
+    });
+    await open([onHost("a", "Tervin is not connected to build-box")]);
+    fireEvent.click(within(screen.getByTestId("board-card-a")).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(useWorkspace.getState().panes["pane_h"]).toMatchObject({ remote: true, sshProfile: "build-box" }));
+  });
+
   it("a_missing_session_offers_the_branch_for_fetching", async () => {
     const fetched = vi.spyOn(api, "remoteFetch").mockResolvedValue({ ...onHost("m", "x").task, left: null });
     await open([onHost("m", "the session is no longer on build-box; no exit was observed", "missing")]);
