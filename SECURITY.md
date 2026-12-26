@@ -490,7 +490,8 @@ write each prompt mark, each command line and each finished command's status as 
 into the stream the command also writes to, and that stream is the only place Tervin learns that a
 command ended and how. So any program, any file a command prints and any directory name in a prompt
 could write the same bytes, and until issue #161 Tervin believed them. Each pane now has a secret of
-its own. The hook puts a value worked out from it on every mark, each value works once, and a mark
+its own. The hook puts a value worked out from it on every mark, each value works once (the end of a prompt again while it is the newest, or only the answer that the line is empty
+came after it, because an editor redraws its prompt), and a mark
 without one is output: it opens, closes and names nothing, on the host and in the window. This was
 observed on a real PTY with zsh, bash and fish 4.10.0
 (`a_program_that_prints_a_pass_does_not_finish_a_command`,
@@ -684,21 +685,24 @@ A line begun and not finished (`make &&`, then Return) is out of the editor's re
 Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
 ahead, before the prompt that reads it is drawn, is not seen.
 
-**In zsh and bash the line is cleared with a key of Tervin's own, in vi mode and with your keys rebound too** (#936).
-The hook binds it in the Emacs, vi insert and vi command keymaps (`ESC[7373~` in zsh; `^X^^` and `^X^_` in bash),
+**In zsh and bash the line is cleared with a key of Tervin's own, in vi mode and with your own clearing keys rebound too** (#936).
+The hook binds it in the Emacs, vi insert and vi command keymaps, and in zsh's `main` (`ESC[7373~` in zsh; `^X^^` and `^X^_` in bash),
 looks at every prompt whether it is still there, and says so in a signed mark. Tervin presses it first and sends the
 command only when the shell answers, in a signed mark again, that its line is empty; the command goes with the key once more in the
-same write. Where the shell does not answer within two seconds, as with a vi `/` search or bash's vi replace mode left open, the
+same write, and not at all if the pane has come to another prompt since. Where the shell does not answer within two seconds, as with a vi `/` search or bash's vi replace mode left open, the
 command is not sent, by either route, and the answer says why. Where the hook says the key is not there, nothing is written and the
 rules are not asked: a binding of yours is in its place, line editing is off, `main` in zsh is the vi command keymap, or
 the shell runs a hook from before this change. A binding of yours is not replaced, except that bash before 4.3 cannot list what
 `bind -x` bound, so one of those on these keys, or on `^X` alone in a vi keymap, is
 (`a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound`, in a real bash 3.2 and zsh 5.9; the bash keys
-were also tried by hand in bash 5.2).
-Conceded: bash 3.2 shows a hook nothing of its line, so there the answer proves that the keys were read, and
+were also tried by hand in bash 5.2, outside Tervin).
+Conceded: bash 3.2 shows a hook nothing of its line, so there the answer says that the clearing key was bound when it was pressed, and
 not what the line held. A key pressed between the answer and the command, milliseconds apart, is cleared with the rest, unless it opens a
-search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
+mode that takes every key, such as a search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
 gets the keys below.
+Conceded and not closed, in every shell: the command is typed, so your editor reads it as it reads your typing. A binding of yours on
+printable characters acts on it, and with `jj` bound to leave insert mode `echo jjabc` runs as `echo bc`, though the record names what was sent. With
+Return rebound the command stays at the prompt, though the answer says it was submitted.
 Conceded and not closed: fish, Nushell and PowerShell still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
 end-of-line and kill-line), with no answer asked for. In vi mode there, or with one of those rebound, a line left at the
 prompt can run with the one sent, or another in its place.

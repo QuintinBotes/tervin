@@ -228,8 +228,7 @@ struct Clearing {
     asks: &'static [u8],
 }
 
-/// How long a shell is given to answer that its line is empty. With [`PLACED_WITHIN`] and
-/// [`SUBMIT_BLOCK_WAIT`] it has to fit inside [`REPLY_TIMEOUT`].
+/// How long a shell is given to answer that its line is empty. [`REPLY_TIMEOUT`] has room for it.
 const CLEARED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Have the shell in `pane_id` empty its line and answer that it did, where it can, and give back
@@ -241,7 +240,7 @@ fn clear_line(
     pane_id: &str,
     cwd: &str,
     host: &str,
-) -> Result<&'static [u8], (String, &'static str)> {
+) -> Result<Emptied, (String, &'static str)> {
     const NOTHING: &str = "Nothing was sent";
     // A key written to anything but a prompt is input to a program.
     if let Some(why) = ask::line_unfit(deps, pane_id, cwd, host) {
@@ -253,14 +252,22 @@ fn clear_line(
     };
     let clearing = clearing(&pane).map_err(|why| (why, NOTHING))?;
     if clearing.asks.is_empty() {
-        return Ok(clearing.keys);
+        return Ok(Emptied {
+            keys: clearing.keys,
+            answered: false,
+            sent: NOTHING,
+        });
     }
     (deps.pane_write)(pane_id, clearing.asks)
         .map_err(|e| (format!("the pane could not be written: {e}"), NOTHING))?;
     let until = std::time::Instant::now() + CLEARED_WITHIN;
     while std::time::Instant::now() < until {
         if row().is_some_and(|now| now.cleared > pane.cleared) {
-            return Ok(clearing.keys);
+            return Ok(Emptied {
+                keys: clearing.keys,
+                answered: true,
+                sent: ONLY_KEYS,
+            });
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -269,8 +276,31 @@ fn clear_line(
             "the shell in pane {pane_id} did not answer that its line is empty (a search or another \
              mode of its line editor may be open there)"
         ),
-        "Only the keys that empty the line were sent, and not the command",
+        ONLY_KEYS,
     ))
+}
+
+const ONLY_KEYS: &str = "Only the keys that empty the line were sent, and not the command";
+
+/// A line [`clear_line`] had emptied.
+struct Emptied {
+    keys: &'static [u8],
+    answered: bool,
+    /// What a refusal after this says was written.
+    sent: &'static str,
+}
+
+impl Emptied {
+    /// Why the answer does not count any more: it was about a prompt that has been left, and at
+    /// the next one the key can be gone.
+    fn gone(&self, deps: &CtlDeps, pane_id: &str) -> Option<String> {
+        let answers = (deps.panes)()
+            .into_iter()
+            .find(|p| p.id == pane_id)
+            .map_or(0, |p| p.cleared);
+        (self.answered && answers == 0)
+            .then(|| format!("pane {pane_id} came to another prompt after its line was emptied"))
+    }
 }
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
@@ -2769,8 +2799,8 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 return error(SECURE_INPUT_REFUSAL);
             }
             // Before the order is taken, so a shell that does not answer holds up nobody else.
-            let mut bytes = match clear_line(deps, pane_id, &pane.cwd, &pane.host) {
-                Ok(keys) => keys.to_vec(),
+            let emptied = match clear_line(deps, pane_id, &pane.cwd, &pane.host) {
+                Ok(emptied) => emptied,
                 Err((why, sent)) => {
                     let said = format!(
                         "Tervin Rules allowed the command, but {why}. {sent}; submit it again."
@@ -2779,6 +2809,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                     return error(said);
                 }
             };
+            let mut bytes = emptied.keys.to_vec();
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\r');
             // `text` rather than `effective`: the pane was sent the words as written, and
@@ -2790,11 +2821,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // The rules answered for where the pane stood; somewhere else, another project's
                 // rules speak, and the dispatch filed below would name the wrong place (#630).
                 // Asked in order, because another dispatch's write can move the shell (#922).
-                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host) {
+                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host)
+                    .or_else(|| emptied.gone(deps, pane_id))
+                {
                     drop(order);
                     let said = format!(
-                        "Tervin Rules allowed the command, but {why}. Nothing was sent; submit it \
-                         again."
+                        "Tervin Rules allowed the command, but {why}. {}; submit it again.",
+                        emptied.sent
                     );
                     ask::decided(&deps.store, effective, "denied", &said);
                     return error(said);
@@ -3041,10 +3074,11 @@ const CLI_TOOL: &str = "tervin ctl";
 /// How long the client waits to send the line and to read the one-line answer.
 ///
 /// Every verb is answered from memory or one SQLite read plus one rules evaluation —
-/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and
+/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and two more
+/// are a submit's, for [`CLEARED_WITHIN`];
 /// reaching it means the server is wedged. A script blocked forever on a wedged
 /// server is strictly worse than one told so.
-const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
 
 /// Handle `tervin ctl <verb>`, or hand the arguments back.
 ///

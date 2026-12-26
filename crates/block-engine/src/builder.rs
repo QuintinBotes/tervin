@@ -587,7 +587,7 @@ impl BlockBuilder {
     }
 
     /// Which key empties this shell's line, as its hook said at the last prompt, and how many
-    /// times the shell has answered that one did (#936).
+    /// times the shell has answered at this prompt that one did (#936).
     pub fn line_clearing(&self) -> (Option<&str>, u64) {
         (self.clear_key.as_deref(), self.cleared)
     }
@@ -784,6 +784,7 @@ impl BlockBuilder {
                     }
                 }
                 self.prompt_marks = self.prompt_marks.saturating_add(1);
+                self.cleared = 0;
                 self.cycle = Some(PromptCycle {
                     placed: std::mem::take(&mut self.told_cwd),
                     ..Default::default()

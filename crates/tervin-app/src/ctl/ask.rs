@@ -720,10 +720,11 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
-    let mut bytes = match clear_line(deps, &d.pane_id, &d.cwd, &d.host) {
-        Ok(keys) => keys.to_vec(),
+    let emptied = match clear_line(deps, &d.pane_id, &d.cwd, &d.host) {
+        Ok(emptied) => emptied,
         Err((why, sent)) => return not_sent_but(why, sent),
     };
+    let mut bytes = emptied.keys.to_vec();
     bytes.extend_from_slice(text.as_bytes());
     bytes.push(b'\r');
     // Filed, written and settled under the order every dispatch keeps, as `send_text`'s are, so
@@ -732,9 +733,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
-        if let Some(why) = unfit() {
+        if let Some(why) = unfit().or_else(|| emptied.gone(deps, &d.pane_id)) {
             drop(_order);
-            return not_sent(why);
+            return not_sent_but(why, emptied.sent);
         }
         let at = tervin_core::now();
         let dispatch = deps.dispatched(&d.tool, text, &d.cwd, &d.pane_id, Some(&recorded), at);
@@ -938,6 +939,45 @@ mod tests {
             vec![b"\x18\x0b\x05\x15pwd\r".to_vec()]
         );
         assert_eq!(word(&deps, "r1"), json!("allowed"));
+    }
+
+    #[test]
+    fn a_line_emptied_at_a_prompt_that_was_left_is_not_sent_to_the_next_one() {
+        // #936: the shell answers, and the person's own Return brings another prompt before the
+        // command is written. The key can be gone there.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        for approved in [false, true] {
+            let (mut deps, writes) = deps("/work/a", true);
+            let answers = Arc::new(AtomicU64::new(0));
+            let (rows, was) = (Arc::clone(&deps.panes), Arc::clone(&answers));
+            deps.panes = Arc::new(move || {
+                let mut rows = rows();
+                rows[0].clear_key = Some("bash".to_string());
+                // Read once, and then the count is the next prompt's.
+                rows[0].cleared = was.swap(0, Ordering::SeqCst);
+                rows
+            });
+            let write = Arc::clone(&deps.pane_write);
+            deps.pane_write = Arc::new(move |pane, bytes| {
+                answers.store(1, Ordering::SeqCst);
+                write(pane, bytes)
+            });
+            let said = if approved {
+                deps.asks.open("r1", "pwd", None, None, later()).unwrap();
+                let approval = Some(HeldAnswer::Approved);
+                answered(&deps, "r1", approval, &delivery("/work/a"), later());
+                deps.asks.status("r1", None).unwrap().to_string()
+            } else {
+                super::super::send_text(&deps, "p1", "pwd", true, "agent-x").to_string()
+            };
+            assert!(
+                said.contains("another prompt") && said.contains("Only the keys"),
+                "{said}"
+            );
+            let writes = writes.lock().unwrap();
+            assert_eq!(writes.len(), 1, "{writes:?}");
+            assert!(!writes[0].contains(&b'\r'), "{writes:?}");
+        }
     }
 
     #[test]

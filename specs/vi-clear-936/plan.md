@@ -15,13 +15,13 @@ rebound, they clear nothing, and what was at the prompt runs with the decided li
    - bash: `^X^^` is `kill-whole-line`, and in vi command mode `vi-insertion-mode`; `^X^_` prints the same mark.
      Two keys because bash 3.2 gives a bound command no way to change the line; two bytes each because
      3.2 cannot run a bound command from a longer sequence. The first is sent three times: one press may be taken by a
-     pending key (`^V`, `f`), one leaves command mode, one empties the line.
+     pending key (`^V`, `f`), one leaves command mode, one empties the line. The answer looks at the first key's binding again, since 3.2 cannot look at the line.
 2. **Said at every prompt**: `7373;clear=zsh`, `clear=bash`, or `clear=no`. It is checked each time against the
-   shell's own list, and made again if a plugin threw it away. `no` where the sequence is somebody else's, where there is
+   shell's own list, and in zsh made again if a plugin threw it away; bash says `no` then. `no` where the sequence is somebody else's, where there is
    no line editor, and in zsh where `main` is the vi command keymap. A binding of the user's is never replaced;
    bash 3.2 cannot list a `bind -x` one, so that is the exception.
 3. **Asked before it is used.** Tervin writes the key, and waits up to two seconds for the signed answer. Only then
-   does it write the key again, the line and Return, in one write. No answer (a vi `/` search, vi replace mode, a
+   does it write the key again, the line and Return, in one write. Not if the pane is at another prompt by then. No answer (a vi `/` search, vi replace mode, a
    rebinding since the prompt) means the command is not sent, and the caller is told why.
 4. **Refused before the rules are asked** where the hook says `no`, or where a zsh or bash says nothing
    about it (an older hook in a pane the background service kept).

@@ -84,7 +84,7 @@ marked superseded. Each entry below says what a person who used one of them does
   of those it does not ordinarily report. It gives no title or text.
 - **A line sent with `send-text --submit` or `run-command` no longer runs what was right of the cursor.** Your
   half-typed line is discarded, as it is for one you approve. If you began a line and did not finish it, nothing is sent. In zsh and bash that
-  is so in vi mode and with your own key bindings too; if the shell does not confirm that its line is empty, the command is not sent and Tervin says
+  is so in vi mode and with the clearing keys rebound too; if the shell does not confirm that its line is empty, the command is not sent and Tervin says
   why. In fish, Nushell and PowerShell in vi mode a line left there can still run. Panes opened before the update
   need a new shell for this.
 - `--key` names one acting request, so that asking again after a lost answer gives that answer and does not act

@@ -4322,8 +4322,8 @@ attribute a script's command to the user or an agent. An allowed command is writ
 the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command joined to whatever was already at the prompt, and the record names
 something that never ran. The default keys clear nothing in vi mode or when they are rebound, so the zsh and bash hooks bind a key of
-Tervin's own in every keymap and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
-the hook's signed `clear=done`, and only then writes the command. A binding alone was not enough: a search left open, or a
+Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
+the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
 plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
 because zsh 5.9 dies when a widget shortens the line under a vi operator. The other shells
 get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell

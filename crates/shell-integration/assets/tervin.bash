@@ -139,12 +139,25 @@ __tervin_report_git() {
   [[ -n "$branch" ]] && __tervin_mark "7373;branch=$(__tervin_b64 "$branch")" 77
 }
 
-# Say that Tervin's own key has emptied the line (#936). bash 4 and later show the line here, and
-# then it is looked at; 3.2 does not.
+# Whether the key below still empties the line in every keymap. Asked in one subshell, which a
+# readonly name of yours cannot stop.
+__tervin_clear_there() {
+  case "$(builtin bind -m emacs -q kill-whole-line; builtin bind -m vi-insert -q kill-whole-line
+    builtin bind -m vi-command -q vi-insertion-mode)" in
+    *'"\C-x\C-^"'*'"\C-x\C-^"'*'"\C-x\C-^"'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Say that the key has emptied the line (#936). bash 4 and later show the line here, and then it is
+# looked at. 3.2 does not, so there the key is looked at again: a `PROMPT_COMMAND` that runs after
+# ours can have taken it.
 __tervin_cleared() {
-  local code=$?
-  [[ -n "${READLINE_LINE:-}" ]] || __tervin_mark "7373;clear=done" 77
-  return $code
+  local __tervin_code=$?
+  if [[ -z "${READLINE_LINE:-}" ]] && __tervin_clear_there; then
+    __tervin_mark "7373;clear=done" 77
+  fi
+  return $__tervin_code
 }
 
 # Bind the keys for that, and say at every prompt whether they are in place. `^X^^` empties the
@@ -155,30 +168,25 @@ __tervin_cleared() {
 # `bind -x` bound, so that kind is not seen there.
 __tervin_clear_bound=""
 __tervin_report_clear() {
-  local map="" found="" clear=no
+  local __tervin_map __tervin_state=no
   case ":${SHELLOPTS:-}:" in
     *:emacs:*|*:vi:*)
       if [[ -z "$__tervin_clear_bound" ]]; then
         __tervin_clear_bound=1
-        found=$(for map in emacs vi-insert vi-command; do
-          builtin bind -m $map -p; builtin bind -m $map -s; builtin bind -m $map -X
-        done 2>/dev/null | command grep '^"\\C-x\(\\C-[_^]\)\{0,1\}"' | command grep -v ': self-insert$') || :
-        if [[ -z "$found" ]]; then
+        if [[ -z "$(for __tervin_map in emacs vi-insert vi-command; do
+          builtin bind -m $__tervin_map -p; builtin bind -m $__tervin_map -s; builtin bind -m $__tervin_map -X
+        done 2>/dev/null | command grep '^"\\C-x\(\\C-[_^]\)\{0,1\}"' | command grep -v '^"\\C-x": self-insert$')" ]]; then
           builtin bind -m emacs '"\C-x\C-^": kill-whole-line'
           builtin bind -m vi-insert '"\C-x\C-^": kill-whole-line'
           builtin bind -m vi-command '"\C-x\C-^": vi-insertion-mode'
-          for map in emacs vi-insert vi-command; do
-            builtin bind -m $map -x '"\C-x\C-_": __tervin_cleared'
+          for __tervin_map in emacs vi-insert vi-command; do
+            builtin bind -m $__tervin_map -x '"\C-x\C-_": __tervin_cleared'
           done
         fi
       fi
-      found=$(builtin bind -m emacs -q kill-whole-line; builtin bind -m vi-insert -q kill-whole-line
-        builtin bind -m vi-command -q vi-insertion-mode) || :
-      case "$found" in
-        *'"\C-x\C-^"'*'"\C-x\C-^"'*'"\C-x\C-^"'*) clear=bash ;;
-      esac ;;
+      if __tervin_clear_there; then __tervin_state=bash; fi ;;
   esac
-  __tervin_mark "7373;clear=$clear" 77
+  __tervin_mark "7373;clear=$__tervin_state" 77
 }
 
 # Is this command one of `PROMPT_COMMAND`'s own entries?

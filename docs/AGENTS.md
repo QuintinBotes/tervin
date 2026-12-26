@@ -1887,9 +1887,10 @@ the shell's own keys for clearing its line, so what the shell runs is the line t
 joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
 there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
 not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In zsh and bash this holds in vi mode and with
-your keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
+your clearing keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
 not sent and the answer says why. In fish, Nushell and PowerShell in vi mode a line left
-there can still run with the one sent ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
+there can still run with the one sent. In any shell your bindings on printable characters, such as `jj` in vi mode, act on the line sent as they do on
+your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval

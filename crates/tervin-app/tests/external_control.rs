@@ -1051,6 +1051,40 @@ fn a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound() {
             String::new(),
             false,
         ),
+        // An alias of theirs, and a widget of theirs whose name ends as zsh's own does.
+        ("zsh", "bindkey -e; alias zle=:", back("\x02"), sent),
+        (
+            "zsh",
+            "bindkey -v; zle -N my-undefined-key; bindkey '^[[7373~' my-undefined-key",
+            vi.clone(),
+            false,
+        ),
+        // Names of theirs, and a shell that ends at the first failure.
+        (
+            "zsh",
+            "bindkey -v; readonly map=1 found=1 clear=1 key=1 code=1",
+            vi.clone(),
+            sent,
+        ),
+        (
+            "bash",
+            "set -eu -o vi; readonly map=1 found=1 clear=1 key=1 code=1",
+            vi.clone(),
+            sent,
+        ),
+        // Something of theirs that runs after the hook looked, and takes the key.
+        (
+            "bash",
+            r#"r() { bind '"\C-x\C-^": end-of-line'; }; PROMPT_COMMAND=r"#,
+            back("\x02"),
+            false,
+        ),
+        (
+            "bash",
+            r#"bind '"\C-x\C-^": self-insert'"#,
+            back("\x02"),
+            false,
+        ),
         ("bash", "set -o vi", format!("{vi}i"), sent),
         ("bash", "set -o vi", vi.clone(), sent),
         ("bash", "set -o vi", format!("{vi}d"), sent),

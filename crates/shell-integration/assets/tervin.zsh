@@ -137,35 +137,40 @@ __tervin_clear() {
   [[ "$CONTEXT" == start ]] || return 0
   # Not `BUFFER=""`: after a vi operator that waits for its motion (`d`), zsh copies the old line
   # back over the shorter one, and zsh 5.9 was seen to die of it.
-  zle .kill-buffer
+  builtin zle .kill-buffer
   REGION_ACTIVE=0
-  zle -K main
-  __tervin_mark "7373;clear=done" 77
+  builtin zle -K main
+  [[ -n "$BUFFER" ]] || __tervin_mark "7373;clear=done" 77
 }
 
 # Bind the key for that, and say at every prompt whether it is in place: a plugin can throw it
 # away, or make the vi command keymap `main`. A binding of yours is left alone.
 __tervin_report_clear() {
   emulate -L zsh
-  local key=$'\033[7373~' map="" found="" clear=no
+  local __tervin_map __tervin_line __tervin_found="" __tervin_state=no __tervin_free=""
   if [[ -o zle ]]; then
-    found=$({ builtin bindkey -lL main
-      for map in main emacs viins vicmd; do builtin bindkey -M $map $key; done } 2>/dev/null)
-    case "$found" in
-      *"-A vicmd main"*) ;;
-      *'"^[[7373~"'*)
-        if [[ -z ${${${(f)found}:#bindkey *}:#*(undefined-key|__tervin_clear)} ]]; then
-          clear=zsh
-          if [[ "$found" == *undefined-key* ]]; then
-            builtin zle -N __tervin_clear
-            for map in main emacs viins vicmd; do
-              builtin bindkey -M $map $key __tervin_clear || clear=no
-            done
-          fi
-        fi ;;
-    esac
+    __tervin_found=$({ builtin bindkey -lL main
+      for __tervin_map in main emacs viins vicmd; do
+        builtin bindkey -M $__tervin_map $'\033[7373~'
+      done } 2>/dev/null)
+    [[ -n "$__tervin_found" ]] && __tervin_state=zsh
+    for __tervin_line in ${(f)__tervin_found}; do
+      case "$__tervin_line" in
+        *'" undefined-key') __tervin_free=1 ;;
+        *'" __tervin_clear') ;;
+        'bindkey -A vicmd main') __tervin_state=no; break ;;
+        bindkey\ *) ;;
+        *) __tervin_state=no; break ;;
+      esac
+    done
+    if [[ -n "$__tervin_free" && "$__tervin_state" == zsh ]]; then
+      builtin zle -N __tervin_clear
+      for __tervin_map in main emacs viins vicmd; do
+        builtin bindkey -M $__tervin_map $'\033[7373~' __tervin_clear || __tervin_state=no
+      done
+    fi
   fi
-  __tervin_mark "7373;clear=$clear" 77
+  __tervin_mark "7373;clear=$__tervin_state" 77
 }
 
 # Runs after a command is accepted, before it executes. $1 is the command line.
