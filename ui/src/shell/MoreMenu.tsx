@@ -17,7 +17,7 @@
  * nobody's while it is closed: it listens on its own popup, never on the window.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import { SURFACES } from "@/App";
 import {
@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
+import * as api from "@/lib/api";
 import type { Keymap } from "@/lib/keymap";
 import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
@@ -100,6 +101,7 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
         <DropdownMenuSeparator />
         <div className="flex flex-col px-1.5 py-1 text-xs text-muted-foreground">
           {about.version && <span data-testid="more-version">{about.version}</span>}
+          <NewerLine />
           <span data-testid="more-identity" title={about.root ?? undefined}>
             {about.identity}
           </span>
@@ -107,4 +109,21 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** A newer release the check already found (#928). Read as the menu opens; it asks GitHub nothing. */
+function NewerLine() {
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Only a newer release is drawn here. Every other answer, a failure included, is in Settings.
+    void api.newerVersionRead().then(
+      ({ answer }) => live && setLatest(answer.kind === "newer" ? answer.latest : null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return latest && <span data-testid="more-newer">{t("menu.newer", { latest })}</span>;
 }

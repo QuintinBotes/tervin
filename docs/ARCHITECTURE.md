@@ -1742,6 +1742,17 @@ written nowhere. Choosing an entry fills the Add form at most, and only where th
 whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
 the runner's version as the runner's and no gate until something has seen the agent.
 
+### A newer release is a notice, and off until somebody asks for it
+
+`tervin-app/src/newer_version.rs` (#928) asks GitHub for Tervin's latest published release and keeps
+three numbers of the answer. The switch, the time of the last request and what it found are one `kv`
+row that only its own commands write: `settings_set` refuses the key, because the switch is what lets
+a request leave. The row is claimed with `kv_swap` before anything is sent, so two processes on one
+database send one automatic request, and the answer is written only over that claim, so one that
+arrives after the switch went off is dropped. What is stored is the release's number and not the
+comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
+`v` and three numbers and a check that never finished are each "could not check", with the reason.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
@@ -4420,7 +4431,7 @@ nothing, because an answer is given where the request can be read. The problem r
 daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
 A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
 holds the five surfaces that are not places, then Keyboard shortcuts, Documentation, Release
-notes, Report an issue, the version and the git identity, read through `useAbout` in
+notes, Report an issue, the version, a newer release where the check found one, and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
 `Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar under

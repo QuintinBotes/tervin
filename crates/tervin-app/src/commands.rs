@@ -13007,6 +13007,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     ),
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
+    (crate::newer_version::KEY, "newer_version_switch"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -20648,6 +20649,7 @@ mod tests {
             crate::connection_profiles::STORE_KEY.to_string(),
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
+            crate::newer_version::KEY.to_string(),
         ]
     }
 
