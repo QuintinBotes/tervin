@@ -57,6 +57,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - Not yet: the machine's files, Git, search or Blocks. Tools, triggers and workflow steps run nothing in such a
   pane. It has been tried only against an `ssh` server on the same Mac.
 
+### Open an internet site in a window only you can use
+
+- **Open internet page** in the palette opens a public `https` site in a window of its own. Tervin gives no
+  agent, trigger or `tervin ctl` command a way to open, list, read or drive one, and it cannot reach this Mac or
+  your network.
+- It keeps nothing when it closes, and Tervin writes down neither the address nor that you opened it. Back,
+  Forward and Reload are in its Page menu. File choosers, downloads, new windows and passkeys are refused. It needs macOS 14.
+- A site whose certificate this Mac does not trust stays blank, and the window's title says why. The same is
+  now true of a local preview: refusing one had macOS fetch from an address the certificate named.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

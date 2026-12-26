@@ -4215,7 +4215,7 @@ defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/m
 the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
 preview's title and bar, so the preview turns that off again.
 
-Its menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
+A local preview's menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
 Copy, Paste and Select All; Minimise and Close. They reach this process and the page and nothing of
 Tervin's, so Quit ends the preview alone. macOS adds items of its own to an Edit and a Window menu,
 among them an AutoFill that offers the page the person's passwords, contacts and cards, so the menu is
@@ -4280,6 +4280,18 @@ grants every camera and opens every file chooser), and only then loads an addres
 not go up is no window, and a guard that stops ends the process from its own thread, not through
 the event loop. Below macOS 14 a view takes no proxy, so the window is unguarded and its title says
 the page may load from the internet; from 14 on, a guard that cannot be put up is no window.
+
+**An internet window is the person's, and the app forgets it** (#940, step B of that design).
+`preview::Reach` is `Local` or `Internet`, chosen at opening. The palette's Open internet page calls
+`internet_open`, and `Previews::open_internet` starts `tervin preview internet --control-fd <n>`: the
+address goes over the channel, since `ps` shows arguments, and the process opens a window only if its
+parent holds the channel and runs the same binary. It says `ready` and closes the channel, having read the address and nothing after it, and
+`drive.rs` keeps a count and no row, so `browser-act`, `browser-read`, a grant and `drive_list` have
+nothing to name. The guard's `Lets::Internet` resolves, checks every answer and dials what it checked,
+for each connection. `carry_tls` holds a server's close back until the client's first TLS record of
+type 23, and `Delegate::sign_in` never answers for a certificate it does not accept: a handshake that
+fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
+to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
 
 ### Workspace windows are webviews of one process (#330)
 

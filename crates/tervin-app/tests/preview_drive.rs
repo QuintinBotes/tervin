@@ -324,6 +324,27 @@ fn no_ctl_verb_mcp_tool_or_ipc_command_other_than_drive_grant_creates_a_session(
 }
 
 #[test]
+fn only_the_windows_own_command_opens_an_internet_window() {
+    // The word is in the file that defines it, in the one command, and in the list of commands:
+    // no `ctl` verb, MCP tool, trigger, workflow or deep link names it (#940).
+    let mut named: Vec<String> = production_sources()
+        .into_iter()
+        .filter(|(_, code)| code.contains("open_internet") || code.contains("internet_open"))
+        .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    named.sort();
+    assert_eq!(named, ["commands.rs", "drive.rs", "lib.rs"]);
+    for words in [&["ctl", "--help"][..], &["preview", "--help"], &["man"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_tervin"))
+            .args(words)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).to_lowercase();
+        assert!(!said.contains("preview internet"), "{words:?} offers one");
+    }
+}
+
+#[test]
 fn a_stopped_session_refuses_the_next_action_and_says_who_stopped_it() {
     let _one = alone();
     let pages = Pages::serve();
