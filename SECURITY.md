@@ -156,7 +156,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Twenty-eight, as of this writing, and the test above fails when a twenty-ninth appears. Twenty-two reach
+Twenty-nine, as of this writing, and the test above fails when a thirtieth appears. Twenty-three reach
 something, two of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
@@ -184,6 +184,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/review_voice_run.rs` | Claude, through your own Claude Code, by the review-voice plugin's `review`. It starts only from Run on a sheet Tervin builds first from local commits. Nothing is posted to GitHub. | The diff and the convention documents, which the sheet shows whole, and whatever its agents then read of the rest: any file of that commit, and everything review-voice writes in the review's folder, which is the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, its configuration at the base commit (reviewer names, repository list, commands), and excerpts of past reviews from its store, which can be other people's and from other repositories. Tervin does not check which account Claude Code is signed in to. No API key and no GitHub token is passed. |
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. Opening an approval is `GET /approvals/<id>` and its `/context`, and with a deciding token held the list of pending approvals of that kind; pressing one of the answers SCF offers reads it again and sends one `POST /approvals/<id>/decision`. Start in SCF, on a Task, sends one `POST /agent/runs` when you press it on its sheet. Every other request goes through one function that sends it once, never again on its own, and reads at most 4 MiB in 30 seconds, and a second more for each 100 KB it sends. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. With a start: the Task's title, text and acceptance criteria, the owner and name out of the project's `origin` remote, and the id of the SCF task you picked, all of it shown on the sheet first (`what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is`). With an answer: the action, your note, and on a spec gate the ids of the facts you were shown. An approval is read and answered with the deciding token you pasted, which is held in memory for that one server until Tervin closes, you forget it or you save another server, and is in no variable, child process, database, Ledger row or IPC answer (`neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept`, `the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says`); an approval read without one uses the variable's token. No scrollback, file or environment. Tervin keeps the URL and the variable's name; that token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/scf_runner.rs` | The same SCF server, through `scf.rs`'s one-request function, and nothing until you press Register under Board, SCF, Run. A press each: `POST /runner/registrations`; the read of one run and its board task; `POST /runner/leases` for that run, which reads both again first; `POST /runner/runs/<id>/result`; and the read of the run that Ask SCF makes. While a lease is held, and without a press: `POST /runner/runs/<id>/renew` at a third of its life and `/events` as the leased Task's agent works, until the lease ends. Leasing runs your repository's own `git fetch --all` where the commit SCF names is not here. | Registering: the name "Tervin". Leasing: the runner's id and the run's. Events: the tool's name (one with anything but letters, digits and `_-.:` goes as "other") and kind, whether it failed and how long it took, each permission decision and who made it, commits and uncommitted files as counts, and tokens and cost as numbers (`an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote`). The result: the commits since SCF's, as a git bundle of that one branch, with their messages and authors, and the summary, model, tool names and isolation, all on the sheet first, each commit with its own change (`a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent`, `only_the_work_that_was_shown_is_sent_and_only_once`). No prompt, message, command, output or uncommitted file. Registering, leasing and reading a run use the variable's token; renewing, events and the result use the lease's own, which SCF gives, is held in memory while the lease is, and is in no variable, child process, database, Ledger row, log or IPC answer (`the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer`). |
+| `tervin-app/src/secret_address.rs` | The one site you named for a secret in Settings, Agents, over HTTPS on port 443, when an agent you started by hand asks its local address for something. `GET` and `HEAD` only. No redirect is followed, no proxy is used and nothing is sent twice. It is also a listening port, on `127.0.0.1` only, while such a Thread runs. See [A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see) | The secret, in `Authorization`, and what the agent chose: the path, the query, and `Accept`, `Accept-Language`, `If-None-Match`, `If-Modified-Since` and `User-Agent` where it sent them. No other header and no body |
 | `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
@@ -364,11 +365,14 @@ session ending kills anything it started. A session launched in a container is o
 terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
 host, outside the container and its mounts.
 
-**One listening network port in a build you can download, and only while a browser preview is
-open.** It is the preview's guard, the next paragraph's subject: on `127.0.0.1`, at a port macOS
-picks, in the preview's own process, and it answers nobody without a random password made for that
-window and kept in memory. A program running as you that gets past that reaches the dev server it
-could have reached anyway. The gate uses a Unix socket specifically to avoid opening one. There is
+**Two kinds of listening network port in a build you can download, each only while something you
+started needs it.** One is a browser preview's guard, the next paragraph's subject: on `127.0.0.1`,
+at a port macOS picks, in the preview's own process, and it answers nobody without a random password
+made for that window and kept in memory. A program running as you that gets past that reaches the
+dev server it could have reached anyway. The other is the address that adds a secret, on `127.0.0.1`,
+at a port macOS picks, in Tervin's own process, one for each Thread that uses it. It answers nobody
+without that launch's stand-in, and closes when the Thread stops
+([A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see)). The gate uses a Unix socket specifically to avoid opening one. There is
 one other way to get a Tervin that listens and you have to compile it yourself: the **E2E WebDriver server**, an HTTP server compiled *inside* the
 app that can click, type, read the DOM and evaluate script in the webview, bound to
 `TAURI_WEBDRIVER_PORT`. In a terminal emulator that is a shell on a port, and the app would look
@@ -1205,6 +1209,49 @@ a person chose, with nobody pressing. It is held to no more than that person's o
 - A fire starts at most ten agents. There is no limit across routines, and nothing caps what they
   spend.
 
+### A secret an agent can use and not see
+
+**Off until you set it up.** In Settings, Agents you give one agent profile a secret's variable name, one site
+and a variable for an address, and paste the value (#916). A Thread you then start in the composer, or
+resume, is given a stand-in under that name and an address on this Mac. Tervin checks each request to the
+address, makes a new one from the checked parts, puts the value in `Authorization` and sends it to the one site
+over HTTPS. The file on disk holds the three names. **Tervin holds the value in memory only** and puts it in no
+file, argument, agent's environment, database, audit row, log or message; it crosses from the window to
+Tervin once, when you paste it, and is never sent back. It is not in the Keychain.
+
+**What is refused, with nothing sent**: any method but `GET` and `HEAD`, a body, another address or `Host`, a
+header that changes the method, a wrong or ended stand-in, and a request whose audit row cannot be written.
+What the site answers is read whole first. An answer over 4 MiB, a compressed one, and a redirect to another
+address are not passed on, and `Set-Cookie` never is. The launch itself is refused when no value is held, when the
+profile changed since you pasted it, when either name is already set in the profile, in Tervin's environment or in your login shell,
+when the login shell cannot be asked, and when any variable, argument or the prompt holds the value. A fork, a
+Thread started by a handoff, a trigger, a container, a check and everything the Board or a routine launches are refused too.
+Nothing is sent until the agent has finished starting. The stand-in stops working at Stop, when the agent
+exits, at a resume, which makes a new one, at any change to the profile and at Forget. Codex in its `exec` mode exits
+after each turn, so there it works for the first turn at most.
+
+**What it does not protect against:**
+
+- **A program running as you**, the agent included. It can read a copy of the value kept somewhere else, such as
+  a file or another name in your login shell, and may be able to read Tervin's memory. Memory is not scrubbed,
+  and what you pasted may still be on the clipboard.
+- **Misuse.** An agent that is talked into it can read anything the secret can read on that site and pass
+  it on. Some sites change things on a `GET`, and Tervin cannot tell.
+- **The stand-in.** Whatever reads it, a child of the agent or a program on this Mac, can use the secret through
+  Tervin until that launch ends.
+- **A site that gives the value back changed.** An answer that holds the value exactly as pasted is withheld. One
+  that holds it encoded, split or escaped **is passed on**, and so is a new token the site hands out in an
+  answer's body.
+- **The value typed to the agent.** A first prompt that holds it is refused. A later message to a running agent is
+  not looked at, and is sent and recorded like any other.
+- **What the site logs.** Tervin's own audit log has the name, the site, the method, the outcome and the time of
+  each request sent, and never the path or the query. Closing Tervin while a site answers leaves that request
+  without its outcome.
+
+`crates/tervin-app/tests/secret_address.rs` drives this with a real agent process, real `curl` and a real HTTPS
+server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets
+a tool reach an address on this Mac.
+
 ### An agent in a container
 
 **A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
@@ -1349,11 +1396,12 @@ either re-prompts on every launch or becomes unreadable. Tervin stores no secret
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. Settings, Model providers is one of two places Tervin takes a
+in [Known gaps](#known-gaps) below. Settings, Model providers is one of three places Tervin takes a
 key for itself: when you press a provider's Test, the variable the button names is read from Tervin's
 environment and, where that lacks it, from your login shell, which runs your login files to answer,
 for that one request. The value is not written to a file, logged, sent to the window or kept between
-presses. SCF's deciding token is the other: you paste it in Board, SCF, Approvals, and Tervin keeps
+presses. The secret an agent uses by a local address is another, pasted in Settings, Agents and kept in memory
+until you forget it, change its profile or close Tervin. SCF's deciding token is the third: you paste it in Board, SCF, Approvals, and Tervin keeps
 it in memory for one server until it closes or you forget it, because a variable would hand it to
 every agent in a pane. A leased SCF run's token, which SCF gives and you never see, is held in memory in
 the same way until the lease ends. Each value does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),

@@ -711,6 +711,8 @@ export interface AgentProfile {
    * Absent on a profile that names none, which is why every read of it is guarded.
    */
   secrets_from_env?: string[];
+  /** A secret its agent uses by a local address and is never given (#916). Names only. */
+  secret_address?: SecretAddress | null;
   model?: string | null;
   permission_mode?: string | null;
   badge?: string | null;
@@ -2420,6 +2422,32 @@ export const scfDecidingHold = (token: string, shown: string) =>
 export const scfDecidingForget = () => invoke<ScfDeciding>("scf_deciding_forget");
 
 export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
+
+// --------------------------------------------- a secret by a local address (#916)
+
+/** Where the one secret goes, in names: never its value. */
+export interface SecretAddress {
+  name: string;
+  host: string;
+  address_env: string;
+}
+
+/** Whether the host holds a value, and how many Threads can use it. Never the value. */
+export interface SecretAddressState {
+  held_for: string | null;
+  threads: number;
+}
+
+export const secretAddressState = () => invoke<SecretAddressState>("secret_address_state");
+
+/** Put `route` on a profile and hold `value` in the host's memory. No command gives it back. */
+export const secretAddressSet = (profileId: string, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState>("secret_address_set", { profileId, route, value });
+
+export const secretAddressForget = () => invoke<SecretAddressState>("secret_address_forget");
+
+export const secretAddressRemove = (profileId: string) =>
+  invoke<SecretAddressState>("secret_address_remove", { profileId });
 
 /** One press, two or three reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });

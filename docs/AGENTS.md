@@ -504,6 +504,28 @@ would look complete and then fail to authenticate. There is no vault and no Keyc
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
+### A secret the agent uses and is not given
+
+A name in `secrets_from_env` hands the agent the value: it, and everything it starts, can read it. For a tool that
+takes its address from a variable there is another way, off until you set it up. In Settings, Agents, "A secret by
+a local address", pick a profile and name the secret's variable (`EXAMPLE_TOKEN`), one site (`api.example.com`)
+and the variable the tool reads its address from (`EXAMPLE_URL`), then paste the value. The profile keeps the
+names; Tervin keeps the value in memory until you press Forget, change the profile or close Tervin.
+
+A Thread you start in the composer, or resume, then has a stand-in in `EXAMPLE_TOKEN` and
+`http://127.0.0.1:<port>` in `EXAMPLE_URL`. The tool sends its request there with
+`Authorization: Bearer <the stand-in>`, and Tervin sends it on to the site with the real value. For example:
+
+```sh
+curl -H "Authorization: Bearer $EXAMPLE_TOKEN" "$EXAMPLE_URL/v1/items"
+```
+
+It reads only: `GET` and `HEAD`, no body, answers up to 4 MiB, and no redirect to another site. A refusal comes back
+as 400, 401, 405, 502 or 503 with a line that starts "Tervin:". A tool whose address is fixed does not work with
+it, nor does a network that needs a proxy. **This is Partial, not a wall**: an agent runs as you and may find
+another copy, and it can misuse what the secret allows. [SECURITY.md](../SECURITY.md#a-secret-an-agent-can-use-and-not-see)
+has the list. A narrow, short-lived token is still the best defence.
+
 ## Model providers
 
 Settings, Model providers draws one row per provider in `agent-runtime/src/models.rs`:

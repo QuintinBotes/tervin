@@ -574,6 +574,18 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
+`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. The route, three
+names, is on the `AgentProfile`; the value is in `Desk`, in memory, with the whole profile it was
+pasted for, so any change to it asks for a new paste. Whoever replaces the profiles does it through
+`put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
+`resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
+stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is
+false unless `thread_start` set it, so a launch path that says nothing is refused, and `resolve_launch` refuses
+such a profile for the same reason. A `Grant` holds the session weakly: a Thread taken out of
+`AppState::threads` ends it with no call to make. The value is read under the same lock that ends a grant,
+after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
+one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
+
 `tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
 leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
 the run that was shown, and only where SCF's board task for it names one repository that a remote of the

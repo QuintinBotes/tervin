@@ -155,6 +155,7 @@ impl World {
             trigger_match: None,
             read_only: false,
             fork_of: None,
+            by_hand: false,
         };
         let started = tokio::time::timeout(
             LAUNCH,

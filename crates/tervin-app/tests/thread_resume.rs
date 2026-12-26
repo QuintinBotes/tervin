@@ -173,6 +173,7 @@ impl World {
             trigger_match: None,
             read_only: false,
             fork_of: None,
+            by_hand: false,
         };
         let mut started = tokio::time::timeout(
             LAUNCH,
@@ -784,6 +785,7 @@ async fn a_request_made_while_the_session_starts_meets_the_repositorys_rules() {
         trigger_match: None,
         read_only: false,
         fork_of: None,
+        by_hand: false,
     };
     let started = tokio::time::timeout(
         Duration::from_secs(20),
@@ -858,6 +860,7 @@ impl World {
             trigger_match: None,
             read_only: false,
             fork_of: None,
+            by_hand: false,
         };
         tokio::time::timeout(
             LAUNCH,

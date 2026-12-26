@@ -1120,6 +1120,8 @@ pub struct AppState {
     pub sidecars: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
     pub previews: Arc<crate::drive::Previews>,
+    /// The one secret agents may use by a local address and never see (#916).
+    pub secret_address: Arc<crate::secret_address::Desk>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1606,6 +1608,7 @@ impl AppState {
                     })
                 },
             )),
+            secret_address: Arc::new(crate::secret_address::Desk::new(Arc::clone(&store))),
             store,
             work,
             launches: crate::work::Launches::default(),

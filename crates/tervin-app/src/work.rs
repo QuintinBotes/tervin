@@ -9705,6 +9705,8 @@ pub fn preview_launch(
             profile.name,
             profile.missing_secrets().join(", ")
         ));
+    } else if let Err(why) = crate::secret_address::refuse_elsewhere(&profile) {
+        unmet = Some(why.message);
     }
     let branch = draft
         .branch

@@ -2536,6 +2536,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.secretAddress": "A secret by a local address",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
@@ -2946,6 +2947,24 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.secretAddress.hint":
+    "Lets an agent read from one site with a secret, without Tervin handing it the secret. Off until you set it up here.",
+  "settings.secretAddress.route":
+    "{profile} is given a stand-in as {name}, and an address on this Mac as {address_env}. Requests to that address go to {host}.",
+  "settings.secretAddress.profile": "Agent profile",
+  "settings.secretAddress.name": "Secret's variable",
+  "settings.secretAddress.host": "Site it goes to",
+  "settings.secretAddress.address": "Variable for the address",
+  "settings.secretAddress.value": "The secret itself",
+  "settings.secretAddress.allows":
+    "Tervin will send the secret to {host} only, over HTTPS, as Authorization: Bearer, and only to read (GET and HEAD). Some sites change things on a read, and Tervin cannot tell.",
+  "settings.secretAddress.hold": "Hold it until Tervin closes",
+  "settings.secretAddress.held":
+    "Tervin holds the secret in memory. {n, plural, one {One Thread} other {# Threads}} can use it now.",
+  "settings.secretAddress.forget": "Forget the secret",
+  "settings.secretAddress.remove": "Remove",
+  "settings.secretAddress.partial":
+    "Tervin passes a stand-in under this name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets the secret.",
   "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.routing.off": "{n} off",
   "settings.routing.default": "default {runtime}",
@@ -4245,6 +4264,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // until you say so.
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
+  "settings.secretAddress.hint",
   "settings.newer.hint",
   "settings.newer.ahead",
   "settings.newer.failed",

@@ -21,6 +21,17 @@ marked superseded. Each entry below says what a person who used one of them does
   time. A plugin Codex keeps at OpenAI is not in the list, and the page says so.
 - The list of instruction files knows Muse, and says in one line what Claude, Codex and Muse do with `AGENTS.md`.
 
+### An agent can use a secret without being given it
+
+- Settings, Agents has "A secret by a local address". Name a secret, one site and two variables on an agent
+  profile, and paste the value. A Thread you start then gets a stand-in and an address on this Mac;
+  Tervin adds the real value to requests sent there and passes them to that one site.
+- This first version keeps one secret, for one site, for reading only (`GET` and `HEAD`). It is off until you
+  set it up, and Tervin holds the value in memory only, so you paste it again each time Tervin opens.
+- Only a Thread you start in the composer or resume may use it. Everything else is refused, with the reason.
+- **It does not hide a copy kept somewhere else**, and it does not stop an agent from misusing what the secret
+  allows. `SECURITY.md` lists the limits.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its
