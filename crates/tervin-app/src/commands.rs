@@ -4566,12 +4566,8 @@ pub fn rules_preview(
     pane: Option<String>,
 ) -> Result<RulePreview> {
     let (host, ground) = line_place(&state, cwd, pane.as_deref())?;
-    let mut ctx = ActionContext::user(ground.cwd.clone()).standing_in(
-        ground.worktree_root,
-        ground.project_root,
-        ground.home,
-    );
-    ctx.ground.repository = ground.repository;
+    let mut ctx = ActionContext::user(ground.cwd.clone());
+    ctx.ground = ground;
     ctx.host = host;
     Ok(preview_line(
         &state.rules,
@@ -4671,9 +4667,11 @@ fn evaluate_action_on(
     let mut ctx = match asker {
         Asker::Trigger(name) => ActionContext::trigger(name, cwd),
         Asker::Step | Asker::Person => ActionContext::user(cwd),
-    }
-    .standing_in(ground.worktree_root, ground.project_root, ground.home);
-    ctx.ground.repository = ground.repository;
+    };
+    ctx.ground = rules_engine::Ground {
+        cwd: ctx.cwd.clone(),
+        ..ground
+    };
     ctx.host = host.to_string();
     // Before the request can be held: a person may answer it at once, and the answer's row
     // has to come after this one (#502). Who writes it, and why, is said below.
