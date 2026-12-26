@@ -1325,6 +1325,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/ContextInspector.tsx": { sites: true },
   "components/DirectoryJump.tsx": { sites: true },
   "components/FileExplorer.tsx": { sites: true },
+  "components/HostNote.tsx": {
+    sites: false,
+    because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
+  },
+  "components/KeptShells.tsx": {
+    sites: false,
+    because: "The sheet for one host, and the shells kept on hosts: absent with none, because each host's own row above offers to open one.",
+  },
   "components/FileView.tsx": {
     sites: false,
     because:
@@ -1410,6 +1418,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/routines.tsx": { sites: true },
   "surfaces/settings/skills.tsx": { sites: true },
+  "surfaces/settings/secretaddress.tsx": {
+    sites: false,
+    because: "One route at most, and the form that makes it where there is none; with no agent profile the group is not drawn.",
+  },
   "surfaces/settings/orbit.tsx": {
     sites: false,
     because: "Orbit's doctor rows appear only after a press, and a check that finds nothing says so in doctor's own problem sentence.",

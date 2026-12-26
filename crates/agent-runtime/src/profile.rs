@@ -88,6 +88,19 @@ fn is_secret_name(name: &str) -> bool {
     SECRET_NAME_MARKERS.iter().any(|m| upper.contains(m))
 }
 
+/// Where a secret goes when the agent asks a local address of Tervin's for it: names only. The
+/// value is pasted in Settings and held by the app, in memory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretAddress {
+    /// The variable the agent finds a stand-in in, such as `EXAMPLE_TOKEN`.
+    pub name: String,
+    /// The one host the value is sent to, such as `api.example.com`.
+    pub host: String,
+    /// The variable the agent's tool reads its address from, such as `EXAMPLE_URL`.
+    pub address_env: String,
+}
+
 /// One configured agent the user can pick from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentProfile {
@@ -131,6 +144,10 @@ pub struct AgentProfile {
     /// Thread starts; see [`AgentProfile::missing_secrets`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets_from_env: Vec<String>,
+    /// A secret this profile's agent may use and is never given (#916). The app reads it at a
+    /// launch; [`Self::resolved_env`] does not, so nothing here hands the agent anything for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_address: Option<SecretAddress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,6 +173,7 @@ impl AgentProfile {
             args: Vec::new(),
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
+            secret_address: None,
             model: None,
             permission_mode: None,
             badge: None,
@@ -203,6 +221,7 @@ impl AgentProfile {
             // usually has none. The registry resolves the name when it builds the
             // adapter; see [`crate::registry::RuntimeRegistry::apply_saved_endpoints`].
             secrets_from_env: Vec::new(),
+            secret_address: None,
             model: None,
             permission_mode: None,
             badge: None,
@@ -769,6 +788,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             args: Vec::new(),
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
+            secret_address: None,
             model: None,
             permission_mode: None,
             badge: None,
@@ -797,6 +817,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
                     args: Vec::new(),
                     env: BTreeMap::new(),
                     secrets_from_env: Vec::new(),
+                    secret_address: None,
                     model: None,
                     permission_mode: None,
                     badge: None,
@@ -925,6 +946,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             args,
             env,
             secrets_from_env,
+            secret_address: None,
             model: None,
             permission_mode: None,
             badge,
@@ -979,6 +1001,7 @@ fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
                 args: Vec::new(),
                 env,
                 secrets_from_env: Vec::new(),
+                secret_address: None,
                 model: None,
                 permission_mode: None,
                 badge: Some(suffix.to_string()),

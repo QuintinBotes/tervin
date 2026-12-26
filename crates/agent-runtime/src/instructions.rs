@@ -66,6 +66,8 @@ pub const VERIFIED_AGAINST: &[(&str, &str)] = &[
     // Checked earlier in development against the JSON event envelope and
     // `codex app-server generate-json-schema`.
     ("codex", "0.146.0"),
+    // Observed offline by `tests/instructions_live.rs`: the echo provider, no network.
+    ("muse", "1.5.5"),
 ];
 
 /// A budget on directories visited while looking for nested instruction files.
@@ -185,6 +187,9 @@ pub enum Readership {
         /// boundary, and `Deserialize` cannot produce a `'static` borrow.
         evidence: String,
     },
+    /// The runtime reads this itself once the person trusts the workspace in it. Tervin does
+    /// not read whether they have, so it is neither injected nor called in force.
+    AfterTrust { evidence: String },
     /// Found, but this runtime does not read it. Reported so nobody assumes it is
     /// in force.
     Ignored {
@@ -205,6 +210,7 @@ impl Readership {
     pub fn summary(&self) -> String {
         match self {
             Self::Native { .. } => "read by the runtime itself".to_string(),
+            Self::AfterTrust { .. } => "read once you trust the workspace".to_string(),
             Self::Ignored { .. } => "not read by this runtime".to_string(),
             Self::Injectable => "Tervin can pass this in".to_string(),
             Self::Unknown => "unknown whether this runtime reads it".to_string(),
@@ -229,6 +235,10 @@ const CC_AGENTS_BESIDE_CLAUDE_MD: &str = "Claude Code loads AGENTS.md on its own
      that imports @AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin \
      reads neither";
 const CODEX_AGENTS: &str = "Codex reads AGENTS.md as its instruction file";
+const MUSE_RULES: &str = "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, \
+     and only after you trust the workspace in Muse (observed in 1.5.5)";
+const MUSE_CLAUDE_MD_BESIDE_AGENTS: &str = "Muse reads one file per folder, and AGENTS.md comes \
+     before CLAUDE.md (observed in 1.5.5)";
 const GEMINI_CONTEXT: &str = "Gemini CLI reads GEMINI.md as its context file";
 const CURSOR_RULES: &str = "Cursor reads .cursorrules and .cursor/rules/";
 const COPILOT_FILE: &str = "Copilot reads .github/copilot-instructions.md";
@@ -255,6 +265,15 @@ pub fn readership(kind: InstructionKind, runtime_id: &str) -> Readership {
         "codex" => match kind {
             K::Agents => Readership::Native {
                 evidence: CODEX_AGENTS.to_string(),
+            },
+            _ => Readership::Ignored { evidence: None },
+        },
+
+        // At the project root; [`Discovered::for_runtime`] holds what depends on where a file
+        // is and what is beside it.
+        crate::muse::RUNTIME_ID => match kind {
+            K::Agents | K::ClaudeMd => Readership::AfterTrust {
+                evidence: MUSE_RULES.to_string(),
             },
             _ => Readership::Ignored { evidence: None },
         },
@@ -322,15 +341,17 @@ pub struct Discovered {
 impl Discovered {
     /// Pair every file with what `runtime_id` does about it.
     pub fn for_runtime(&self, runtime_id: &str) -> Vec<InForce> {
-        // The one answer that depends on a sibling rather than on the file alone, so it
-        // lives here and `readership` keeps answering per kind.
+        // The answers that depend on a sibling rather than on the file alone, so they live
+        // here and `readership` keeps answering per kind.
+        let at_root = |kinds: &[InstructionKind]| {
+            self.files
+                .iter()
+                .any(|f| kinds.contains(&f.kind) && f.scope == Scope::ProjectRoot)
+        };
         let claude_md_at_root = matches!(runtime_id, "claude-code" | "claude-code-acp")
-            && self.files.iter().any(|f| {
-                matches!(
-                    f.kind,
-                    InstructionKind::ClaudeMd | InstructionKind::ClaudeLocal
-                ) && f.scope == Scope::ProjectRoot
-            });
+            && at_root(&[InstructionKind::ClaudeMd, InstructionKind::ClaudeLocal]);
+        let muse = runtime_id == crate::muse::RUNTIME_ID;
+        let agents_md_at_root = at_root(&[InstructionKind::Agents]);
         self.files
             .iter()
             .map(|f| InForce {
@@ -341,6 +362,22 @@ impl Discovered {
                 {
                     Readership::Ignored {
                         evidence: Some(CC_AGENTS_BESIDE_CLAUDE_MD.to_string()),
+                    }
+                } else if muse
+                    && f.scope != Scope::ProjectRoot
+                    && matches!(
+                        readership(f.kind, runtime_id),
+                        Readership::AfterTrust { .. }
+                    )
+                {
+                    // Muse reads one file from the home directory too, and which one depends
+                    // on its own rules file, which discovery does not look for. A file below
+                    // the root was not read at the start of a session, and whether one is
+                    // read later was not observed.
+                    Readership::Unknown
+                } else if muse && agents_md_at_root && f.kind == InstructionKind::ClaudeMd {
+                    Readership::Ignored {
+                        evidence: Some(MUSE_CLAUDE_MD_BESIDE_AGENTS.to_string()),
                     }
                 } else {
                     readership(f.kind, runtime_id)
@@ -378,6 +415,13 @@ impl Discovered {
         let mut parts = Vec::new();
         if native > 0 {
             parts.push(format!("{native} in force"));
+        }
+        let after_trust = paired
+            .iter()
+            .filter(|p| matches!(p.readership, Readership::AfterTrust { .. }))
+            .count();
+        if after_trust > 0 {
+            parts.push(format!("{after_trust} read once you trust the workspace"));
         }
         if ignored > 0 {
             parts.push(format!("{ignored} this runtime ignores"));
@@ -981,6 +1025,60 @@ mod tests {
             readership(InstructionKind::ClaudeMd, "codex"),
             Readership::Ignored { evidence: None }
         );
+    }
+
+    #[test]
+    fn muse_reads_agents_md_and_claude_md_only_where_no_agents_md_sits_beside_it() {
+        let proj = TempDir::new("muse");
+        let home = TempDir::new("muse-home");
+        proj.write("CLAUDE.md", "# claude\n");
+        proj.write("CLAUDE.local.md", "# mine\n");
+        let of = |d: &Discovered, kind| {
+            d.for_runtime("muse")
+                .into_iter()
+                .find(|p| p.file.kind == kind)
+                .unwrap()
+                .readership
+        };
+        let alone = discover(proj.path(), home.path());
+        match of(&alone, InstructionKind::ClaudeMd) {
+            Readership::AfterTrust { evidence } => {
+                assert!(evidence.contains("trust the workspace"), "{evidence}")
+            }
+            other => panic!("expected AfterTrust, got {other:?}"),
+        }
+        assert!(matches!(
+            of(&alone, InstructionKind::ClaudeLocal),
+            Readership::Ignored { .. }
+        ));
+
+        proj.write("AGENTS.md", "# rules\n");
+        let both = discover(proj.path(), home.path());
+        let agents = of(&both, InstructionKind::Agents);
+        assert!(matches!(agents, Readership::AfterTrust { .. }));
+        assert!(
+            !agents.in_force(),
+            "Tervin does not read whether Muse trusts it"
+        );
+        assert!(both.summary("muse").contains("1 read once you trust"));
+        assert!(matches!(
+            of(&both, InstructionKind::ClaudeMd),
+            Readership::Ignored { evidence: Some(_) }
+        ));
+    }
+
+    #[test]
+    fn a_file_outside_the_root_is_unknown_for_muse_and_never_in_force() {
+        let proj = TempDir::new("muse-elsewhere");
+        let home = TempDir::new("muse-elsewhere-home");
+        proj.write("crates/engine/AGENTS.md", "engine only\n");
+        home.write(".claude/CLAUDE.md", "mine\n");
+        let d = discover(proj.path(), home.path());
+        let answers = d.for_runtime("muse");
+        assert_eq!(answers.len(), 2);
+        for a in answers {
+            assert_eq!(a.readership, Readership::Unknown, "{:?}", a.file.path);
+        }
     }
 
     #[test]
@@ -1622,6 +1720,7 @@ mod tests {
             "claude-code",
             "claude-code-acp",
             "codex",
+            "muse",
             "gemini",
             "gemini-acp",
             "cursor-agent",
@@ -1773,7 +1872,7 @@ mod tests {
         // The table asserts things about other people's software. Any runtime
         // reported as Native must appear here, so a version bump has somewhere
         // obvious to be checked.
-        let native_runtimes = ["claude-code", "codex"];
+        let native_runtimes = ["claude-code", "codex", "muse"];
         for id in native_runtimes {
             assert!(
                 VERIFIED_AGAINST.iter().any(|(r, _)| *r == id),

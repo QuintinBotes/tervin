@@ -284,6 +284,9 @@ pub struct CommandMeta {
     /// Duration the shell itself measured, in milliseconds.
     pub duration_ms: Option<u64>,
     pub exit_code: Option<i32>,
+    /// Which of Tervin's own keys empties this shell's line (`zsh`, `bash`, `no`), said at each
+    /// prompt, or `done` when one has (#936).
+    pub clear: Option<String>,
 }
 
 impl CommandMeta {
@@ -887,6 +890,7 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
             "shell" => meta.shell = Some(value.to_string()),
             "dur" => meta.duration_ms = value.parse().ok(),
             "exit" => meta.exit_code = value.parse().ok(),
+            "clear" => meta.clear = Some(value.to_string()),
             _ => {}
         }
     }

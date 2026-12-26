@@ -47,12 +47,12 @@ pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
 /// answer is a printed constant, and five seconds is a binary that is not answering.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What `muse --version` says: `Muse Code 1.4.20 (1.4.20-R8619.1)`.
+/// What `muse --version` says: `Muse Code 1.5.5 (1.5.5-R11585.1)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MuseVersion {
-    /// `1.4.20`.
+    /// `1.5.5`.
     pub version: String,
-    /// `1.4.20-R8619.1`, the release the launcher runs.
+    /// `1.5.5-R11585.1`, the release the launcher runs.
     pub build: String,
 }
 
@@ -220,8 +220,9 @@ const MAX_DIAGNOSTICS: usize = 40;
 /// Flags a profile's arguments may not carry onto a Muse spawn, each because it removes
 /// what the gate or the record depends on: the sandbox, shell or write limits, the
 /// durable session a parked request lives in, the single stdio client, the approval
-/// prompts, or workspace trust, which waits for its own consent (spec US4.2).
-const REFUSED_FLAGS: [&str; 11] = [
+/// prompts, or workspace trust, which waits for its own consent (spec US4.2). `-c` sets any
+/// one of Muse's settings, those among them, so it is refused whole (research R11).
+const REFUSED_FLAGS: [&str; 18] = [
     "--disable-sandbox",
     "--disable-shell",
     "--disable-write",
@@ -233,12 +234,24 @@ const REFUSED_FLAGS: [&str; 11] = [
     "--approval-mode",
     "--permission-profile",
     "--trust-workspace",
+    "--allow-workspace-trust",
+    "--allow-session-posture",
+    "--per-session",
+    "--enable-attach",
+    "--sandbox-network",
+    "--config",
+    "-c",
 ];
 
 /// How long the person's model read may take, start to answer. Three starts of the echo
 /// host under the seatbelt answered `initialize` and `model/list` in 0.27 to 0.69 s on
 /// this machine (research R10); ten seconds is fifteen times the slowest.
 const MODELS_BUDGET: Duration = Duration::from_secs(10);
+
+/// Said where the picker would be while nobody has pressed the read. It names no control,
+/// because the window draws none yet (spec 009).
+const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. A launch \
+    uses the model its profile names.";
 
 /// Why a session is not started on the host's default profile.
 const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
@@ -389,9 +402,10 @@ impl MuseRuntime {
         let mode = protocol::approval_mode(config.permission_mode.as_deref())
             .map_err(|why| Self::refuse(format!("that approval mode: {why}")))?;
         if let Some(flag) = config.extra_args.iter().find(|a| {
-            REFUSED_FLAGS
-                .iter()
-                .any(|f| a == f || a.starts_with(&format!("{f}=")))
+            REFUSED_FLAGS.iter().any(|f| {
+                // A short flag takes its value attached: `-ckey=value`.
+                a == f || a.starts_with(&format!("{f}=")) || (f.len() == 2 && a.starts_with(f))
+            })
         }) {
             return Err(Self::refuse(format!(
                 "`{flag}` on a Muse spawn: it removes what Tervin's gate or record depends on"
@@ -472,6 +486,8 @@ impl MuseRuntime {
             bridge_confirmed: AtomicBool::new(false),
             drift: Mutex::new(None),
             prompts: Mutex::new(HashMap::new()),
+            asks: tokio::sync::watch::channel(None).0,
+            left_asking: Mutex::new(None),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
         let stderr_read = {
@@ -524,7 +540,7 @@ impl MuseRuntime {
                 if shared.stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                // Gone without being asked to. Muse's exit codes are not stated by 1.4.20
+                // Gone without being asked to. Muse's exit codes are not stated by its schema
                 // (research R5), so the status is said as the process gave it.
                 let said = shared.stderr_lines.lock().clone();
                 let reason =
@@ -549,7 +565,14 @@ impl MuseRuntime {
             raws: Mutex::new(Some(raws_rx)),
             first_effort: Mutex::new(config.effort.clone()),
         };
-        match session.start(&config, mode, &profile, resume).await {
+        let started = session.start(&config, mode, &profile, resume).await;
+        // Only from "not known": a mode already confirmed stays confirmed.
+        shared.asks.send_if_modified(|asks| {
+            let unknown = asks.is_none();
+            asks.get_or_insert(false);
+            unknown
+        });
+        match started {
             Ok(()) => Ok(LaunchedSession {
                 session: Box::new(session),
                 events: events_rx,
@@ -585,13 +608,19 @@ impl AgentRuntime for MuseRuntime {
 
     /// Empty until the person's press has read the catalogue, and never a guess.
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        let read = self.models.lock();
         crate::runtime::LaunchOptions {
-            models: self
-                .models
-                .lock()
+            models: read
                 .as_ref()
                 .map(protocol::ModelList::launch_choices)
                 .unwrap_or_default(),
+            // "Not read" and "read, and there were none" are two facts, and only the second
+            // is Muse's.
+            models_absent: match &*read {
+                None => Some(MODELS_UNREAD.into()),
+                Some(list) if list.models.is_empty() => list.source_note(),
+                Some(_) => None,
+            },
             token_limit: CapabilityLevel::partial(
                 "Muse decides for itself what to ask Tervin about, so past the limit its turn is \
                  stopped at its next token report.",
@@ -660,6 +689,10 @@ struct Shared {
     drift: Mutex<Option<String>>,
     /// Questions Muse asked, by prompt (`userInputId`).
     prompts: Mutex<HashMap<String, Prompt>>,
+    /// Whether Muse has confirmed the mode that asks. `None` until the handshake is over.
+    asks: tokio::sync::watch::Sender<Option<bool>>,
+    /// The mode of the last `session/approvalModeChanged`, where it is not the one that asks.
+    left_asking: Mutex<Option<String>>,
 }
 
 /// One `userInput/request`: its questions in order, and what has happened to it.
@@ -673,6 +706,8 @@ struct Prompt {
     /// The `commandId` of every `userInput/answer` Tervin sent for it, so a second press
     /// cannot hide the first when Muse takes the first.
     commands: Vec<String>,
+    /// The fewest and most labels each question that takes several will take.
+    bounds: HashMap<String, (u64, u64)>,
     /// How Muse settled it, once Tervin has seen the settlement.
     settled: Option<String>,
 }
@@ -703,6 +738,53 @@ fn too_late(outcome: &str) -> String {
 }
 
 impl Shared {
+    async fn close(&self) {
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Nothing is decided at quit: each open request stays parked in Muse's durable
+        // session (spec US2.6), and the row says so without promising it comes back.
+        let session = self.session_id.lock().clone().unwrap_or_default();
+        let parked: Vec<String> = self.waiting.lock().drain().map(|(_, a)| a).collect();
+        let events: Vec<TervinEvent> = parked
+            .into_iter()
+            .map(|action| {
+                self.normalizer.lock().event(
+                    format!("{action}: unanswered; parked in Muse session {session}"),
+                    EventPayload::ThreadState {
+                        state: tervin_core::ThreadState::WaitingForPermission,
+                    },
+                )
+            })
+            .collect();
+        self.emit(events);
+        drop(self.stdin.lock().await.take());
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
+    }
+
+    /// Muse said the session left the mode that asks, after it was handed over. What runs next
+    /// might not be put to Tervin, so the session ends rather than go on looking gated.
+    async fn ungated(&self, mode: &str) {
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        self.close().await;
+        let reason = format!(
+            "Muse changed the session's approval mode to `{mode}`, in which its requests might \
+             not reach Tervin, so Tervin ended the session"
+        );
+        let event = self.normalizer.lock().event(
+            format!("Failed: {reason}"),
+            EventPayload::ThreadFailed {
+                reason,
+                recoverable: None,
+            },
+        );
+        self.emit(vec![event]);
+    }
+
     fn emit(&self, events: Vec<TervinEvent>) {
         for raw in self.normalizer.lock().take_raws() {
             let _ = self.raws.send(raw);
@@ -854,6 +936,7 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                 settle(&shared, &params, &message);
             }
             (Some(method), None) => {
+                let mut left = None;
                 match method.as_str() {
                     "turn/started" => {
                         *shared.active_turn.lock() = params["turnId"].as_str().map(String::from);
@@ -881,6 +964,15 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         metadata.model = params["modelId"].as_str().map(String::from);
                         shared.model_changed.store(true, Ordering::SeqCst);
                     }
+                    "session/approvalModeChanged" => {
+                        let mode = params["mode"].as_str().unwrap_or("not named").to_string();
+                        let other = (mode != protocol::APPROVAL_MODE).then_some(mode);
+                        *shared.left_asking.lock() = other.clone();
+                        // Before the mode is confirmed, `start` reads `left_asking` itself.
+                        if let (Some(mode), Some(true)) = (other, *shared.asks.borrow()) {
+                            left = Some(mode);
+                        }
+                    }
                     _ => {}
                 }
                 let events = shared
@@ -888,6 +980,9 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                     .lock()
                     .notification(&method, &params, &message);
                 shared.emit(events);
+                if let Some(mode) = left {
+                    shared.ungated(&mode).await;
+                }
             }
             (None, None) => {
                 let event = shared
@@ -918,7 +1013,18 @@ async fn server_request(
             shared.reply(&id, json!({})).await;
             let shared = shared.clone();
             let message = message.clone();
-            tokio::spawn(async move { approval(shared, params, message).await });
+            tokio::spawn(async move {
+                // A resume reissues what was pending before its mode is confirmed. Nobody is
+                // asked for a session that may yet be refused.
+                let mut asks = shared.asks.subscribe();
+                let confirmed = asks
+                    .wait_for(Option::is_some)
+                    .await
+                    .is_ok_and(|a| *a == Some(true));
+                if confirmed {
+                    approval(shared, params, message).await;
+                }
+            });
         }
         // A question for the person. The receipt is all that is sent now: the answer is
         // a person's press (`answer_question`) and nothing else, and engagement is their
@@ -967,12 +1073,13 @@ fn ask(shared: &Shared, params: &Value, message: &Value) {
                 .and_then(Value::as_str)
                 .unwrap_or("single")
                 .to_string();
-            let options = q["options"]
+            let options: Vec<String> = q["options"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|o| o["label"].as_str().map(String::from))
                 .collect();
+            let offered = options.len() as u64;
             events.push(n.event(
                 format!("Asks: {text}"),
                 EventPayload::QuestionAsked {
@@ -983,6 +1090,12 @@ fn ask(shared: &Shared, params: &Value, message: &Value) {
                     selection: mode.clone(),
                 },
             ));
+            if mode == "multiple" {
+                // The schema's own defaults: at least one, at most every option.
+                let bound = |name: &str, none| q["selection"][name].as_u64().unwrap_or(none);
+                let bounds = (bound("minSelections", 1), bound("maxSelections", offered));
+                prompt.bounds.insert(id.clone(), bounds);
+            }
             prompt.questions.push((id, text, mode));
         }
         events.push(n.event(
@@ -1342,7 +1455,6 @@ impl MuseSession {
 
         let mut params = json!({
             "commandId": uuid7(),
-            "approvalMode": mode,
             "permissionProfile": profile,
         });
         let method = match resume {
@@ -1353,6 +1465,7 @@ impl MuseSession {
             }
             None => {
                 params["workspaceRoot"] = json!(config.cwd);
+                params["approvalMode"] = json!(mode);
                 if let Some(model) = config.model.as_deref().filter(|m| !m.trim().is_empty()) {
                     params["modelId"] = json!(model);
                 }
@@ -1369,6 +1482,36 @@ impl MuseSession {
                 "{method} answered no session id"
             )));
         };
+        // The mode in effect, as Muse says it. A resume restores the mode the session was left
+        // in, and `session/resume` has no member to name another: 1.5.5 ignores one it is sent
+        // (research R11), so the mode is set after it, before any turn can start. A start whose
+        // answer leaves the mode out, which the schema allows, is asked the same way.
+        let said = started.pointer("/session/approvalMode/mode").cloned();
+        let effective = if let (None, Some(mode)) = (resume, said) {
+            mode
+        } else {
+            *shared.left_asking.lock() = None;
+            let set = json!({"commandId": uuid7(), "sessionId": session_id, "mode": mode});
+            let answer = shared
+                .request("session/setApprovalMode", set, START_TIMEOUT)
+                .await?;
+            answer["effectiveMode"]["mode"].clone()
+        };
+        // One lock for the reading and the verdict: a change the reader sees is either in
+        // `left_asking` here, or finds the session confirmed and ends it.
+        let refused = {
+            let left = shared.left_asking.lock();
+            let other =
+                (left.clone().map(Value::from)).or((effective != mode).then_some(effective));
+            shared.asks.send_replace(Some(other.is_none()));
+            other
+        };
+        if let Some(other) = refused {
+            return Err(RuntimeError::Protocol(format!(
+                "Muse put the session in approval mode {other}, not `{mode}`, so its requests \
+                 might not reach Tervin and the session was ended"
+            )));
+        }
         *shared.session_id.lock() = Some(session_id.clone());
         {
             let mut metadata = shared.metadata.lock();
@@ -1482,32 +1625,6 @@ impl MuseSession {
             prompt_event,
             handed_over: true,
         })
-    }
-
-    async fn close(&self) {
-        if self.shared.stopped.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        // Nothing is decided at quit: each open request stays parked in Muse's durable
-        // session (spec US2.6), and the row says so without promising it comes back.
-        let session = self.shared.session_id.lock().clone().unwrap_or_default();
-        let parked: Vec<String> = self.shared.waiting.lock().drain().map(|(_, a)| a).collect();
-        let events: Vec<TervinEvent> = parked
-            .into_iter()
-            .map(|action| {
-                self.shared.normalizer.lock().event(
-                    format!("{action}: unanswered; parked in Muse session {session}"),
-                    EventPayload::ThreadState {
-                        state: tervin_core::ThreadState::WaitingForPermission,
-                    },
-                )
-            })
-            .collect();
-        self.shared.emit(events);
-        drop(self.shared.stdin.lock().await.take());
-        if let Some(stop) = self.shared.stop.lock().take() {
-            let _ = stop.send(());
-        }
     }
 }
 
@@ -1644,6 +1761,17 @@ impl AgentSession for MuseSession {
             if !prompt.questions.iter().any(|(id, _, _)| id == question) {
                 return Err(unknown());
             }
+            if let Some(&(min, max)) = prompt.bounds.get(question) {
+                if !(min..=max).contains(&(answers.len() as u64)) {
+                    // Before it is kept: a prompt of several is sent whole, and one refused
+                    // answer would hold the others.
+                    return Err(RuntimeError::Protocol(format!(
+                        "This question takes from {min} to {max} choices, and {} were picked; \
+                         nothing was sent.",
+                        answers.len()
+                    )));
+                }
+            }
             prompt.answers.insert(question.to_string(), answers);
             // MSP answers every question of a prompt at once, so a prompt is sent when its
             // last question has the person's answer.
@@ -1718,12 +1846,12 @@ impl AgentSession for MuseSession {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        self.close().await;
+        self.shared.close().await;
         Ok(())
     }
 
     async fn shutdown_and_wait(&self) -> Result<()> {
-        self.close().await;
+        self.shared.close().await;
         crate::runtime::wait_for_reaped(&self.reaped).await
     }
 }
@@ -1733,8 +1861,8 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    /// What `MUSE_NO_AUTO_UPDATE=1 muse --version` printed on 2026-11-16 (research R1).
-    const RECORDED_VERSION: &str = include_str!("../../tests/fixtures/muse_1.4.20/version.stdout");
+    /// What `MUSE_NO_AUTO_UPDATE=1 muse --version` printed on 2026-12-26 (research R11).
+    const RECORDED_VERSION: &str = include_str!("../../tests/fixtures/muse_1.5.5/version.stdout");
 
     /// A program at a real path that prints `body`'s output: a stand-in for a binary
     /// that is not Muse, which a name collision on PATH can produce.
@@ -1750,8 +1878,8 @@ mod tests {
         assert_eq!(
             parse_version(RECORDED_VERSION),
             Some(MuseVersion {
-                version: "1.4.20".into(),
-                build: "1.4.20-R8619.1".into(),
+                version: "1.5.5".into(),
+                build: "1.5.5-R11585.1".into(),
             })
         );
     }
@@ -1761,7 +1889,7 @@ mod tests {
         for text in [
             "",
             "Muse Code",
-            "Muse Code 1.4.20",
+            "Muse Code 1.5.5",
             "muse 2.0.1",
             "MuseScore4 4.4.0",
             "Error: muse not found in PATH",
@@ -1835,12 +1963,17 @@ mod tests {
 
     /// A stand-in `muse` that logs how it was started and answers `--version` with the
     /// recorded line and `serve` with the two lines the real host wrote to the same
-    /// requests (research R1, R6). `mode` `"silent"` answers nothing; `"other"` is not Muse.
+    /// requests (research R11), with 1.4.20's five-row catalogue (R6). `mode` `"empty"` keeps
+    /// 1.5.5's own empty one, `"silent"` answers nothing, and `"other"` is not Muse.
     fn stand_in(dir: &tempfile::TempDir, mode: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let log = dir.path().join("log.jsonl");
         let recorded = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/muse_1.4.20/serve_echo.recv.jsonl"
+            "/tests/fixtures/muse_1.5.5/serve_echo.recv.jsonl"
+        );
+        let catalogue = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/muse_1.4.20/model_list.recv.jsonl"
         );
         let py = dir.path().join("stand_in.py");
         std::fs::write(
@@ -1851,11 +1984,13 @@ with open({log:?}, "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "cwd_entries": os.listdir("."),
                         "no_update": os.environ.get("MUSE_NO_AUTO_UPDATE")}}) + "\n")
 if sys.argv[1:] == ["--version"]:
-    print("muse 2.0.1 (a music tool)" if {mode:?} == "other" else "Muse Code 1.4.20 (1.4.20-R8619.1)")
+    print("muse 2.0.1 (a music tool)" if {mode:?} == "other" else "Muse Code 1.5.5 (1.5.5-R11585.1)")
     sys.exit(0)
 if {mode:?} == "silent":
     time.sleep(600)
 answers = {{json.loads(l)["id"]: l for l in open({recorded:?})}}
+if {mode:?} != "empty":
+    answers[2] = open({catalogue:?}).read()
 for line in sys.stdin:
     msg = json.loads(line)
     if "id" in msg:
@@ -1952,6 +2087,25 @@ for line in sys.stdin:
             models.iter().all(|m| m.efforts.is_empty()),
             "every row's variants were unknown"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unread_catalogue_and_an_empty_one_are_said_as_two_different_facts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, _log) = stand_in(&dir, "empty");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        let unread = runtime.launch_options().models_absent.unwrap();
+        assert!(unread.contains("have not been read"), "{unread}");
+        assert!(!unread.contains("reported no models"), "{unread}");
+        runtime.read_models().await.unwrap();
+        assert_eq!(
+            runtime.launch_options().models_absent.as_deref(),
+            Some("Muse reported no models (catalogue: bundledCatalog).")
+        );
+        let (program, _log) = stand_in(&dir, "replay");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        runtime.read_models().await.unwrap();
+        assert_eq!(runtime.launch_options().models_absent, None);
     }
 
     #[tokio::test]

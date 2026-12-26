@@ -22,6 +22,7 @@
 //! UI renders it in the same shape.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
@@ -117,6 +118,14 @@ struct Connection {
     /// `ControlMode` that holds the queue, and that cycle keeps a dead connection
     /// (and its child process) alive for as long as nobody detaches.
     panes: Arc<Mutex<HashMap<String, PaneBinding>>>,
+    /// When the stream last carried anything, by this machine's clock.
+    heard_at: Arc<Mutex<tervin_core::Timestamp>>,
+    /// [`Attach::own`]: this connection is one kept shell's, and ends with its last pane here.
+    own: bool,
+    /// The session had one pane when it was attached.
+    alone: bool,
+    /// A replay was painted, and the shell has not been asked to draw its prompt under it.
+    redraw: AtomicBool,
 }
 
 /// A window as the attach reports it to the UI.
@@ -156,6 +165,15 @@ pub struct AttachedSession {
     pub panes: Vec<CcPane>,
 }
 
+/// A connection's last-heard time, readable after the connection is gone.
+pub struct HeardAt(Arc<Mutex<tervin_core::Timestamp>>);
+
+impl HeardAt {
+    pub fn get(&self) -> tervin_core::Timestamp {
+        *lock(&self.0)
+    }
+}
+
 /// Every control-mode connection this window holds.
 #[derive(Default)]
 pub struct TmuxCc {
@@ -189,6 +207,10 @@ const UNCLASSIFIED_LOG_CHARS: usize = 200;
 /// (`SCROLLBACK_MAX`). More would be drawn and dropped at once, and a host that keeps a million
 /// lines would answer past what `tmux_control` reads in one reply (#934).
 const REPLAY_ROWS: u32 = 100_000;
+
+/// The most windows, and the most panes, drawn from a session on another host. One reply may hold
+/// millions of either and each would be a tab or a split here; nobody works in a hundred.
+pub const HOST_PANES: usize = 100;
 
 /// The line as the log carries it: bounded, marked when it was cut, and quoted.
 ///
@@ -387,6 +409,12 @@ impl TmuxCc {
 
         let windows = control.list_windows()?;
         let pane_refs = control.list_panes()?;
+        if spec.via.is_some() && windows.len().max(pane_refs.len()) > HOST_PANES {
+            return Err(ControlError::Refused(format!(
+                "the host listed more than {HOST_PANES} windows or panes in this session, so \
+                 Tervin drew none"
+            )));
+        }
 
         let mut out_panes = Vec::with_capacity(pane_refs.len());
         {
@@ -429,6 +457,10 @@ impl TmuxCc {
                 control,
                 panes,
                 replay: Mutex::new(None),
+                heard_at,
+                own: spec.own,
+                alone: out_panes.len() == 1,
+                redraw: AtomicBool::new(false),
             }),
         );
 
@@ -465,6 +497,8 @@ impl TmuxCc {
         };
         let panes = Arc::clone(&conn.panes);
         let replay = lock(&conn.replay).clone();
+        conn.redraw
+            .store(replay.is_some() && conn.alone, Ordering::Relaxed);
         let capture = match &replay {
             // tmux's history, not only the screen.
             Some(_) => format!("{} -S -{REPLAY_ROWS}", capture_pane_command(&tmux_pane)),
@@ -503,6 +537,14 @@ impl TmuxCc {
         Ok(true)
     }
 
+    /// Whether this pane is one of ours, its connection up or ended.
+    pub fn holds(&self, pane_id: &str) -> bool {
+        self.routes
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(pane_id)
+    }
+
     /// Route a write, if this pane is one of ours. `None` means it is not, and the
     /// caller's next stop is the PTY registry.
     pub fn write(&self, pane_id: &str, data: &[u8]) -> Option<Result<(), ControlError>> {
@@ -515,7 +557,9 @@ impl TmuxCc {
         Some(conn.control.send_bytes(&tmux_pane, data))
     }
 
-    /// Route a resize the same way. Advisory: tmux's layout decides what it honours.
+    /// Route a resize the same way. Advisory: tmux's layout decides what it honours. A pane alone
+    /// in its session is as large as the client, and `resize-pane` does nothing to it, so there
+    /// the client's own size is what is stated.
     pub fn resize(&self, pane_id: &str, cols: u16, rows: u16) -> Option<Result<(), ControlError>> {
         let (connection, tmux_pane) = {
             let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
@@ -523,7 +567,17 @@ impl TmuxCc {
             (r.connection.clone(), r.tmux_pane.clone())
         };
         let conn = lock(&self.connections).get(&connection).map(Arc::clone)?;
-        Some(conn.control.resize_pane(&tmux_pane, cols, rows))
+        Some(match conn.alone {
+            true => {
+                // A program draws again only when its size changes, and a reconnect at the size
+                // it already has changes nothing: the prompt would stay above the replay's marker.
+                if conn.redraw.swap(false, Ordering::Relaxed) && rows > 1 {
+                    let _ = conn.control.refresh_client_size(cols.max(1), rows - 1);
+                }
+                conn.control.refresh_client_size(cols.max(1), rows.max(1))
+            }
+            false => conn.control.resize_pane(&tmux_pane, cols, rows),
+        })
     }
 
     /// Forget a pane the UI closed. The tmux pane is deliberately not killed:
@@ -537,13 +591,30 @@ impl TmuxCc {
         let Some(route) = route else {
             return false;
         };
-        if let Some(conn) = lock(&self.connections)
+        // A `let` of its own, for the reason `detach` gives.
+        let conn = lock(&self.connections)
             .get(&route.connection)
-            .map(Arc::clone)
-        {
-            lock(&conn.panes).remove(&route.tmux_pane);
+            .map(Arc::clone);
+        if let Some(conn) = conn {
+            let empty = {
+                let mut panes = lock(&conn.panes);
+                panes.remove(&route.tmux_pane);
+                panes.is_empty()
+            };
+            // Nothing here shows that shell any more, so nothing stays signed in to its host. Cut
+            // and not detached: a host that stopped answering would hold the connection open.
+            if conn.own && empty {
+                self.cut(&route.connection);
+            }
         }
         true
+    }
+
+    /// When this connection's stream last carried anything, by this machine's clock. `None` where
+    /// the connection has ended.
+    pub fn heard_at(&self, connection_id: &str) -> Option<HeardAt> {
+        let conn = lock(&self.connections).get(connection_id).map(Arc::clone)?;
+        Some(HeardAt(Arc::clone(&conn.heard_at)))
     }
 
     /// Paint each pane opened on this connection from now on with tmux's history and

@@ -12,6 +12,51 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Settings lists Muse's plugins too
+
+- Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the
+  open project, or Muse's reason where it skipped them. You can install a plugin on Muse, and approve the hooks
+  and MCP servers it holds; each is shown with what it runs, and every line is listed before you press Run.
+- Codex's plugins appear again. Codex had begun to ask OpenAI for its whole catalogue first and did not answer in
+  time. A plugin Codex keeps at OpenAI is not in the list, and the page says so.
+- The list of instruction files knows Muse, and says in one line what Claude, Codex and Muse do with `AGENTS.md`.
+
+### An agent can use a secret without being given it
+
+- Settings, Agents has "A secret by a local address". Name a secret, one site and two variables on an agent
+  profile, and paste the value. A Thread you start then gets a stand-in and an address on this Mac;
+  Tervin adds the real value to requests sent there and passes them to that one site.
+- This first version keeps one secret, for one site, for reading only (`GET` and `HEAD`). It is off until you
+  set it up, and Tervin holds the value in memory only, so you paste it again each time Tervin opens.
+- Only a Thread you start in the composer or resume may use it. Everything else is refused, with the reason.
+- **It does not hide a copy kept somewhere else**, and it does not stop an agent from misusing what the secret
+  allows. `SECURITY.md` lists the limits.
+
+### Tasks can merge together, all or none
+
+- In Review, under Merge queue, choose two or more Tasks and press Look. Tervin says what it sees: a
+  dependency the Board records, files more than one of them changed, and whether their branches merge one
+  after another in a trial. It never says they are independent, because it does not know.
+- Make a set, and approving one of them waits for the rest. The project's checks then run once on all of
+  them together, and all of them merge or none does. Take apart merges each on its own again.
+- The checks run in a fresh checkout. One that needs installed packages has to install them.
+
+### A launch names the agent's version
+
+- Once Tervin has looked for your agents, the launch sheet says which one runs and from where, such as
+  "Runs on Claude Code 2.1.295 at" its path. It names no version for an install it did not check.
+
+### A shell on a remote machine that is still there
+
+- Connections, on a host's row: **Open a shell that stays**. The machine's own `tmux` keeps the shell, so it
+  outlives a dropped connection, a closed lid and Tervin itself. Reconnect is one press and finds the same shell.
+- You first read what goes there, byte for byte, and agree to it by pressing Open. Nothing is installed; a machine without `tmux` is
+  named and left as it was. Agent, X11 and port forwarding are off on this connection.
+- A lost connection says "Not connected" and when the machine was last heard, never that the shell ended.
+- Files, Git and Review say they show this Mac while such a pane, or a Task's pane on a host, has focus.
+- Not yet: the machine's files, Git, search or Blocks. Tools, triggers and workflow steps run nothing in such a
+  pane. It has been tried only against an `ssh` server on the same Mac.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its
@@ -46,6 +91,18 @@ marked superseded. Each entry below says what a person who used one of them does
   shell on this Mac under the host's directory. A tab like that cannot be duplicated, and Tervin says so.
 - A host that sends tmux output without end can no longer fill this Mac's memory. Tervin closes the
   connection and says why; the session on the host keeps running.
+
+### Small corrections
+
+- An approval sheet whose deadline has passed no longer says at the top that refusing refuses.
+- When the background service stops, Diagnostics no longer says for a few seconds that its panes are alive.
+- Settings says it is reading the audit log, not that there is no entry, until it has read it.
+- A reviewer's finding on a file with Windows line endings is drawn on its hunk in Review.
+- A workflow step in a pane of an attached tmux session is refused for what that pane is, not as a pane that
+  does not exist.
+- After a reload, a pane whose shell printed the secret that signs its marks says again that it records nothing.
+- A Task on another machine is no longer held until the window closes when `git` or `tmux` hangs there. Tervin
+  stops waiting after five minutes, or thirty for a fetch, and says that it stopped waiting.
 
 ### Tab groups from the command palette
 
@@ -83,7 +140,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - `tervin ctl wait-thread` waits for an agent and says whether it finished its turn, needs you or ended, and which
   of those it does not ordinarily report. It gives no title or text.
 - **A line sent with `send-text --submit` or `run-command` no longer runs what was right of the cursor.** Your
-  half-typed line is discarded, as it is for one you approve. If you began a line and did not finish it, nothing is sent. In a shell in vi mode it is not, and can still run.
+  half-typed line is discarded, as it is for one you approve. If you began a line and did not finish it, nothing is sent. In zsh and bash that
+  is so in vi mode and with the clearing keys rebound too; if the shell does not confirm that its line is empty, the command is not sent and Tervin says
+  why. In fish, Nushell and PowerShell in vi mode a line left there can still run. Panes opened before the update
+  need a new shell for this.
 - `--key` names one acting request, so that asking again after a lost answer gives that answer and does not act
   twice. Keys last an hour and do not survive a restart.
 - `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.

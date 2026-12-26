@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+  "plugins list --json") echo '{"plugins":[]}' ;;
+  "plugins marketplace list --json") echo '{"marketplaces":[],"warnings":[]}' ;;
+  *) echo "fixture muse: unexpected arguments: $*" >&2; exit 64 ;;
+esac

@@ -120,6 +120,11 @@ launched: such a Thread is a child of the app and has no pane. The pane's card i
 session a person has continued by hand in one. `ui/src/app.approval.inline.dom.test.tsx` holds
 the card in its pane.
 
+**`CommandStages.tsx`: how the runtime split a command (spec 003).** Under the command on the card,
+the sheet and the Agents card: each stage's words, the runtime's own word for where it stands, and
+the always-allow rule it suggests. All text and no control, because Tervin rated the whole command
+itself and writes no rule from a suggestion.
+
 **`EditImpact.tsx`: what a file edit reaches, in Proofmesh's words (#342).** Two lines on the
 approval card and the sheet, with what it found behind them. The buttons never wait for it, and
 its room is there from the first paint so that nothing arriving moves one.

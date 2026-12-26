@@ -182,6 +182,12 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// one line of what can be several, and end of line pressed at the end of one goes to the next, so
 /// kill-buffer, `0x18 0x0b`, comes before them. bash binds nothing to that and ignores it.
 ///
+/// Those are the default Emacs-style keys, and in vi mode or rebound they clear nothing. So zsh and
+/// bash bind a key of Tervin's own in every keymap, their hooks say at each prompt whether it is
+/// in place, and [`clear_line`] sends the command only once the shell has answered it. Where it is not
+/// in place the submit is refused. The Emacs keys are for the other shells, whose hooks bind
+/// nothing.
+///
 /// Not sent to a shell known to be fish, where `0x18` copies the line to the clipboard. Before a pane's
 /// first command its shell is not known, and it is sent: a line nobody decided on would be worse.
 ///
@@ -189,12 +195,111 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// know there is one: no shell reports its edit buffer, and what was written to the pty since the
 /// prompt says nothing (a typed line can be erased, and history or a completion puts one there).
 ///
-/// shortcut: a line left at a prompt in vi mode, or with these keys rebound, is not cleared and
-/// runs with the one sent; closing it needs a key of Tervin's own, bound by the shell hooks.
-fn clearing(pane: &PaneRow) -> &'static [u8] {
-    match pane.shell.as_deref() {
-        Some("fish") => b"\x05\x15",
-        _ => b"\x18\x0b\x05\x15",
+/// shortcut: in fish, Nushell or PowerShell a line left at a prompt in vi mode, or with these keys
+/// rebound, is not cleared and runs with the one sent; their hooks need a key as the others have.
+fn clearing(pane: &PaneRow) -> Result<Clearing, String> {
+    let (keys, asks): (&[u8], &[u8]) = match (pane.clear_key.as_deref(), pane.shell.as_deref()) {
+        // Twice: a key waiting for the next one, such as `^V`, takes the first.
+        (Some("zsh"), _) => (b"\x1b[7373~\x1b[7373~", b"\x1b[7373~\x1b[7373~"),
+        // Three times: that, and in vi command mode the next only goes back to inserting.
+        (Some("bash"), _) => (
+            b"\x18\x1e\x18\x1e\x18\x1e",
+            b"\x18\x1e\x18\x1e\x18\x1e\x18\x1f",
+        ),
+        (Some(_), _) | (None, Some("zsh" | "bash")) => {
+            return Err(format!(
+                "the shell in pane {} does not have the key Tervin empties its line with (another \
+                 key binding is in its place, line editing is off, or the shell started before \
+                 Tervin was updated), so what is typed there could run with the command",
+                pane.id
+            ))
+        }
+        (None, Some("fish")) => (b"\x05\x15", b""),
+        (None, _) => (b"\x18\x0b\x05\x15", b""),
+    };
+    Ok(Clearing { keys, asks })
+}
+
+/// What [`clearing`] answers.
+struct Clearing {
+    /// Written before the command, in the same write.
+    keys: &'static [u8],
+    /// Written first, for the shell to answer that its line is empty; empty where it cannot.
+    asks: &'static [u8],
+}
+
+/// How long a shell is given to answer that its line is empty. [`REPLY_TIMEOUT`] has room for it.
+const CLEARED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Have the shell in `pane_id` empty its line and answer that it did, where it can, and give back
+/// what to write before the command. Written again there, because a key can be pressed in between.
+///
+/// An error is why not, as the end of a sentence, and the sentence that says what was written.
+fn clear_line(
+    deps: &CtlDeps,
+    pane_id: &str,
+    cwd: &str,
+    host: &str,
+) -> Result<Emptied, (String, &'static str)> {
+    const NOTHING: &str = "Nothing was sent";
+    // A key written to anything but a prompt is input to a program.
+    if let Some(why) = ask::line_unfit(deps, pane_id, cwd, host) {
+        return Err((why, NOTHING));
+    }
+    let row = || (deps.panes)().into_iter().find(|p| p.id == pane_id);
+    let Some(pane) = row() else {
+        return Err((format!("pane {pane_id} is no longer open"), NOTHING));
+    };
+    let clearing = clearing(&pane).map_err(|why| (why, NOTHING))?;
+    if clearing.asks.is_empty() {
+        return Ok(Emptied {
+            keys: clearing.keys,
+            answered: false,
+            sent: NOTHING,
+        });
+    }
+    (deps.pane_write)(pane_id, clearing.asks)
+        .map_err(|e| (format!("the pane could not be written: {e}"), NOTHING))?;
+    let until = std::time::Instant::now() + CLEARED_WITHIN;
+    while std::time::Instant::now() < until {
+        if row().is_some_and(|now| now.cleared > pane.cleared) {
+            return Ok(Emptied {
+                keys: clearing.keys,
+                answered: true,
+                sent: ONLY_KEYS,
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err((
+        format!(
+            "the shell in pane {pane_id} did not answer that its line is empty (a search or another \
+             mode of its line editor may be open there)"
+        ),
+        ONLY_KEYS,
+    ))
+}
+
+const ONLY_KEYS: &str = "Only the keys that empty the line were sent, and not the command";
+
+/// A line [`clear_line`] had emptied.
+struct Emptied {
+    keys: &'static [u8],
+    answered: bool,
+    /// What a refusal after this says was written.
+    sent: &'static str,
+}
+
+impl Emptied {
+    /// Why the answer does not count any more: it was about a prompt that has been left, and at
+    /// the next one the key can be gone.
+    fn gone(&self, deps: &CtlDeps, pane_id: &str) -> Option<String> {
+        let answers = (deps.panes)()
+            .into_iter()
+            .find(|p| p.id == pane_id)
+            .map_or(0, |p| p.cleared);
+        (self.answered && answers == 0)
+            .then(|| format!("pane {pane_id} came to another prompt after its line was emptied"))
     }
 }
 
@@ -255,6 +360,11 @@ pub struct PaneRow {
     /// The shell its last command ran in, for [`clearing`]. Not listed either.
     #[serde(skip)]
     pub shell: Option<String>,
+    /// `block_engine::BlockBuilder::line_clearing`, for [`clearing`]. Not listed either.
+    #[serde(skip)]
+    pub clear_key: Option<String>,
+    #[serde(skip)]
+    pub cleared: u64,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.
@@ -2636,6 +2746,16 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         audit(deps, &ctx.actor, text, "denied", &said);
         return error(said);
     }
+    if let Err(why) = clearing(&pane) {
+        let (first, rest) = why.split_at(1);
+        let said = format!(
+            "{}{rest}. Nothing was sent. Submit it in another pane, or send it without `--submit` \
+             for the person to run.",
+            first.to_uppercase()
+        );
+        audit(deps, &ctx.actor, text, "denied", &said);
+        return error(said);
+    }
     let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
 
     // The gate reads what would actually run: aliases expanded first, exactly as the
@@ -2664,9 +2784,6 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
             // different line from the one the audit names having assessed. Preceded
             // by the clearing so what runs is this command and not this command
             // concatenated onto whatever was already there — see [`clearing`].
-            let mut bytes = clearing(&pane).to_vec();
-            bytes.extend_from_slice(text.as_bytes());
-            bytes.push(b'\r');
             // Audited, stamped and filed before the write, and settled after it: written, or
             // withdrawn when it fails. A Block cannot start before the bytes that cause it, and
             // one that ends at once is claimed by the ledger as it ends, which can be before the
@@ -2681,6 +2798,20 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 ask::decided(&deps.store, effective, "denied", SECURE_INPUT_REFUSAL);
                 return error(SECURE_INPUT_REFUSAL);
             }
+            // Before the order is taken, so a shell that does not answer holds up nobody else.
+            let emptied = match clear_line(deps, pane_id, &pane.cwd, &pane.host) {
+                Ok(emptied) => emptied,
+                Err((why, sent)) => {
+                    let said = format!(
+                        "Tervin Rules allowed the command, but {why}. {sent}; submit it again."
+                    );
+                    ask::decided(&deps.store, effective, "denied", &said);
+                    return error(said);
+                }
+            };
+            let mut bytes = emptied.keys.to_vec();
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(b'\r');
             // `text` rather than `effective`: the pane was sent the words as written, and
             // the shell reports the line it is running unexpanded.
             // Filed, written and settled in one step, so no other dispatch is filed between
@@ -2690,11 +2821,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 // The rules answered for where the pane stood; somewhere else, another project's
                 // rules speak, and the dispatch filed below would name the wrong place (#630).
                 // Asked in order, because another dispatch's write can move the shell (#922).
-                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host) {
+                if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host)
+                    .or_else(|| emptied.gone(deps, pane_id))
+                {
                     drop(order);
                     let said = format!(
-                        "Tervin Rules allowed the command, but {why}. Nothing was sent; submit it \
-                         again."
+                        "Tervin Rules allowed the command, but {why}. {}; submit it again.",
+                        emptied.sent
                     );
                     ask::decided(&deps.store, effective, "denied", &said);
                     return error(said);
@@ -2941,10 +3074,11 @@ const CLI_TOOL: &str = "tervin ctl";
 /// How long the client waits to send the line and to read the one-line answer.
 ///
 /// Every verb is answered from memory or one SQLite read plus one rules evaluation —
-/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and
+/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and two more
+/// are a submit's, for [`CLEARED_WITHIN`];
 /// reaching it means the server is wedged. A script blocked forever on a wedged
 /// server is strictly worse than one told so.
-const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
 
 /// Handle `tervin ctl <verb>`, or hand the arguments back.
 ///
@@ -4124,6 +4258,8 @@ mod tests {
             host: "local".to_string(),
             unplaced: None,
             shell: None,
+            clear_key: None,
+            cleared: 0,
         };
         deps.panes = Arc::new(move || vec![row.clone()]);
         let (wt, rp) = (at.clone(), repo.display().to_string());
@@ -4153,6 +4289,8 @@ mod tests {
                 host: "local".to_string(),
                 unplaced: None,
                 shell: None,
+                clear_key: None,
+                cleared: 0,
             }]
         });
         deps.secure_input = Arc::new(|_| true);
@@ -4329,6 +4467,8 @@ mod tests {
                 host: "local".to_string(),
                 unplaced: None,
                 shell: None,
+                clear_key: None,
+                cleared: 0,
             }]
         });
         deps.origins = origins;
@@ -4444,6 +4584,8 @@ mod tests {
                 host: "local".to_string(),
                 unplaced: None,
                 shell: None,
+                clear_key: None,
+                cleared: 0,
             }]
         });
         let reply = send_text(&deps, "p1", "pwd", true, "agent-x");
@@ -4542,6 +4684,8 @@ mod tests {
             host: "local".to_string(),
             unplaced: None,
             shell: None,
+            clear_key: None,
+            cleared: 0,
         }
     }
 

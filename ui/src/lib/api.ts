@@ -497,6 +497,21 @@ export interface ApprovalRequest {
   limit?: { task_id: string; used: number; limit: number } | null;
   /** The `tool_use_id` of the call this holds, where the runtime gave one (#851). */
   call_id?: string;
+  /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
+  stages?: CommandStage[];
+}
+
+/** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
+export interface CommandStage {
+  argv: string[];
+  /** False where the runtime said its words are not the whole stage. */
+  complete: boolean;
+  /** Its place in the command as the runtime counts them, from one. */
+  position?: number;
+  /** The runtime's own word for where a stage stands, absent where it plainly needs an answer. */
+  resolution?: string;
+  /** The always-allow rule the runtime suggests, by its label. Tervin never writes one. */
+  suggested_prefix?: string;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -711,6 +726,8 @@ export interface AgentProfile {
    * Absent on a profile that names none, which is why every read of it is guarded.
    */
   secrets_from_env?: string[];
+  /** A secret its agent uses by a local address and is never given (#916). Names only. */
+  secret_address?: SecretAddress | null;
   model?: string | null;
   permission_mode?: string | null;
   badge?: string | null;
@@ -1015,6 +1032,7 @@ export interface InstructionFile {
  */
 export type Readership =
   | { readership: "native"; evidence: string }
+  | { readership: "after_trust"; evidence: string }
   | { readership: "ignored"; evidence?: string }
   | { readership: "injectable" }
   | { readership: "unknown" };
@@ -2419,6 +2437,32 @@ export const scfDecidingHold = (token: string, shown: string) =>
 export const scfDecidingForget = () => invoke<ScfDeciding>("scf_deciding_forget");
 
 export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
+
+// --------------------------------------------- a secret by a local address (#916)
+
+/** Where the one secret goes, in names: never its value. */
+export interface SecretAddress {
+  name: string;
+  host: string;
+  address_env: string;
+}
+
+/** Whether the host holds a value, and how many Threads can use it. Never the value. */
+export interface SecretAddressState {
+  held_for: string | null;
+  threads: number;
+}
+
+export const secretAddressState = () => invoke<SecretAddressState>("secret_address_state");
+
+/** Put `route` on a profile and hold `value` in the host's memory. No command gives it back. */
+export const secretAddressSet = (profileId: string, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState>("secret_address_set", { profileId, route, value });
+
+export const secretAddressForget = () => invoke<SecretAddressState>("secret_address_forget");
+
+export const secretAddressRemove = (profileId: string) =>
+  invoke<SecretAddressState>("secret_address_remove", { profileId });
 
 /** One press, two or three reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
@@ -3830,8 +3874,8 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
-/** An agent host whose plugin list Tervin reads (spec 004). Muse waits until it is installed. */
-export type PluginHost = "claude" | "codex";
+/** An agent host whose plugin list Tervin reads (spec 004). */
+export type PluginHost = "claude" | "codex" | "muse";
 
 /** What one host answered as a whole, from `host_plugins::HostAnswer`. */
 export type HostAnswer =
@@ -3855,8 +3899,20 @@ export interface PluginCell {
   marketplace: string | null;
   /** The git URL the marketplace came from, when the host names one. */
   source_url: string | null;
-  /** Directory names under the install path's `skills/`. */
+  /** The names Muse gives, or the directory names under the install path's `skills/`. */
   skills: string[];
+  /** The manifest family Muse read the plugin as. */
+  family: string | null;
+  /** Hooks and MCP servers Muse holds until they are approved. */
+  review: HeldCapability[];
+}
+
+/** The id Muse approves by, and what approving it lets run. */
+export interface HeldCapability {
+  id: string;
+  /** The definition `runs` was read from. */
+  hash: string;
+  runs: string;
 }
 
 export interface HostPluginRow {
@@ -3867,6 +3923,10 @@ export interface HostPluginRow {
 export interface HostPlugins {
   hosts: HostReport[];
   rows: HostPluginRow[];
+  /** Null where Muse did not say which it has. */
+  muse_marketplaces: Array<{ name: string; url: string | null }> | null;
+  /** Muse's skills for the open project, and its own words where it skipped them. */
+  muse_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }
@@ -6156,7 +6216,14 @@ export type TmuxCcEvent =
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
-  | { kind: "ended"; connectionId: string; reason: string | null; paneIds: string[] };
+  | {
+      kind: "ended";
+      connectionId: string;
+      reason: string | null;
+      paneIds: string[];
+      /** This machine's clock when the stream last carried anything. */
+      lastHeardAt?: string;
+    };
 
 /**
  * Attach a tmux session in control mode: a tab per window, a split per pane.
@@ -6195,6 +6262,51 @@ export async function tmuxCcOpenPane(
  */
 export const tmuxCcDetach = (connectionId: string) =>
   invoke<void>("tmux_cc_detach", { connectionId });
+
+// ---------------------------------------------------------------- a shell kept on a host
+
+/** Mirrors `remote::shell::Sheet`: every byte Open would send. Handed back unchanged at Open. */
+export interface RemoteShellSheet {
+  alias: string;
+  folder: string;
+  session: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  script: string;
+  attachLine: string;
+  options: string;
+  crosses: string[];
+}
+
+/** Mirrors `remote::shell::Kept`: what this machine keeps of one shell, and no output of it. */
+export interface RemoteShell {
+  alias: string;
+  folder: string;
+  session: string;
+  hostKey: string;
+  openedAt: string;
+  /** Null where Tervin could not confirm that the shell was made. */
+  lastHeardAt: string | null;
+  /** When tmux there last said it has no such session. */
+  missingAt: string | null;
+}
+
+/** The shells kept on hosts. Contacts none of them. */
+export const remoteShells = () => invoke<RemoteShell[]>("remote_shells");
+/** What Open would send, read from this machine's ssh config alone. */
+export const remoteShellPreview = (alias: string, folder: string) =>
+  invoke<RemoteShellSheet>("remote_shell_preview", { alias, folder });
+export const remoteShellOpen = (shown: RemoteShellSheet, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_open", { shown, cols, rows });
+/** One press, one host. */
+export const remoteShellReconnect = (session: string, cols: number, rows: number) =>
+  invoke<RemoteReconnected>("remote_shell_reconnect", { session, cols, rows });
+/** End the shell and what runs in it; the answer is what tmux there said. */
+export const remoteShellEnd = (session: string) => invoke<string>("remote_shell_end", { session });
+/** Take it off the list. Ends nothing on the host. */
+export const remoteShellForget = (session: string) =>
+  invoke<void>("remote_shell_forget", { session });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
@@ -7489,10 +7601,39 @@ export interface MergeQueueRow {
   lane: string | null;
   /** Orbit's candidate, which an approval given again checks again. */
   candidate: boolean;
+  /** The set it merges with. */
+  set: string | null;
+  /** Another Task of that set is not approved yet. */
+  waits: boolean;
 }
+
+/** Tasks a person chose to merge together (#829). */
+export interface MergeSet {
+  id: string;
+  /** `status` is null where the Task was deleted since. */
+  tasks: { task_id: string; key: string; approved: boolean; status: TaskStatus | null }[];
+}
+
+/** What was seen of Tasks a person might merge together. None of it says they are independent. */
+export interface MergeSetLook {
+  target: string;
+  /** Direct dependencies the Board records between them. */
+  dependencies: { key: string; waits_on: string }[];
+  /** Files more than one of them changed, committed or not. */
+  shared: { path: string; keys: string[] }[];
+  /** The first that did not merge after the ones before it. */
+  conflict: { key: string; after: string[]; files: string[] } | null;
+  /** Those with changes no commit holds, which the trial did not see. */
+  uncommitted: string[];
+}
+
+export const mergeSetLook = (tasks: string[]) => invoke<MergeSetLook>("merge_set_look", { tasks });
+export const mergeSetMake = (tasks: string[]) => invoke<void>("merge_set_make", { tasks });
+export const mergeSetBreak = (set: string) => invoke<void>("merge_set_break", { set });
 
 export interface MergeQueue {
   rows: MergeQueueRow[];
+  sets: MergeSet[];
   /** How many checks this project has. */
   checks: number;
 }

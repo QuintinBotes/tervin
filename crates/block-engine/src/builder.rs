@@ -353,6 +353,9 @@ pub struct BlockBuilder {
     expand: Option<ExpandAliases>,
     /// Whether an unsigned prompt has started since this pane's shell last marked its own.
     unsigned_prompt: bool,
+    /// See [`BlockBuilder::line_clearing`].
+    clear_key: Option<String>,
+    cleared: u64,
     cwd: String,
     /// Whether the shell has reported `cwd` since its last prompt began.
     told_cwd: bool,
@@ -460,6 +463,8 @@ impl BlockBuilder {
             withheld: false,
             expand: None,
             unsigned_prompt: false,
+            clear_key: None,
+            cleared: 0,
             cwd,
             told_cwd: false,
             shell: None,
@@ -579,6 +584,12 @@ impl BlockBuilder {
     /// The shell this pane last ran a command in, by the name its hook gives, or `None` before one.
     pub fn shell(&self) -> Option<&str> {
         self.shell.as_deref()
+    }
+
+    /// Which key empties this shell's line, as its hook said at the last prompt, and how many
+    /// times the shell has answered at this prompt that one did (#936).
+    pub fn line_clearing(&self) -> (Option<&str>, u64) {
+        (self.clear_key.as_deref(), self.cleared)
     }
 
     /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
@@ -773,6 +784,7 @@ impl BlockBuilder {
                     }
                 }
                 self.prompt_marks = self.prompt_marks.saturating_add(1);
+                self.cleared = 0;
                 self.cycle = Some(PromptCycle {
                     placed: std::mem::take(&mut self.told_cwd),
                     ..Default::default()
@@ -908,6 +920,11 @@ impl BlockBuilder {
             }
 
             ShellSignal::Meta { meta } => {
+                match meta.clear.as_deref() {
+                    Some("done") => self.cleared += 1,
+                    Some(key) => self.clear_key = Some(key.to_string()),
+                    None => {}
+                }
                 if let Some(shell) = &meta.shell {
                     self.shell = Some(shell.clone());
                 }

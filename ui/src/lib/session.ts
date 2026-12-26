@@ -298,6 +298,8 @@ export interface SnapshotSource {
     colour?: TabColour;
     group?: string;
     groupCollapsed?: boolean;
+    /** Present on a tab drawn from a tmux window, whose name it has unless one was typed. */
+    tmuxCc?: { connectionId: string; window: string };
   }>;
   activeTabId: string | null;
   panes: Record<
@@ -358,7 +360,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
 
     ids.forEach((id) => kept.add(id));
     tabs.push({
-      title: tab.title,
+      // A tmux window's name is another machine's text, or another program's, and is not kept.
+      title: tab.tmuxCc && !tab.titlePinned ? state.panes[ids[0]!]!.title : tab.title,
       // Written only when true, for the same reason `program` and `remote` are: a
       // snapshot of tabs nobody has renamed stays small and readable.
       ...(tab.titlePinned ? { titlePinned: true } : {}),

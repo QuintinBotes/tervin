@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use terminal_core::daemon::server::{lock_path, running_daemon_pid};
 use terminal_core::daemon::{encode_control, ControlMessage, DaemonClient, PROTOCOL_VERSION};
-use terminal_core::{PtyConfig, PtyEvent};
+use terminal_core::{PtyConfig, PtyEvent, ShellSignal};
 use tervin_core::PaneId;
 
 /// How long any of these tests will wait for something to become true.
@@ -307,6 +307,93 @@ fn session_of(pid: u32) -> i32 {
     let pid = libc::pid_t::try_from(pid).expect("a process id that could not exist");
     // SAFETY: `getsid` reads one process's session id and writes nothing.
     unsafe { libc::getsid(pid) }
+}
+
+/// #161: a window that takes a pane back is told what the window before it was, that the shell
+/// printed its secret and no mark of its counts. Without it the pane waits for Blocks for ever.
+#[test]
+fn a_window_that_takes_a_pane_back_is_told_its_shell_printed_the_secret() {
+    use block_engine::{BlockBuilder, BlockEvent, PaneIntegration};
+    let sandbox = Sandbox::new();
+    let _daemon = sandbox.serve();
+    let files = tempfile::tempdir().unwrap();
+    let injection = shell_integration::prepare_injection(
+        shell_integration::Shell::Bash,
+        "/bin/bash",
+        files.path(),
+        shell_integration::InjectionMode::Automatic,
+    );
+    let pane = PaneId::from("pane_printed");
+    let mut config = PtyConfig::command(
+        pane.clone(),
+        "/bin/bash",
+        injection.apply_args(&[]),
+        Some(files.path().display().to_string()),
+    );
+    config.env.extend(injection.env.clone());
+    config.mark_key_dir = Some(files.path().join("run"));
+
+    let watching = || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+            if let PtyEvent::Chunk(chunk) = event {
+                let _ = tx.send(chunk);
+            }
+        });
+        (sink, rx)
+    };
+    let until = |rx: &std::sync::mpsc::Receiver<terminal_core::PtyChunk>, signal: ShellSignal| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let chunk = rx
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("never saw {signal:?}"));
+            if chunk.signals.iter().any(|at| at.signal == signal) {
+                return chunk;
+            }
+        }
+    };
+
+    let first = DaemonClient::connect(&sandbox.socket).unwrap();
+    let (sink, rx) = watching();
+    first.spawn(config, sink).unwrap();
+    until(&rx, ShellSignal::PromptEnd);
+    // bash lists every variable, the hook's own among them.
+    first.write(&pane, b"set\r").unwrap();
+    until(&rx, ShellSignal::SecretPrinted);
+    drop(first);
+
+    let second = DaemonClient::connect(&sandbox.socket).unwrap();
+    let live = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = {
+        let live = Arc::clone(&live);
+        // Only what follows the boundary reaches a builder, as `pane_sink` has it.
+        Arc::new(move |event| match event {
+            PtyEvent::Chunk(chunk) if live.load(std::sync::atomic::Ordering::Acquire) => {
+                let _ = tx.send(chunk);
+            }
+            _ => {}
+        })
+    };
+    let boundary = Box::new(move |_| live.store(true, std::sync::atomic::Ordering::Release));
+    second.attach(&pane, None, sink, boundary).unwrap();
+    let chunk = until(&rx, ShellSignal::SecretPrinted);
+    let mut builder = BlockBuilder::new(
+        pane.clone(),
+        tervin_core::SessionId::new(),
+        "/".to_string(),
+        files.path().join("spill"),
+    );
+    assert!(builder.consume(&chunk).iter().any(|event| matches!(
+        event,
+        BlockEvent::IntegrationChanged {
+            state: PaneIntegration::SecretPrinted,
+            ..
+        }
+    )));
+    let _ = second.close(&pane);
 }
 
 // ---------------------------------------------------------------- one daemon per socket

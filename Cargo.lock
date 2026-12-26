@@ -3886,7 +3886,6 @@ dependencies = [
  "tempfile",
  "tervin-core",
  "thiserror 2.0.21",
- "tracing",
  "uuid",
 ]
 
@@ -5112,6 +5111,7 @@ dependencies = [
  "getrandom 0.3.4",
  "git-service",
  "globset",
+ "httparse",
  "jiff",
  "libc",
  "objc2",
@@ -5145,6 +5145,7 @@ dependencies = [
  "tervin-work",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "toml 1.1.6+spec-1.1.0",
  "toml_edit 0.25.13+spec-1.1.0",
  "tracing",
@@ -5175,7 +5176,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "uuid",
 ]
 

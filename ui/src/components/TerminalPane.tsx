@@ -142,6 +142,7 @@ import {
 } from "../lib/links";
 import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
@@ -955,6 +956,8 @@ interface TakingBack {
   parsed: boolean;
   /** The last thing an event said about unechoed input, which is newer than the answer. */
   secureInput: boolean | null;
+  /** What was said of its shell's marks before there was a pane to say it of, oldest first. */
+  integration: api.PaneIntegrationEvent[];
   /** Sent to the pane before there was a session to send it to, and whether by the user. */
   held: { bytes: Uint8Array; typed: boolean }[];
   /** What the pane is told once the replay is in, unless it ended first. */
@@ -2511,6 +2514,11 @@ export function controlModeEndedBanner(reason: string): string {
   );
 }
 
+/** The same for a pane on another machine, whose own sentence claims less: it may have restarted. */
+export function hostLostBanner(lost: string): string {
+  return `\r\n${paneNote(lost)}\x1b[?25l`;
+}
+
 /** The character grid a pane is drawn at right now, or null when it has no terminal. */
 export function paneGrid(paneId: string): { cols: number; rows: number } | null {
   const handles = handlesByPane.get(paneId);
@@ -3773,6 +3781,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // so the strip points at Connections instead of offering to look for a session
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
+  // The machine that tmux is on, where it is not this one.
+  const tmuxHost = useWorkspace((s) => {
+    const pane = s.panes[paneId];
+    return pane?.tmuxCc && pane.remote ? (pane.sshProfile ?? null) : null;
+  });
   // What starting a session again on the other host would run, or null where it is gone.
   const reaching = hostCommand({ program: program ?? undefined, args: paneArgs, heldCommand });
   const reachesHost = reaching && [reaching.program, ...reaching.args].join(" ");
@@ -4652,6 +4665,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         answered: false,
         parsed: false,
         secureInput: null,
+        integration: [],
         held: [],
         notice: null,
         ended: null,
@@ -4664,6 +4678,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             return;
           }
           if (taking.notice) useWorkspace.getState().pushNotice(taking.notice);
+          taking.integration.forEach(integrationChanged);
           // A session that would not take the size it was asked for is asked once more, now
           // that the program can redraw for it.
           if (laidOutFor?.[0] !== term.cols || laidOutFor[1] !== term.rows) {
@@ -5007,7 +5022,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           if (!handles.disposed) handles.images.write(bytes);
         })
         .then(() => {
-          if (handles.disposed) return;
+          // The connection can end while this was asked, and an earlier answer does not undo that.
+          if (handles.disposed || useWorkspace.getState().panes[paneId]?.supervisorLost) return;
           handles.backendPaneId = paneId;
           setPaneBackend(paneId, paneId);
           markPaneRunning(paneId);
@@ -5019,6 +5035,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         })
         .catch((e) => {
           term.writeln(`\x1b[31mCould not open this tmux pane: ${describeError(e)}\x1b[0m`);
+          const pane = useWorkspace.getState().panes[paneId];
+          if (pane?.remote && !pane.supervisorLost) {
+            markPaneSupervisorLost(paneId, t("host.lost", { host: pane.sshProfile ?? "" }));
+          }
         });
     };
 
@@ -5664,77 +5684,81 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // `docker exec -it api sh` went on reporting whatever had been true when it opened
     // — and ⌘↑ and the tab-close question inherited that, because both read the same
     // field.
+    const integrationChanged = (payload: api.PaneIntegrationEvent) => {
+      if (payload.state === "reporting") {
+        // A mark arrived from a shell that is actually running, which is evidence and
+        // outranks every reason there was to expect none. The builder only sends this
+        // once every mark it was missing has come back, so both sentences go.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        return;
+      }
+
+      // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
+      // withdraws the other: a prompt that has lost its command marks as well is no
+      // longer forming the Blocks the first sentence says it cannot draw.
+      if (payload.state === "partial") {
+        const sentence = missingMarkSentence(payload.missing);
+        if (payload.missing === "prompt_end") {
+          withdrawNoBlocks(paneId);
+          handles.unplacedBlocksReason = sentence;
+          setPaneUnplacedBlocks(paneId, sentence);
+        } else {
+          withdrawUnplacedBlocks(paneId);
+          handles.noBlocksReason = sentence;
+          setPaneNoBlocks(paneId, sentence);
+        }
+        // Raised on the rail whatever this pane was opened as, and this is the one
+        // place that differs from `unreported` below. The withheld case there is a
+        // pane the user opened *to* run a handoff, where losing the marks is what
+        // they asked for; nobody opens a pane in order to have its prompt stop
+        // marking where it ends. `pushNotice` drops a repeat, so a pane that
+        // re-enters this state does not stack a second line.
+        pushNotice(sentence);
+        return;
+      }
+
+      if (payload.state === "unsigned" || payload.state === "secret_printed") {
+        // The line that said no marks were arriving goes: they are, and are not believed.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        handles.noBlocksReason = unbelievedSentence(payload.state);
+        setPaneNoBlocks(paneId, handles.noBlocksReason);
+        // Withheld as a notice from a pane opened to run `ssh`, for the reason below.
+        const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+        if (!openedOn || payload.state === "secret_printed") pushNotice(handles.noBlocksReason);
+        return;
+      }
+
+      // `entered` is a hypothesis about a command line and is deliberately not shown
+      // as anything. `ssh build-server` may reach a host that loads the hook, and the
+      // far side's first mark corrects it before anyone had to guess; meanwhile the
+      // command it names is already listed as running, so the tab-close question has
+      // it either way. Only `unreported` is backed by bytes that came back without a
+      // mark, and only `unreported` is said out loud.
+      if (payload.state !== "unreported") return;
+
+      handles.noBlocksReason = noBlocksSentence(payload);
+      setPaneNoBlocks(paneId, handles.noBlocksReason);
+      // The same sentence the rail carries, so the two cannot drift, and one entry
+      // however many times the state is re-entered — `pushNotice` drops a repeat.
+      //
+      // Withheld from a pane that was opened to run the handoff, on the same rule the
+      // spawn above applies and for the same reason: a shell that stopped reporting
+      // mid-session is a surprise, and an SSH pane the user opened deliberately is
+      // not. The rail still says it either way.
+      // Read now rather than closed over: a pane's program is settled before its
+      // first byte, but this handler outlives the spawn that set it.
+      const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+      if (!openedOn) pushNotice(handles.noBlocksReason);
+    };
     const integrationUnlisten = api.on<api.PaneIntegrationEvent>(
       "pane://integration",
       (payload) => {
-        if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
-
-        if (payload.state === "reporting") {
-          // A mark arrived from a shell that is actually running, which is evidence and
-          // outranks every reason there was to expect none. The builder only sends this
-          // once every mark it was missing has come back, so both sentences go.
-          withdrawNoBlocks(paneId);
-          withdrawUnplacedBlocks(paneId);
-          return;
-        }
-
-        // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
-        // withdraws the other: a prompt that has lost its command marks as well is no
-        // longer forming the Blocks the first sentence says it cannot draw.
-        if (payload.state === "partial") {
-          const sentence = missingMarkSentence(payload.missing);
-          if (payload.missing === "prompt_end") {
-            withdrawNoBlocks(paneId);
-            handles.unplacedBlocksReason = sentence;
-            setPaneUnplacedBlocks(paneId, sentence);
-          } else {
-            withdrawUnplacedBlocks(paneId);
-            handles.noBlocksReason = sentence;
-            setPaneNoBlocks(paneId, sentence);
-          }
-          // Raised on the rail whatever this pane was opened as, and this is the one
-          // place that differs from `unreported` below. The withheld case there is a
-          // pane the user opened *to* run a handoff, where losing the marks is what
-          // they asked for; nobody opens a pane in order to have its prompt stop
-          // marking where it ends. `pushNotice` drops a repeat, so a pane that
-          // re-enters this state does not stack a second line.
-          pushNotice(sentence);
-          return;
-        }
-
-        if (payload.state === "unsigned" || payload.state === "secret_printed") {
-          // The line that said no marks were arriving goes: they are, and are not believed.
-          withdrawNoBlocks(paneId);
-          withdrawUnplacedBlocks(paneId);
-          handles.noBlocksReason = unbelievedSentence(payload.state);
-          setPaneNoBlocks(paneId, handles.noBlocksReason);
-          // Withheld as a notice from a pane opened to run `ssh`, for the reason below.
-          const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
-          if (!openedOn || payload.state === "secret_printed") pushNotice(handles.noBlocksReason);
-          return;
-        }
-
-        // `entered` is a hypothesis about a command line and is deliberately not shown
-        // as anything. `ssh build-server` may reach a host that loads the hook, and the
-        // far side's first mark corrects it before anyone had to guess; meanwhile the
-        // command it names is already listed as running, so the tab-close question has
-        // it either way. Only `unreported` is backed by bytes that came back without a
-        // mark, and only `unreported` is said out loud.
-        if (payload.state !== "unreported") return;
-
-        handles.noBlocksReason = noBlocksSentence(payload);
-        setPaneNoBlocks(paneId, handles.noBlocksReason);
-        // The same sentence the rail carries, so the two cannot drift, and one entry
-        // however many times the state is re-entered — `pushNotice` drops a repeat.
-        //
-        // Withheld from a pane that was opened to run the handoff, on the same rule the
-        // spawn above applies and for the same reason: a shell that stopped reporting
-        // mid-session is a surprise, and an SSH pane the user opened deliberately is
-        // not. The rail still says it either way.
-        // Read now rather than closed over: a pane's program is settled before its
-        // first byte, but this handler outlives the spawn that set it.
-        const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
-        if (!openedOn) pushNotice(handles.noBlocksReason);
+        const taking = handles.takingBack;
+        // Kept for a session on its way back: the event can overtake the attach's answer.
+        if (taking?.sessionId === payload.paneId) taking.integration.push(payload);
+        else if (!handles.disposed && payload.paneId === handles.backendPaneId) integrationChanged(payload);
       },
     );
 
@@ -6317,12 +6341,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const tmuxCcUnlisten = api.on<api.TmuxCcEvent>("tmuxcc://event", (event) => {
       if (handles.disposed || event.kind !== "ended") return;
       if (!handles.backendPaneId || !event.paneIds.includes(handles.backendPaneId)) return;
-      const reason =
-        "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+      const pane = useWorkspace.getState().panes[paneId];
+      const host = pane?.remote ? pane.sshProfile : undefined;
+      const reason = host
+        ? hostLost(host, event)
+        : "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
       handles.supervisorLost = reason;
       clearRunningBlocks(paneId);
       markPaneSecureInput(paneId, false);
-      term.write(controlModeEndedBanner(reason));
+      term.write(host ? hostLostBanner(reason) : controlModeEndedBanner(reason));
     });
 
     // A pane that arrived here already scrolled — into the middle of a build log, say —
@@ -6924,7 +6951,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           both have watched its command exit and have lost sight of it, and the sentence
           that claims an exit is the wrong one whenever this is set.
         */}
-        {supervisorLost && isTmuxCc && <ControlModeEndedStrip reason={supervisorLost} />}
+        {supervisorLost && isTmuxCc && !tmuxHost && <ControlModeEndedStrip reason={supervisorLost} />}
+        {supervisorLost && tmuxHost && (
+          <HostLostStrip paneId={paneId} host={tmuxHost} lost={supervisorLost} />
+        )}
         {supervisorLost && !isTmuxCc && (
           <SupervisorLostStrip
             reason={supervisorLost}
@@ -7062,6 +7092,11 @@ function PaneHead({
   // A path on another machine: this machine's home is not a prefix of it, and git here
   // cannot answer for it.
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
+  // Named in words, always: what the host prints can say it is any machine.
+  const host = useWorkspace((s) => {
+    const pane = s.panes[paneId];
+    return pane?.tmuxCc && pane.remote ? (pane.sshProfile ?? null) : null;
+  });
   const home = useWorkspace((s) => s.environment?.home ?? null);
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
@@ -7078,7 +7113,7 @@ function PaneHead({
   const transport = useWorkspace((s) => {
     const pane = s.panes[paneId];
     if (!pane) return "local pty";
-    if (pane.tmuxCc) return "tmux -CC";
+    if (pane.tmuxCc) return pane.remote ? "tmux -CC over ssh" : "tmux -CC";
     if (pane.program?.split("/").pop() === "ssh") return "ssh";
     if (pane.remote) return "remote";
     return "local pty";
@@ -7129,7 +7164,8 @@ function PaneHead({
     handlesByPane.get(paneId)?.term.focus();
   }
 
-  const where = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
+  const local = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
+  const where = host ? `on ${host}: ${cwd}` : local;
 
   /**
    * What Tervin is getting out of this pane, in a few words, always. Exhaustive rather than
@@ -7821,6 +7857,56 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
   );
 }
 
+/**
+ * What a pane on another machine wears when its connection has ended.
+ *
+ * The sentence is `hostLost`'s and claims nothing about the shell: unlike a tmux on this
+ * machine, the far one may have gone with a restart nobody here saw. A shell kept there is
+ * reached again from here; a Task's run is reached from its card, where the run is.
+ */
+function HostLostStrip({ paneId, host, lost }: { paneId: string; host: string; lost: string }) {
+  const kept = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.kept ?? null);
+  const reaching = useWorkspace((s) => kept !== null && s.reachingShells.includes(kept));
+  return (
+    <div
+      className="well-strip flex min-w-0 items-center gap-2"
+      data-testid="host-lost"
+      // The same geometry as `SupervisorLostStrip`, for the same reason.
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 6,
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
+      }}
+      role="status"
+    >
+      <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1 text-[12px]" style={{ textWrap: "pretty" }}>
+        {kept ? lost : `${lost} ${t("host.lost.task")}`}
+      </span>
+      {kept && (
+        <Button
+          variant="outline"
+          size="sm"
+          className={WELL_BUTTON}
+          disabled={reaching}
+          onClick={() =>
+            void useWorkspace
+              .getState()
+              .reconnectShell(host, kept, paneGrid(paneId) ?? { cols: 80, rows: 24 })
+          }
+        >
+          {t(reaching ? "host.reconnecting" : "host.reconnect")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** A reason the host wrote as a clause, closed so the sentence after it does not run on from it. */
 const asSentence = (reason: string) => (/[.!?]$/.test(reason) ? reason : `${reason}.`);
 
@@ -8390,6 +8476,13 @@ function OpenConfirmDialog({
 export async function activateLink(match: LinkMatch, paneId: string): Promise<void> {
   const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? ".";
   const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
+  const pane = useWorkspace.getState().panes[paneId];
+  const own = match.kind === "port" || (match.kind === "url" && ownMachineUrl(match.text));
+  if (own && pane?.tmuxCc && pane.remote) {
+    const host = pane.sshProfile ?? "";
+    useWorkspace.getState().pushNotice(t("host.link.localhost", { host }));
+    return;
+  }
 
   switch (match.kind) {
     case "url":
