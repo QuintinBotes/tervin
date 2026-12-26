@@ -41,6 +41,11 @@ marked superseded. Each entry below says what a person who used one of them does
   them together, and all of them merge or none does. Take apart merges each on its own again.
 - The checks run in a fresh checkout. One that needs installed packages has to install them.
 
+### A launch names the agent's version
+
+- Once Tervin has looked for your agents, the launch sheet says which one runs and from where, such as
+  "Runs on Claude Code 2.1.295 at" its path. It names no version for an install it did not check.
+
 ### Tervin can say when a newer version is published
 
 - Settings, Advanced, About has a switch, off until you turn it on. While it is on, Tervin asks GitHub for its

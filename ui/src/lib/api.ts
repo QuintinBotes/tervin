@@ -497,6 +497,21 @@ export interface ApprovalRequest {
   limit?: { task_id: string; used: number; limit: number } | null;
   /** The `tool_use_id` of the call this holds, where the runtime gave one (#851). */
   call_id?: string;
+  /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
+  stages?: CommandStage[];
+}
+
+/** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
+export interface CommandStage {
+  argv: string[];
+  /** False where the runtime said its words are not the whole stage. */
+  complete: boolean;
+  /** Its place in the command as the runtime counts them, from one. */
+  position?: number;
+  /** The runtime's own word for where a stage stands, absent where it plainly needs an answer. */
+  resolution?: string;
+  /** The always-allow rule the runtime suggests, by its label. Tervin never writes one. */
+  suggested_prefix?: string;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */

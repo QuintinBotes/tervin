@@ -1,7 +1,7 @@
-//! The MSP v1 answers this adapter reads, parsed in the shapes Muse Code 1.4.20 sent.
+//! The MSP v1 answers this adapter reads, parsed in the shapes Muse Code 1.5.5 sent.
 //!
 //! Each type below was checked against bytes the installed host wrote to a real pipe
-//! (`specs/003-muse-runtime/research.md` R6), and those bytes are the fixture the tests
+//! (`specs/003-muse-runtime/research.md` R6 and R11), and those bytes are the fixture the tests
 //! read. Read loosely where the schema calls a member optional or open: an absent field
 //! stays absent rather than becoming a default the host never sent.
 
@@ -11,11 +11,11 @@ use serde_json::Value;
 
 /// The stable-surface fingerprint the parsers here were recorded against.
 ///
-/// Read from `initialize` on Muse Code 1.4.20 (1.4.20-R8619.1) on 2026-11-16. The schema
+/// Read from `initialize` on Muse Code 1.5.5 (1.5.5-R11585.1) on 2026-12-26. The schema
 /// calls a different one "a warning condition, not an error", so a host that reports
 /// another continues and says so ([`InitializeResult::schema_drift`]).
 pub const TESTED_FINGERPRINT: &str =
-    "sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0";
+    "sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1";
 
 /// `initialize`'s result, the members this adapter uses.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -248,7 +248,7 @@ impl ApprovalRequest {
     }
 }
 
-/// The subject kinds 1.4.20's schema names (research R5). The union is open, and a kind
+/// The subject kinds the schema names, the same seven in 1.4.20 and 1.5.5 (research R11). The union is open, and a kind
 /// outside these is one whose body nothing in Tervin has read.
 pub const SUBJECT_KINDS: [&str; 7] = [
     "shell",
@@ -286,6 +286,30 @@ pub fn rated_subject<'a>(kind: &'a str, subject: &'a Value) -> Option<rules_engi
     })
 }
 
+/// A `shell` subject's stages (`ApprovalStage`), for the person to read beside the command.
+/// Empty for every other kind, and where Muse sent none.
+pub fn stages(subject: &Value) -> Vec<rules_engine::CommandStage> {
+    let words = |v: &Value| -> Vec<String> {
+        let list = v.as_array().into_iter().flatten();
+        list.filter_map(|w| w.as_str().map(String::from)).collect()
+    };
+    let sent = (subject["kind"] == "shell").then(|| subject["stages"].as_array());
+    sent.flatten()
+        .into_iter()
+        .flatten()
+        .map(|stage| rules_engine::CommandStage {
+            argv: words(&stage["argv"]),
+            complete: stage["argvComplete"] == true,
+            position: stage["position"].as_u64(),
+            resolution: stage["resolution"]["kind"]
+                .as_str()
+                .filter(|kind| *kind != "unresolved")
+                .map(String::from),
+            suggested_prefix: stage["suggestedPrefix"]["label"].as_str().map(String::from),
+        })
+        .collect()
+}
+
 /// The schema's name for an approval or question error, for the row that records it.
 pub fn error_name(code: i64) -> &'static str {
     match code {
@@ -309,7 +333,7 @@ mod tests {
     use serde_json::json;
 
     /// An `approval/request` in the schema's shape (`ApprovalRequestParams`, research R5).
-    /// Not observed on 1.4.20: no session has asked Tervin anything yet (T002).
+    /// Not observed: no session has asked Tervin anything yet (T002).
     fn shell_request(choices: Value) -> ApprovalRequest {
         serde_json::from_value(json!({
             "sessionId": "s-1", "approvalId": "a-1", "itemId": "i-1", "turnId": "t-1",
@@ -435,9 +459,18 @@ mod tests {
         assert!(unknown.contains("`on-request`"), "{unknown}");
     }
 
-    /// Two lines `muse serve --provider echo` wrote on 2026-11-16, in answer to
-    /// `initialize` and then `model/list` (research R6).
-    const RECORDED: &str = include_str!("../../tests/fixtures/muse_1.4.20/serve_echo.recv.jsonl");
+    /// Two lines `muse serve --provider echo` wrote on 2026-12-26, in answer to
+    /// `initialize` and then `model/list` on an empty configuration (research R11).
+    const RECORDED: &str = include_str!("../../tests/fixtures/muse_1.5.5/serve_echo.recv.jsonl");
+
+    /// The five-row `model/list` answer 1.4.20 gave on 2026-11-16 (research R6). An empty
+    /// configuration has an empty catalogue, so 1.5.5's rows are not recorded; the schema's
+    /// `ModelCatalogEntry` still has every member these rows are read by.
+    const CATALOGUE: &str = include_str!("../../tests/fixtures/muse_1.4.20/model_list.recv.jsonl");
+
+    fn catalogue() -> Value {
+        serde_json::from_str::<Value>(CATALOGUE).unwrap()["result"].clone()
+    }
 
     fn result(line: usize) -> Value {
         let message: Value = serde_json::from_str(RECORDED.lines().nth(line).unwrap()).unwrap();
@@ -449,7 +482,7 @@ mod tests {
     fn the_recorded_initialize_answer_parses_and_is_the_tested_schema() {
         let init: InitializeResult = serde_json::from_value(result(0)).unwrap();
         assert_eq!(init.server_info.name, "muse");
-        assert_eq!(init.server_info.version, "1.4.20");
+        assert_eq!(init.server_info.version, "1.5.5");
         assert_eq!(init.schema.version, 1);
         assert_eq!(init.schema.fingerprint, TESTED_FINGERPRINT);
         assert_eq!(init.schema_drift(), None);
@@ -473,7 +506,7 @@ mod tests {
 
     #[test]
     fn the_recorded_catalogue_is_one_choice_per_row_with_no_efforts_where_variants_are_unknown() {
-        let list: ModelList = serde_json::from_value(result(1)).unwrap();
+        let list: ModelList = serde_json::from_value(catalogue()).unwrap();
         let choices = list.launch_choices();
         let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
         assert_eq!(
@@ -533,15 +566,12 @@ mod tests {
 
     #[test]
     fn an_empty_or_unusual_catalogue_says_where_it_came_from() {
-        let empty: ModelList = serde_json::from_value(
-            json!({"providerId": "meta", "profileId": null, "source": "bundledCatalog", "models": []}),
-        )
-        .unwrap();
+        let empty: ModelList = serde_json::from_value(result(1)).unwrap();
         assert_eq!(
             empty.source_note().as_deref(),
             Some("Muse reported no models (catalogue: bundledCatalog).")
         );
-        let mut fake = result(1);
+        let mut fake = catalogue();
         fake["source"] = json!("fakeCatalog");
         let fake: ModelList = serde_json::from_value(fake).unwrap();
         assert_eq!(

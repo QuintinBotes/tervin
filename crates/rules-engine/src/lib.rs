@@ -54,7 +54,7 @@ pub use classify::{
 pub use explain::explain;
 pub use policy::{
     default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
-    ApprovalScope, Decision, Effect, LimitReached, Pattern, PolicyRule, ResolveResult,
-    RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
+    ApprovalScope, CommandStage, Decision, Effect, LimitReached, Pattern, PolicyRule,
+    ResolveResult, RuleCategory, RuleSource, RulesEngine, Terms, WRITE_OUTSIDE,
 };
 pub use writes::file_leaves;

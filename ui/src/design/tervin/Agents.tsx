@@ -13,7 +13,7 @@
  * Observed and has no Stop.
  */
 
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Pause, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
@@ -22,9 +22,10 @@ import { RoleIcon } from "./roles";
 import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
+import { CommandStages } from "./CommandStages";
 import { NamedReaches } from "./UnknotReach";
 import { Literal } from "./Literal";
-import type { AgentRow, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
+import type { AgentRow, AskedQuestion, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
 
 /** A group's heading: its name and how many it holds, the waiting one with its glyph. */
@@ -94,6 +95,7 @@ export function DecisionCard({ request, run }: { request: InboxRow; run?: ReactN
       >
         <Literal text={request.action} preserveNewlines />
       </div>
+      <CommandStages stages={request.stages} agent={request.who} />
       <span className="text-xs text-muted-foreground">{request.flagged}</span>
       {/* Only what is news: a known reach, a gate Tervin cannot hold, a deadline the agent
           is under. The ordinary case of each is the design's silence, kept in the title and
@@ -167,7 +169,81 @@ export function DecisionCard({ request, run }: { request: InboxRow; run?: ReactN
   );
 }
 
-/** An agent waiting with no request behind it. Its answers have no event, so none are drawn. */
+/**
+ * One question the runtime itself asked: its options, each answering with its exact label. A
+ * press answers a pick of one; several are toggled and sent together.
+ */
+function AskedChoices({ asked, agent, send, engage }: {
+  asked: AskedQuestion; agent: string; send: QuestionRow["send"]; engage: QuestionRow["engage"];
+}) {
+  // Once, on the first focus, key or pointer press in this question and never on display or in
+  // another: one left alone must run out its clock (review-gate.md, spec 003).
+  const engaged = useRef(false);
+  const start = () => {
+    if (engaged.current || asked.timedOut) return;
+    engaged.current = true;
+    engage(asked.id);
+  };
+  const [picked, setPicked] = useState<string[]>([]);
+  const [sent, setSent] = useState<string[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const answer = (labels: string[]) => {
+    setProblem(null);
+    setSent(labels);
+    void send(asked.id, labels).then((why) => {
+      if (why === null) return;
+      setProblem(why);
+      setSent(null);
+    });
+  };
+  return (
+    <div role="group" aria-label={asked.question} className="flex flex-col gap-1.5" data-testid="agents-asked"
+      onFocusCapture={start} onKeyDownCapture={start} onPointerDownCapture={start}>
+      <span className="text-xs text-muted-foreground">{asked.header}</span>
+      <span className="font-medium [overflow-wrap:anywhere]">{asked.question}</span>
+      {asked.timedOut ? (
+        <span data-testid="agents-asked-timed-out">{t("agents.question.timedOut")}</span>
+      ) : (
+        <>
+          {asked.several && <span className="text-xs text-muted-foreground">{t("agents.question.pickSeveral")}</span>}
+          <div className="flex flex-wrap gap-2">
+            {asked.options.map((label) => (
+              <Button
+                key={label}
+                size="lg"
+                variant={picked.includes(label) ? "secondary" : "outline"}
+                className="h-auto min-h-9 max-w-full whitespace-normal"
+                disabled={sent !== null}
+                aria-pressed={asked.several ? picked.includes(label) : undefined}
+                onClick={() =>
+                  asked.several
+                    ? setPicked((now) => (now.includes(label) ? now.filter((one) => one !== label) : [...now, label]))
+                    : answer([label])
+                }
+              >
+                <Literal text={label} />
+              </Button>
+            ))}
+            {asked.several && (
+              <Button size="lg" disabled={sent !== null || picked.length === 0}
+                onClick={() => answer(asked.options.filter((label) => picked.includes(label)))}>
+                {t("agents.question.send")}
+              </Button>
+            )}
+          </div>
+          {sent !== null && (
+            <span role="status" className="text-xs text-muted-foreground">
+              {t("agents.question.sent", { answer: sent.join(", "), agent })}
+            </span>
+          )}
+          {problem !== null && <span role="alert" className="text-xs">{problem}</span>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** An agent waiting with no request behind it. Its answers are drawn where its runtime sent them. */
 export function QuestionCard({ question, run }: { question: QuestionRow; run?: ReactNode }) {
   return (
     <WaitingFrame testId="agents-question">
@@ -187,18 +263,29 @@ export function QuestionCard({ question, run }: { question: QuestionRow; run?: R
           {question.message}
         </span>
       )}
-      <span className="text-xs text-muted-foreground">
-        {t(
-          question.kind === "question"
-            ? "agents.question.absent"
-            : question.kind === "approval"
-              ? "agents.approval.elsewhere"
-              : "agents.review.elsewhere",
-        )}
-      </span>
+      {question.asked.map((asked) => (
+        <AskedChoices key={asked.id} asked={asked} agent={question.who} send={question.send} engage={question.engage} />
+      ))}
+      {question.asked.filter((asked) => !asked.timedOut).length > 1 && (
+        <span className="text-xs text-muted-foreground">{t("agents.question.together")}</span>
+      )}
+      {question.asked.some((asked) => !asked.timedOut) && (
+        <span className="text-xs text-muted-foreground">{t("agents.question.mayEnd", { agent: question.who })}</span>
+      )}
+      {question.asked.length === 0 && (
+        <span className="text-xs text-muted-foreground">
+          {t(
+            question.kind === "question"
+              ? "agents.question.absent"
+              : question.kind === "approval"
+                ? "agents.approval.elsewhere"
+                : "agents.review.elsewhere",
+          )}
+        </span>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" size="lg" onClick={question.answer}>
-          {t("agents.answerTerminal")}
+          {t(question.asked.length > 0 ? "agents.open" : "agents.answerTerminal")}
         </Button>
       </div>
     </WaitingFrame>

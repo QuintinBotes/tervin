@@ -818,6 +818,29 @@ pub struct ApprovalRequest {
     /// that call as waiting on a person (#851). It decides nothing and no grant is keyed on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// How the runtime split the command, where it said (spec 003), for the person to read.
+    /// It decides nothing: the whole of `action` is what was rated, and no rule is made from a
+    /// prefix the runtime suggests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<CommandStage>,
+}
+
+/// One stage of a command, in the runtime's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandStage {
+    pub argv: Vec<String>,
+    /// False where the runtime said `argv` is not the whole stage, or did not say.
+    pub complete: bool,
+    /// Its place in the command as the runtime counts them, from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u64>,
+    /// The runtime's own word for where this stage stands, kept unread because the set of them
+    /// is open. `None` where it plainly still needs an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    /// The label of the always-allow rule the runtime suggests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1572,6 +1595,7 @@ impl RulesEngine {
             limit: at_limit.cloned(),
             // The arbiter's to set, as `holds_until` is.
             call_id: None,
+            stages: Vec::new(),
         };
         // A preview holds nothing: no request waits on anyone for a line nobody ran (#101).
         if let Some(before_held) = before_held {
