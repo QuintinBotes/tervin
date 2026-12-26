@@ -1563,7 +1563,7 @@ impl RulesEngine {
         } = match self.take(request_id, &outcome, false) {
             Ok(Some(held)) => held,
             Ok(None) => return (ResolveResult::Unknown, None),
-            Err(answer) => return (answer, None),
+            Err(answer) => return (*answer, None),
         };
 
         match outcome {
@@ -1615,10 +1615,10 @@ impl RulesEngine {
         request_id: &RequestId,
         outcome: &ApprovalOutcome,
     ) -> Option<ResolveResult> {
-        match self.take(request_id, outcome, true) {
-            Err(denied @ ResolveResult::Denied { .. }) => Some(denied),
-            _ => None,
-        }
+        self.take(request_id, outcome, true)
+            .err()
+            .filter(|answer| matches!(**answer, ResolveResult::Denied { .. }))
+            .map(|denied| *denied)
     }
 
     /// Take a request out for `outcome`, or say why it does not answer it.
@@ -1632,14 +1632,18 @@ impl RulesEngine {
         request_id: &RequestId,
         outcome: &ApprovalOutcome,
         only_denied: bool,
-    ) -> Result<Option<Pending>, ResolveResult> {
-        let asked = matches!(outcome, ApprovalOutcome::Approve { .. })
-            .then(|| {
-                let pending = self.pending.read();
-                let held = pending.get(request_id)?;
-                Some((held.request.action.clone(), held.control, held.ctx.clone()))
-            })
-            .flatten();
+    ) -> Result<Option<Pending>, Box<ResolveResult>> {
+        let asked = if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            let pending = self.pending.read();
+            // One not held yet is not approved, even if it is held a moment later: nothing below
+            // would have read the rules for it.
+            let held = pending
+                .get(request_id)
+                .ok_or_else(|| Box::new(ResolveResult::Unknown))?;
+            Some((held.request.action.clone(), held.control, held.ctx.clone()))
+        } else {
+            None
+        };
         let stands = asked.as_ref().map(|(_, _, ctx)| Stands::new(ctx));
         // The disk is asked before any lock is held.
         if let Some(stands) = &stands {
@@ -1647,26 +1651,26 @@ impl RulesEngine {
         }
         // Not for a denial, which no rule changes and nothing may hold up.
         let rules = asked.is_some().then(|| self.rules.read());
-        let mut pending = self.pending.write();
-        if let Some(reason) = pending
-            .get(request_id)
-            .and_then(|p| refusal(&p.request, outcome))
-        {
-            return Err(ResolveResult::Refused { reason });
-        }
         let rule = match (&asked, &stands, &rules) {
             (Some((action, control, _)), Some(stands), Some(rules)) => {
                 denying(rules, action, *control, stands)
             }
             _ => None,
         };
+        let mut pending = self.pending.write();
+        if let Some(reason) = pending
+            .get(request_id)
+            .and_then(|p| refusal(&p.request, outcome))
+        {
+            return Err(Box::new(ResolveResult::Refused { reason }));
+        }
         match rule {
             Some(rule) => match pending.remove(request_id) {
-                Some(held) => Err(ResolveResult::Denied {
+                Some(held) => Err(Box::new(ResolveResult::Denied {
                     request: held.request,
                     reason: rule.reason.clone(),
                     rule: Some(rule.name.clone()),
-                }),
+                })),
                 None => Ok(None),
             },
             None if only_denied => Ok(None),
@@ -3095,9 +3099,22 @@ mod tests {
         assert!(denied_by(within(here.path(), Effect::Deny)));
         assert!(!denied_by(within(there.path(), Effect::Deny)));
         assert!(!denied_by(within(here.path(), Effect::RequireApproval)));
+        assert!(!denied_by(within(here.path(), Effect::Allow)));
         let mut off = within(here.path(), Effect::Deny);
         off.enabled = false;
         assert!(!denied_by(off));
+
+        // In a Thread's worktree the repository's rules speak, as they do for a new request.
+        let mut threads = in_project(there.path());
+        threads.ground.worktree_root = Some(there.path().display().to_string());
+        threads.ground.repository = Some(here.path().display().to_string());
+        let e = engine();
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &threads));
+        e.add_rule(within(here.path(), Effect::Deny));
+        assert!(matches!(
+            e.resolve(&request.id, once()),
+            ResolveResult::Denied { .. }
+        ));
 
         let e = engine();
         let subject = crate::classify::Subject::Control {
@@ -3119,42 +3136,38 @@ mod tests {
         ));
     }
 
-    /// #918: an answer given after `add_rule` returned is never an approval, and neither side
-    /// waits on the other for good.
+    /// #918: no rule comes into force between an approval's look at the rules and its request
+    /// being taken, and neither side waits on the other for good.
     #[test]
-    fn a_deny_added_while_an_approval_is_given_wins_whenever_it_came_first() {
-        for round in 0..200 {
-            let e = std::sync::Arc::new(engine());
-            let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-            let added = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let (rules, said) = (std::sync::Arc::clone(&e), std::sync::Arc::clone(&added));
-            let adding = std::thread::spawn(move || {
-                rules.add_rule(PolicyRule::new(
-                    "No deletions",
-                    Pattern::Program {
-                        program: "rm".into(),
+    fn no_rule_comes_into_force_while_an_approval_is_being_taken() {
+        let e = std::sync::Arc::new(engine());
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        // A reader keeps the approval between the two: it can look the request up, not take it.
+        let reading = e.pending.read();
+        let approving = {
+            let (e, id) = (std::sync::Arc::clone(&e), request.id.clone());
+            std::thread::spawn(move || {
+                e.resolve(
+                    &id,
+                    ApprovalOutcome::Approve {
+                        scope: ApprovalScope::Once,
                     },
-                    Effect::Deny,
-                ));
-                said.store(true, std::sync::atomic::Ordering::SeqCst);
-            });
-            // Every other round waits for the rule, so both orders are met.
-            while round % 2 == 0 && !added.load(std::sync::atomic::Ordering::SeqCst) {
-                std::thread::yield_now();
-            }
-            let first = added.load(std::sync::atomic::Ordering::SeqCst);
-            let result = e.resolve(
-                &request.id,
-                ApprovalOutcome::Approve {
-                    scope: ApprovalScope::Once,
-                },
-            );
-            adding.join().unwrap();
+                )
+            })
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while e.rules.try_write().is_some() {
             assert!(
-                !(first && matches!(result, ResolveResult::Approved { .. })),
-                "approved after the rule was in force"
+                std::time::Instant::now() < until,
+                "a rule could be put in force after the approval had read them"
             );
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
+        drop(reading);
+        assert!(matches!(
+            approving.join().unwrap(),
+            ResolveResult::Approved { .. }
+        ));
     }
 
     #[test]

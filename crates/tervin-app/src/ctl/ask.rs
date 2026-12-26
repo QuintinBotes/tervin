@@ -583,7 +583,7 @@ fn answered(
                 deliver(deps, id, delivery);
             }
         }
-        Some(HeldAnswer::Denied { reason }) => {
+        Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
             deps.asks
                 .settle(id, State::Waiting, State::Denied, Some(reason));
         }

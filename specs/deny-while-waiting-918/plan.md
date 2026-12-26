@@ -24,7 +24,8 @@
    the request, so a rule removed a moment later cannot turn it into an approval nobody confirmed
    with a fingerprint. The check in `resolve_held` still covers a rule added during the prompt.
 6. `resolve_request` first lets the place's own `.tervin/policy.yaml` come into force
-   (`project_rules::meet`), as placing a new request does.
+   (`project_rules::meet`), as placing a new request does. Not for a line on another host, whose
+   paths this machine's files say nothing about.
 7. The audit row's actor is `tervin`, its detail names the rule, and the answer carries that
    sentence as `notice`, which the sheet, a banner and the menu bar item already show.
 
@@ -35,7 +36,18 @@ that comes into force after the approval was decided, while its row is written a
 hears it, still does not stop it, as one that arrives after a new request was allowed does not.
 Spec 006's sentence, Settings and `docs/AGENTS.md` now say what an approval does.
 
+8. What was held is told `HeldAnswer::Refused`, with the audit row's id, so the ledger seals it as
+   a rule's refusal (`Gate::EnforcedDeny`) whether or not the adapter reports delivery, and a
+   sidecar says a rule refused it rather than that the person declined it.
+9. An approval of a request not held when it is first looked up is `Unknown`, even if it is held a
+   moment later: nothing would have read the rules or asked for a fingerprint for it.
+
 **Not changed.** What a held agent hears for a denial, the wire words, the schema, the hooks.
+
+**Review.** One round, NO-GO (`review-round1.md`). Its introduced P2 findings are fixed by the
+remote-host part of 6, by 8 and by 9. Its two P1 findings were there before this change and are
+not fixed here: a Task's check does not name its repository to the rules, and an approved workflow
+step goes to whatever folder its pane is in by then. No test holds 9's window open.
 
 **Tests.** Engine: a rule added while waiting; scope by project, asks, allows and rules switched
 off; a control rule; a race. App: the audit row, the notice, no fingerprint, a rule added during

@@ -652,7 +652,7 @@ fn allowed(
             match heard {
                 Some(HeldAnswer::Approved) => Ok(()),
                 // Not "a person": a tool on the control socket may answer too.
-                Some(HeldAnswer::Denied { reason }) => {
+                Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
                     Err((Gate::EnforcedDeny, format!("It was refused: {reason}")))
                 }
                 // Only a request a token limit held is asked again, and a check's is a trigger's,

@@ -4014,7 +4014,7 @@ in, and holds the rules lock until it has taken the request out of the pending s
 force either before the approval or after it. A match is a denial in Tervin's name that names the
 rule and leaves no grant; a rule that asks or allows changes nothing, so an approval never becomes a
 second question. `resolve_request` runs that step alone first, through `resolve_denied`, so nobody is
-asked for a fingerprint for an answer that will be refused. A rule that arrives after the approval
+asked for a fingerprint for an answer already sure to be refused. A rule that arrives after the approval
 does not take it back. The lock order is `rules`, then `pending` or `grants`.
 
 **A denial does not wait to be recorded; an approval waits for its row** (the owner's

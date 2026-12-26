@@ -1414,7 +1414,7 @@ mod approval_decision_path {
 
         assert_refused_by_the_rule(&ws, &answer);
         assert_eq!(sensor.asked(), 0, "a fingerprint was asked for a refusal");
-        let Ok(tervin_app::state::HeldAnswer::Denied { reason }) = agent.try_recv() else {
+        let Ok(tervin_app::state::HeldAnswer::Refused { reason, .. }) = agent.try_recv() else {
             panic!("the agent was not told it was denied");
         };
         assert!(reason.contains("“No sudo”"), "{reason}");
@@ -1469,6 +1469,26 @@ mod approval_decision_path {
              effect: deny\n    reason: Nothing runs as root here.\n",
         )
         .unwrap();
+
+        // The same file says nothing of the same path on another host, when it is asked about or
+        // when it is approved.
+        let remote = ActionContext {
+            host: "buildbox".into(),
+            ..ctx
+        };
+        let Decision::RequireApproval { request: elsewhere } =
+            ws.state
+                .rules
+                .evaluate(DESTRUCTIVE, ActionKind::Command, &remote)
+        else {
+            panic!("`{DESTRUCTIVE}` was not held");
+        };
+        let answer = resolve_request(&ws.state, elsewhere.id.as_str(), approve_once(), "user");
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert!(
+            !ws.state.rules.rules().iter().any(|r| r.name == "No sudo"),
+            "approving a remote line read this machine's rules file"
+        );
 
         let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 

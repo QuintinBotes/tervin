@@ -5051,7 +5051,12 @@ pub fn resolve_request(
         // Taken rather than looked at: a rule removed since must not leave an approval that
         // skipped the prompt. `resolve_held` reads the rules again, for one added during it.
         if matches!(outcome, ApprovalOutcome::Approve { .. }) {
-            if let Some(ground) = state.rules.ground_of(&id) {
+            // This machine's files say nothing of a line on another host, as in [`line_place`].
+            if let Some(ground) = state
+                .rules
+                .ground_of(&id)
+                .filter(|_| request.host == LOCAL_HOST)
+            {
                 crate::project_rules::meet(state, &ground);
             }
             refused = state.rules.resolve_denied(&id, &outcome);
@@ -5062,6 +5067,9 @@ pub fn resolve_request(
                 Err(refusal) => return refusal,
             }
         }
+    } else if !matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        // Held a moment later, it would be approved with nothing above having looked at it.
+        refused = Some(rules_engine::ResolveResult::Unknown);
     }
 
     // Before the hold is released: the call the answer is about, written on its rows (#303).
@@ -5255,14 +5263,23 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
+            let written = Arc::new(std::sync::OnceLock::new());
+            let row_id = Arc::clone(&written);
+            let recorded = state
+                .recorder
+                .start(move |rows| rows.record(row).map(|id| row_id.set(id)).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
+            let reason = reason.clone();
             state.holds.release(
                 &id,
-                crate::state::HeldAnswer::Denied {
-                    reason: reason.clone(),
+                match notice {
+                    Some(_) => crate::state::HeldAnswer::Refused {
+                        reason,
+                        row: written,
+                    },
+                    None => crate::state::HeldAnswer::Denied { reason },
                 },
             );
             // Delivered already, so whether its row was written changes nothing here but

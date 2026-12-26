@@ -967,6 +967,19 @@ fn wait_for_answer(
         Some(HeldAnswer::Denied { reason }) => {
             end(&shared, &format!("You declined it: {reason}"));
         }
+        // The person approved it, so it is recorded as an immediate refusal is (#918).
+        Some(HeldAnswer::Refused { reason, .. }) => {
+            seal(
+                state,
+                &shared,
+                &launch.cwd,
+                tervin_core::now(),
+                None,
+                block_engine::Outcome::Refused,
+                block_engine::Gate::EnforcedDeny,
+            );
+            end(&shared, &format!("Tervin Rules refused it: {reason}"));
+        }
         Some(HeldAnswer::AskAgain) | None => {
             end(
                 &shared,
