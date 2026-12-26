@@ -920,12 +920,15 @@ project's canonical root and decides only an action whose directory is inside it
 Thread worktree cut from it wherever that is checked out; an action whose
 directory cannot be placed still meets the file's denies and asks, and never its allows. It is read
 whole and bounded like `.tervin/Dockerfile`, with no link followed, 64 rules at most, and a file
-with one rule Tervin cannot read puts none of its rules in force. Its limits: its denies and asks
-are read at launch, when the project is opened or its `.tervin/` is answered about, and when
-Settings reads it, and the first time anything stands in a project whose file has none of its
-rules in force (a Thread started there through `tervin ctl` or a trigger, or a line submitted
-from a Thread's worktree, which stands in the repository it was cut from; #620). A deny added
-after a project's file was read is in force from the next of those moments; an approved allow covers what its pattern
+with one rule Tervin cannot read puts none of its rules in force. Its denies and asks
+are read each time an action is placed in the project (a Thread started there through `tervin ctl` or a
+trigger, or a line submitted from a Thread's worktree, which stands in the repository it was cut from,
+included; #620), so one added by hand is met by the next line
+(#938, `a_deny_added_to_a_file_in_force_is_met_by_the_next_line`). Its limits: that read only adds. A deny
+or an ask taken out of the file, and every one in a file that was removed or that Tervin can no longer read,
+stays in force until Tervin reads the file for the window: at launch, when the project is opened or its
+`.tervin/` is answered about, and when Settings reads it. While a rule the file no longer holds is
+kept that way, the file's allows decide nothing. An approved allow covers what its pattern
 matches, so `git -C ../other …` run from inside the project meets it; and it is a `serde_norway` parse, like the
 workflows below.
 

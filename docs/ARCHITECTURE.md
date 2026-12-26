@@ -1437,7 +1437,9 @@ cut from it, a Task's check there included (#919), and a partner's review of it 
 has filled the registry after a restart, `AppState::ground_at` reads the row Tervin recorded for a
 checkout of its own and puts the place it was cut from in `Ground::held_to`, whose denies and asks an
 action meets and whose allows it does not (#922); an action that cannot be placed meets its denies
-and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
+and asks and never its allows. `project_rules::meet` reads the file each time an action is placed and
+`RulesEngine::meet_rules` adds the denies and asks not in force yet (#938). It takes nothing out, so two
+requests that read the file at different moments cannot undo each other; its allows are in force only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as

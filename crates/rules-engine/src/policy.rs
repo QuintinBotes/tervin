@@ -1085,16 +1085,40 @@ impl RulesEngine {
     /// A request being placed must meet a project's rules without waiting on an edit
     /// recording itself (#629). An edit in progress keeps the rules met here unless it
     /// sets that project's rules itself.
-    pub fn meet_rules(&self, within: &str, next: Vec<PolicyRule>, record: impl FnOnce()) {
+    ///
+    /// Only ever adds, so a request that read an older file cannot take out what a later one
+    /// put in force (#938): what `within` already has stays, and `record` is handed all of it
+    /// when anything was added.
+    // shortcut: a file edited between every two lines grows the set, until `edit_rules` replaces
+    // it; cap it if a set is ever seen to slow a decision.
+    pub fn meet_rules(
+        &self,
+        within: &str,
+        next: Vec<PolicyRule>,
+        record: impl FnOnce(&[&PolicyRule]),
+    ) {
+        let ours =
+            |r: &PolicyRule| r.source == RuleSource::Project && r.within.as_deref() == Some(within);
         let mut rules = self.rules.write();
-        if rules
-            .iter()
-            .any(|r| r.source == RuleSource::Project && r.within.as_deref() == Some(within))
-        {
-            return;
+        let before = rules.len();
+        for rule in next {
+            // Its id is its position in the file, which a line added above it moves.
+            let known = |r: &PolicyRule| {
+                ours(r)
+                    && r.name == rule.name
+                    && *r
+                        == PolicyRule {
+                            id: r.id.clone(),
+                            ..rule.clone()
+                        }
+            };
+            if !rules.iter().any(known) {
+                rules.push(rule);
+            }
         }
-        record();
-        rules.extend(next);
+        if rules.len() > before {
+            record(&rules.iter().filter(|r| ours(r)).collect::<Vec<_>>());
+        }
     }
 
     /// Change the rule set, putting the change in force only once `record` has returned.
@@ -4254,7 +4278,7 @@ mod tests {
         let project = project_deny("met");
         e.edit_rules(|rules| {
             rules.push(user.clone());
-            e.meet_rules("/p", vec![project.clone()], || {});
+            e.meet_rules("/p", vec![project.clone()], |_| {});
             Ok::<_, ()>(())
         })
         .unwrap();
@@ -4267,7 +4291,7 @@ mod tests {
         let edited = project_deny("edited");
         e.edit_rules(|rules| {
             rules.push(edited.clone());
-            e.meet_rules("/p", vec![project_deny("met")], || {});
+            e.meet_rules("/p", vec![project_deny("met")], |_| {});
             Ok::<_, ()>(())
         })
         .unwrap();
@@ -4275,15 +4299,24 @@ mod tests {
     }
 
     #[test]
-    fn meeting_a_project_already_in_force_records_nothing() {
+    fn meeting_a_project_again_adds_what_is_new_and_takes_nothing_out() {
         let e = engine();
         let first = project_deny("first");
-        let mut records = 0;
-        e.meet_rules("/p", vec![first.clone()], || records += 1);
-        assert_eq!(records, 1);
-        e.meet_rules("/p", vec![project_deny("second")], || records += 1);
-        assert_eq!(records, 1);
-        assert_eq!(e.rules(), [first]);
+        let mut recorded = Vec::new();
+        let mut meet = |next| {
+            e.meet_rules("/p", next, |all| {
+                recorded.push(all.iter().map(|r| r.name.clone()).collect::<Vec<_>>())
+            })
+        };
+        meet(vec![first.clone()]);
+        // The same rule further down the file is the same rule.
+        let mut moved = first.clone();
+        moved.id = "project:policy.yaml#2@/p".into();
+        meet(vec![moved]);
+        let second = project_deny("second");
+        meet(vec![second.clone()]);
+        assert_eq!(e.rules(), [first, second]);
+        assert_eq!(recorded, [vec!["first"], vec!["first", "second"]]);
     }
 
     // ------------------------------------------------ spec 006: switched off

@@ -383,25 +383,22 @@ pub fn answer(
     Ok(reload_in_turn(state, &root))
 }
 
-/// Put in force the rules of every project `ground` stands in, up to its repository's root and
-/// below the home directory, that has none in force yet: a Thread started in a project the
-/// window never opened meets that project's denies and asks (#620).
+/// Put in force the denies and asks of every project `ground` stands in, up to its repository's
+/// root and below the home directory, as each file says them now: a Thread started in a project
+/// the window never opened meets that project's (#620), and one added by hand to a file already
+/// in force is met by the next line (#938).
+///
+/// The file is read each time rather than when its stamp moves: an edit can leave the stamp and
+/// the size as they were, and the read is a small part of placing an action.
 ///
 /// Called while a request is placed, so nothing here may wait on the database or on an edit
-/// recording itself (`denial_first.rs`, #629): the file is read, the approval is not read, and
-/// the audit row naming the rules is queued on the recorder, ahead of the row of the decision
-/// they serve. A file read before keeps what was read then.
+/// recording itself (`denial_first.rs`, #629): the approval is not read, and the audit row
+/// naming the rules is queued on the recorder, ahead of the row of the decision they serve.
+/// Nothing is taken out here, whether the file dropped a rule, went away or can no longer be
+/// used: that is [`reload`]'s, which the window shows.
 pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Ground) {
-    let Ok(here) = std::fs::canonicalize(&ground.cwd) else {
-        return;
-    };
-    let mapped = mapped_place(ground, &here);
-    let in_force: Vec<String> = rules
-        .rules()
-        .into_iter()
-        .filter(|r| r.source == RuleSource::Project)
-        .filter_map(|r| r.within)
-        .collect();
+    let here = std::fs::canonicalize(&ground.cwd).ok();
+    let mapped = here.as_deref().and_then(|here| mapped_place(ground, here));
     // Never the home directory or above it: a project lives below them.
     let home = ground
         .home
@@ -409,20 +406,36 @@ pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Gro
         .and_then(|h| std::fs::canonicalize(h).ok());
     // The checkout's own files as well as its repository's: a restriction either holds is one
     // the action meets (#626 review).
-    for place in std::iter::once(here)
-        .chain(mapped)
-        .chain(ground.held_to.clone())
-    {
+    let places: Vec<&Path> = [&here, &mapped, &ground.held_to]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::as_path)
+        .collect();
+    // The open project and those in force speak wherever they contain the action, past where the
+    // walk below stops, and to one that stands nowhere.
+    let open = ground.project_root.as_deref();
+    let mut roots: std::collections::BTreeSet<PathBuf> = rules
+        .rules()
+        .into_iter()
+        .filter(|r| r.source == RuleSource::Project)
+        .filter_map(|r| r.within.map(PathBuf::from))
+        .chain(open.and_then(|root| std::fs::canonicalize(root).ok()))
+        .filter(|root| here.is_none() || places.iter().any(|place| place.starts_with(root)))
+        .collect();
+    for place in places {
         for dir in place.ancestors() {
             if home.as_deref().is_some_and(|home| home.starts_with(dir)) {
                 break;
             }
-            if let Some(within) = dir.to_str().filter(|d| !in_force.iter().any(|w| w == d)) {
-                put_in_force_first(rules, recorder, dir, within);
-            }
+            roots.insert(dir.to_path_buf());
             if dir.join(".git").exists() {
                 break;
             }
+        }
+    }
+    for root in &roots {
+        if let Some(within) = root.to_str() {
+            put_in_force_first(rules, recorder, root, within);
         }
     }
 }
@@ -471,10 +484,7 @@ fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, wi
     if next.is_empty() {
         return;
     }
-    let Ok(detail) = serde_json::to_string(&next) else {
-        return;
-    };
-    engine.meet_rules(within, next, || {
+    engine.meet_rules(within, next, |all| {
         MET.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut row = crate::recorder::audit_row(
             None,
@@ -483,7 +493,7 @@ fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, wi
             "project_rules_loaded",
             None,
         );
-        row.detail = Some(detail);
+        row.detail = serde_json::to_string(all).ok();
         recorder.queue(move |rows| rows.audit(row));
     });
 }

@@ -51,6 +51,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - A partner run starts only on what its sheet showed. If the Task's checkout, its commit or the brief changed, Tervin
   starts nothing and asks you to read the sheet again. A Task whose checkout is gone no longer gets a review of
   the open project instead.
+- A deny or ask rule you add by hand to a project's `.tervin/policy.yaml` is met by the next command. One you take
+  out still holds until you open the project again or open Settings.
 - After a restart, a line in a Thread's worktree meets its project's deny and ask rules at once, not only after you open Review.
 - A Task's check is not run when Git cannot find the project's repository. It says so and counts as unverified.
 - A command whose shell was killed ends with its status unknown. It took the shell's own before.
