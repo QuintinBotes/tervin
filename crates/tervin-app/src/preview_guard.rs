@@ -375,8 +375,9 @@ impl Records {
 /// Until the view is past the certificate, the server closing is kept from it. A handshake
 /// that dies there makes macOS judge the certificate itself and fetch from the address it
 /// names, from a process no proxy covers (`spikes.md`, "S1, finished for internet windows").
-/// A client's first record of type 23 is its proof of having gone past: in TLS 1.3 its last
-/// handshake message, in 1.2 its request. If it never comes, the view's own close ends this.
+/// A client's first record of type 23 is taken for having gone past: in TLS 1.3 its last
+/// handshake message, in 1.2 its request. TLS would let early data be that record too, and the
+/// view was watched to send none; it is evidence and not proof. The view closing ends both ways.
 fn carry_tls(mut caller: TcpStream, mut server: TcpStream) -> io::Result<()> {
     let (mut from, mut to) = (caller.try_clone()?, server.try_clone()?);
     let (tell, went_past) = mpsc::channel();
@@ -403,7 +404,8 @@ fn carry_tls(mut caller: TcpStream, mut server: TcpStream) -> io::Result<()> {
                 break;
             }
         }
-        let _ = to.shutdown(Shutdown::Write);
+        // Both ways: a server that says nothing would otherwise hold a thread for good.
+        let _ = to.shutdown(Shutdown::Both);
     })?;
     let _ = io::copy(&mut server, &mut caller);
     let _ = went_past.recv();
@@ -668,7 +670,8 @@ mod tests {
         caller.write_all(&record(HANDSHAKE, 600)).unwrap();
         server.write_all(b"flight").unwrap();
         drop(server);
-        assert_eq!(caller.read(&mut some).unwrap(), 6);
+        caller.read_exact(&mut some[..6]).unwrap();
+        assert_eq!(&some[..6], b"flight");
         // Its bytes came and its close did not, whatever else short of type 23 the view says.
         caller.write_all(&record(20, 1)).unwrap();
         assert_eq!(kind(caller.read(&mut some)), Err(io::ErrorKind::WouldBlock));
@@ -682,5 +685,22 @@ mod tests {
         let (mut caller, mut server) = opened();
         caller.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
         assert_eq!(server.read(&mut some).unwrap_or(0), 0);
+    }
+
+    #[test]
+    fn a_page_that_leaves_ends_its_connection_to_a_server_that_says_nothing() {
+        let pair = || {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            (near, listener.accept().unwrap().0)
+        };
+        let ((view, caller), (server, _silent)) = (pair(), pair());
+        let carried = thread::spawn(move || carry_tls(caller, server));
+        drop(view);
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !carried.is_finished() {
+            assert!(std::time::Instant::now() < end, "the guard still holds it");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }

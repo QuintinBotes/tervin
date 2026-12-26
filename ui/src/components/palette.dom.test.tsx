@@ -139,7 +139,7 @@ describe("the palette's four groups", () => {
     const previewOpen = vi.spyOn(api, "previewOpen");
     const input = view.getByTestId("palette-input");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(view.getByTestId("palette-ask").textContent).toContain("no agent can open, see or drive it");
+    expect(view.getByTestId("palette-ask").textContent).toContain("no agent open, read or drive it");
     fireEvent.change(input, { target: { value: "http://example.com" } });
     expect(internetOpen).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });

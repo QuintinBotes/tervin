@@ -615,8 +615,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       run: () => {},
       ask: {
         prompt:
-          "Enter a site's https address. Return opens it in a window only you can use: " +
-          "no agent can open, see or drive it. It keeps nothing when it closes.",
+          "Enter a site's https address. Return opens it in a window of your own: Tervin lets " +
+          "no agent open, read or drive it. It keeps nothing when it closes.",
         placeholder: "example.com",
         answered: (address) => {
           void api.internetOpen(address).catch((error: unknown) => {

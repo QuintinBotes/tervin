@@ -108,6 +108,8 @@ enum Told {
     Refused(String),
     /// This host's certificate is not one macOS trusts without fetching anything.
     Unproven(String),
+    /// The page asked for did not come, and what is shown is what was there before.
+    Unreached,
     /// A line from the main app's channel, read.
     Control(control::Told),
     /// WebKit answered. The session, or the document under a press, may have changed.
@@ -230,6 +232,18 @@ define_class!(
         fn arrived(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
             if let Some(at) = unsafe { view.URL() }.and_then(|url| url.absoluteString()) {
                 self.tell(Told::At(at.to_string()));
+            }
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn failed(
+            &self,
+            _view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            if did_not_come(&error.domain().to_string(), error.code()) {
+                self.tell(Told::Unreached);
             }
         }
 
@@ -648,6 +662,13 @@ fn internet() -> Internet {
         return pretend;
     }
     Internet::default()
+}
+
+/// Whether a page that failed to load is one the network did not bring. The others are the
+/// delegate's own refusals, said already, and a page left for another before it came.
+fn did_not_come(domain: &str, code: isize) -> bool {
+    const CANCELLED: isize = -999;
+    domain == "NSURLErrorDomain" && code != CANCELLED
 }
 
 fn title_of(reach: &Reach, shown: &Url, refused: Option<&str>, guarded: bool) -> String {
@@ -1544,6 +1565,8 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>) -> i32 {
 
     let mut shown = url;
     let mut said = HashSet::new();
+    // Whether what the title last said is that a site did not prove who it is.
+    let mut unproven = false;
     // The session driving this window, and the document now shown: a navigation counts one.
     let mut driving: Option<u64> = None;
     // Not from zero, so two windows' document numbers do not coincide.
@@ -1571,6 +1594,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>) -> i32 {
             } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(Told::At(at)) => {
                 generation += 1;
+                unproven = false;
                 for (session, seq) in pending.drain(..) {
                     say(
                         &mut channel,
@@ -1594,7 +1618,18 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>) -> i32 {
                     }
                 }
             }
+            // A local preview says nothing here, as before. Where a certificate was the reason
+            // the title says that already, and the load it held ends as one that never came.
+            Event::UserEvent(Told::Unreached) => {
+                if reach == Reach::Internet && !unproven {
+                    let title = title_of(&reach, &shown, None, ready.guarded);
+                    ready
+                        .window
+                        .set_title(&format!("{title} · the page could not be reached"));
+                }
+            }
             Event::UserEvent(why @ (Told::Refused(_) | Told::Unproven(_))) => {
+                unproven = matches!(why, Told::Unproven(_));
                 let refused = match (why, &reach) {
                     (Told::Unproven(host), _) => {
                         format!("{host} did not prove who it is with a certificate this Mac trusts")
@@ -1886,6 +1921,13 @@ mod rehearsal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_the_network_did_not_bring_is_told_from_one_refused_or_left() {
+        assert!(did_not_come("NSURLErrorDomain", -1003));
+        assert!(!did_not_come("NSURLErrorDomain", -999));
+        assert!(!did_not_come("WebKitErrorDomain", 102));
+    }
 
     #[test]
     fn only_a_local_network_row_has_a_path_and_none_has_a_query_or_fragment() {

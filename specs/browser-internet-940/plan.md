@@ -26,7 +26,7 @@ Nothing: a non-persistent store, no history, no saved window state, no audit row
 
 ## Not built
 
-Agent access of any kind, the mark on a Thread (D6), the sign-in tripwire (D4), a site question (D3): steps C to E. Uploads, downloads, pop-ups, passkeys and a site's password box are refused. An address bar: a page is left by its links, Back, Forward and Reload.
+Agent access of any kind, the mark on a Thread (D6), the sign-in tripwire (D4), a site question (D3): steps C to E. The file chooser, downloads, pop-ups, passkeys and the browser's own name-and-password box are refused. An address bar: a page is left by its links, Back, Forward and Reload.
 
 ## Protected surface
 

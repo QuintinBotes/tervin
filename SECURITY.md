@@ -417,19 +417,21 @@ channel to Tervin, so there is nothing to read it or act in it through
 answer is private, special or on a network this Mac is on, then dials the address it checked
 (`a_name_that_resolves_public_then_private_is_refused_at_the_second_connection`). It carries TLS
 only. The content rules refuse `localhost`, every address written as numbers and everything not
-`https`, because macOS sends this Mac's own addresses round any proxy. WebRTC, WebTransport, service
+`https` or its secure WebSocket, `wss`, because macOS sends this Mac's own addresses round any proxy. WebRTC, WebTransport, service
 workers and shared workers are off, and it does not open if one cannot be turned off
 (`an_internet_window_cannot_reach_loopback_or_a_private_address_by_name_literal_or_redirect`). A
 certificate macOS does not trust as it stands is never answered, and a server's close is held back
-until the page is past its certificate, because either would have macOS fetch from an address the
+until the page looks to be past its certificate (its first TLS record of the kind that carries
+data), because either would have macOS fetch from an address the
 site chose (`a_certificate_cannot_make_this_mac_fetch_an_address_the_site_chose`). There are none
 below macOS 14.
 
 *What it keeps.* Nothing: cookies, storage and cache are in memory and end with the window
 (`an_internet_page_is_refused_the_camera_a_file_and_a_window_of_its_own_and_keeps_nothing`). Tervin
 writes down neither the address nor that you opened one, in the audit, the Ledger or a log.
-Uploads, downloads, new windows, passkeys, sharing, a site's own password box and handing a link to
-another app are refused.
+The file chooser, a dropped file, downloads, new windows, passkeys, sharing, the browser's own
+name-and-password box and handing a link to another app are refused. What you type or paste into the
+page reaches it, a password or a pasted file included.
 
 *What it does not stop.* A page sends what you type into it to whoever it likes, and a public site
 sees your network address. Another program running as you can open sites itself, take a picture of
@@ -439,7 +441,9 @@ names. A private service that answers on a public address, off your own network,
 company's sign-in extension may answer a page outside the guard; that was not watched. A certificate
 a public authority signed names that authority's own address, and macOS may ask it. What macOS sends
 round a proxy was watched on macOS 27 only, against servers on this Mac standing in for the internet.
-A window stays open when Tervin quits, until you close it.
+Not answering a certificate is not what WebKit's documentation asks for: it was watched to hold for
+150 seconds, and each one keeps a little memory until the window closes. A window stays open when
+Tervin quits, until you close it.
 
 **Driving a preview: a Thread you let drive one acts through the gate, one action at a time**
 (spec 044). You hand a preview to one running Thread from Agents; a new window opens on that page

@@ -107,8 +107,10 @@ pub enum Reach {
 /// Turn what was typed into the internet address to open, or the sentence that refuses it.
 pub fn internet_address(typed: &str) -> Result<Url, String> {
     let typed = typed.trim();
-    if typed.len() > crate::preview_control::LONGEST_ADDRESS {
-        return Err("That address is longer than Tervin opens.".into());
+    let too_long = |address: &str| address.len() > crate::preview_control::LONGEST_ADDRESS;
+    let longer = || Err("That address is longer than Tervin opens.".to_string());
+    if too_long(typed) {
+        return longer();
     }
     let spelled = if typed.contains("://") {
         typed.to_string()
@@ -116,6 +118,10 @@ pub fn internet_address(typed: &str) -> Result<Url, String> {
         format!("https://{typed}")
     };
     let url = Url::parse(&spelled).map_err(|e| format!("`{typed}` is not an address: {e}"))?;
+    // As the window will be given it, which can be longer than what was typed.
+    if too_long(url.as_str()) {
+        return longer();
+    }
     if on_the_internet(&url) {
         Ok(url)
     } else {
@@ -488,6 +494,11 @@ mod tests {
 
     #[test]
     fn an_internet_window_goes_to_https_names_and_nothing_on_this_machine() {
+        // Refused here, where the person is told, and not in the window's own process.
+        let most = crate::preview_control::LONGEST_ADDRESS;
+        let long = |n: usize| internet_address(&format!("example.com/{}", "a".repeat(n)));
+        assert!(long(most - "https://example.com/".len()).is_ok());
+        assert!(long(most - "example.com/".len()).is_err());
         let opened = |typed: &str| internet_address(typed).map(|url| url.to_string());
         assert_eq!(
             opened(" docs.rs/wry "),

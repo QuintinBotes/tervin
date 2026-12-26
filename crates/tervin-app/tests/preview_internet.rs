@@ -496,6 +496,9 @@ fn a_name_that_resolves_public_then_private_is_refused_at_the_second_connection(
         "{:?}",
         sites.asked()
     );
+    let reached = sites.asked();
+    let reached = reached.iter().filter(|l| *l == "flips.test hello");
+    assert_eq!(reached.count(), 1, "the second connection was dialled");
 }
 
 /// macOS fetches a missing issuer over plain http, from port 80 of a host with a name, by a
@@ -820,6 +823,5 @@ fn no_agent_can_open_list_read_or_act_on_an_internet_window() {
     let ps = String::from_utf8_lossy(&ps.stdout).into_owned();
     assert!(ps.contains("preview internet"), "{ps}");
     assert!(!ps.contains("docs.test") && !ps.contains("s3cret"), "{ps}");
-    // Closing it as a person does gives its place back.
     drop(window);
 }
