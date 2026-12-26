@@ -13,13 +13,14 @@ was built where it differs from the first draft. Sections 3 and 4 are still a pl
 
 ## 1. The holder (`crates/agent-runtime/src/holder.rs`; its protocol and client in `hold.rs`)
 
-`tervin --tervin-hold <socket> <lock> <client> <build> <unattended ms> <program> <args…>`, dispatched in
+`tervin --tervin-hold <socket> <client> <build> <unattended ms> <program> <args…>`, dispatched in
 `main.rs` before `--tervin-daemon`, before a window or database exists. The app starts it with the
 agent's folder and environment already applied (`apply_env`) and `setsid`. It takes a `flock` on a lock
-file **beside** the hold record, so that the record can be replaced whole, spawns the agent in a
+file **beside the socket** and named from it, so two holders never share a name, spawns the agent in a
 process group of its own, and says on stdout that it runs or why it did not, so `not installed` still
-reads as it does. The socket is `a-<12 characters of the Thread id>.sock`: 19 bytes, inside the budget in
-`paths.rs:100`.
+reads as it does. The socket's path is the caller's, and T007 is to use
+`a-<12 characters of the Thread id>.sock`: 19 bytes, inside the budget in `paths.rs:100`. A socket
+left at that path is replaced under the lock; anything else there is left alone and the start refused.
 
 Every message is a length, a kind and a body: JSON for control, bytes for output. One framing instead
 of the daemon's two, because a handed-over state can be as long as output. It is a protocol of its
@@ -31,7 +32,7 @@ own, version 1.
 | `Take { build }`: become the owner | `Taken { through, state }`, then output from that byte |
 | `Write { id, line }` | `Wrote { id }`, or `WriteFailed { id, reason }` |
 | `Done { through }`: handled, free it | output: stream, offset, time, bytes |
-| `Detach { through, state }` | `CaughtUp`: everything before it was printed before this `Take` |
+| `Detach { through, state }` | `CaughtUp`: everything printed before this `Take` came before it |
 | `Stop`: accepted first, and the same in every version | `Detached`, `Exited`, `Refused { reason }` |
 
 - **Looking is free.** A connection that never sent `Take` changes nothing when it goes. There is one
@@ -47,7 +48,13 @@ own, version 1.
   A command that left the group is not seen; ARCHITECTURE.md says so.
 - `Done` frees bytes; only `Detach` is a hand-over. Unhandled output past 64 MiB stops the read. The
   number is far above a turn's text and small enough for several Threads on a 16 GB Mac.
-- Each pipe has a reader of its own, and `Exited` follows the last output byte. stderr keeps its last
+- `CaughtUp` is sent when all that was read is sent and the pipe is empty, looked at under the lock the
+  reader reads under. An agent that prints for 30 s without a pause gets it then, so a withdrawal is
+  also honoured after it.
+- `Detach` waits until each line its owner sent is in the agent's pipe or refused by it. An offset the
+  owner was not sent, or that goes back, is refused.
+- Each pipe has a reader of its own, and `Exited` follows the last output byte. If something the agent
+  started still holds the pipe 1 s after it, `Exited` says the output was `cut`. stderr keeps its last
   64 KiB and says how much it dropped: it is diagnostics and never protocol.
 - After 24 h with no owner it ends the agent and goes on holding the ending and the unread output.
 - The peer is read with `LOCAL_PEERTOKEN` and its program with `proc_pidpath_audittoken`, on every message,
@@ -69,10 +76,11 @@ capability with a reason where absent:
   between the two the app stores what the adapter read, and can still end the agent instead. `detach`
   waits without a limit of its own, so the app gives it one. It is: take no input; wait for `Wrote` on what was sent and for the
   answer to every request of Tervin's own (a steer acknowledged later would lose its prompt event);
-  finish the line being read; answer nothing; close the event channel; return the offset and the state.
-  An open MCP form makes it refuse.
+  keep the byte the line being read started at; answer nothing; close the event channel; return the offset and the state.
+  An open MCP form makes it refuse, and so does anything Tervin sent that has no answer, given up on or
+  not, and a turn that was told to stop and still runs.
 - `AgentRuntime::take_back(config) -> (LaunchedSession, host)`, the holder being `config.hold`: no `initialize`, no `thread/start`, no
-  prompt. It restores the state and reads to `CaughtUp`, keeping requests in one ordered list from which
+  prompt. It restores the state and reads to `CaughtUp` before it returns, keeping requests in one ordered list from which
   `serverRequest/resolved` removes its own. What is left is then put to the arbiter. Today admission is a
   task of its own and a resolution removes nothing (`app_server.rs:1002-1039`, `:1062-1073`).
 
@@ -85,15 +93,15 @@ reads either, so slice 1 owes no format to a later one.
 
 Codex stays on `decide`: `decide_reporting` would change what the ledger seals for a person who has not
 turned this on, and an answer's delivery is already waited for, because `detach` waits for every approval
-to end and each ends after `Wrote`. `detach`
+to end and each ends after `Wrote`. It gives the arbiter no
+report, so T005 needs one of its own for the gate below. `detach`
 must not reach `cancel_open`, and dropping the arbiter's wait must write `left_waiting` and not the
 "stopped waiting" row. Events are stamped with the arrival time of the line's last byte.
 
 ## 3. The app (`crates/tervin-app/src/holds.rs`, new)
 
 **The record**: `<data dir>/holds/<thread id>.json`, written and synced before the first prompt; if it
-cannot be, the launch fails. (A build that writes it straight after the launch instead loses nothing: until a
-`Detach` the holder ends the agent when Tervin goes.) `holds::refuse(thread, session, folder)` is the one question every path that
+cannot be, the launch fails. `holds::refuse(thread, session, folder)` is the one question every path that
 starts, resumes, forks, forgets, prunes, restores a checkpoint or removes a worktree asks, under a lock on
 the `holds` folder so that two Tervins cannot both be told no. The start-up prune is handed the held
 Threads (`state.rs:1429`), which today is an empty set. A Codex that falls back to `exec` is not held.
@@ -143,6 +151,24 @@ timeline merges the stored events with the new ones by id, because a launch anno
 | Rules policy, ledger seal, SQLite schema, shell hooks, pane daemon protocol | None |
 
 The built diff gets the one Codex review that CLAUDE.md and the brief ask for.
+
+## What T005 to T011 must not assume
+
+From the review of the built part (`reviews/round2.md`), where it still holds:
+
+- **T005**: a `detach` that succeeded says nothing about what the app stored, and an arbiter wait that is
+  dropped still writes the "stopped waiting" row.
+- **T006**: a request asked again was open when the agent was taken back. Whether the rules still allow
+  asking is not looked at.
+- **T007**: `take_back` returns caught up, so the app's own part must be ready before the first event is
+  read. The record must outlive a `Detach` whose answer was lost.
+- **T008**: `shutdown_and_wait` is an error where the process group is not empty or the end was not seen.
+  A command that left the group is seen by neither.
+- **T009**: `look` and `take` are two connections. Compare the holder's process id with the record at the
+  `take`.
+- **T010**: a launch that asked for a hold is not a held session. Ask `AgentSession::held`.
+- **T011**: `Disconnected` is also what Codex closing its own Thread becomes. The lost holder needs
+  something of its own to be told by.
 
 ## Not known, and how each is found out
 

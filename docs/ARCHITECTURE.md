@@ -1703,15 +1703,19 @@ Codex's half (`AgentSession::detach` and `hand_over`, `AgentRuntime::take_back`)
   guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
   open nothing can answer a question.
 - **Only a `Detach` leaves an agent running.** An owner's connection that ends any other way, a crash
-  included, ends the agent. One nobody comes back to is ended after 24 hours.
+  included, makes the holder end the agent. One nobody comes back to is ended after 24 hours. A line
+  still on its way to the agent holds a `Detach` up, and Codex's half refuses one while anything it was
+  sent has no answer or a turn that was told to stop still runs.
 - Output is numbered by byte. An owner says how far it handled it, and the next one is sent the rest,
-  with the time each piece was printed. Past 64 MiB unhandled the holder stops reading and the agent
+  with the time the holder read each piece. Past 64 MiB unhandled the holder stops reading and the agent
   waits on its own pipe. A single line past 32 MiB is discarded, and said.
-- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`.
-- Ending an agent is a closed stdin, 3 s, then a kill of its process group. A command that left the
-  group is not seen.
-- Who may attach is read from the kernel for every message: Tervin's own program file, not descended
-  from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
+- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`. A
+  frozen one is lost after 10 s, and its agent may be running.
+- Ending an agent is a closed stdin, 3 s, then a kill of its process group. What is left in the group is
+  reported and `shutdown_and_wait` is then an error; a command that left the group is not seen. Output
+  something else still held open 1 s after the exit is reported as cut, not as complete.
+- Who may attach is read from the kernel for every message: the path of Tervin's own program file, not
+  now descended from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
   and is not a boundary.** A program running as the same person can get inside Tervin's own process.
 - The adapter's state and the output are in the holder's memory only. On disk there is a socket and
   an empty lock file, both `0600`.

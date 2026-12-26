@@ -101,10 +101,14 @@ pub struct Hold {
     /// Which build of Tervin this is. Only the same one may take an agent back.
     pub build: String,
     pub socket: PathBuf,
-    /// Locked by the holder for its whole life, so its absence is an observation.
-    pub lock: PathBuf,
     /// How long the agent may run with nobody attached. See [`UNATTENDED`].
     pub unattended: Duration,
+}
+
+/// Beside the socket at `socket`: locked by its holder for its whole life, so that nobody has it
+/// is an observation, and two holders never share a name.
+pub fn lock_of(socket: &Path) -> PathBuf {
+    socket.with_extension("lock")
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -176,8 +180,11 @@ pub struct Ended {
     pub signal: Option<i32>,
     /// Milliseconds since the epoch.
     pub at: u64,
-    /// Something in the agent's process group was still there when the holder last looked.
+    /// Something in the agent's process group was still there when the holder last looked, or
+    /// that could not be told.
     pub left: bool,
+    /// Its output was still open, held by something it started, so what came after is not read.
+    pub cut: bool,
     /// Whether no Tervin was attached when it ended.
     pub unattended: bool,
 }
@@ -424,7 +431,6 @@ pub async fn start(
     command
         .arg(crate::holder::FLAG)
         .arg(&hold.socket)
-        .arg(&hold.lock)
         .arg(&hold.client)
         .arg(&hold.build)
         .arg(hold.unattended.as_millis().to_string())
@@ -536,10 +542,12 @@ type Waiting = Mutex<HashMap<u64, oneshot::Sender<Result<(), String>>>>;
 
 /// The owner's connection to a holder.
 pub struct Link {
-    to: tokio::sync::Mutex<OwnedWriteHalf>,
+    /// To the task that writes the socket, so a caller that is dropped never leaves half a
+    /// message, and a holder that is not reading holds nobody up.
+    to: mpsc::UnboundedSender<Vec<u8>>,
     next: AtomicU64,
     waiting: Arc<Waiting>,
-    detached: watch::Receiver<bool>,
+    detached: watch::Receiver<Option<Result<(), String>>>,
     end: watch::Receiver<Option<End>>,
     pub agent: Process,
 }
@@ -569,11 +577,19 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
             _ => Err("the process holding the agent answered something else".into()),
         }
     };
-    let (mut from, to, agent, through, state) = tokio::time::timeout(ANSWER, taking)
+    let (mut from, mut socket, agent, through, state) = tokio::time::timeout(ANSWER, taking)
         .await
         .unwrap_or_else(|_| Err("the process holding the agent did not answer".into()))?;
     let (pieces_tx, pieces) = mpsc::unbounded_channel();
-    let (detached_tx, detached) = watch::channel(false);
+    let (detached_tx, detached) = watch::channel(None);
+    let (to, mut frames) = mpsc::unbounded_channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        while let Some(frame) = frames.recv().await {
+            if socket.write_all(&frame).await.is_err() {
+                return;
+            }
+        }
+    });
     let (end_tx, end) = watch::channel(None);
     let waiting: Arc<Waiting> = Arc::default();
     let answers = waiting.clone();
@@ -598,11 +614,16 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
                     }
                 }
                 Frame::Control(FromHolder::Detached) => {
-                    let _ = detached_tx.send(true);
+                    let _ = detached_tx.send(Some(Ok(())));
                 }
                 Frame::Control(FromHolder::Exited(how)) => {
                     ended = End::Exited(how);
                     break;
+                }
+                // The only thing it refuses its owner is a message it could not take, and the only
+                // one such a message can be is a hand-over.
+                Frame::Control(FromHolder::Refused { reason }) => {
+                    let _ = detached_tx.send(Some(Err(reason)));
                 }
                 Frame::Control(_) => {}
             }
@@ -614,7 +635,7 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
     });
     Ok(Taken {
         link: Arc::new(Link {
-            to: tokio::sync::Mutex::new(to),
+            to,
             next: AtomicU64::new(1),
             waiting,
             detached,
@@ -628,9 +649,10 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
 }
 
 impl Link {
-    async fn send(&self, message: &ToHolder) -> io::Result<()> {
-        let frame = control(message)?;
-        self.to.lock().await.write_all(&frame).await
+    fn send(&self, message: &ToHolder) -> Result<(), String> {
+        let frame = control(message).map_err(|e| e.to_string())?;
+        let gone = "the process holding the agent went away";
+        self.to.send(frame).map_err(|_| gone.into())
     }
 
     /// Returns once the bytes are in the agent's pipe.
@@ -638,31 +660,32 @@ impl Link {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().insert(id, tx);
-        if let Err(e) = self.send(&ToHolder::Write { id, line }).await {
+        if let Err(e) = self.send(&ToHolder::Write { id, line }) {
             self.waiting.lock().remove(&id);
-            return Err(e.to_string());
+            return Err(e);
         }
         rx.await
             .unwrap_or_else(|_| Err("the process holding the agent went away".into()))
     }
 
-    pub async fn done(&self, through: u64) {
-        let _ = self.send(&ToHolder::Done { through }).await;
+    pub fn done(&self, through: u64) {
+        let _ = self.send(&ToHolder::Done { through });
     }
 
-    pub async fn stop(&self) {
-        let _ = self.send(&ToHolder::Stop).await;
+    pub fn stop(&self) {
+        let _ = self.send(&ToHolder::Stop);
     }
 
-    /// Hand the agent over. An answer that was lost is still a hand-over if the holder read
-    /// the message: the next Tervin asks it.
+    /// Hand the agent over, which waits for every line sent before it to be in its pipe. An
+    /// answer that was lost is still a hand-over if the holder read the message: the next Tervin
+    /// asks it.
     pub async fn detach(&self, through: u64, state: Value) -> Result<(), String> {
-        self.send(&ToHolder::Detach { through, state })
-            .await
-            .map_err(|e| e.to_string())?;
+        self.send(&ToHolder::Detach { through, state })?;
         let mut detached = self.detached.clone();
-        let done = detached.wait_for(|done| *done).await.map(drop);
-        done.map_err(|_| "the process holding the agent went away".into())
+        let done = detached.wait_for(Option::is_some).await;
+        done.ok()
+            .and_then(|done| done.clone())
+            .unwrap_or_else(|| Err("the process holding the agent went away".into()))
     }
 
     pub async fn ended(&self) -> End {

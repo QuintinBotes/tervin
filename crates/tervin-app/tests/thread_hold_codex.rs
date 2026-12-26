@@ -92,7 +92,6 @@ impl Peer {
             client: std::env::current_exe().unwrap(),
             build: "this build".into(),
             socket: path("a.sock"),
-            lock: path("a.lock"),
             unattended: hold::UNATTENDED,
         });
         Some(Self {
@@ -125,7 +124,8 @@ impl Peer {
     fn received(&self) -> Vec<Value> {
         let log = std::fs::read_to_string(self.path("log")).unwrap_or_default();
         let lines = log.lines().map(serde_json::from_str);
-        // The skills are read beside everything, so where that lands is not fixed.
+        // The skills are read beside everything, so where that lands is not fixed. Everything
+        // else Codex was sent is here.
         lines
             .filter_map(Result::ok)
             .filter(|m: &Value| m["method"] != "skills/list")
@@ -330,7 +330,7 @@ async fn a_request_codex_withdrew_while_away_is_never_asked() {
     peer.say(&[asks(602, "touch three"), message("away")]).await;
     let (mut second, _) = peer.take_back(&person).await;
     let events = events_to(&mut second, "Asks to run: touch three").await;
-    // One wait goes on into the next, so the Thread is not said to be working between them.
+    // One request was withdrawn and another is open: working is said once at the most.
     let states: Vec<_> = events
         .iter()
         .filter(|e| matches!(&e.payload, EventPayload::ThreadState { state } if *state == ThreadState::Executing))
@@ -339,6 +339,68 @@ async fn a_request_codex_withdrew_while_away_is_never_asked() {
     until("the person to be asked", || person.asked.lock().len() == 2).await;
     sleep(Duration::from_millis(300)).await;
     assert_eq!(*person.asked.lock(), ["touch one", "touch three"]);
+}
+
+#[tokio::test]
+async fn a_request_codex_withdrew_before_the_quit_is_not_asked_after_it() {
+    let Some(peer) = Peer::new() else { return };
+    let person = Arc::new(Person::default());
+    let mut first = peer.launch(&person).await;
+    // Withdrawn in the same breath, and after it was put to somebody.
+    peer.say(&[asks(600, "touch one"), resolved(600)]).await;
+    peer.say(&[asks(601, "touch two"), message("asked")]).await;
+    events_to(&mut first, "asked").await;
+    until("the person to be asked", || {
+        person.asked.lock().contains(&"touch two".into())
+    })
+    .await;
+    peer.say(&[resolved(601), message("withdrawn")]).await;
+    events_to(&mut first, "withdrawn").await;
+    hand_over(&*first.session, Value::Null).await;
+    drop(first);
+    let person = Arc::new(Person::default());
+    let _second = peer.take_back(&person).await;
+    sleep(Duration::from_millis(300)).await;
+    assert!(person.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_codex_is_taken_back_as_it_is_and_not_as_it_was_left() {
+    let Some(peer) = Peer::new() else { return };
+    let person = Arc::new(Person::default());
+    let first = peer.launch(&person).await;
+    until("the turn", || first.session.turn_active()).await;
+    peer.say(&[
+        json!({ "method": "turn/completed", "params": { "threadId": "thr_1",
+        "turn": { "id": "turn_1", "status": "completed", "items": [] } } }),
+    ])
+    .await;
+    until("the turn to end", || !first.session.turn_active()).await;
+    // A turn that carries a new sandbox, handed over before Codex says it started.
+    first
+        .session
+        .set_permission_mode("read-only")
+        .await
+        .unwrap();
+    let mut first = first;
+    first
+        .session
+        .send_input("wait for step".into(), vec![])
+        .await
+        .unwrap();
+    hand_over(&*first.session, Value::Null).await;
+    while first.events.recv().await.is_some() {}
+    drop(first);
+    let turn = |method: &str| {
+        json!({ "method": method, "params": { "threadId": "thr_1",
+            "turn": { "id": "turn_2", "status": "completed", "items": [] } } })
+    };
+    peer.say(&[turn("turn/started"), turn("turn/completed")])
+        .await;
+    let (second, _) = peer.take_back(&person).await;
+    assert!(!second.session.turn_active());
+    let mode = second.session.session_metadata().permission_mode;
+    assert_eq!(mode.as_deref(), Some("read-only"));
 }
 
 #[tokio::test]
@@ -412,6 +474,29 @@ async fn a_steer_not_yet_acknowledged_stops_the_detach() {
 }
 
 #[tokio::test]
+async fn a_steer_whose_sender_is_gone_and_a_stop_not_yet_obeyed_stop_the_detach() {
+    for stop in [false, true] {
+        let Some(peer) = Peer::new() else { return };
+        let person = Arc::new(Person::default());
+        let first = peer.launch(&person).await;
+        // Named, and not only claimed.
+        peer.say(&[message("going")]).await;
+        let session = &first.session;
+        if stop {
+            session.interrupt().await.unwrap();
+        } else {
+            let steer = session.steer("go left".into(), vec![]);
+            assert!(timeout(Duration::from_millis(500), steer).await.is_err());
+        }
+        let refused = timeout(SOON, session.detach()).await.unwrap();
+        let why = refused.unwrap_err().to_string();
+        let expected = if stop { "told to stop" } else { "not answered" };
+        assert!(why.contains(expected), "{why}");
+        session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn an_open_form_stops_the_detach() {
     let Some(peer) = Peer::new() else { return };
     let person = Arc::new(Person::default());
@@ -445,6 +530,46 @@ async fn a_codex_that_lost_its_holder_is_not_said_to_have_ended() {
         matches!(state, EventPayload::ThreadState { state } if *state == ThreadState::Disconnected),
         "{state:?}"
     );
+}
+
+#[tokio::test]
+async fn an_answer_that_met_a_lost_holder_does_not_make_it_an_ending() {
+    let Some(peer) = Peer::new() else { return };
+    let person = Arc::new(Person::default());
+    let mut first = peer.launch(&person).await;
+    peer.say(&[asks(600, "touch side-effect"), message("asked")])
+        .await;
+    events_to(&mut first, "asked").await;
+    until("the person to be asked", || !person.asked.lock().is_empty()).await;
+    let hold = peer.config.hold.clone().unwrap();
+    let (holder, _) = hold::look(&hold).await.unwrap();
+    // SAFETY: the holder this test started, stopped so the answer meets nobody, then killed.
+    unsafe { libc::kill(holder as i32, libc::SIGSTOP) };
+    *person.answer.lock() = Some(ArbiterDecision::Allow);
+    let mut events = events_to(&mut first, "could not reach Codex").await;
+    unsafe { libc::kill(holder as i32, libc::SIGKILL) };
+    events.extend(events_to(&mut first, "did not see the agent end").await);
+    sleep(Duration::from_millis(300)).await;
+    while let Ok(event) = first.events.try_recv() {
+        events.push(event);
+    }
+    let ending = |e: &&TervinEvent| matches!(e.payload, EventPayload::ThreadFailed { .. });
+    assert_eq!(events.iter().find(ending).map(|e| &e.summary), None);
+}
+
+#[tokio::test]
+async fn a_holder_that_does_not_answer_a_stop_leaves_the_agent_lost_and_stop_returns() {
+    let Some(peer) = Peer::new() else { return };
+    let person = Arc::new(Person::default());
+    let first = peer.launch(&person).await;
+    let hold = peer.config.hold.clone().unwrap();
+    let (holder, _) = hold::look(&hold).await.unwrap();
+    // SAFETY: the holder this test started, stopped and then let go on to end its agent.
+    unsafe { libc::kill(holder as i32, libc::SIGSTOP) };
+    let stopped = timeout(hold::ENDS + SOON, first.session.shutdown_and_wait()).await;
+    unsafe { libc::kill(holder as i32, libc::SIGCONT) };
+    let why = stopped.unwrap().unwrap_err().to_string();
+    assert!(why.contains("did not see the agent end"), "{why}");
 }
 
 #[tokio::test]

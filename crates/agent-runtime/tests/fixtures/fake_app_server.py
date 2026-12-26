@@ -220,6 +220,10 @@ while True:
         continue
     if scenario == "script" and method == "turn/steer":
         continue
+    if scenario == "script" and method == "turn/start" and os.path.exists("said-1"):
+        # A second turn: answered, and said to have started when the test says so.
+        send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_2", "status": "inProgress", "items": []}}})
+        continue
     if method == "initialize":
         if scenario == "mute":
             continue

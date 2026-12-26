@@ -24,14 +24,14 @@ lets anyone turn it on, waits for Q5.
   `the_last_output_arrives_before_the_exit`,
   `an_agent_that_ignores_a_closed_stdin_is_killed_with_its_group_before_it_is_reported_ended`,
   `an_agent_that_is_not_reading_does_not_hold_up_a_stop`,
-  `a_held_agent_nobody_returns_to_is_ended_at_the_cap` (the cap shortened by a test-only argument).
+  `a_held_agent_nobody_returns_to_is_ended_at_the_cap_and_was_sent_nothing` (the cap is an argument, shortened).
 - [x] T002 `agent-runtime/src/hold.rs`, the `main.rs` dispatch, and its row in ARCHITECTURE.md
   (`docs.cratemap.test.ts` binds them). T001 passes.
 - [x] T003 Tests, then the check: `a_client_that_is_not_tervins_own_program_is_refused`,
   `a_client_that_descends_from_the_agent_is_refused`, `a_client_that_cannot_be_read_is_refused`,
   `everything_a_holder_leaves_on_disk_is_owner_only_and_holds_no_output_or_environment`,
-  `a_holder_never_writes_to_its_agent_unasked` (the agent records its stdin through an hour of a
-  shortened clock, a request and the cap).
+  and that a holder never writes to its agent unasked, which the cap's test holds: the agent records its
+  stdin through a question and a shortened cap.
 
 ### The adapter
 
@@ -42,7 +42,8 @@ lets anyone turn it on, waits for Q5.
   `a_request_codex_withdrew_while_away_is_never_asked`,
   `what_happened_while_away_keeps_the_time_it_happened`,
   `a_line_past_the_limit_is_discarded_and_said_and_the_next_one_is_read`,
-  `a_steer_not_yet_acknowledged_stops_the_detach`, `an_open_form_stops_the_detach`.
+  `a_steer_not_yet_acknowledged_stops_the_detach`, `an_open_form_stops_the_detach`. The review of what was
+  built (`reviews/round2.md`) added the tests its table names.
 
 ### The app
 

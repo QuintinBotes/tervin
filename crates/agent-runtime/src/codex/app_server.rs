@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tervin_core::events::{DecisionAuthority, Severity};
 use tervin_core::{
@@ -175,12 +175,17 @@ enum Input {
 struct Held {
     link: Arc<Link>,
     /// Set first when the agent is being handed over: nothing new is sent to it.
-    leaving: AtomicBool,
+    leaving: watch::Sender<bool>,
     /// Read-locked by each call that sends Codex something, so a hand-over waits for its
     /// answer and for the event that answer adds.
     sends: RwLock<()>,
     /// Read-locked by each approval from the reader that saw it to its last event.
     approvals: Arc<RwLock<()>>,
+    /// Messages to Codex whose outcome is not known, one whose caller has gone included. With
+    /// one of those the agent is not handed over.
+    unsettled: AtomicUsize,
+    /// The turn a person stopped. While it runs, it is this window's to end.
+    interrupted: Mutex<Option<String>>,
     /// Set when the reader stops and open approvals are left open.
     let_go: watch::Sender<bool>,
     reader: Mutex<Option<tokio::task::JoinHandle<ReadTo>>>,
@@ -218,6 +223,7 @@ struct Saved {
     model: Option<String>,
     sandbox: SandboxMode,
     pending_mode: Option<SandboxMode>,
+    applying_mode: Option<SandboxMode>,
     active_turn: Option<String>,
     next_id: u64,
     open: Vec<Asked>,
@@ -305,18 +311,21 @@ struct Shared {
 struct ServerRequests {
     open: HashMap<String, (Value, RequestKind)>,
     closed: bool,
+    /// How many were admitted, which numbers them in the order Codex asked.
+    admitted: usize,
 }
 
 /// Stop must answer in the vocabulary of the request that is still open.
 enum RequestKind {
-    Approval { method: String, params: Value },
+    /// Kept whole and numbered where the agent is held, to be asked again after a hand-over.
+    Approval(Option<Box<(usize, Asked)>>),
     Form,
 }
 
 impl RequestKind {
     fn cancel(self) -> Value {
         match self {
-            Self::Approval { .. } => Decision::Cancel.result(),
+            Self::Approval(_) => Decision::Cancel.result(),
             Self::Form => form_result(FormReply::Cancelled),
         }
     }
@@ -402,7 +411,7 @@ impl Shared {
 
     /// Take a request in. A session that is closing answers it `cancel` at once,
     /// if the pipe is still there to answer on; a duplicate id is not answered again.
-    async fn admit(&self, id: &Value, kind: RequestKind) -> bool {
+    async fn admit(&self, id: &Value, mut kind: RequestKind) -> bool {
         let mut requests = self.requests.lock().await;
         if !self.seen.lock().insert(id.to_string()) {
             return false;
@@ -411,6 +420,10 @@ impl Shared {
             // After shutdown closed the pipe nothing can be sent, and the process is going.
             let _ = self.reply(id, kind.cancel()).await;
             return false;
+        }
+        requests.admitted += 1;
+        if let RequestKind::Approval(Some(kept)) = &mut kind {
+            kept.0 = requests.admitted;
         }
         requests.open.insert(id.to_string(), (id.clone(), kind));
         true
@@ -494,6 +507,11 @@ impl Shared {
     /// which Tervin can no longer say what Codex was told.
     async fn terminate(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+        self.end().await;
+    }
+
+    /// [`Self::terminate`], with the end it leads to still to be reported as it is seen.
+    async fn end(&self) {
         self.cancel_open(true).await;
         drop(self.stdin.lock().await.take());
         if let Some(stop) = self.stop.lock().take() {
@@ -507,6 +525,15 @@ impl Shared {
             Severity::Error,
             format!("Tervin decided `{action}` and could not deliver the answer to Codex."),
         );
+        if self.held.is_some() {
+            // Said before anyone knows how it ends: a holder that went also fails a delivery,
+            // and its agent may be running.
+            return self
+                .end_unseen(format!(
+                    "Tervin's answer about `{action}` could not reach Codex, so Tervin is ending the agent rather than leaving it in a state Tervin cannot vouch for."
+                ))
+                .await;
+        }
         let events = {
             let n = self.normalizer.lock();
             vec![n.event(
@@ -521,6 +548,16 @@ impl Shared {
         };
         self.emit(events);
         self.terminate().await;
+    }
+
+    /// End a held agent and say why, leaving how it ended to [`watch_held`].
+    async fn end_unseen(&self, why: String) {
+        let event = self
+            .normalizer
+            .lock()
+            .event(why.clone(), diagnostic(Severity::Error, why, "codex"));
+        self.emit(vec![event]);
+        self.end().await;
     }
 
     fn emit(&self, events: Vec<TervinEvent>) {
@@ -596,6 +633,7 @@ impl Shared {
             }
         })
         .await;
+        self.unsettled(!matches!(written, Ok(Ok(()))));
         match written {
             Ok(result) => Ok(result?),
             Err(_) => Err(RuntimeError::Protocol(format!(
@@ -616,6 +654,10 @@ impl Shared {
         params: Value,
         timeout: std::time::Duration,
     ) -> Result<Value> {
+        // Counted off only by an answer, so a caller that gives up or is dropped leaves it
+        // counted. The skills are only read, and the next window reads them again.
+        let counted = method != "skills/list";
+        self.unsettled(counted);
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id, tx);
@@ -630,7 +672,11 @@ impl Shared {
             self.pending.lock().remove(&id);
             return Err(e);
         }
-        match tokio::time::timeout(timeout, rx).await {
+        let answer = tokio::time::timeout(timeout, rx).await;
+        if let (Ok(Ok(_)), true, Some(held)) = (&answer, counted, &self.held) {
+            held.unsettled.fetch_sub(1, Ordering::SeqCst);
+        }
+        match answer {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(message))) => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
             Ok(Err(_)) => Err(RuntimeError::SessionEnded),
@@ -651,13 +697,17 @@ impl Shared {
         let shared = self.clone();
         let asked = shared.skills_asked.fetch_add(1, Ordering::SeqCst) + 1;
         tokio::spawn(async move {
-            let answer = shared
-                .request(
-                    "skills/list",
-                    json!({ "cwds": [shared.cwd] }),
-                    REQUEST_TIMEOUT,
-                )
-                .await;
+            let read = shared.request(
+                "skills/list",
+                json!({ "cwds": [shared.cwd] }),
+                REQUEST_TIMEOUT,
+            );
+            let answer = tokio::select! {
+                // Before anything is written, once the agent is being handed over.
+                biased;
+                () = shared.left() => return,
+                answer = read => answer,
+            };
             let mut skills = shared.skills.lock();
             if shared.skills_asked.load(Ordering::SeqCst) == asked {
                 *skills = answer.map(|a| enabled_skills(&a)).unwrap_or_default();
@@ -672,7 +722,7 @@ impl Shared {
             return Ok(None);
         };
         let guard = held.sends.read().await;
-        if held.leaving.load(Ordering::SeqCst) {
+        if *held.leaving.borrow() {
             return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "Tervin is quitting, and this agent goes on without it: send this when Tervin is open again.".into(),
             )));
@@ -694,10 +744,30 @@ impl Shared {
         let _ = held.let_go.subscribe().wait_for(|gone| *gone).await;
     }
 
-    /// Whether the agent has been, or is being, handed over.
-    fn leaving(&self) -> bool {
-        let held = self.held.as_ref();
-        held.is_some_and(|held| held.leaving.load(Ordering::SeqCst))
+    /// Returns once the agent is being handed over.
+    async fn left(&self) {
+        match &self.held {
+            Some(held) => drop(held.leaving.subscribe().wait_for(|gone| *gone).await),
+            None => std::future::pending().await,
+        }
+    }
+
+    fn unsettled(&self, is: bool) {
+        if let Some(held) = self.held.as_ref().filter(|_| is) {
+            held.unsettled.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Returns once what a held Codex printed unattended is read, or it is over.
+    async fn read_up(&self) {
+        while self
+            .held
+            .as_ref()
+            .is_some_and(|h| h.replay.lock().is_some())
+            && self.running.load(Ordering::SeqCst)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 
     /// Returns whether the answer reached the pipe.
@@ -1036,7 +1106,9 @@ fn connect(
             let (open, dropping) = replay.unwrap_or_default();
             shared.held = Some(Held {
                 link: link.clone(),
-                leaving: AtomicBool::new(false),
+                leaving: watch::channel(false).0,
+                unsettled: AtomicUsize::new(0),
+                interrupted: Mutex::new(None),
                 sends: RwLock::new(()),
                 approvals: Arc::default(),
                 let_go: watch::channel(false).0,
@@ -1169,24 +1241,36 @@ async fn watch_held(
         biased;
         end = link.ended() => end,
         _ = stop => {
-            link.stop().await;
+            link.stop();
             let end = tokio::time::timeout(hold::ENDS, link.ended()).await;
-            end.unwrap_or(End::Lost)
+            end.unwrap_or_else(|_| {
+                // Still connected and silent, so its reader is told that nothing more comes.
+                if let Some(held) = &shared.held {
+                    held.let_go.send_replace(true);
+                }
+                End::Lost
+            })
         }
     };
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
-    // The reader first: its last lines come before what is said of the end.
+    // The reader first: its last lines come before what is said of the end. It has all it will
+    // get, so it finishes.
     let reader = shared.held.as_ref().and_then(|h| h.reader.lock().take());
     if let Some(reader) = reader {
-        let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, reader).await;
+        let _ = reader.await;
     }
     const LOST: &str = "Tervin lost the process holding this agent and did not see the agent end.";
     let _ = reaped.send(Some(match &end {
+        End::Exited(ended) if ended.left => Err(format!(
+            "the agent ended, and something it started (process group {}) is still running or could not be checked",
+            link.agent.pid
+        )),
         End::Exited(_) => Ok(()),
         End::Lost => Err(LOST.into()),
     }));
-    if shared.stopped.load(Ordering::SeqCst) {
+    // A loss is said whoever asked for the end. After a hand-over there is nobody to say it to.
+    if end != End::Lost && shared.stopped.load(Ordering::SeqCst) {
         return;
     }
     let event = match end {
@@ -1205,7 +1289,12 @@ async fn watch_held(
             } else {
                 ""
             };
-            let exit = format!("codex app-server exited{away} ({})", ended.describe());
+            let cut = if ended.cut {
+                ", and something it started was still printing"
+            } else {
+                ""
+            };
+            let exit = format!("codex app-server exited{away} ({}{cut})", ended.describe());
             let said = shared.stderr_lines.lock().clone();
             let reason = crate::runtime::reason_from_stderr(&said)
                 .map_or(exit.clone(), |line| format!("{exit}: {line}"));
@@ -1258,6 +1347,7 @@ pub async fn take_back(
     let mut shared = Shared {
         sandbox: Mutex::new(saved.sandbox),
         pending_mode: Mutex::new(saved.pending_mode),
+        applying_mode: Mutex::new(saved.applying_mode),
         next_id: AtomicU64::new(saved.next_id),
         codex_thread: Mutex::new(saved.codex_thread),
         model: Mutex::new(saved.model),
@@ -1278,6 +1368,8 @@ pub async fn take_back(
     let connected = connect(config, Source::Held(taken), shared, replay)?;
     let shared = connected.shared;
     *shared.stop.lock() = Some(connected.stop);
+    // Until then its turn and its questions are as they were, and not as they are.
+    shared.read_up().await;
     shared.read_skills();
     let session = Box::new(AppServerSession {
         shared,
@@ -1302,6 +1394,7 @@ async fn read_held(
 ) -> ReadTo {
     let mut line = Vec::new();
     let mut told = to.through;
+    let mut last = 0;
     loop {
         let piece = tokio::select! {
             // Before the next piece: what is not read is sent again to whoever is next.
@@ -1322,6 +1415,7 @@ async fn read_held(
             }
             None => break,
         };
+        last = at;
         let mut read = 0;
         for part in bytes.split_inclusive(|b| *b == b'\n') {
             read += part.len() as u64;
@@ -1334,18 +1428,11 @@ async fn read_held(
                     let message = format!(
                         "Codex wrote one line longer than {limit} MiB, and Tervin did not read it."
                     );
-                    let event = shared.normalizer.lock().event(
-                        message.clone(),
-                        EventPayload::DiagnosticDetected {
-                            diagnostic_id: tervin_core::DiagnosticId::new(),
-                            severity: Severity::Error,
-                            message,
-                            path: None,
-                            line: None,
-                            source: Some("codex".into()),
-                        },
-                    );
+                    let said = diagnostic(Severity::Error, message.clone(), "codex");
+                    let event = shared.normalizer.lock().event(message, said);
+                    shared.printing(at);
                     shared.emit(vec![event]);
+                    shared.printing(0);
                 }
                 to.dropping = !ends;
                 to.through = offset + read;
@@ -1363,16 +1450,29 @@ async fn read_held(
         }
         if to.through - told >= TELL_EVERY {
             told = to.through;
-            link.done(told).await;
+            link.done(told);
         }
     }
     // Its last line, where it ended without finishing one.
+    shared.printing(last);
     on_line(&shared, String::from_utf8_lossy(&line).trim()).await;
+    shared.printing(0);
     caught_up(&shared).await;
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
     shared.cancel_open(true).await;
     to
+}
+
+fn diagnostic(severity: Severity, message: String, source: &str) -> EventPayload {
+    EventPayload::DiagnosticDetected {
+        diagnostic_id: tervin_core::DiagnosticId::new(),
+        severity,
+        message,
+        path: None,
+        line: None,
+        source: Some(source.into()),
+    }
 }
 
 /// Everything printed unattended has been read, so what is still open is asked now.
@@ -1504,9 +1604,17 @@ async fn on_line(shared: &Arc<Shared>, trimmed: &str) {
                     let ours = params.get("threadId").and_then(Value::as_str)
                         == shared.codex_thread.lock().as_deref();
                     let id = params.get("requestId").map(|v| v.to_string());
-                    if let Some(held) = &shared.held {
+                    if let Some(held) = shared.held.as_ref().filter(|_| ours) {
+                        let gone = params.get("requestId");
                         if let Some(replay) = held.replay.lock().as_mut() {
-                            replay.retain(|asked| Some(&asked.id) != params.get("requestId"));
+                            replay.retain(|asked| Some(&asked.id) != gone);
+                        }
+                        // Still open here, it was withdrawn: not to be asked again after a
+                        // hand-over, nor answered.
+                        if let Some(id) = &id {
+                            if shared.requests.lock().await.open.remove(id).is_some() {
+                                shared.cancelled.notify_waiters();
+                            }
                         }
                     }
                     if ours && id.is_some_and(|id| shared.decided.lock().contains(&id)) {
@@ -1592,13 +1700,22 @@ async fn on_request(shared: &Arc<Shared>, asked: Asked) {
     if asked.method == "item/commandExecution/requestApproval"
         || asked.method == "item/fileChange/requestApproval"
     {
-        let guard = match &shared.held {
-            Some(held) => Some(held.approvals.clone().read_owned().await),
-            None => None,
-        };
         // Off the reader: a person may take as long as they need, and the reader has
         // interrupt replies and notices to keep serving meanwhile.
-        tokio::spawn(approval(shared.clone(), asked, guard));
+        let own = shared.clone();
+        let Some(held) = &shared.held else {
+            tokio::spawn(async move {
+                if let Some(question) = open_approval(&own, asked).await {
+                    ask_person(own, question, None).await;
+                }
+            });
+            return;
+        };
+        // Taken in on the reader where it is held, so the next line can withdraw it.
+        let guard = held.approvals.clone().read_owned().await;
+        if let Some(question) = open_approval(shared, asked).await {
+            tokio::spawn(ask_person(own, question, Some(guard)));
+        }
     } else {
         answer_server_request(shared, asked.id, &asked.method, asked.params).await;
     }
@@ -1839,8 +1956,22 @@ fn declined_unread(method: &str, params: &Value, has_arbiter: bool) -> Option<St
     }
 }
 
-/// One approval request, from admission to its single answer.
-async fn approval(shared: Arc<Shared>, asked: Asked, _guard: Option<OwnedRwLockReadGuard<()>>) {
+/// An approval request that is open and that only a person can answer.
+struct Question {
+    id: Value,
+    action: String,
+    item: Option<String>,
+    command: String,
+    cwd: String,
+    reason: Option<String>,
+}
+
+/// Take an approval request in: declined here, or put on the timeline and returned to be asked.
+async fn open_approval(shared: &Arc<Shared>, asked: Asked) -> Option<Question> {
+    let kept = shared.held.is_some().then(|| Box::new((0, asked.clone())));
+    if !shared.admit(&asked.id, RequestKind::Approval(kept)).await {
+        return None;
+    }
     let Asked {
         id,
         method,
@@ -1848,13 +1979,6 @@ async fn approval(shared: Arc<Shared>, asked: Asked, _guard: Option<OwnedRwLockR
         at,
         again,
     } = asked;
-    let kind = RequestKind::Approval {
-        method: method.clone(),
-        params: params.clone(),
-    };
-    if !shared.admit(&id, kind).await {
-        return;
-    }
     let command = params
         .get("command")
         .and_then(Value::as_str)
@@ -1886,11 +2010,11 @@ async fn approval(shared: Arc<Shared>, asked: Asked, _guard: Option<OwnedRwLockR
             )
             .await
         {
-            Settled::Delivered => emit_decided(&shared, &action, false, &reason, None),
+            Settled::Delivered => emit_decided(shared, &action, false, &reason, None),
             Settled::Failed => shared.delivery_failed(&action).await,
             Settled::NotOpen => {}
         }
-        return;
+        return None;
     }
 
     let cwd = params
@@ -1930,6 +2054,30 @@ async fn approval(shared: Arc<Shared>, asked: Asked, _guard: Option<OwnedRwLockR
         shared.emit(events);
     }
 
+    Some(Question {
+        id,
+        action,
+        item,
+        command,
+        cwd,
+        reason,
+    })
+}
+
+/// Ask a person, and give Codex their one answer.
+async fn ask_person(
+    shared: Arc<Shared>,
+    question: Question,
+    _guard: Option<OwnedRwLockReadGuard<()>>,
+) {
+    let Question {
+        id,
+        action,
+        item,
+        command,
+        cwd,
+        reason,
+    } = question;
     let input = json!({ "command": command, "cwd": cwd, "reason": reason });
     let Some(arbiter) = shared.arbiter.clone() else {
         return;
@@ -1951,12 +2099,13 @@ async fn approval(shared: Arc<Shared>, asked: Asked, _guard: Option<OwnedRwLockR
         answering: tervin_core::Answering::HumanOnce,
     });
     let decision = tokio::select! {
-        // An answer that is there is given before the request is left for the next window.
+        // A request that is over is asked of nobody, and an answer that is there is given
+        // before the request is left for the next window.
         biased;
-        decision = asked => decision,
         // Nothing waits on the answer once the turn that asked was stopped, and a token
         // limit tells an agent that waits from one that works on (#111).
         () = shared.until_cancelled(&id) => return,
+        decision = asked => decision,
         // Still open, and Codex goes on waiting: the next window asks it again.
         () = shared.let_go() => return,
     };
@@ -2347,6 +2496,9 @@ impl AgentSession for AppServerSession {
             return Err(RuntimeError::SessionEnded);
         }
         if let (Some(thread_id), Some(turn_id)) = (thread, turn) {
+            if let Some(held) = &self.shared.held {
+                *held.interrupted.lock() = Some(turn_id.clone());
+            }
             self.shared
                 .request(
                     "turn/interrupt",
@@ -2360,8 +2512,7 @@ impl AgentSession for AppServerSession {
             tokio::spawn(async move {
                 tokio::time::sleep(INTERRUPT_GRACE).await;
                 let still = shared.active_turn.lock().as_deref() == Some(turn_id.as_str());
-                // Handed over still running, it is the next window's to stop.
-                if !still || shared.stopped.load(Ordering::SeqCst) || shared.leaving() {
+                if !still || shared.stopped.load(Ordering::SeqCst) {
                     return;
                 }
                 let reason = format!(
@@ -2369,6 +2520,14 @@ impl AgentSession for AppServerSession {
                     INTERRUPT_GRACE.as_secs()
                 );
                 shared.note(Severity::Error, reason.clone());
+                if shared.held.is_some() {
+                    return shared
+                        .end_unseen(format!(
+                            "Codex did not stop the turn within {}s of being asked to, so Tervin is ending its process.",
+                            INTERRUPT_GRACE.as_secs()
+                        ))
+                        .await;
+                }
                 let events = {
                     let n = shared.normalizer.lock();
                     vec![n.event(
@@ -2500,17 +2659,12 @@ impl AgentSession for AppServerSession {
         let Some(held) = &shared.held else {
             return Err(crate::runtime::not_held("Codex"));
         };
-        held.leaving.store(true, Ordering::SeqCst);
+        held.leaving.send_replace(true);
         let _sends = held.sends.write().await;
         let gone =
             || shared.stopped.load(Ordering::SeqCst) || !shared.running.load(Ordering::SeqCst);
         // Only what is printed says which open request was withdrawn, so that is read first.
-        while held.replay.lock().is_some() {
-            if gone() {
-                return Err(RuntimeError::SessionEnded);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        shared.read_up().await;
         held.let_go.send_replace(true);
         let reader = held.reader.lock().take();
         let read = match reader {
@@ -2523,31 +2677,40 @@ impl AgentSession for AppServerSession {
         let (Some(read), false) = (read, gone()) else {
             return Err(RuntimeError::SessionEnded);
         };
+        if held.unsettled.load(Ordering::SeqCst) > 0 {
+            return Err(RuntimeError::Protocol(
+                "Codex has not answered something Tervin sent it".into(),
+            ));
+        }
+        let turn = shared.active_turn.lock().clone();
+        if turn.is_some() && turn == *held.interrupted.lock() {
+            return Err(RuntimeError::Protocol(
+                "the turn was told to stop and has not stopped yet".into(),
+            ));
+        }
         let mut open = Vec::new();
-        for (id, kind) in requests.open.values() {
-            let RequestKind::Approval { method, params } = kind else {
+        for (_, kind) in requests.open.values() {
+            let RequestKind::Approval(Some(kept)) = kind else {
                 return Err(RuntimeError::Protocol(
                     "an MCP server's question is open, and only this window can answer it".into(),
                 ));
             };
-            open.push(Asked {
-                id: id.clone(),
-                method: method.clone(),
-                params: params.clone(),
-                at: None,
-                again: true,
-            });
+            open.push(kept.as_ref().clone());
         }
-        // The order Codex asked in, which is the order of its ids.
-        open.sort_by_key(|asked| numeric_id(&asked.id));
+        open.sort_by_key(|(nth, _)| *nth);
+        let open = open.into_iter().map(|(_, asked)| Asked {
+            again: true,
+            ..asked
+        });
         let saved = Saved {
             codex_thread: shared.codex_thread.lock().clone(),
             model: shared.model.lock().clone(),
             sandbox: *shared.sandbox.lock(),
             pending_mode: *shared.pending_mode.lock(),
-            active_turn: shared.active_turn.lock().clone(),
+            applying_mode: *shared.applying_mode.lock(),
+            active_turn: turn,
             next_id: shared.next_id.load(Ordering::SeqCst),
-            open,
+            open: open.collect(),
             seen: shared.seen.lock().clone(),
             decided: shared.decided.lock().clone(),
             declined_items: shared.declined_items.lock().clone(),

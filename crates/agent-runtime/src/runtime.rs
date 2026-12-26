@@ -1591,7 +1591,7 @@ pub trait AgentSession: Send + Sync {
     }
 
     /// Stop reading and answering a held agent, and say what the next window needs. From here
-    /// nothing more is sent to it, and [`Self::take_raw_stream`] and the events end. An error
+    /// nothing more is sent to it unless it is shut down, and [`Self::take_raw_stream`] and the events end. An error
     /// leaves the agent to be shut down, as one that was never held is.
     async fn detach(&self) -> Result<HeldState> {
         Err(not_held("This runtime"))

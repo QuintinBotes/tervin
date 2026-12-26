@@ -29,7 +29,6 @@ impl Held {
             client: std::env::current_exe().unwrap(),
             build: "this build".into(),
             socket: dir.path().join("a.sock"),
-            lock: dir.path().join("a.lock"),
             unattended: hold::UNATTENDED,
         };
         Self { dir, hold }
@@ -112,7 +111,7 @@ async fn every_line_an_agent_prints_across_a_detach_is_delivered_once_and_in_ord
         read(&mut taken, &mut said, |said| said.len() > round * 1000).await;
         said.truncate(round * 1000 - 3);
         let state = json!({ "round": round });
-        taken.link.done(said.len() as u64 - 100).await;
+        taken.link.done(said.len() as u64 - 100);
         taken.link.detach(said.len() as u64, state).await.unwrap();
     }
     let mut taken = held.take().await;
@@ -153,7 +152,7 @@ async fn a_held_agent_that_prints_past_the_bound_is_paused_and_loses_nothing() {
     while said.len() < PRINTED {
         let end = said.len() + 1024 * 1024;
         read(&mut taken, &mut said, |s| s.len() >= end.min(PRINTED)).await;
-        taken.link.done(said.len() as u64).await;
+        taken.link.done(said.len() as u64);
     }
     assert_eq!(said.len(), PRINTED);
     assert!(said.chunks(16).all(|line| line == b"0123456789abcde\n"));
@@ -161,9 +160,72 @@ async fn a_held_agent_that_prints_past_the_bound_is_paused_and_loses_nothing() {
 }
 
 #[tokio::test]
+async fn an_owner_is_caught_up_only_once_what_was_still_in_the_pipe_is_sent() {
+    // What the holder keeps, exactly, and then something it has no room to read.
+    const KEPT: usize = 64 * 1024 * 1024;
+    let held = Held::new();
+    held.start(&format!(
+        "yes 0123456789abcde | head -c {KEPT}; echo in the pipe; read end"
+    ))
+    .await;
+    let taken = held.take().await;
+    taken.link.detach(0, Value::Null).await.unwrap();
+    sleep(Duration::from_secs(2)).await;
+    let mut taken = held.take().await;
+    let (mut len, mut last) = (0, Vec::new());
+    loop {
+        match timeout(SOON, taken.pieces.recv()).await.unwrap().unwrap() {
+            Piece::Out { bytes, .. } => {
+                len += bytes.len();
+                taken.link.done(len as u64);
+                last = bytes;
+            }
+            Piece::CaughtUp => break,
+            Piece::Err(_) => {}
+        }
+    }
+    assert_eq!(len, KEPT + "in the pipe\n".len());
+    assert!(last.ends_with(b"in the pipe\n"));
+}
+
+#[tokio::test]
+async fn a_line_still_on_its_way_to_the_agent_holds_up_the_hand_over() {
+    let held = Held::new();
+    held.start("while :; do sleep 1; done").await;
+    let taken = held.take().await;
+    let (link, agent) = (taken.link.clone(), taken.link.agent.clone());
+    let write = tokio::spawn(async move { link.write("x".repeat(1024 * 1024)).await });
+    sleep(Duration::from_millis(300)).await;
+    let detach = taken.link.detach(0, Value::Null);
+    assert!(timeout(Duration::from_secs(1), detach).await.is_err());
+    let (_, welcome) = hold::look(&held.hold).await.unwrap();
+    assert_eq!(welcome.owned_by, Some(std::process::id()));
+    // Its owner gives up and goes: no hand-over was made, so the agent ends.
+    write.abort();
+    let _ = write.await;
+    drop(taken);
+    until("the agent to end", || agent.now() == Now::Gone).await;
+}
+
+#[tokio::test]
+async fn a_hand_over_the_holder_cannot_take_fails_and_does_not_hang() {
+    let held = Held::new();
+    held.start("while :; do sleep 1; done").await;
+    let taken = held.take().await;
+    // Deeper than a reader of JSON goes.
+    let deep = (0..300).fold(Value::Null, |inner, _| json!([inner]));
+    let refused = timeout(SOON, taken.link.detach(0, deep)).await.unwrap();
+    assert!(refused.is_err());
+    // Nor is output it was not sent, or had already said it was done with, handed over.
+    let refused = timeout(SOON, taken.link.detach(9, Value::Null)).await;
+    assert!(refused.unwrap().is_err());
+}
+
+#[tokio::test]
 async fn an_agent_that_ended_unattended_is_reported_with_its_own_status_and_time() {
     let held = Held::new();
-    held.start("read go; echo bye; exit 7").await;
+    // Long enough after it is let go that nobody is attached by then.
+    held.start("read go; sleep 1; echo bye; exit 7").await;
     let taken = held.take().await;
     taken.link.write("go\n".into()).await.unwrap();
     taken.link.detach(0, Value::Null).await.unwrap();
@@ -185,6 +247,44 @@ async fn an_agent_that_ended_unattended_is_reported_with_its_own_status_and_time
         ended.at <= gone,
         "the time is when it ended, not when it was asked"
     );
+}
+
+#[tokio::test]
+async fn what_an_agent_left_running_is_reported_with_its_end() {
+    let held = Held::new();
+    held.start("sleep 600 > /dev/null 2>&1 & echo $!; read go")
+        .await;
+    let mut taken = held.take().await;
+    let mut said = Vec::new();
+    read(&mut taken, &mut said, |said| said.ends_with(b"\n")).await;
+    let left: i32 = String::from_utf8(said).unwrap().trim().parse().unwrap();
+    taken.link.write("go\n".into()).await.unwrap();
+    let ended = ended(&taken.link).await;
+    // SAFETY: the `sleep` this test's agent started, by the id it printed.
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    assert_eq!(ended.code, Some(0));
+    assert!(ended.left);
+}
+
+#[tokio::test]
+async fn an_agent_is_asked_to_end_by_sigterm_as_it_is_without_a_holder() {
+    let held = Held::new();
+    held.start("exec sleep 600").await;
+    let taken = held.take().await;
+    // SAFETY: the agent this test started.
+    unsafe { libc::kill(taken.link.agent.pid as i32, libc::SIGTERM) };
+    assert_eq!(ended(&taken.link).await.signal, Some(libc::SIGTERM));
+}
+
+#[tokio::test]
+async fn a_file_where_the_socket_would_go_is_left_alone() {
+    let held = Held::new();
+    std::fs::write(&held.hold.socket, "somebody's").unwrap();
+    let dir = held.dir.path().to_str().unwrap();
+    let refused = hold::start(&held.hold, &[], dir, "/bin/sh", &[]).await;
+    assert!(refused.unwrap_err().unwrap().contains("not a socket"));
+    let there = std::fs::read_to_string(&held.hold.socket).unwrap();
+    assert_eq!(there, "somebody's");
 }
 
 #[tokio::test]
@@ -236,7 +336,7 @@ async fn a_detach_whose_answer_was_lost_is_still_a_detach() {
     let held = Held::new();
     held.start("while read line; do echo \"$line\"; done").await;
     let taken = held.take().await;
-    // Dropped the moment it is sent, with its connection.
+    // Given up on the moment it is sent, with its connection, so nobody acts on an answer.
     let sent = taken.link.detach(0, json!("kept"));
     let _ = timeout(Duration::from_millis(1), sent).await;
     let agent = taken.link.agent.clone();
@@ -275,7 +375,7 @@ async fn an_agent_that_ignores_a_closed_stdin_is_killed_with_its_group_before_it
     read(&mut taken, &mut said, |said| said.ends_with(b"\n")).await;
     let started: u32 = String::from_utf8(said).unwrap().trim().parse().unwrap();
     assert!(runs(started));
-    taken.link.stop().await;
+    taken.link.stop();
     let ended = ended(&taken.link).await;
     assert_eq!(ended.signal, Some(libc::SIGKILL));
     assert!(!ended.left);
@@ -292,7 +392,7 @@ async fn an_agent_that_is_not_reading_does_not_hold_up_a_stop() {
     let write = tokio::spawn(async move { link.write("x".repeat(1024 * 1024)).await });
     sleep(Duration::from_millis(300)).await;
     assert!(!write.is_finished(), "the agent's pipe never filled");
-    taken.link.stop().await;
+    taken.link.stop();
     ended(&taken.link).await;
     assert!(
         write.await.unwrap().is_err(),
@@ -313,7 +413,7 @@ async fn a_holder_that_is_told_to_end_ends_its_agent_first_and_says_so() {
 }
 
 #[tokio::test]
-async fn a_held_agent_nobody_returns_to_is_ended_at_the_cap() {
+async fn a_held_agent_nobody_returns_to_is_ended_at_the_cap_and_was_sent_nothing() {
     let mut held = Held::new();
     held.hold.unattended = Duration::from_secs(1);
     // What it is sent is recorded, and nothing sends it anything: no owner, no answer.
