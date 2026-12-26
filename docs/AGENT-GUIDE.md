@@ -68,6 +68,13 @@ A submit refused for its pane says which of these it was, and to try again is sa
 To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
 which is put to the person unless a rule of theirs decides it.
 
+To be able to ask again when an answer is lost, name the request: `run-command --key <key> --pane …`, the
+key straight after the verb. The same request with the same key gives the first answer again, with
+`"repeated": true`, and does nothing more; `"in_progress": true` means the first is not answered yet. Use a new
+key for each thing you want done, also to try again after a refusal. Every acting verb takes one except
+`browser-act`, `browser-read` and `contribute`. Keys are your pane's, last an hour, and are lost when Tervin
+restarts: after that a repeat can act twice.
+
 The two halves are verbs of their own:
 
 ```sh

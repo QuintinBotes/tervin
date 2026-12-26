@@ -30,8 +30,9 @@ The control socket and approvals are protected surfaces, so this is written befo
 
 - `key`, optional, on the acting verbs whose answers hold no page content: not `browser-act`,
   `browser-read` or `contribute`. Taken off the line after the caller is admitted and before it is read.
-- Scope: what Tervin itself found the caller to be, a sidecar's launch, a pane, or outside every pane.
-  Not the name the tool gives. Everything in one pane, and everything outside panes, shares one scope.
+- Scope: what Tervin itself found the caller to be, a sidecar's launch, a pane, or not traced to a
+  pane, which only the wide access mode answers. Not the name the tool gives. Everything in one pane shares one
+  scope, and so does everything untraced.
 - Kept: a SHA-256 of the request, and its answer. In memory, one hour, 64 for each scope. At the limit a new
   key is refused, because letting an old one go would let its repeat act twice.
 - A repeat gets the first answer with `"repeated": true` and an audit row; while the first runs it gets

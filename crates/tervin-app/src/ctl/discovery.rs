@@ -285,7 +285,10 @@ mod tests {
             .find(|v| v["verb"] == "answer")
             .unwrap();
         assert!(answer["limits"][0].as_str().unwrap().contains("Only deny"));
-        assert_eq!(answer["usage"], "tervin ctl answer <request-id> <outcome>");
+        assert_eq!(
+            answer["usage"],
+            "tervin ctl answer [--key <key>] <request-id> <outcome>"
+        );
     }
 
     #[test]

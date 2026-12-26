@@ -4310,6 +4310,11 @@ again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermissio
 adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
 `ended`, for the reason `pane://supervisor-lost` is not an exit.
 
+`tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
+after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
+and the answer is kept before it is sent, since a lost one is what a key is for. It belongs to the listener,
+and goes with it. A new key is refused at the bound rather than an old one let go, whose repeat would act again.
+
 `tervin-app/src/ctl/acting.rs` holds the verbs that act on a pane other than by typing a line,
 starting with `send-key` (#556). Each is put to Tervin Rules as a `Subject::Control`, a new subject
 in `rules-engine/src/classify.rs` rated only from a `ControlEffect` Tervin's own table assigns:

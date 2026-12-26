@@ -654,13 +654,22 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
 end-of-line and kill-line, then the command, then the return Tervin appends after the rules have answered,
 so what runs is the line that was judged, with text left and right of the cursor gone
-(`an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor`, in a real bash and
-zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
+(`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
+`an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
 typing: no shell tells Tervin what is in its editor, so it cannot know there is one to refuse for (#936).
 Conceded and not closed: the two bytes are the default Emacs-style key bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
 in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
 letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
 prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
+once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant
+(`a_repeat_of_a_held_request_names_the_same_request_and_approves_nothing`). A key is filed under the
+sidecar's launch or the pane Tervin traced the caller to; every caller it did not trace, which only the
+wide access mode answers, is one more. In that mode a repeat whose trace failed where the first's did not is a new request. Conceded: programs in one pane are one caller here, as they are to the access mode, so
+one of them can use up the pane's 64 keys or, by sending the identical request, read its answer.
+What is kept, in memory for an hour, is a SHA-256 of the request and its answer. The audit row of a repeat names
+the verb and the key.
 
 **Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
 read it, and at a password prompt the bytes are invisible while the process

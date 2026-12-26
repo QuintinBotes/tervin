@@ -3288,6 +3288,117 @@ fn a_hold_whose_held_row_cannot_be_written_is_refused_and_leaves_nothing_waiting
     ran_nothing(&output);
 }
 
+/// #925's main use: the line ran, its answer was never read, and the caller asks again.
+#[test]
+fn a_keyed_request_whose_answer_was_lost_is_answered_again_and_not_done_again() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    let mut client = ws.serve();
+    let request = json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "submit": true, "key": "job-1",
+        "text": "printf 'keyed %s\\n' once",
+    });
+
+    let mut lost = Client::connect();
+    lost.write
+        .write_all(format!("{request}\n").as_bytes())
+        .unwrap();
+    wait_for_output(&output, "keyed once");
+    // This pane reports no Blocks, so the first is still looking for one: a repeat now neither
+    // acts nor reads as refused, which would say that the line had not run.
+    let early = client.call(request.clone());
+    assert_eq!(early["ok"], json!(true), "{early}");
+    assert_eq!(early["in_progress"], json!(true), "{early}");
+    assert!(early.get("submitted").is_none(), "{early}");
+    drop(lost);
+
+    let deadline = Instant::now() + TIMEOUT;
+    let again = loop {
+        let again = client.call(request.clone());
+        if again.get("in_progress").is_none() {
+            break again;
+        }
+        assert!(Instant::now() < deadline, "{again}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(again["submitted"], json!(true), "{again}");
+    assert_eq!(again["repeated"], json!(true), "{again}");
+    std::thread::sleep(GRACE);
+    assert_eq!(snapshot(&output).matches("keyed once").count(), 1);
+
+    let mut other = request.clone();
+    other["text"] = json!("printf 'keyed %s\\n' twice");
+    let other = client.call(other);
+    assert_eq!(other["ok"], json!(false), "{other}");
+    std::thread::sleep(GRACE);
+    assert!(!snapshot(&output).contains("keyed twice"));
+
+    let rows = ws.state.store.recent_audit(1000).unwrap();
+    let decided = |verdict: &str| {
+        rows.iter()
+            .filter(|row| row.decision.as_deref() == Some(verdict))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(decided("allowed").len(), 1, "{rows:?}");
+    let repeats = decided("repeated");
+    assert!(repeats.len() >= 2, "{rows:?}");
+    // The line is in its own rows and not copied into a repeat's.
+    assert!(repeats.iter().all(|row| row.action == "send-text"
+        && !row.detail.as_deref().unwrap_or_default().contains("printf")));
+
+    // A reading verb takes none, and a key that is not one is refused before anything is done.
+    let read = client.call(json!({ "verb": "list-panes", "key": "job-1" }));
+    assert_eq!(read["ok"], json!(false), "{read}");
+    let mut spaced = request.clone();
+    spaced["key"] = json!("two words");
+    assert_eq!(client.call(spaced)["ok"], json!(false));
+
+    // From the binary: the key goes straight after the verb, and the same word later is a text.
+    let pane = pane_id.as_str();
+    for _ in 0..2 {
+        let args = ["send-text", "--key", "fill-1", "--pane", pane, "typed-once"];
+        let (code, _, stderr) = run_ctl(ws.home(), &args);
+        assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    }
+    wait_for_output(&output, "typed-once");
+    std::thread::sleep(GRACE);
+    assert_eq!(snapshot(&output).matches("typed-once").count(), 1);
+    let (code, _, stderr) = run_ctl(ws.home(), &["wait-block", "--key", "k", "b1"]);
+    assert_eq!(code, Some(cli::EXIT_USAGE), "{stderr}");
+}
+
+#[test]
+fn a_repeat_of_a_held_request_names_the_same_request_and_approves_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    let request = json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": ASKED, "submit": true,
+        "tool": "agent-x", "key": "k",
+    });
+    let first = client.call(request.clone());
+    assert_eq!(first["held"], json!(true), "{first}");
+    for _ in 0..3 {
+        let again = client.call(request.clone());
+        assert_eq!(again["request_id"], first["request_id"], "{again}");
+        assert_eq!(again["submitted"], json!(false), "{again}");
+    }
+    assert_eq!(ws.state.rules.pending_requests().len(), 1);
+    ran_nothing(&output);
+
+    // Approved once by the person, it runs once, and a repeat after that runs nothing more.
+    let id = first["request_id"].as_str().unwrap();
+    assert_eq!(approve(&ws, id)["result"], json!("approved"));
+    wait_for_output(&output, ASKED_OUTPUT);
+    client.call(request);
+    std::thread::sleep(GRACE);
+    assert_eq!(snapshot(&output).matches(ASKED_OUTPUT).count(), 1);
+    assert!(ws.state.rules.pending_requests().is_empty());
+}
+
 #[test]
 fn a_submit_that_needs_approval_is_put_to_the_person_and_runs_as_shown_once_approved() {
     let _lock = one_at_a_time();

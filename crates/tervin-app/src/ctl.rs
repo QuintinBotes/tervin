@@ -136,6 +136,7 @@ mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
+mod keys;
 pub mod parity;
 pub mod screen;
 pub mod watch;
@@ -1091,6 +1092,7 @@ impl CtlServer {
         set_owner_only(&socket)?;
 
         let (asks, notify) = (Arc::clone(&deps.asks), Arc::clone(&deps.notify));
+        let keys = Arc::new(keys::Keys::default());
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         runtime.spawn(async move {
             loop {
@@ -1101,7 +1103,7 @@ impl CtlServer {
                 let Ok((stream, _)) = accepted else { break };
                 // One task per connection: a slow request must not delay the next
                 // caller's connect.
-                tokio::spawn(serve_connection(stream, deps.clone()));
+                tokio::spawn(serve_connection(stream, deps.clone(), Arc::clone(&keys)));
             }
         });
 
@@ -1432,7 +1434,7 @@ pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<
 }
 
 /// Answer one connection: a line in, a line out, until the caller hangs up.
-async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
+async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: Arc<keys::Keys>) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     loop {
@@ -1557,6 +1559,35 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
         };
         let deps = attributed.unwrap_or_else(|| deps.clone());
 
+        // Taken off the line as the nonce is, once its caller is one Tervin answers (#925).
+        let key = line
+            .as_mut()
+            .ok()
+            .and_then(Value::as_object_mut)
+            .and_then(|fields| Some((fields.remove("key")?, fields.clone())));
+        let ticket = match key {
+            None => None,
+            Some((key, fields)) => {
+                let (mut deps, keys) = (deps.clone(), Arc::clone(&keys));
+                deps.origin = Some(origin.clone());
+                let admitted = tokio::task::spawn_blocking(move || {
+                    let caller = keys::caller(&deps, &|| crate::peer::peer_pid(fd));
+                    keys.admit(&deps, caller, &key, &fields)
+                })
+                .await
+                .unwrap_or_else(|_| Err(error("The request could not be handled.")));
+                match admitted {
+                    Ok(ticket) => Some(ticket),
+                    Err(answer) => {
+                        if respond(&mut write, &answer).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                }
+            }
+        };
+
         let response = match line.and_then(serde_json::from_value::<Request>) {
             // A stream rather than an answer, so it keeps the connection (#559). One the mode
             // admitted only because it was wide ends when the mode is narrowed; one a sidecar's
@@ -1613,6 +1644,9 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
             }
         };
 
+        if let Some(ticket) = &ticket {
+            keys.answered(ticket, &response);
+        }
         if respond(&mut write, &response).await.is_err() {
             return;
         }
@@ -2868,7 +2902,12 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != crate::cli::WORD_CTL {
         return None;
     }
-    let request = match rest.first().map(String::as_str) {
+    let (rest, key) = match keyed(rest) {
+        Ok(split) => split,
+        Err(problem) => return Some(refused(&problem)),
+    };
+    let rest = &rest[..];
+    let mut request = match rest.first().map(String::as_str) {
         Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_PANES })
         }
@@ -2973,7 +3012,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             }
         }
         Some(crate::cli::VERB_RUN_COMMAND) => match run_command_request(&rest[1..]) {
-            Ok((submit, timeout_s)) => return Some(run_command(submit, timeout_s)),
+            Ok((mut submit, timeout_s)) => {
+                with_key(&mut submit, key);
+                return Some(run_command(submit, timeout_s));
+            }
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_OPEN_TAB) if rest.len() <= 2 => {
@@ -3109,11 +3151,36 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             return Some(crate::cli::EXIT_USAGE);
         }
     };
+    with_key(&mut request, key);
     let request = with_nonce(request, std::env::var("TERVIN_SIDECAR_TOKEN").ok());
     if request["verb"] == crate::cli::VERB_WATCH {
         return Some(watch::run_client(&request));
     }
     Some(call(&request))
+}
+
+/// The words with `--key <key>` taken out, and the key. Read only straight after the verb, so a
+/// text that happens to say `--key` is still a text.
+fn keyed(rest: &[String]) -> Result<(Vec<String>, Option<String>), String> {
+    let mut words = rest.to_vec();
+    if words.get(1).map(String::as_str) != Some(crate::cli::KEY_FLAG) {
+        return Ok((words, None));
+    }
+    if !crate::cli::takes_a_key(&words[0]) {
+        return Err(format!("`{}` takes no {}", words[0], crate::cli::KEY_FLAG));
+    }
+    if words.len() < 3 {
+        return Err(format!("{} needs a key after it", crate::cli::KEY_FLAG));
+    }
+    words.remove(1);
+    let key = words.remove(1);
+    Ok((words, Some(key)))
+}
+
+fn with_key(request: &mut Value, key: Option<String>) {
+    if let Some(key) = key {
+        request["key"] = json!(key);
+    }
 }
 
 /// Every request from inside a sidecar carries the nonce it was handed, so `tervin ctl send-text`

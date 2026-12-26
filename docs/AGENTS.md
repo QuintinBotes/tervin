@@ -2030,6 +2030,34 @@ $ tervin ctl wait-thread "$thread" --timeout 300
 - It takes no approval, writes no audit row, gives no title, message or command, and shares `wait-block`'s
   bounds: 60 seconds unless you say, 600 at most, sixteen waits at once.
 
+### Asking again without doing it twice
+
+An answer can be lost: the connection drops, or your program is stopped while it waits. Give an acting request a
+name of your own and send the same request again:
+
+```sh
+$ tervin ctl run-command --key build-17 --pane "$pane" "make release"
+```
+
+`--key` goes straight after the verb; on the socket it is a `"key"` field. It is 1 to 128 printable ASCII
+characters with no space. Use a new one for each thing you want done.
+
+- **The same key with the same request** gives the first answer with `"repeated": true`, and does nothing
+  more. That holds for a refusal too: to try again after one, use a new key.
+- **While the first is still being answered**, it says `"in_progress": true` and nothing about whether the line
+  ran. Ask again.
+- **The same key with a different request** is refused and not done. The name your tool gives is part of the request.
+- **For a request held for you**, a repeat gives the same `request_id`. It is never an approval, and
+  its `"state": "waiting"` is what was true the first time: ask `request-status`.
+- **A key belongs to what Tervin found the caller to be**, not to the name a tool gives: one launch of a sidecar,
+  a pane, or, where you let any program running as you ask, every program Tervin did not trace to a pane,
+  together. Programs that share a caller share its keys, and one that sends another's exact request under its key gets that answer.
+- **A key is kept for an hour, in memory, and 64 for each caller**; a 65th is refused rather than an older one let go. Tervin keeps a
+  hash of the request, not its text. **After Tervin restarts, or external control is switched off, or the
+  hour has passed, a repeat can act a second time.**
+- Every repeat is in the audit as `repeated`. `browser-act`, `browser-read` and `contribute` take no key, so
+  that no page's content is kept for one, nor does a verb that only reads.
+
 ### Keys
 
 `send-key` sends named keys to a pane, in order: `enter`, `tab`, `escape`, `backspace`, `delete`,
