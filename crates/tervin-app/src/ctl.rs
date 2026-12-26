@@ -2031,9 +2031,10 @@ fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
 }
 
 /// How long a submit waits for its pane's prompt before it is refused: with [`SUBMIT_BLOCK_WAIT`],
-/// inside the [`REPLY_TIMEOUT`] its client waits, which would otherwise not learn that nothing was
-/// sent. A prompt slower than this is refused, and asking again is safe.
-const PLACED_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// and the seconds SQLite can take over an audit row, inside the [`REPLY_TIMEOUT`] its client waits,
+/// which would otherwise not learn that nothing was sent. A prompt slower than this is refused, and
+/// asking again is safe.
+const PLACED_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// How long an allowed submit waits to be told which Block its command started.
 ///
@@ -2425,7 +2426,8 @@ fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
         Unplaced::Busy => {
             "Submit it once that command has ended, or in another pane at a prompt; `open-tab` \
              asks for one. To answer a program that is reading input, send the text without \
-             `--submit`, then `send-key enter`, which the person is asked about."
+             `--submit`, then `send-key enter`, which the person is asked about unless a rule of \
+             theirs decides it."
         }
         Unplaced::Unknown => {
             "Its shell may not have Tervin's integration. Submit it in a pane that does, or send \
@@ -2451,7 +2453,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
-    let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
+    let ctx = deps.context(tool, pane.cwd.as_str());
     if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
@@ -3138,18 +3140,10 @@ fn run_command(submit: Value, timeout_s: u64) -> i32 {
     let nonce = std::env::var("TERVIN_SIDECAR_TOKEN").ok();
     let (line, mut answer) = match asked(&with_nonce(submit, nonce.clone())) {
         Ok(answered) => answered,
-        // Said on stdout, so that nothing there keeps meaning the line has not run.
         Err(NoAnswer {
             code,
             unknown: true,
-        }) => {
-            println!("{}", json!({ "ok": false, "submitted": Value::Null }));
-            eprintln!(
-                "tervin: whether the command was submitted is not known; look in the pane before \
-                 submitting it again"
-            );
-            return code;
-        }
+        }) => return submit_unknown(code),
         Err(NoAnswer { code, .. }) => return code,
     };
     // Held for the person, or sent with no Block seen to wait for: the answer says which.
@@ -3614,17 +3608,33 @@ fn connect() -> Result<std::os::unix::net::UnixStream, i32> {
 /// server said. `ok: false` puts the server's reason on stderr, so a pipe never
 /// mistakes a refusal for data.
 fn call(request: &Value) -> i32 {
-    match exchange(request) {
+    match asked(request) {
         Ok((line, _)) => {
             println!("{line}");
             crate::cli::EXIT_OK
         }
+        Err(NoAnswer {
+            code,
+            unknown: true,
+        }) if request["submit"] == true => submit_unknown(code),
         // Nothing serving is still an answer for this one: the table, every verb off (#560).
-        Err(crate::cli::EXIT_NOT_RUNNING) if request["verb"] == crate::cli::VERB_CAPABILITIES => {
-            discovery::not_serving()
-        }
-        Err(code) => code,
+        Err(NoAnswer {
+            code: crate::cli::EXIT_NOT_RUNNING,
+            ..
+        }) if request["verb"] == crate::cli::VERB_CAPABILITIES => discovery::not_serving(),
+        Err(NoAnswer { code, .. }) => code,
     }
+}
+
+/// Say on stdout that a submit was never answered, so that nothing there keeps meaning the line
+/// has not run.
+fn submit_unknown(code: i32) -> i32 {
+    println!("{}", json!({ "ok": false, "submitted": Value::Null }));
+    eprintln!(
+        "tervin: whether the command was submitted is not known; look in the pane before \
+         submitting it again"
+    );
+    code
 }
 
 /// Why no answer was read. A wait that ran out is said in words, not as the system's "Resource
@@ -4228,6 +4238,39 @@ mod tests {
             "{:?}",
             last.detail
         );
+    }
+
+    #[test]
+    fn an_allowed_submit_is_not_sent_once_its_pane_is_busy_when_its_turn_comes() {
+        // #922: another dispatch's write, which this one waits for, can start a command there.
+        let mut deps = one_pane(Arc::default(), || panic!("sent to a busy pane"));
+        let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (panes, now) = (Arc::clone(&deps.panes), Arc::clone(&busy));
+        deps.panes = Arc::new(move || {
+            let mut rows = panes();
+            if now.load(std::sync::atomic::Ordering::SeqCst) {
+                rows[0].unplaced = Some(Unplaced::Busy);
+            }
+            rows
+        });
+        let deps = Arc::new(deps);
+        let other = deps.origins.in_order();
+        let submitting = Arc::clone(&deps);
+        let submit =
+            std::thread::spawn(move || send_text(&submitting, "p1", "pwd", true, "agent-x"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let last = || deps.store.recent_audit(1).unwrap().pop();
+        while last().is_none_or(|row| row.decision.as_deref() != Some("allowed")) {
+            assert!(std::time::Instant::now() < until, "never allowed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        busy.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(other);
+        let reply = submit.join().unwrap();
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        let row = last().unwrap();
+        assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
+        assert!(row.detail.unwrap().contains("a command is running"));
     }
 
     #[test]

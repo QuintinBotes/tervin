@@ -721,7 +721,9 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
     // Recorded and filed before the write, for `send_text`'s reason (#586).
     // Handed to the pane's writer: a pane that dies in the same instant can still drop it.
     let said = format!("Approved in Tervin, then handed to pane {}.", d.pane_id);
-    let Some(recorded) = decided(&deps.store, &d.action, "allowed", &said) else {
+    // Its row comes first, so it says what is about to be done and not that it was.
+    let next = format!("Approved in Tervin, to be handed to pane {}.", d.pane_id);
+    let Some(recorded) = decided(&deps.store, &d.action, "allowed", &next) else {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };

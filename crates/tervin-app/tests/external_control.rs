@@ -6199,10 +6199,13 @@ fn a_submit_to_a_pane_that_has_not_said_where_it_is_is_refused_as_not_run() {
     assert!(!snapshot(&output).contains("silent"));
 }
 
+const RUN_LS: [&str; 4] = ["run-command", "--pane", "p", "ls"];
+
 /// `run-command` against a server that takes the submit, answers it with `reply` or not at all,
 /// and is gone before the client asks anything else.
 fn run_against_a_server_that_goes(
     ws: &Workspace,
+    args: &[&str],
     reply: Option<&'static str>,
 ) -> (Option<i32>, String, String) {
     let socket = ctl::socket_path();
@@ -6220,7 +6223,7 @@ fn run_against_a_server_that_goes(
         }
         serde_json::from_str::<Value>(&line).unwrap()
     });
-    let ran = run_ctl(ws.home(), &["run-command", "--pane", "p", "ls"]);
+    let ran = run_ctl(ws.home(), args);
     let _ = std::fs::remove_file(&socket);
     let asked = gone.join().unwrap();
     assert_eq!(asked["verb"], json!("send-text"), "{asked}");
@@ -6235,7 +6238,7 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     let reply = r#"{"ok":true,"submitted":true,"block_id":"blk_sent"}"#;
-    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, Some(reply));
+    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, &RUN_LS, Some(reply));
     assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
     assert_eq!(stdout.trim(), reply);
     assert!(stderr.contains("was submitted"), "{stderr}");
@@ -6246,11 +6249,13 @@ fn a_wait_lost_after_the_submit_still_names_the_block_and_is_not_said_as_not_run
 fn a_submit_nobody_answered_is_not_said_as_refused() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
-    let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, None);
-    assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
-    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
-    assert_eq!(reply, json!({ "ok": false, "submitted": null }));
-    assert!(stderr.contains("is not known"), "{stderr}");
+    for args in [&RUN_LS[..], &["send-text", "--pane", "p", "--submit", "ls"]] {
+        let (code, stdout, stderr) = run_against_a_server_that_goes(&ws, args, None);
+        assert_eq!(code, Some(cli::EXIT_FAILED), "{stderr}");
+        let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+        assert_eq!(reply, json!({ "ok": false, "submitted": null }));
+        assert!(stderr.contains("is not known"), "{stderr}");
+    }
 }
 
 // ------------------------------------------------- what the answers hold still (#912)
@@ -6763,7 +6768,7 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
         watch_answers(&ws, &mut answers);
     }
     approved_answers(&mut answers);
-    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), None);
+    let (_, unknown, _) = run_against_a_server_that_goes(&Workspace::open(), &RUN_LS, None);
     answers.add(
         "ctl run-command, not answered",
         serde_json::from_str(unknown.trim()).unwrap(),
