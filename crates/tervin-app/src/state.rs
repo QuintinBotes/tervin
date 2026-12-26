@@ -2047,7 +2047,7 @@ impl AppState {
             ..Default::default()
         };
         // Whoever stands here meets the project's own rules, opened in the window or not (#620).
-        crate::project_rules::meet(self, &ground);
+        crate::project_rules::meet(&self.rules, &self.recorder, &ground);
         ground
     }
 
@@ -3724,6 +3724,12 @@ pub enum HeldAnswer {
     Denied {
         reason: String,
     },
+    /// The person approved it and a deny rule in force by then refused it (#918). `row` is the
+    /// audit row that says so, once it is written, which is before a job queued after this.
+    Refused {
+        reason: String,
+        row: Arc<std::sync::OnceLock<String>>,
+    },
     /// What held it has changed, so it is decided afresh.
     AskAgain,
 }
@@ -3853,7 +3859,13 @@ impl Holds {
             .until
             .is_some_and(|until| tokio::time::Instant::now() >= until);
         match waiter.tx {
-            Some(tx) if !late || matches!(answer, HeldAnswer::Denied { .. }) => {
+            Some(tx)
+                if !late
+                    || matches!(
+                        answer,
+                        HeldAnswer::Denied { .. } | HeldAnswer::Refused { .. }
+                    ) =>
+            {
                 tx.send(answer).is_ok()
             }
             _ => false,
@@ -4752,6 +4764,20 @@ impl TervinArbiter {
             });
         };
 
+        // A rule's refusal of an approval, whose row its resolver wrote (#918): named as the
+        // refusal's row is, by a job behind the one that wrote it.
+        let refused_on_approval =
+            |row: Arc<std::sync::OnceLock<String>>,
+             delivered: tokio::sync::oneshot::Receiver<Delivery>| {
+                let denied = Arc::clone(&denied);
+                self.recorder.queue(move |_| {
+                    if let Some(id) = row.get() {
+                        let _ = denied.set(id.clone());
+                    }
+                });
+                refuse_once_delivered(delivered, Gate::EnforcedDeny);
+            };
+
         // An approval for an adapter that reports delivery is settled on its report: a grant
         // goes in force only once the agent heard it, and `undelivered` follows `approved`
         // otherwise (#500, #687).
@@ -5053,6 +5079,7 @@ impl TervinArbiter {
                 // a denial was sent first: that is the person's, and its delivery is reported as
                 // one this read would have been (#650).
                 let refuse_late = &refuse_once_delivered;
+                let refused_late = &refused_on_approval;
                 let mut gone = Waiting {
                     woken,
                     delivered,
@@ -5088,6 +5115,12 @@ impl TervinArbiter {
                                 Some(HeldAnswer::Denied { .. }) => {
                                     if let Some(delivered) = delivered {
                                         refuse_late(delivered, Gate::EnforcedDeny);
+                                    }
+                                    return;
+                                }
+                                Some(HeldAnswer::Refused { row, .. }) => {
+                                    if let Some(delivered) = delivered {
+                                        refused_late(row, delivered);
                                     }
                                     return;
                                 }
@@ -5163,6 +5196,30 @@ impl TervinArbiter {
                     Some(HeldAnswer::Denied { reason }) => {
                         if let Some(delivered) = delivered {
                             refuse_once_delivered(delivered, Gate::EnforcedDeny);
+                        }
+                        ArbiterDecision::Deny { reason, role: None }
+                    }
+                    // In the ledger as any rule's refusal is, whoever reports delivery.
+                    Some(HeldAnswer::Refused { reason, row }) => {
+                        match delivered {
+                            Some(delivered) => refused_on_approval(row, delivered),
+                            None => {
+                                let (thread_id, runtime_id) =
+                                    (thread_id.clone(), runtime_id.to_string());
+                                let (ground, action) = (ground.clone(), action.clone());
+                                self.recorder.queue(move |rows| {
+                                    record_refusal(
+                                        &rows.store,
+                                        row.get().map(String::as_str),
+                                        &thread_id,
+                                        &runtime_id,
+                                        &action,
+                                        &ground,
+                                        Gate::EnforcedDeny,
+                                        command_text,
+                                    );
+                                });
+                            }
                         }
                         ArbiterDecision::Deny { reason, role: None }
                     }

@@ -560,7 +560,7 @@ fn allowed(
 ) -> Result<(), (Gate, String)> {
     let thread = work.thread;
     let cwd = cwd.display().to_string();
-    let ctx = ActionContext {
+    let mut ctx = ActionContext {
         // So the request is drawn as this Thread's, and its line cannot be edited into one
         // that would be approved and not run.
         thread_id: thread.cloned(),
@@ -571,6 +571,12 @@ fn allowed(
         Some(task.project_root.clone()),
         std::env::var("HOME").ok().filter(|home| !home.is_empty()),
     );
+    // The worktree is the repository's work, whose rules it meets as a Thread's command there
+    // does (`AppState::ground_for`), the merge queue's with no Thread included (#919).
+    ctx.ground.repository = git_service::GitService::new()
+        .repo_root(Path::new(&task.project_root))
+        .map(|repo| repo.display().to_string());
+    crate::project_rules::meet(&host.rules, &host.recorder, &ctx.ground);
     let decided = |verdict, why: String| AuditRecord {
         detail: Some(why),
         ..audit_row(thread, "tervin", &gate.command, "decided", Some(verdict))
@@ -652,7 +658,7 @@ fn allowed(
             match heard {
                 Some(HeldAnswer::Approved) => Ok(()),
                 // Not "a person": a tool on the control socket may answer too.
-                Some(HeldAnswer::Denied { reason }) => {
+                Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
                     Err((Gate::EnforcedDeny, format!("It was refused: {reason}")))
                 }
                 // Only a request a token limit held is asked again, and a check's is a trigger's,
@@ -684,6 +690,13 @@ fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String>
     if !resolved.starts_with(&top) {
         return Err(format!(
             "{} leads out of this Task's worktree.",
+            at.display()
+        ));
+    }
+    // Elsewhere inside it, the rules of the project would not speak for the check (#919).
+    if at.strip_prefix(worktree).map(|below| top.join(below)) != Ok(resolved.clone()) {
+        return Err(format!(
+            "{} is a link to another directory of this Task's worktree.",
             at.display()
         ));
     }
@@ -854,6 +867,12 @@ mod tests {
         std::os::unix::fs::symlink(&project, worktree.join("ui")).unwrap();
         let out = working_directory(&worktree, &project).unwrap_err();
         assert!(out.contains("leads out"), "{out}");
+        // Nor to a directory inside it, whose rules are not the project's (#919).
+        std::fs::remove_file(worktree.join("ui")).unwrap();
+        std::fs::create_dir(worktree.join("other")).unwrap();
+        std::os::unix::fs::symlink("other", worktree.join("ui")).unwrap();
+        let aside = working_directory(&worktree, &project).unwrap_err();
+        assert!(aside.contains("is a link"), "{aside}");
     }
 
     #[test]

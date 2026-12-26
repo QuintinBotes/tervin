@@ -4596,10 +4596,21 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         if let Some(task) = owner {
             stop_confirmed(&host, &session, &task, id).await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
         } else {
-            session
-                .shutdown()
-                .await
-                .map_err(|e| CommandError::new("thread_stop", e))?;
+            // A checkout no Task owns goes as soon as this returns, so its agent's last writes
+            // must be over. A runtime with no process to wait for has none.
+            let own = host.worktrees.read().contains_key(id);
+            let waited = match own {
+                true => session.shutdown_and_wait().await,
+                false => session.shutdown().await,
+            };
+            match waited {
+                Err(agent_runtime::runtime::RuntimeError::Unsupported { .. }) => {
+                    session.shutdown().await.map_err(|e| CommandError::new("thread_stop", e))?
+                }
+                Err(e) if own => return Err(CommandError::new("thread_stop", format!("The Thread could not be confirmed stopped; its registration and worktree are kept: {e}"))),
+                Err(e) => return Err(CommandError::new("thread_stop", e)),
+                Ok(()) => {}
+            }
         }
         let mut threads = host.threads.write();
         if threads

@@ -571,12 +571,10 @@ fn a_command_that_has_not_finished_is_announced_as_started_and_left_open() {
     // No longer running is the claim the UI depends on: a registry fed by these events
     // has nothing else to tell it the command is over.
     assert_ne!(closed.status, BlockStatus::Running);
-    // The status the *shell* died with, not one invented for the command. Nothing
-    // observed `sleep 30`'s own outcome — it never had one — so this reports what did
-    // happen and lets `BlockStatus::from_exit_code` classify it. A killed shell reaches
-    // here with a status; a shell that ends without one arrives as `None`, and the
-    // builder's own unit test covers that it becomes `Unknown` rather than a guess.
-    assert_eq!(closed.exit_code, exit);
+    // The shell's status is not the command's: nothing observed how `sleep 30` ended.
+    assert!(exit.is_some(), "a killed shell is reaped with a status");
+    assert_eq!(closed.exit_code, None);
+    assert_eq!(closed.status, BlockStatus::Unknown);
 }
 
 /// How long to watch for a title after asking a real shell to print one.

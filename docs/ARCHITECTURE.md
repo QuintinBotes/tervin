@@ -1431,8 +1431,8 @@ it with its rule count or its problem (`project_rules::listed`, which puts nothi
 the files the directory's one answer covers. Each of its rules carries
 `within`, the project's canonical root, and the engine reads a rule with `within` only for an action
 whose canonical `cwd` is inside it, or inside the Thread worktree `Ground::repository` says was
-cut from it; an action that cannot be placed meets its denies and asks and
-never its allows. Its denies and asks are in force when it is read; its allows only while
+cut from it, a Task's check there included (#919); an action that cannot be placed meets its denies
+and asks and never its allows. Its denies and asks are in force when it is read; its allows only while
 `rules.project:<consent key>` holds the digest of the bytes on disk, which `rules_project_answer`
 writes after reading the file again. An allow with `within` decides only when the engine's
 vouch hook (`RulesEngine::vouch_with`, installed in `AppState::with_terminals` as
@@ -3632,6 +3632,17 @@ itself, and a trigger is promoted by `pty_write`. What tells that write apart fr
 and from another trigger's write of the same line, is the id the gate's answer carried, which
 `steprunner` hands back with the bytes.
 
+**A step's dispatch is written only where it was decided (#920).** It keeps the host and directory
+the rules answered for, and `pty_write` compares them with `BlockBuilder::standing` under the
+dispatch order, immediately before the bytes go. `standing` is the pane's place only at a prompt
+whose shell reported its directory on the way there, with no command seen since; anything else is
+refused as not known. `rules_evaluate` waits up to fifteen seconds for that prompt, because a
+command's end reaches the runner before the directory its shell reports after it, and refuses at once
+where a command is running. `tervin ctl` compares its pane's last reported place (#630) and not
+`standing`. Not covered: a person's own Return between the check and the write, a bash
+`PROMPT_COMMAND` that moves the shell after Tervin's hook has reported, and PowerShell, whose hook
+marks a command only once it has ended.
+
 A write the shell runs as another command (`echo ` left at the prompt makes `pwd` run as `echo
 pwd`) fits no Block, so `steprunner`, whose first Block to start after the write is then another
 command, tells the host by id with `pty_write_not_run` (#666). It reads starts from
@@ -4008,6 +4019,15 @@ standing. Putting it in the sheet would also make the banner and the menu bar ex
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
 
+**An approval meets the deny rules in force when it is given** (#918). `RulesEngine::resolve_held`
+reads them with the function a new evaluation uses, `denying`, in the context the request was asked
+in, and holds the rules lock until it has taken the request out of the pending set, so a rule is in
+force either before the approval or after it. A match is a denial in Tervin's name that names the
+rule and leaves no grant; a rule that asks or allows changes nothing, so an approval never becomes a
+second question. `resolve_request` runs that step alone first, through `resolve_denied`, so nobody is
+asked for a fingerprint for an answer already sure to be refused. A rule that arrives after the approval
+does not take it back. The lock order is `rules`, then `pending` or `grants`.
+
 **A denial does not wait to be recorded; an approval waits for its row** (the owner's
 decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
 are up, and one audit row can wait that long behind another process's lock on the database. So the
@@ -4260,8 +4280,9 @@ evaluated by the real `RulesEngine` as its own external actor, so the audit tabl
 attribute a script's command to the user or an agent. An allowed command is written after a
 kill-line, because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command appended to whatever was already at the prompt, and the record names
-something that never ran. An approval it would need is resolved as a refusal rather than left
-pending, because the caller is a script that will not be there when a person answers.
+something that never ran. One that needs an approval is held for the person, once-only and with a
+deadline, and the caller is answered at once with a request id for `request-status` rather than kept
+waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.
 Who it answers is `tervin-app/src/peer.rs`: the caller's process from `LOCAL_PEERPID`, its parent
 chain walked to the process Tervin started in a pane, and both read again after the walk, so by
 default only a program started in a pane is answered (spec 040 Part A, `ctl.mode`).

@@ -266,6 +266,8 @@ struct PromptCycle {
     ended: bool,
     /// A `133;C` arrived: the shell said a command was submitted.
     executed: bool,
+    /// The shell said where it stands on the way to this prompt, and not only at an earlier one.
+    placed: bool,
     /// Bytes were drawn, off the alternate screen.
     ///
     /// The condition that keeps this an observation about a *prompt* rather than
@@ -337,6 +339,8 @@ pub struct BlockBuilder {
     /// Whether an unsigned prompt has started since this pane's shell last marked its own.
     unsigned_prompt: bool,
     cwd: String,
+    /// Whether the shell has reported `cwd` since its last prompt began.
+    told_cwd: bool,
     shell: Option<String>,
     project: Option<String>,
     git: GitContext,
@@ -434,6 +438,7 @@ impl BlockBuilder {
             away: None,
             unsigned_prompt: false,
             cwd: cwd.into(),
+            told_cwd: false,
             shell: None,
             project: None,
             git: GitContext::default(),
@@ -516,6 +521,23 @@ impl BlockBuilder {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// The host and directory a line written now would run in: the ones this pane's own shell
+    /// reported on the way to the prompt it is at, with no command seen since (#920).
+    ///
+    /// `None` while a command runs, which can move the shell; between a command's end and the
+    /// prompt after it, because the directory is reported there and later than the end; at a
+    /// prompt that came without a report, as PowerShell's does outside the filesystem; and where
+    /// another machine's unsigned report is the last word.
+    pub fn standing(&self) -> Option<(&str, &str)> {
+        let at_a_prompt = self.phase == Phase::AtPrompt
+            && self.current.is_none()
+            && self.away.is_none()
+            && self
+                .cycle
+                .is_some_and(|cycle| cycle.placed && !cycle.executed);
+        at_a_prompt.then_some((&self.host, &self.cwd))
     }
 
     /// True once shell integration has been observed on this pane.
@@ -614,6 +636,9 @@ impl BlockBuilder {
 
     /// The pane's process exited. Close any open Block rather than leaving it
     /// running forever.
+    ///
+    /// `exit_code` is the shell's. The open command's own end was not seen, so its Block closes
+    /// with no status, unless the command was the shell's own end.
     pub fn on_session_end(&mut self, exit_code: Option<i32>) -> Vec<BlockEvent> {
         let mut events = Vec::new();
         // A pane that never opened a Block — one launched as `ssh host` — reaches the
@@ -621,7 +646,8 @@ impl BlockBuilder {
         // line has to be matched. Harmless when a Block is open: `finish_command`
         // flushes too, and the second flush finds an empty buffer.
         self.flush_triggers(&mut events);
-        if self.current.is_some() {
+        if let Some(flight) = &self.current {
+            let exit_code = exit_code.filter(|_| ends_the_shell(&flight.block.command));
             self.finish_command(exit_code, &mut events);
         }
         self.phase = Phase::Unsynced;
@@ -658,7 +684,10 @@ impl BlockBuilder {
                     }
                 }
                 self.prompt_marks = self.prompt_marks.saturating_add(1);
-                self.cycle = Some(PromptCycle::default());
+                self.cycle = Some(PromptCycle {
+                    placed: std::mem::take(&mut self.told_cwd),
+                    ..Default::default()
+                });
                 // The way back from a nested shell, and the one a person actually
                 // types: `exit` ends the far side, the outer shell draws its prompt,
                 // and this is the mark it draws it with.
@@ -680,6 +709,7 @@ impl BlockBuilder {
 
             ShellSignal::CommandExecuted => {
                 self.unsigned_prompt = false;
+                self.told_cwd = false;
                 if let Some(cycle) = self.cycle {
                     // A prompt was drawn and a command started after it with no end
                     // mark between the two. Blocks still form — this signal is what
@@ -708,6 +738,7 @@ impl BlockBuilder {
 
             ShellSignal::Cwd { host, path } => {
                 self.cwd = path.clone();
+                self.told_cwd = true;
                 // Assigned on every OSC 7, including the ones naming no remote host.
                 // `None` means this machine — `remote_host` returns it for the local
                 // hostname and for `localhost` — and reading that as "unchanged" left a
@@ -1196,6 +1227,16 @@ impl BlockBuilder {
     }
 }
 
+/// Whether `command` is one line that ends the shell with its own status: `exit 3`, or an
+/// `exec` that takes the shell's place. Anything joined to it could be what was running.
+fn ends_the_shell(command: &str) -> bool {
+    !command.contains([';', '&', '|', '\n'])
+        && matches!(
+            command.split_whitespace().next(),
+            Some("exit" | "logout" | "exec")
+        )
+}
+
 /// How many bytes at the end of `inline` are a last line that a carriage return
 /// overwrote with nothing but spaces, which a terminal shows as nothing.
 ///
@@ -1619,6 +1660,36 @@ mod tests {
     }
 
     #[test]
+    fn the_shells_own_status_is_a_commands_only_when_the_command_ended_the_shell() {
+        for (command, expected) in [
+            ("sleep 30", None),
+            ("exec 2>&1; sleep 30", None),
+            ("exit 1", Some(1)),
+            ("exec cargo test", Some(1)),
+        ] {
+            let (mut b, pane) = builder();
+            b.consume(&chunk(
+                &pane,
+                format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(command)).as_bytes(),
+            ));
+            let closed = b
+                .on_session_end(Some(1))
+                .into_iter()
+                .find_map(|e| match e {
+                    BlockEvent::Finished(b) => Some(b),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(closed.exit_code, expected, "{command}");
+            assert_eq!(
+                closed.status,
+                BlockStatus::from_exit_code(expected),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
     fn a_new_prompt_closes_an_orphaned_block() {
         let (mut b, pane) = builder();
         b.consume(&chunk(
@@ -1640,6 +1711,33 @@ mod tests {
         assert_ne!(b.host(), LOCAL_HOST);
         b.consume(&chunk(&pane, b"\x1b]7;file://localhost/Users/dev/proj\x07"));
         assert_eq!(b.host(), LOCAL_HOST);
+    }
+
+    /// #920: only a prompt started since the last command says where the next line would run.
+    #[test]
+    fn where_a_pane_stands_is_known_only_at_a_prompt_its_shell_has_started() {
+        let (mut b, pane) = builder();
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/a\x07"));
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(&pane, b"\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert_eq!(b.standing(), Some(("local", "/a")));
+        b.consume(&chunk(&pane, b"\x1b]133;C\x07"));
+        assert_eq!(b.standing(), None);
+        // Ended, and its shell has not said yet that it moved.
+        b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(b.standing(), None);
+        b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://build-server/b\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(b.standing(), Some(("build-server", "/b")));
+        // A prompt that says nothing of where it is does not stand where the last one did.
+        b.consume(&chunk(
+            &pane,
+            b"\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(b.standing(), None);
     }
 
     #[test]

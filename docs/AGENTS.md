@@ -462,6 +462,15 @@ step three says you asked, because you did, and the ledger files the commands un
 name. The one caller that has nobody behind it is a trigger, and it is the one that names
 itself. A step's Run still says which decision let its command through.
 
+**A step is written only where it was decided.** If the shell has moved to another directory or
+host by then, nothing is written, and the run stops and names both places. It stops the same way
+where Tervin sees a command running in the pane, or where that shell has not said which directory
+its prompt is in. A step that changes directory itself is fine: the next one is decided for the
+directory it left the shell in. The directory is the one the shell reported on the way to its
+prompt, and that is the limit of this check: a `PROMPT_COMMAND` or prompt of yours that changes
+directory after the report is not seen, and PowerShell tells Tervin of a command only once it has
+ended, so one that is still running there is not seen either.
+
 ## Multiple accounts
 
 Tervin launches agents as direct child processes, so a shell alias cannot be used:
@@ -1110,7 +1119,9 @@ row says, such as a plain `git push` or any delete, is not asked about again onc
 that same command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
-and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
+and `tervin ctl send-text --submit`. A request already waiting for you stays yours to answer, with
+one exception: approve one a deny rule covers by then and it is denied, and the audit log names the
+rule rather than you. No fingerprint is asked for once such a rule is in force. It
 lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
 Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
 required for high-risk approvals, removing a rule or switching one off asks for it too. Another
@@ -1917,8 +1928,9 @@ UUID and says nothing about the command.
   is refused through the same decision every answer takes, and nothing is sent. At most eight
   wait at once; a ninth is refused.
 - **Every step is in the audit**: the ask as `external tool “<name>”`, Tervin holding it,
-  the answer and who gave it, and what Tervin then did with it. As everywhere in Tervin, an
-  audit row that cannot be written does not stop the action.
+  the answer and who gave it, and what Tervin then did with it. A line, key, act or read of yours
+  that Tervin cannot record is not done: a request whose `held` row cannot be written is refused
+  before it is put to anyone, and an approved one is not sent, and `request-status` says why.
 
 This is the shape the next section described for a takeover, built for the one acting verb
 there is. Two differences from that sketch: the request is the command itself rather than a

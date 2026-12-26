@@ -435,6 +435,67 @@ pub struct Preview {
     pub rule: Option<String>,
 }
 
+/// Where an action stands for the rules that speak for a place, looked for once and only when
+/// one does.
+struct Stands<'a> {
+    ctx: &'a ActionContext,
+    at: std::cell::OnceCell<(Option<PathBuf>, Mapped)>,
+}
+
+impl<'a> Stands<'a> {
+    fn new(ctx: &'a ActionContext) -> Self {
+        Self {
+            ctx,
+            at: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn at(&self) -> &(Option<PathBuf>, Mapped) {
+        self.at.get_or_init(|| {
+            let ctx = self.ctx;
+            let at = canonical_cwd(&ctx.cwd);
+            // A Thread's worktree is its repository's work wherever it is checked out, at the
+            // same place in the tree, for an action standing inside that worktree.
+            let mapped = (|| {
+                let at = at.as_ref()?;
+                let named = ctx.ground.worktree_root.as_deref()?;
+                let worktree = canonical_cwd(named)?;
+                let inside = at.strip_prefix(&worktree).ok()?;
+                let repo = canonical_cwd(ctx.ground.repository.as_deref()?)?;
+                let there = repo.join(inside);
+                Some(if worktree == Path::new(named) {
+                    Mapped::Yes(there)
+                } else {
+                    Mapped::Linked(there)
+                })
+            })()
+            .unwrap_or(Mapped::No);
+            (at, mapped)
+        })
+    }
+
+    fn meets(&self, rule: &PolicyRule) -> bool {
+        rule.within.is_none() || {
+            let (at, mapped) = self.at();
+            rule.speaks_at(at.as_deref(), mapped)
+        }
+    }
+}
+
+/// The rule that refuses `action`, for a new request and for the approval of one that waited
+/// alike (#918).
+fn denying<'r>(
+    rules: &'r [PolicyRule],
+    action: &str,
+    control: bool,
+    stands: &Stands<'_>,
+) -> Option<&'r PolicyRule> {
+    rules
+        .iter()
+        .filter(|r| r.enabled && r.effect == Effect::Deny && stands.meets(r))
+        .find(|r| r.holds_back_in(action, control))
+}
+
 /// The context an action runs in.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionContext {
@@ -802,6 +863,9 @@ struct Pending {
     request: ApprovalRequest,
     place: Option<PathBuf>,
     file: File,
+    /// What it was asked in, for the deny rules in force when it is approved (#918).
+    ctx: ActionContext,
+    control: bool,
 }
 
 /// The check an agent's write outside the project asks under.
@@ -956,6 +1020,8 @@ fn place_of(ctx: &ActionContext) -> Option<PathBuf> {
 }
 
 /// Policy, approvals, and the in-flight request set.
+///
+/// `rules` is taken before `grants` and before `pending`, and never while either is held.
 pub struct RulesEngine {
     rules: RwLock<Vec<PolicyRule>>,
     /// Held for the length of a change to `rules`, and never by an evaluation: an edit's
@@ -1208,43 +1274,11 @@ impl RulesEngine {
             };
             Preview { decision, rule }
         };
-        // Placed once, and only when some rule speaks for a place.
-        let here = std::cell::OnceCell::new();
-        let place = || {
-            here.get_or_init(|| {
-                let at = canonical_cwd(&ctx.cwd);
-                // A Thread's worktree is its repository's work wherever it is checked out, at the
-                // same place in the tree, for an action standing inside that worktree.
-                let mapped = (|| {
-                    let at = at.as_ref()?;
-                    let named = ctx.ground.worktree_root.as_deref()?;
-                    let worktree = canonical_cwd(named)?;
-                    let inside = at.strip_prefix(&worktree).ok()?;
-                    let repo = canonical_cwd(ctx.ground.repository.as_deref()?)?;
-                    let there = repo.join(inside);
-                    Some(if worktree == Path::new(named) {
-                        Mapped::Yes(there)
-                    } else {
-                        Mapped::Linked(there)
-                    })
-                })()
-                .unwrap_or(Mapped::No);
-                (at, mapped)
-            })
-        };
-        let speaks = |r: &PolicyRule| {
-            r.within.is_none() || {
-                let (at, mapped) = place();
-                r.speaks_at(at.as_deref(), mapped)
-            }
-        };
+        let stands = Stands::new(ctx);
+        let speaks = |r: &PolicyRule| stands.meets(r);
         // 1. Denials win outright, before anything can grant an exception.
         let rules = self.rules.read();
-        if let Some(rule) = rules
-            .iter()
-            .filter(|r| r.enabled && r.effect == Effect::Deny && speaks(r))
-            .find(|r| r.holds_back_in(action, control))
-        {
+        if let Some(rule) = denying(&rules, action, control, &stands) {
             return decided(Decision::Deny {
                 reason: rule.reason.clone(),
                 matched_rule: Some(rule.name.clone()),
@@ -1485,6 +1519,8 @@ impl RulesEngine {
                     request: request.clone(),
                     place,
                     file,
+                    ctx: ctx.clone(),
+                    control,
                 },
             );
         }
@@ -1519,25 +1555,15 @@ impl RulesEngine {
     ) -> (ResolveResult, Option<Granted>) {
         // Read before the request is taken, so a clear from here on outranks this grant.
         let cleared = self.cleared.load(std::sync::atomic::Ordering::SeqCst);
-        // Checked and removed under one lock: a refused answer leaves the request exactly
-        // where it was, so a second answer arriving meanwhile never sees it gone.
-        let held = {
-            let mut pending = self.pending.write();
-            if let Some(refusal) = pending
-                .get(request_id)
-                .and_then(|p| refusal(&p.request, &outcome))
-            {
-                return (ResolveResult::Refused { reason: refusal }, None);
-            }
-            pending.remove(request_id)
-        };
-        let Some(Pending {
+        let Pending {
             request,
             place,
             file,
-        }) = held
-        else {
-            return (ResolveResult::Unknown, None);
+            ..
+        } = match self.take(request_id, &outcome, false) {
+            Ok(Some(held)) => held,
+            Ok(None) => return (ResolveResult::Unknown, None),
+            Err(answer) => return (*answer, None),
         };
 
         match outcome {
@@ -1545,6 +1571,7 @@ impl RulesEngine {
                 ResolveResult::Denied {
                     request,
                     reason: reason.unwrap_or_else(|| "Denied by the user.".to_string()),
+                    rule: None,
                 },
                 None,
             ),
@@ -1576,6 +1603,78 @@ impl RulesEngine {
             ApprovalOutcome::EditAndRun { command } => {
                 (ResolveResult::ReEvaluate { request, command }, None)
             }
+        }
+    }
+
+    /// [`Self::resolve_held`]'s refusal by a rule and nothing else of it: `Some` when `outcome`
+    /// approves what a rule in force denies, with the request taken, so the answer stands even
+    /// if that rule goes a moment later. `None` has decided nothing. For a caller with a question
+    /// of its own to ask before an approval, such as a fingerprint.
+    pub fn resolve_denied(
+        &self,
+        request_id: &RequestId,
+        outcome: &ApprovalOutcome,
+    ) -> Option<ResolveResult> {
+        self.take(request_id, outcome, true)
+            .err()
+            .filter(|answer| matches!(**answer, ResolveResult::Denied { .. }))
+            .map(|denied| *denied)
+    }
+
+    /// Take a request out for `outcome`, or say why it does not answer it.
+    ///
+    /// Everything is read and the request removed under one hold of the locks: a refused answer
+    /// leaves it exactly where it was, so a second answer never sees it gone, and an approval is
+    /// given against the rules in force as it is taken (#918). `only_denied` leaves it in place,
+    /// as `Ok(None)`, unless a rule denies it.
+    fn take(
+        &self,
+        request_id: &RequestId,
+        outcome: &ApprovalOutcome,
+        only_denied: bool,
+    ) -> Result<Option<Pending>, Box<ResolveResult>> {
+        let asked = if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            let pending = self.pending.read();
+            // One not held yet is not approved, even if it is held a moment later: nothing below
+            // would have read the rules for it.
+            let held = pending
+                .get(request_id)
+                .ok_or_else(|| Box::new(ResolveResult::Unknown))?;
+            Some((held.request.action.clone(), held.control, held.ctx.clone()))
+        } else {
+            None
+        };
+        let stands = asked.as_ref().map(|(_, _, ctx)| Stands::new(ctx));
+        // The disk is asked before any lock is held.
+        if let Some(stands) = &stands {
+            stands.at();
+        }
+        // Not for a denial, which no rule changes and nothing may hold up.
+        let rules = asked.is_some().then(|| self.rules.read());
+        let rule = match (&asked, &stands, &rules) {
+            (Some((action, control, _)), Some(stands), Some(rules)) => {
+                denying(rules, action, *control, stands)
+            }
+            _ => None,
+        };
+        let mut pending = self.pending.write();
+        if let Some(reason) = pending
+            .get(request_id)
+            .and_then(|p| refusal(&p.request, outcome))
+        {
+            return Err(Box::new(ResolveResult::Refused { reason }));
+        }
+        match rule {
+            Some(rule) => match pending.remove(request_id) {
+                Some(held) => Err(Box::new(ResolveResult::Denied {
+                    request: held.request,
+                    reason: rule.reason.clone(),
+                    rule: Some(rule.name.clone()),
+                })),
+                None => Ok(None),
+            },
+            None if only_denied => Ok(None),
+            None => Ok(pending.remove(request_id)),
         }
     }
 
@@ -1625,6 +1724,11 @@ impl RulesEngine {
     /// Whether `id` is still held for an answer.
     pub fn is_pending(&self, id: &RequestId) -> bool {
         self.pending.read().contains_key(id)
+    }
+
+    /// Where a held request stands, as it was given when it was asked.
+    pub fn ground_of(&self, id: &RequestId) -> Option<crate::blast::Ground> {
+        self.pending.read().get(id).map(|p| p.ctx.ground.clone())
     }
 
     pub fn pending_count(&self) -> usize {
@@ -1745,6 +1849,8 @@ pub enum ResolveResult {
     Denied {
         request: ApprovalRequest,
         reason: String,
+        /// The rule that refused an approval, by name. `None` where the answer was a denial.
+        rule: Option<String>,
     },
     /// The action changed and must go back through `evaluate`.
     ReEvaluate {
@@ -2910,6 +3016,160 @@ mod tests {
         assert_eq!(e.pending_count(), 0);
     }
 
+    /// #918: the rules that count are the ones in force when the answer is given.
+    #[test]
+    fn approving_a_request_a_rule_denies_by_now_is_denied_and_grants_nothing() {
+        let e = engine();
+        let approve = ApprovalOutcome::Approve {
+            scope: ApprovalScope::Task {
+                thread_id: ThreadId::from_external("thr_1"),
+            },
+        };
+        let mut agent = an_agent();
+        agent.thread_id = Some(ThreadId::from_external("thr_1"));
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        let mut rule = PolicyRule::new(
+            "No deletions",
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Nothing here is deleted.".into();
+        e.add_rule(rule);
+
+        let (result, granted) = e.resolve_held(&request.id, approve.clone());
+        assert!(granted.is_none(), "a refused approval leaves no grant");
+        let ResolveResult::Denied { reason, rule, .. } = result else {
+            panic!("approved over a rule in force: {result:?}");
+        };
+        assert_eq!(rule.as_deref(), Some("No deletions"));
+        assert_eq!(reason, "Nothing here is deleted.");
+        assert!(!e.is_pending(&request.id));
+
+        // One no rule denies is approved as before, and a person's own denial stays theirs.
+        let other = require(e.evaluate("git push --force", ActionKind::Command, &agent));
+        assert!(matches!(
+            e.resolve(&other.id, approve),
+            ResolveResult::Approved { .. }
+        ));
+        let e = engine();
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        e.add_rule(PolicyRule::new(
+            "No deletions",
+            Pattern::Program {
+                program: "rm".into(),
+            },
+            Effect::Deny,
+        ));
+        assert!(matches!(
+            e.resolve(&request.id, ApprovalOutcome::Deny { reason: None }),
+            ResolveResult::Denied { rule: None, .. }
+        ));
+    }
+
+    /// #918: a project's deny reaches a waiting request exactly where it would reach a new one,
+    /// a control rule its verb, and a rule that asks or allows changes no answer.
+    #[test]
+    fn an_approval_meets_the_deny_rules_a_new_request_would_and_no_others() {
+        let here = tempfile::tempdir().unwrap();
+        let there = tempfile::tempdir().unwrap();
+        let once = || ApprovalOutcome::Approve {
+            scope: ApprovalScope::Once,
+        };
+        let within = |root: &std::path::Path, effect| {
+            let mut rule = PolicyRule::new(
+                "project",
+                Pattern::Program {
+                    program: "rm".into(),
+                },
+                effect,
+            );
+            rule.source = RuleSource::Project;
+            rule.within = Some(root.canonicalize().unwrap().display().to_string());
+            rule
+        };
+        let ctx = in_project(here.path());
+        let denied_by = |rule: PolicyRule| {
+            let e = engine();
+            let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx));
+            e.add_rule(rule);
+            matches!(e.resolve(&request.id, once()), ResolveResult::Denied { .. })
+        };
+        assert!(denied_by(within(here.path(), Effect::Deny)));
+        assert!(!denied_by(within(there.path(), Effect::Deny)));
+        assert!(!denied_by(within(here.path(), Effect::RequireApproval)));
+        assert!(!denied_by(within(here.path(), Effect::Allow)));
+        let mut off = within(here.path(), Effect::Deny);
+        off.enabled = false;
+        assert!(!denied_by(off));
+
+        // In a Thread's worktree the repository's rules speak, as they do for a new request.
+        let mut threads = in_project(there.path());
+        threads.ground.worktree_root = Some(there.path().display().to_string());
+        threads.ground.repository = Some(here.path().display().to_string());
+        let e = engine();
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &threads));
+        e.add_rule(within(here.path(), Effect::Deny));
+        assert!(matches!(
+            e.resolve(&request.id, once()),
+            ResolveResult::Denied { .. }
+        ));
+
+        let e = engine();
+        let subject = crate::classify::Subject::Control {
+            kind: "open-tab",
+            effect: crate::classify::ControlEffect::Shows,
+        };
+        let request = require(e.evaluate_waiting(
+            "open-tab",
+            ActionKind::ToolCall,
+            Some(&subject),
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+            |_| {},
+        ));
+        e.add_rule(control("open-tab", Effect::Deny));
+        assert!(matches!(
+            e.resolve(&request.id, once()),
+            ResolveResult::Denied { .. }
+        ));
+    }
+
+    /// #918: no rule comes into force between an approval's look at the rules and its request
+    /// being taken, and neither side waits on the other for good.
+    #[test]
+    fn no_rule_comes_into_force_while_an_approval_is_being_taken() {
+        let e = std::sync::Arc::new(engine());
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        // A reader keeps the approval between the two: it can look the request up, not take it.
+        let reading = e.pending.read();
+        let approving = {
+            let (e, id) = (std::sync::Arc::clone(&e), request.id.clone());
+            std::thread::spawn(move || {
+                e.resolve(
+                    &id,
+                    ApprovalOutcome::Approve {
+                        scope: ApprovalScope::Once,
+                    },
+                )
+            })
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while e.rules.try_write().is_some() {
+            assert!(
+                std::time::Instant::now() < until,
+                "a rule could be put in force after the approval had read them"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(reading);
+        assert!(matches!(
+            approving.join().unwrap(),
+            ResolveResult::Approved { .. }
+        ));
+    }
+
     #[test]
     fn deny_rules_cannot_be_overridden_by_a_grant() {
         let e = engine();
@@ -3850,38 +4110,6 @@ mod tests {
             "pattern":{"match":"program","program":"ls"},"effect":"allow","reason":"r",
             "enabled":true},"run_now":true}"#;
         assert!(serde_json::from_str::<ApprovalOutcome>(legacy).is_err());
-    }
-
-    #[test]
-    fn a_request_waiting_when_a_deny_rule_arrives_is_still_the_persons_to_answer() {
-        // Spec 006, review round 2: a decision already taken, or waiting for a person, is not
-        // revisited by a rule added after it; the next evaluation is the rule's.
-        let e = engine();
-        let held = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-        e.edit_rules(|rules| {
-            rules.push(PolicyRule::new(
-                "Never clean build",
-                Pattern::Exact {
-                    command: "rm -rf build".to_string(),
-                },
-                Effect::Deny,
-            ));
-            Ok::<(), ()>(())
-        })
-        .unwrap();
-        assert!(matches!(
-            e.resolve(
-                &held.id,
-                ApprovalOutcome::Approve {
-                    scope: ApprovalScope::Once
-                }
-            ),
-            ResolveResult::Approved { .. }
-        ));
-        assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
     }
 
     #[test]

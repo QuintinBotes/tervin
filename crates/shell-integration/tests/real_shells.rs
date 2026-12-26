@@ -349,6 +349,11 @@ fn observe_written(
     };
     let deadline = Instant::now() + TIMEOUT;
     let mut typed = false;
+    // PowerShell's prompt mark comes before PSReadLine puts the terminal in raw mode, and a
+    // Return typed between the two is made a line feed by the line discipline, which PSReadLine
+    // takes for "add a line". So its Return waits for the editor's own redraw of the line: where
+    // the text stood when the line was typed, while the Return is still owed.
+    let mut return_owed: Option<usize> = None;
     // Exit codes already seen when the command was submitted.
     //
     // Not assumed to be zero, and that is the whole reason the count is kept: a
@@ -382,14 +387,28 @@ fn observe_written(
                     session.write(b"\x1b[1;1R").expect("could not answer a DSR");
                 }
 
-                // A prompt has been drawn, so the line editor is listening.
+                // PSReadLine shows the cursor again at the end of every redraw, and it draws
+                // only in raw mode. The line discipline's echo holds no escape.
+                if return_owed.is_some_and(|at| observed.text[at..].contains("\x1b[?25h")) {
+                    return_owed = None;
+                    session.write(b"\r").expect("could not press Return");
+                }
+
+                // A prompt has been drawn, so the line editor is listening, or about to be.
                 if !typed && observed.has(&ShellSignal::PromptEnd) {
                     typed = true;
                     observed.exits_before_typing = observed.exit_codes().len();
                     observed.commands_before_typing = observed.reported_commands().len();
                     observed.signals_before_typing = observed.signals.len();
+                    let line = match written.strip_suffix('\r') {
+                        Some(line) if shell == Shell::PowerShell => {
+                            return_owed = Some(observed.text.len());
+                            line
+                        }
+                        _ => written,
+                    };
                     session
-                        .write(written.as_bytes())
+                        .write(line.as_bytes())
                         .expect("could not write the command");
                 }
 

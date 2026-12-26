@@ -5558,18 +5558,23 @@ function tokensInSnapshot(payload: Record<string, unknown>): number | null {
   return total;
 }
 
+/** Whether a snapshot counts one turn alone, as a local model's does, by its own word. */
+function countsOneTurn(payload: Record<string, unknown>): boolean {
+  return (payload as { snapshot?: { token_scope?: unknown } | null }).snapshot?.token_scope === "turn";
+}
+
 /**
- * The token total of the newest `cost.updated` already on a Thread, or null where it has
- * none.
+ * The token total of the newest cumulative `cost.updated` already on a Thread, or null where
+ * it has none.
  *
- * Backwards and stopping at the first one, because a snapshot is cumulative: what the next
- * one adds is the difference against the one before it, and the one before it is the last
- * event of this kind rather than the last event.
+ * Backwards and stopping at the first one: what the next one adds is the difference against
+ * the one before it, and the one before it is the last event of this kind rather than the
+ * last event.
  */
 function previousTokens(events: api.TervinEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
-    if (event?.payload.type !== "cost.updated") continue;
+    if (event?.payload.type !== "cost.updated" || countsOneTurn(event.payload)) continue;
     return tokensInSnapshot(event.payload);
   }
   return null;
@@ -5579,9 +5584,10 @@ function previousTokens(events: api.TervinEvent[]): number | null {
  * The Thread's series with this snapshot's contribution on the end.
  *
  * Returns the map unchanged when the snapshot reported no tokens, which is what keeps an
- * absent key meaning *nothing was reported*. Clamped at zero: a runtime that reports the
- * turn's usage rather than the session's makes the difference negative, and a negative
- * point in a series drawn as a rate is a picture of tokens being given back.
+ * absent key meaning *nothing was reported*. A turn's own count is its contribution whole.
+ * Any other is a difference, clamped at zero: a runtime that counts turns and does not say so
+ * makes it negative, and a negative point in a series drawn as a rate is a picture of tokens
+ * being given back.
  */
 function withCostPoint(
   points: Record<string, CostPoint[]>,
@@ -5591,7 +5597,7 @@ function withCostPoint(
 ): { costPoints: Record<string, CostPoint[]> } | null {
   const total = tokensInSnapshot(event.payload);
   if (total === null) return null;
-  const before = previousTokens(events);
+  const before = countsOneTurn(event.payload) ? null : previousTokens(events);
   const delta = Math.max(0, total - (before ?? 0));
   // The event's own clock rather than the window's. A reading is timed by when the
   // runtime said it, and `Date.now()` here would time it by when this window happened to

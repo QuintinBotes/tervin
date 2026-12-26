@@ -363,6 +363,51 @@ mod denial_first {
         assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
     }
 
+    /// #918: a rule's refusal is in the ledger with who refused and why, whether or not the
+    /// agent's adapter reports delivery, as it is when the rule came before the question.
+    #[test]
+    fn an_approval_a_rule_refuses_is_sealed_as_the_rules_refusal() {
+        let no_rm = || {
+            let program = "rm".into();
+            PolicyRule::new("No deletions", Pattern::Program { program }, Effect::Deny)
+        };
+        let sealed = |ws: &Workspace| {
+            ws.runs(1);
+            let runs = tervin_app::ledger::recent(&ws.state.store, 10).unwrap();
+            assert_eq!(runs.len(), 1, "{runs:?}");
+            assert_eq!(runs[0].run.run.gate, block_engine::run::Gate::EnforcedDeny);
+            let said = runs[0].refusal.as_ref().expect("who refused it, and why");
+            assert!(said.detail.contains("“No deletions”"), "{said:?}");
+            assert_eq!(ws.recorded(), ["requested", "held", "denied"]);
+        };
+
+        let ws = Workspace::open();
+        let mut asked = ws.ask(ASKED, None);
+        let request = ws.held();
+        ws.state.rules.add_rule(no_rm());
+        let pressed = ws.press(&request, approve());
+        let told = ws.answer(&mut asked, AT_ONCE);
+        assert!(
+            matches!(&told, Some(ArbiterDecision::Deny { reason, .. }) if reason.contains("“No deletions”")),
+            "{told:?}"
+        );
+        assert_eq!(pressed.join().unwrap()["result"], "denied");
+        sealed(&ws);
+        drop(ws);
+
+        let ws = Workspace::open();
+        let (gate, _dir) = ws.gate_on(Duration::from_secs(60), true);
+        std::thread::scope(|scope| {
+            let hook = scope.spawn(|| call_the_hook(&gate, ASKED));
+            let request = ws.held();
+            ws.state.rules.add_rule(no_rm());
+            let pressed = ws.press(&request, approve());
+            assert_eq!(hook.join().unwrap()["exit_code"], 2);
+            assert_eq!(pressed.join().unwrap()["result"], "denied");
+        });
+        sealed(&ws);
+    }
+
     #[test]
     fn a_persons_denial_its_hook_did_not_pass_on_writes_no_refusal_run() {
         // #210, and #236's question for it.

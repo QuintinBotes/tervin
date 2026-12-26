@@ -2119,13 +2119,111 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    // Before the match is counted: a step refused for where its pane stands ran nothing.
+    if let Some(id) = origin {
+        still_there(&state, &pane, state.origins.decided_for(id))?;
+    }
     match_acts(&state, trigger_match, crate::state::MatchAct::Run)?;
+    write_to_pane(&state, &pane, &data, origin)
+}
+
+/// The body of [`pty_write`]: `data` to `pane`, and where it is dispatch `origin`, only while the
+/// pane stands where that was decided (#920).
+pub fn write_to_pane(
+    state: &AppState,
+    pane: &PaneId,
+    data: &[u8],
+    origin: Option<u64>,
+) -> Result<()> {
+    // Read first: from here on the dispatch is on its way to the pane.
+    let decided = origin.map(|id| state.origins.decided_for(id));
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
-    state
-        .origins
-        .write_in_order(pane.as_str(), origin, || state.pane_write(&pane, &data))
-        .map_err(|e| CommandError::new("pty_write", e))
+    state.origins.write_in_order(pane.as_str(), origin, || {
+        if let Some(decided) = decided {
+            still_there(state, pane, decided)?;
+        }
+        state
+            .pane_write(pane, data)
+            .map_err(|e| CommandError::new("pty_write", e))
+    })
+}
+
+/// Refuse a step where `pane` does not stand at the host and directory it was `decided` for.
+fn still_there(state: &AppState, pane: &PaneId, decided: Option<(String, String)>) -> Result<()> {
+    let Some(decided) = decided else {
+        return Err(CommandError::new(
+            "step_moved",
+            "Tervin no longer knows which directory this step was decided for. Start it again.",
+        ));
+    };
+    let now = step_place(state, pane)?;
+    if decided == now {
+        return Ok(());
+    }
+    let named = |(host, cwd): &(String, String)| match host.as_str() {
+        LOCAL_HOST => cwd.clone(),
+        host => format!("{cwd} on {host}"),
+    };
+    Err(CommandError::new(
+        "step_moved",
+        format!(
+            "This step was decided for {}, and the pane is in {} now. Start it again to have it \
+             decided there.",
+            named(&decided),
+            named(&now)
+        ),
+    ))
+}
+
+/// The host and directory a step written to `pane` now would run in, or why that is not known.
+fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
+    let panes = state.panes.read();
+    let builder = &panes
+        .get(pane)
+        .ok_or_else(|| CommandError::new("no_pane", format!("No pane {pane} in this window.")))?
+        .builder;
+    if let Some((host, cwd)) = builder.standing() {
+        return Ok((host.to_string(), cwd.to_string()));
+    }
+    Err(match builder.open_block_id() {
+        Some(_) => CommandError::new(
+            "step_pane_busy",
+            "A command is running in this pane, so Tervin cannot tell which directory the step \
+             would run in. Start it again once that command ends.",
+        ),
+        None => CommandError::new(
+            STEP_PLACE_UNKNOWN,
+            "This pane's shell has not said which directory its prompt is in, so Tervin cannot \
+             tell where the step would run. Press Return there, then start it again.",
+        ),
+    })
+}
+
+/// The code of the one refusal [`await_step_place`] waits out.
+const STEP_PLACE_UNKNOWN: &str = "step_place_unknown";
+
+/// How long a step waits for its pane's prompt. What the shell does between a command's end and
+/// that prompt is the person's own: a theme's `git` calls on a slow disk take seconds, and one
+/// past this is a shell that is not going to say.
+const PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Wait for `pane` to stand somewhere a step can be decided for (#920). A command's end reaches
+/// the step runner before its shell has reported the directory it left it in. A running command
+/// is refused at once: how long it takes is nothing to wait for.
+pub fn await_step_place(state: &AppState, pane: &PaneId) -> Result<()> {
+    let until = std::time::Instant::now() + PROMPT_WAIT;
+    loop {
+        match step_place(state, pane) {
+            Err(why) if why.code == STEP_PLACE_UNKNOWN => {
+                if std::time::Instant::now() >= until {
+                    return Err(why);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            known => return known.map(drop),
+        }
+    }
 }
 
 /// The step runner's write of dispatch `origin` was followed by a Block for another command
@@ -4303,6 +4401,9 @@ pub async fn rules_evaluate(
             (None, true) => Asker::Step,
             (None, false) => Asker::Person,
         };
+        if let (Asker::Step | Asker::Trigger(_), Some(pane)) = (asker, &pane) {
+            await_step_place(&app, &PaneId::from_external(pane))?;
+        }
         evaluate_line(
             &app,
             &crate::aliases_snapshot(),
@@ -4376,7 +4477,7 @@ pub fn line_place(
 }
 
 /// What a pane's shell reports for this machine, and what every local context carries.
-const LOCAL_HOST: &str = "local";
+pub(crate) const LOCAL_HOST: &str = "local";
 
 /// What Tervin Rules would answer for a line nobody has run (spec 006 US2), the same for the
 /// person in Settings and for an agent through `tervin ctl try-command`.
@@ -4602,7 +4703,7 @@ fn evaluate_action_on(
             &ctx,
             tervin_core::Answering::Policy,
             |request| {
-                origins.park(request.id.as_str(), trigger, command, cwd, |id| {
+                origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
                     rules.is_pending(&tervin_core::RequestId::from_external(id))
                 })
             },
@@ -4713,6 +4814,9 @@ fn evaluate_action_on(
                 // has to answer this question too.
                 Asker::Person => None,
             };
+            if let Some(id) = origin {
+                origins.decided_on(id, host);
+            }
         }
     }
 
@@ -5009,6 +5113,9 @@ fn told_to_other_windows(result: &str) -> bool {
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
 /// the menu bar extra cannot be two ways around it.
 ///
+/// An approval a deny rule in force by now covers is answered `denied`, by `tervin` and with the
+/// rule named in `notice`: every surface already shows that field (#918).
+///
 /// `actor` is who the two audit rows say decided: `"user"` from every surface in this
 /// window, and the `external tool “<name>”` frame from the control socket (spec 030), whose
 /// name is the caller's own claim. Written into the rows and nowhere else, so who answered
@@ -5032,6 +5139,7 @@ pub fn resolve_request(
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
     let mut touch_id = false;
+    let mut refused = None;
     if let Some(request) = pending_request(state, &id) {
         // An answer a once-only request does not take is refused before anyone is asked
         // for a fingerprint: confirming an answer that cannot be put through would ask
@@ -5042,15 +5150,38 @@ pub fn resolve_request(
                 return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
             }
         }
-        match confirm_high_risk(state, &request, &outcome) {
-            Ok(confirmed) => touch_id = confirmed,
-            Err(refusal) => return refusal,
+        // A deny rule in force by now refuses the approval as it would a new request, which
+        // meets its project's rules file first, and before a fingerprint is asked for (#918).
+        // Taken rather than looked at: a rule removed since must not leave an approval that
+        // skipped the prompt. `resolve_held` reads the rules again, for one added during it.
+        if matches!(outcome, ApprovalOutcome::Approve { .. }) {
+            // This machine's files say nothing of a line on another host, as in [`line_place`].
+            if let Some(ground) = state
+                .rules
+                .ground_of(&id)
+                .filter(|_| request.host == LOCAL_HOST)
+            {
+                crate::project_rules::meet(&state.rules, &state.recorder, &ground);
+            }
+            refused = state.rules.resolve_denied(&id, &outcome);
         }
+        if refused.is_none() {
+            match confirm_high_risk(state, &request, &outcome) {
+                Ok(confirmed) => touch_id = confirmed,
+                Err(refusal) => return refusal,
+            }
+        }
+    } else if !matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        // Held a moment later, it would be approved with nothing above having looked at it.
+        refused = Some(rules_engine::ResolveResult::Unknown);
     }
 
     // Before the hold is released: the call the answer is about, written on its rows (#303).
     let call = state.holds.call(&id);
-    let (result, granted) = state.rules.resolve_held(&id, outcome);
+    let (result, granted) = match refused {
+        Some(refused) => (refused, None),
+        None => state.rules.resolve_held(&id, outcome),
+    };
     // Settled by the one resolver that took the request from the engine, never by another
     // that found it gone (#306).
     let parked = match &result {
@@ -5214,7 +5345,17 @@ pub fn resolve_request(
             }
             answered
         }
-        rules_engine::ResolveResult::Denied { request, reason } => {
+        rules_engine::ResolveResult::Denied {
+            request,
+            reason,
+            rule,
+        } => {
+            // A rule's refusal is Tervin's row and not the person's, who approved (#918).
+            let notice = rule.as_ref().map(|name| {
+                format!("The rule “{name}” denies this now, so the approval was not put through: {reason}")
+            });
+            let actor = if notice.is_some() { "tervin" } else { actor };
+            let reason = notice.as_ref().unwrap_or(reason);
             let row = AuditRecord {
                 detail: Some(reason.clone()),
                 call_id: call.clone(),
@@ -5226,14 +5367,23 @@ pub fn resolve_request(
                     Some("denied"),
                 )
             };
-            let recorded = state.recorder.start(move |rows| rows.record(row).is_ok());
+            let written = Arc::new(std::sync::OnceLock::new());
+            let row_id = Arc::clone(&written);
+            let recorded = state
+                .recorder
+                .start(move |rows| rows.record(row).map(|id| row_id.set(id)).is_ok());
             // Woken without waiting for that. A denial may reach the agent before it is
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
+            let reason = reason.clone();
             state.holds.release(
                 &id,
-                crate::state::HeldAnswer::Denied {
-                    reason: reason.clone(),
+                match notice {
+                    Some(_) => crate::state::HeldAnswer::Refused {
+                        reason,
+                        row: written,
+                    },
+                    None => crate::state::HeldAnswer::Denied { reason },
                 },
             );
             // Delivered already, so whether its row was written changes nothing here but
@@ -5245,12 +5395,18 @@ pub fn resolve_request(
                 actor,
                 request.thread_id.as_ref().map(|t| t.as_str()),
             );
-            return serde_json::json!({
+            let mut answer = serde_json::json!({
                 "result": "denied",
                 "command": null,
                 "origin": null,
                 "recorded": recorded,
             });
+            // Only where a rule refused: a denial over the control socket never has one.
+            if let Some(notice) = notice {
+                answer["reason"] = notice.as_str().into();
+                answer["notice"] = notice.into();
+            }
+            return answer;
         }
         rules_engine::ResolveResult::ReEvaluate { request, command } => {
             // The original ends denied, and on record before the edited text is handed to

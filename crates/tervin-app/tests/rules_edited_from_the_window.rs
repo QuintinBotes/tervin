@@ -1374,3 +1374,281 @@ fn a_local_projects_allow_does_not_speak_for_a_remote_pane() {
     let remote = asked(Some(at.clone()));
     assert!(!clean_builds_decided(&remote), "{remote:?}");
 }
+
+/// A Task's check in its worktree meets the rules of its project as a Thread's command there
+/// does, for a project below its repository and never opened in the window (#919).
+#[test]
+fn a_tasks_check_in_its_worktree_meets_its_projects_rules() {
+    use tervin_app::project_rules::{answer, reload, ProjectPolicy};
+    use tervin_work::{GateResult, ProjectGate, TaskStatus};
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let git = git_service::GitService::new();
+    if !git.is_available() {
+        return;
+    }
+    let repo = ws.home.path().join("repo");
+    let project = repo.join("app");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("Makefile"), "build:\n\t@touch built\n").unwrap();
+    let ran = std::process::Command::new("sh")
+        .current_dir(&repo)
+        .args([
+            "-ec",
+            "git init -q -b main; git add .; git -c user.name=Fixture \
+             -c user.email=fixture@localhost -c commit.gpgsign=false commit -qm base",
+        ])
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    let worktree = ws.home.path().join("trees").join("t1");
+    std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+    git.add_worktree_from(&repo, &worktree, "task/t1", "HEAD")
+        .unwrap();
+    let worktree = std::fs::canonicalize(worktree).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    // Written after the worktree was cut, so only the project holds it.
+    std::fs::create_dir(project.join(".tervin")).unwrap();
+    std::fs::write(
+        project.join(".tervin/policy.yaml"),
+        format!(
+            "{PROJECT_FILE}  - name: No markers\n    match: exact\n    command: touch denied\n    effect: deny\n    reason: Kept clean.\n  - name: Ask first\n    match: exact\n    command: touch asked\n    effect: require_approval\n"
+        ),
+    )
+    .unwrap();
+
+    let key = project.display().to_string();
+    let board = &ws.state.work;
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "Checked".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let mut task = tervin_app::work::create_task(board, &key, &draft)
+        .unwrap()
+        .task;
+    task.worktree = Some(worktree.display().to_string());
+    task.branch = Some("task/t1".into());
+    task.thread_id = Some(tervin_core::ThreadId::new());
+    board.update_task(&task).unwrap();
+    tervin_app::work::move_task(board, &key, &task.id, TaskStatus::InProgress, None).unwrap();
+
+    let check = |command: &str| {
+        let known = board.project_gates(&key).unwrap();
+        let gate = ProjectGate {
+            name: "check".into(),
+            command: command.into(),
+        };
+        board.save_project_gates(&key, &known, &[gate]).unwrap();
+        let asked = Arc::new(Mutex::new(0));
+        let (count, state) = (asked.clone(), ws.state.clone());
+        let host = tervin_app::gates::Host {
+            board: board.clone(),
+            recorder: ws.state.recorder.clone(),
+            rules: ws.state.rules.clone(),
+            holds: ws.state.holds.clone(),
+            changed: Box::new(|| {}),
+            asked: Box::new(move |request| {
+                *count.lock().unwrap() += 1;
+                tervin_app::commands::resolve_request(
+                    &state,
+                    request.id.as_str(),
+                    rules_engine::ApprovalOutcome::Deny { reason: None },
+                    "user",
+                );
+            }),
+        };
+        tervin_app::gates::run(&host, &task.id).unwrap();
+        let ran = board.task_gates(&task.id).unwrap().remove(0);
+        let asked = *asked.lock().unwrap();
+        (ran.result, ran.said, asked)
+    };
+
+    // The first check here is what reads the project's file at all.
+    let (result, said, asked) = check("touch denied");
+    assert_eq!((result, asked), (GateResult::Unverified, 0), "{said}");
+    assert!(said.contains("Kept clean."), "{said}");
+    let (result, said, asked) = check("touch asked");
+    assert_eq!((result, asked), (GateResult::Unverified, 1), "{said}");
+    assert!(!worktree.join("app/denied").exists() && !worktree.join("app/asked").exists());
+
+    let ProjectPolicy::Read { digest, .. } = reload(&ws.state, &project) else {
+        panic!("the file was not read");
+    };
+    answer(&ws.state, &project, Some(&digest)).unwrap();
+    let (result, said, _) = check("make build");
+    assert_eq!(result, GateResult::Pass, "{said}");
+    assert!(worktree.join("app/built").exists());
+    // The classifier lets this line through as well, so what is read is who decided.
+    let decided = ws
+        .audit()
+        .into_iter()
+        .rfind(|row| row.phase == "decided" && row.action == "make build")
+        .unwrap();
+    assert!(
+        decided.detail.as_deref().unwrap().contains("Clean builds"),
+        "{decided:?}"
+    );
+}
+
+/// A step is written only where it was decided, against a real zsh: not after the shell moved,
+/// not while a command that could move it runs, and a sequence that itself moves the shell has
+/// its next step decided for the new directory (#920).
+#[test]
+fn a_step_is_written_only_while_its_pane_stands_where_it_was_decided() {
+    use block_engine::BlockEvent;
+    use tervin_app::commands::{await_step_place, evaluate_line, write_to_pane};
+    if tervin_core::binaries::which("zsh").is_none() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let ws = Workspace::open();
+    let state = &ws.state;
+    for program in ["cd", "touch"] {
+        state.rules.add_rule(PolicyRule::new(
+            program,
+            Pattern::Prefix {
+                prefix: program.into(),
+            },
+            Effect::Allow,
+        ));
+    }
+    let start = std::fs::canonicalize(ws.home.path()).unwrap();
+    for dir in ["start", "other", "start/sub"] {
+        std::fs::create_dir_all(start.join(dir)).unwrap();
+    }
+    let (start, other) = (start.join("start"), start.join("other"));
+    // An empty file, or a zsh with no configuration at all opens its setup screen.
+    let zdotdir = ws.home.path().join("zdotdir");
+    std::fs::create_dir(&zdotdir).unwrap();
+    std::fs::write(zdotdir.join(".zshrc"), "").unwrap();
+
+    let scratch = tempfile::tempdir().unwrap();
+    let injection = shell_integration::prepare_injection(
+        shell_integration::Shell::Zsh,
+        "zsh",
+        scratch.path(),
+        shell_integration::InjectionMode::Automatic,
+    );
+    let pane = tervin_core::PaneId::new();
+    let mut config = terminal_core::PtyConfig::command(
+        pane.clone(),
+        "zsh",
+        vec!["-l".to_string()],
+        Some(start.display().to_string()),
+    );
+    config.args = injection.apply_args(&config.args);
+    config.env.extend(injection.env.clone());
+    config.env.push((
+        "TERVIN_USER_ZDOTDIR".to_string(),
+        zdotdir.display().to_string(),
+    ));
+    config.mark_key_dir = Some(scratch.path().join("run"));
+    state.panes.write().insert(
+        pane.clone(),
+        tervin_app::state::PaneState {
+            builder: block_engine::BlockBuilder::new(
+                pane.clone(),
+                tervin_core::SessionId::new(),
+                start.display().to_string(),
+                state.spill_dir.clone(),
+            ),
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+    let (tx, events) = std::sync::mpsc::channel();
+    let pump = Arc::downgrade(state);
+    state
+        .terminals
+        .spawn(
+            config,
+            Arc::new(move |event| {
+                let (Some(state), terminal_core::PtyEvent::Chunk(chunk)) = (pump.upgrade(), event)
+                else {
+                    return;
+                };
+                let seen = match state.panes.write().get_mut(&chunk.pane_id) {
+                    Some(pane) => pane.builder.consume(&chunk),
+                    None => return,
+                };
+                for event in seen {
+                    let _ = tx.send(event);
+                }
+            }),
+        )
+        .unwrap();
+
+    // What the step runner asks and then writes, and what a person types.
+    let decided = |command: &str| {
+        await_step_place(state, &pane).unwrap();
+        let answer = evaluate_line(
+            state,
+            &shell_integration::ShellAliases::default(),
+            command,
+            None,
+            Some(pane.as_str()),
+            Asker::Step,
+        )
+        .unwrap();
+        answer.origin.expect("the step was allowed")
+    };
+    let write = |line: &str, origin| {
+        write_to_pane(state, &pane, format!("{line}\r").as_bytes(), origin).map_err(|e| e.message)
+    };
+    let ended = |line: &str| loop {
+        match events.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(BlockEvent::Finished(block)) if block.command.trim() == line => return,
+            Ok(_) => {}
+            Err(e) => panic!("`{line}` never ended: {e}"),
+        }
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while await_step_place(state, &pane).is_err() {
+        assert!(std::time::Instant::now() < until, "zsh drew no prompt");
+    }
+
+    // The person moves the shell while the step waits for its answer.
+    let step = decided("touch moved");
+    let away = format!("cd {}", other.display());
+    write(&away, None).unwrap();
+    ended(&away);
+    await_step_place(state, &pane).unwrap();
+    let said = write("touch moved", Some(step)).unwrap_err();
+    assert!(
+        said.contains(&format!("decided for {}", start.display()))
+            && said.contains(&format!("in {} now", other.display())),
+        "{said}"
+    );
+
+    // A command that could move it is still running.
+    let step = decided("touch busy");
+    write("sleep 1", None).unwrap();
+    while !matches!(
+        events
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("`sleep 1` never started"),
+        BlockEvent::Started(_)
+    ) {}
+    let said = write("touch busy", Some(step)).unwrap_err();
+    assert!(said.contains("A command is running"), "{said}");
+    ended("sleep 1");
+
+    // Its own `cd`, each step put to the rules the moment the one before it ended.
+    for line in [
+        format!("cd {}", start.join("sub").display()),
+        "touch made".to_string(),
+    ] {
+        write(&line, Some(decided(&line))).unwrap();
+        ended(&line);
+    }
+    assert!(start.join("sub/made").exists());
+    assert!(!other.join("moved").exists() && !other.join("busy").exists());
+    let _ = state.terminals.close(&pane);
+}
