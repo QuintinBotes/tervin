@@ -26,6 +26,7 @@ fn after_startup(window: Option<rusqlite::types::Value>) -> (bool, bool, Vec<Str
         "summary",
         EventPayload::UserPrompted {
             text: "an old question".into(),
+            attached: None,
         },
     );
     event.ts = past;

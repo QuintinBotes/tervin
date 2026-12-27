@@ -696,10 +696,14 @@
     "tool_use_id": "string"
   },
   "ctl read-thread user.prompted": {
+    "attached_chars": "absent|number",
     "chars": "absent|number",
+    "note": "absent|string",
     "setting": "absent|string",
     "text": "absent|string",
     "withheld": "absent|string",
+    "{attached_chars,text}": "variant",
+    "{chars,note,withheld}": "variant",
     "{chars,setting,withheld}": "variant",
     "{text}": "variant"
   },

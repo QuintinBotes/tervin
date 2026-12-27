@@ -24,6 +24,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - A picture for a local endpoint was left out without a word, and an ACP agent that takes none was told so in your place. Both
   are now refused, and you are told.
 
+- With `disclosure.prompt_text` on, a tool that reads a Codex or Muse Thread with `tervin ctl read-thread` got the text you had
+  attached with the prompt too, a command's output among it. It now gets what you typed and how long the attached part was. An
+  older prompt that Tervin cannot divide, and a handoff's packet, are withheld whole, and so is what Codex or Muse said about
+  a failure or an error, which can repeat the prompt.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

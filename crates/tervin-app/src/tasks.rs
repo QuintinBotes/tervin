@@ -508,6 +508,7 @@ mod tests {
                 "prompt".to_string(),
                 tervin_core::EventPayload::UserPrompted {
                     text: "hello".to_string(),
+                    attached: None,
                 },
             );
             event.ts = tervin_core::now() - jiff::SignedDuration::from_hours(24 * age_days);

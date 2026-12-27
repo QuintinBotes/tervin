@@ -2204,6 +2204,25 @@ impl Store {
             .flatten())
     }
 
+    /// The prompts of a Thread its handoff receipts name, wherever in the timeline a receipt is:
+    /// a page of events can hold the prompt and end before it.
+    pub fn handed_over_prompts(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<std::collections::HashSet<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(payload, '$.prompt_event_id') FROM events
+              WHERE thread_id = ?1 AND kind = 'handoff.received' AND json_valid(payload)",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |row| row.get(0))?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<Option<String>>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
     /// Which Thread changed which file, newest first.
     ///
     /// `patch.applied` and `file.changed` are the only two events that say a file's
@@ -4359,7 +4378,7 @@ fn prompt_hit(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptHit> {
 /// the same reason a Context Bundle leaves it out.
 fn searchable_text(payload: &tervin_core::EventPayload) -> Option<String> {
     match payload {
-        tervin_core::EventPayload::UserPrompted { text } => Some(text.clone()),
+        tervin_core::EventPayload::UserPrompted { text, .. } => Some(text.clone()),
         tervin_core::EventPayload::AgentMessage {
             text,
             is_reasoning: false,
@@ -6341,6 +6360,7 @@ mod history_tests {
         aged(
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
             days_ago,
         )
@@ -6473,6 +6493,7 @@ mod history_tests {
         let (store, _dir, thread, ids) = long_thread(vec![
             EventPayload::UserPrompted {
                 text: "fix it".to_string(),
+                attached: None,
             },
             said("left out"),
             said("before a read"),
@@ -6499,6 +6520,7 @@ mod history_tests {
         let mut payloads = vec![
             EventPayload::UserPrompted {
                 text: "the task".to_string(),
+                attached: None,
             },
             EventPayload::PlanProposed {
                 steps: Vec::new(),
@@ -7299,6 +7321,7 @@ mod search_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         )
     }
@@ -7743,6 +7766,7 @@ mod filter_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         );
         event.thread_id = Some(thread.clone());

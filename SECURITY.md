@@ -153,9 +153,17 @@ a paste or a drop, and are drawn beside the prompt before it goes. Tervin counts
 that look like a key, a token or a password and says so there. That is a reading of shapes and no gate: it is sent as
 it is, and a value of no known shape is not counted. A file is attached as its path. A dropped picture is read by the
 host only where the system said it was dropped on that window (`a_picture_is_read_only_where_it_was_dropped_on_that_window`).
-It is read once, and not where another file is there by then. `tervin ctl` and `tervin mcp` gained no read. One they had carries
-more than its name says: a Codex or Muse Thread keeps attached text in the prompt's own row (#987), so with
-`disclosure.prompt_text` on, which is off unless you set it, `read-thread` serves an attached command's output with it.
+It is read once, and not where another file is there by then. `tervin ctl` and `tervin mcp` gained no read.
+A Codex or Muse Thread keeps attached text in the prompt's own row (#987), and the row says how much of it that is (#1001). With
+`disclosure.prompt_text` on, which is off unless you set it, `read-thread` serves what you typed and how many characters were
+attached, never the attached text (`an_attached_commands_output_never_leaves_with_a_codex_or_muse_prompt`). A prompt is withheld
+whole where Tervin cannot tell: a Codex or Muse one from before this was recorded, if it has a blank line in it, and a handoff's
+packet, which quotes the Thread it came from. A packet is known by its opening and headings or by its receipt, so one whose
+opening you removed, and whose sending Tervin could not confirm, is served as typed. Codex's and Muse's own words about a failure,
+a refusal or an error are withheld too, since they can repeat what was sent, and so are another runtime's in a Thread whose rows
+show an attachment. What this does not cover: an agent can quote what it was given, in its replies (`disclosure.agent_messages`),
+its plan steps and its commands; and output in the typed part of a prompt is typed text to Tervin, whether you pasted it, reused
+an earlier prompt from the prompt history or Tervin composed it.
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,

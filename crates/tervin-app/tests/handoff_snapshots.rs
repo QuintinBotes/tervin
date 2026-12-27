@@ -41,6 +41,7 @@ fn recorded(store: &Store, prompt: &str) -> ThreadId {
         &thread.id,
         EventPayload::UserPrompted {
             text: prompt.into(),
+            attached: None,
         },
     );
     thread.id
@@ -176,7 +177,10 @@ fn the_prune_names_the_threads_its_own_transaction_deleted() {
     let mut aged = TervinEvent::new(
         agent(),
         "row",
-        EventPayload::UserPrompted { text: "x".into() },
+        EventPayload::UserPrompted {
+            text: "x".into(),
+            attached: None,
+        },
     )
     .with_thread(old.id.clone());
     aged.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);
@@ -184,7 +188,10 @@ fn the_prune_names_the_threads_its_own_transaction_deleted() {
     append(
         &store,
         &fresh.id,
-        EventPayload::UserPrompted { text: "y".into() },
+        EventPayload::UserPrompted {
+            text: "y".into(),
+            attached: None,
+        },
     );
 
     let (removed, deleted) = store.prune_events_reporting(30, &[]).unwrap();
@@ -210,7 +217,10 @@ fn retention_spares_a_held_session_and_a_row_that_has_no_events_yet() {
         let mut aged = TervinEvent::new(
             agent(),
             "row",
-            EventPayload::UserPrompted { text: "x".into() },
+            EventPayload::UserPrompted {
+                text: "x".into(),
+                attached: None,
+            },
         )
         .with_thread(id.clone());
         aged.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);
@@ -242,7 +252,10 @@ fn a_pruned_thread_loses_its_snapshots_even_while_its_pump_writes_the_row_back()
         let mut old = TervinEvent::new(
             agent(),
             "row",
-            EventPayload::UserPrompted { text: "old".into() },
+            EventPayload::UserPrompted {
+                text: "old".into(),
+                attached: None,
+            },
         )
         .with_thread(thread.id.clone());
         old.ts = tervin_core::now() - SignedDuration::from_hours(24 * 40);

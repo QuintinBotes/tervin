@@ -1717,7 +1717,7 @@ carries no marker.
 Nothing reaches a provider that you did not attach. Attach a Block, a diff, a
 selection, or a file with `@path` in the composer. Every attachment appears in the
 timeline as `context.attached`, so the transcript records what was shared; Codex and Muse get it as text ahead of the
-prompt, and there it is in the prompt's own row.
+prompt, and there it is in the prompt's own row, which says how much of it was attached.
 
 `@` also offers finished commands, past conversations, commits of the open project and its workflows. Picking one
 puts its text above your prompt with its size; open it to read exactly what will be sent. Text over 32 KiB is cut and says
@@ -2435,6 +2435,14 @@ that". A runtime's own words that can echo what it was sent are held with the pr
 reason a Thread failed, the reason a runtime or its hook gave for a refusal (Tervin's own
 reasons are served), and anything an adapter appended after the kind of a message it could
 not classify.
+
+The switch for prompts serves what you typed, never what you attached: where a Codex or Muse
+prompt had text attached, the row has `attached_chars`, how many characters that was. A prompt
+Tervin cannot divide is withheld whole as `command_output`, with a `note` and no setting: an
+older Codex or Muse prompt with a blank line in it, and a handoff's packet. Codex's and Muse's
+own words, and another runtime's in a Thread with an attachment or such a prompt, are replaced
+by a sentence that says they are withheld. With the switch off, that is also so of an error or
+a warning from the runtime.
 
 `tervin ctl disclosure` prints all of this back at you: what the surface serves, which
 widenings are on, which are off, and which are **not built** — a different word on

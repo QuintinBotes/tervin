@@ -4912,6 +4912,11 @@ What it serves is **structured state**: a Thread and the state it reached, a pla
 rows, gate decisions, refusals, and diffs Tervin had already computed. What it does not serve is
 contents. Every payload is projected onto its fields by a `match` rather than serialised, so a
 variant added to `EventPayload` fails to compile until somebody decides what of it may leave.
+A prompt's own row can hold attached text, for a runtime whose turn is one text (Codex, Muse):
+`UserPrompted.attached` is how many characters at its start were attached, set where the text is
+joined (`with_attachments`), and `event_rows` serves only what follows them (#1001). `None` on such
+a row is one that does not say, and is withheld unless it has no blank line, which the join always
+puts after an attachment. A handoff's packet is withheld whatever its row counted.
 
 Widening is a setting rather than a patch, and the table has three kinds of row. Three entries, prompt
 text, agent messages and the body of a plan document, have a stored key and are off. The other three

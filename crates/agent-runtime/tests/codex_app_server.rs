@@ -2078,7 +2078,7 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
     let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "A commit:\n```text\n+b\n```\n\nand the tests too"
+        EventPayload::UserPrompted { text, attached: Some(26) } if text == "A commit:\n```text\n+b\n```\n\nand the tests too"
     )));
     let _ = launched.session.shutdown_and_wait().await;
 }
@@ -2159,7 +2159,7 @@ async fn a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_c
     let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "and the tests too"
+        EventPayload::UserPrompted { text, .. } if text == "and the tests too"
     )));
     let _ = launched.session.shutdown_and_wait().await;
 }
