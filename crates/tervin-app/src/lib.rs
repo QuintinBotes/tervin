@@ -29,6 +29,7 @@ pub mod circuit_breaker;
 pub mod clarify;
 pub mod cli;
 pub mod code_map;
+pub mod command_file;
 pub mod commands;
 pub mod config_watch;
 pub mod confine;
@@ -39,7 +40,9 @@ pub mod crash;
 pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
+pub mod dock_icon;
 pub mod drive;
+pub mod editor;
 pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
@@ -60,6 +63,7 @@ pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
 pub mod ledger;
+pub mod login_item;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
@@ -661,6 +665,11 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
     tracing::info!("the menu bar extra lists what is waiting");
 }
 
+/// Whether the menu bar item was created in this process.
+pub(crate) fn menu_bar_item_exists(app: &tauri::AppHandle) -> bool {
+    app.tray_by_id(MENU_BAR_EXTRA).is_some()
+}
+
 /// The urls in a run event, and nothing else the loop is told about.
 ///
 /// `RunEvent::Opened` is how a `tervin://` link reaches this process: macOS delivers it
@@ -1167,6 +1176,7 @@ pub fn run() -> anyhow::Result<()> {
     // `AppState::new` because it needs somewhere to send what it finds, and the handle
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
+    let dock_state = Arc::clone(&state);
     let open_files_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
     let banner_state = Arc::clone(&state);
@@ -1259,6 +1269,8 @@ pub fn run() -> anyhow::Result<()> {
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            // After it, because the Dock icon goes only where that item came.
+            dock_icon::apply(&handle, &menu_bar_state);
             sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
@@ -1409,6 +1421,9 @@ pub fn run() -> anyhow::Result<()> {
                 ),
                 config_watch::POLL_INTERVAL,
                 move |event| {
+                    if event.file == config_watch::ConfigFile::Settings && event.applied {
+                        dock_icon::apply(&handle, &dock_state);
+                    }
                     // Dropped rather than logged when the window is gone: the only
                     // failure this can have is that there is nothing left to tell.
                     let _ = handle.emit(config_watch::RELOADED_EVENT, event);
@@ -1819,6 +1834,14 @@ pub fn run() -> anyhow::Result<()> {
             commands::notebook_export,
             commands::open_path,
             commands::reveal_path,
+            editor::editors_list,
+            editor::editor_choose,
+            editor::open_in_editor,
+            login_item::login_item,
+            dock_icon::dock_icon,
+            command_file::command_file_next,
+            command_file::command_file_check,
+            command_file::command_file_close,
             commands::theme_export,
             commands::theme_import,
             // history and workflows
@@ -1856,6 +1879,10 @@ pub fn run() -> anyhow::Result<()> {
 
     app.run(move |app, event| {
         for url in opened_urls(&event) {
+            if let Some(path) = command_file::path_in(&url) {
+                command_file::opened(app, &link_state, path);
+                continue;
+            }
             open_link(app, &link_state, url);
         }
         // The Dock icon, which is the route back that macOS provides itself and the only

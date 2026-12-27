@@ -658,6 +658,24 @@ mod url_scheme {
         );
     }
 
+    /// #985: under Open With, and never the application a `.command` file opens in by itself.
+    #[test]
+    fn a_command_file_can_be_opened_with_tervin_and_does_not_belong_to_it() {
+        let Some(parsed) = plist_as_json(&crate_file("Info.plist")) else {
+            return;
+        };
+        let types = parsed["CFBundleDocumentTypes"]
+            .as_array()
+            .expect("no document types");
+        assert_eq!(types.len(), 1, "each type is a way into this process");
+        assert_eq!(types[0]["LSHandlerRank"], "Alternate");
+        assert_eq!(types[0]["CFBundleTypeRole"], "Viewer");
+        assert_eq!(
+            types[0]["LSItemContentTypes"],
+            serde_json::json!(["com.apple.terminal.shell-script"])
+        );
+    }
+
     // ---------------------------------------------------------------------------
     // "Open in Tervin", which is the same grant reached with the mouse.
     // ---------------------------------------------------------------------------

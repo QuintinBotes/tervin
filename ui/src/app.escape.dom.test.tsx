@@ -71,6 +71,16 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "notebooksOpen", open: () => useWorkspace.getState().setNotebooksOpen(true) },
   { field: "commandHistoryOpen", open: () => useWorkspace.getState().setCommandHistory(true) },
   { field: "describeCommandOpen", open: () => useWorkspace.getState().setDescribeCommand(true) },
+  {
+    field: "commandFile",
+    open: () =>
+      useWorkspace.setState({
+        commandFile: {
+          id: 1, path: "/w/a.command", target: null, text: "true\n", refused: null,
+          from_internet: null, rules: null, line: "/w/a.command", cwd: "/w", seal: "s",
+        },
+      }),
+  },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },

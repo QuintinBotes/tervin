@@ -12,6 +12,22 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Your editor, your login, your Dock, and a search in Settings
+
+- Settings has a search field (⌘F there). It looks through the name and the explanation of every setting, closed
+  groups included, and takes you to the row. Return takes the first result, and the arrow keys walk the rest.
+- The command palette can show one kind of result: type `branch:` or press a kind under the field. Press it again,
+  or delete the word, to see everything.
+- Settings, Advanced, "Open files in": an editor found on this Mac, or a command of your own. A press on a path in a
+  pane then opens it at the line and column. Tervin's file panel is still what you get until you choose.
+- Settings, Advanced, "Start at login" (off) asks macOS and shows its answer. macOS may refuse a build that is not
+  signed, and then the row says so.
+- Settings, Advanced, "Hide the Dock icon" (off). The menu bar item brings the window back, and so does opening Tervin
+  again. If the menu bar item is not there, Tervin keeps the Dock icon and says why.
+- Finder, Open With, Tervin on a `.command` file shows the whole file, where it is, and whether it came from the
+  internet. It runs in a new tab only when you press Run, and not if it changed after you read it. Tervin does not
+  become the default application for these files.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

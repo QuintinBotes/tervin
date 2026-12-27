@@ -52,6 +52,7 @@ import { SettingsSearchField, SettingsSearchResults } from "../../design/tervin/
 import { useSettingsSearch } from "./useSettingsSearch";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
+import { AppRows } from "./app";
 import { SidecarsSection } from "./sidecars";
 import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
@@ -625,6 +626,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "advanced":
       return (
         <>
+          <AppRows />
           <GoRow
             label={t("settings.diagnostics")}
             description={t("settings.diagnostics.line")}

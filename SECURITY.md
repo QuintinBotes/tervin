@@ -1367,6 +1367,28 @@ the file can move a built-in action to another chord, except the two that answer
 agent may do; it cannot add a custom binding that types text.
 The file is written owner-only, and a link at its name is followed and stays a link.
 
+It may choose among the editors Tervin knows and hide the Dock icon. It cannot name an editor command
+or start Tervin at login.
+
+### A `.command` file from Finder, and the editor a file opens in
+
+Opening a `.command` file in Tervin (#985) shows it and runs nothing. The sheet has its path, the file
+a link leads to, its whole text with every character that draws nothing named, whether macOS marked it
+as from the internet, and what Tervin Rules say about the text. A file over 64 KB, one that is
+not text, one that is not executable, one whose path holds a control, invisible or direction character, and one a deny
+rule matches are shown with the reason and no Run. On Run its quoted path is submitted in a new tab
+through the same gate as a workflow's step. Just before that the host reads it again and refuses if
+the bytes, the file it leads to, its mode or the internet mark changed
+(`crates/tervin-app/src/command_file.rs`).
+
+**What that does not cover.** The rules read the text of a shell script. For another program's script
+they say they cannot. What the file starts is not gated. A program that changes the file between the second read
+and the shell's own read, a moment later, is not seen.
+
+An editor is started with an argument vector, never through a shell, and the file is one argument that
+begins with `/` (`crates/tervin-app/src/editor.rs`). Your own command may not name a shell. A file
+outside the project asks first, as it does for the default application.
+
 ### The Ghostty config, which can name any file
 
 Tervin reads Ghostty's own config (#968) and never writes it. A dotfiles repository can write it too,

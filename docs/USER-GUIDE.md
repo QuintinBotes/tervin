@@ -29,6 +29,23 @@ Tervin injects into zsh, bash and fish; a pane where it could not be injected sa
 its arguments, a starting directory, environment and a theme. A new pane opens with the default
 profile.
 
+**Files open where you choose.** A press on a path in a pane opens Tervin's file panel. Settings ›
+Advanced › Open files in picks an editor found on this Mac, or a command of your own such as
+`code --goto {file}:{line}:{column}`, and the press opens it at that line. In `settings.toml` this is
+`editor`, for the known ones only: `editor = "zed"`.
+
+**Opening a `.command` file.** In Finder, choose Open With › Tervin. Tervin shows the whole file and
+where it is, and runs it in a new tab only when you press Run.
+
+**Start at login, and no Dock icon.** Both are in Settings › Advanced and both start off. With the
+Dock icon hidden, the menu bar item brings the window back, and so does opening Tervin again. In
+`settings.toml` the icon is `dock_icon = "hide"` or `"show"`; starting at login is macOS's own record
+and is not in the file.
+
+**Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
+palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
+buttons under the field.
+
 **Tervin's own terminfo entry.** Panes report `TERM=xterm-256color`, which every machine knows. For
 programs to read Tervin's own features (24-bit colour, curly and coloured underlines, focus
 reports, synchronized output), run `tervin terminfo install`, which compiles the entry into your

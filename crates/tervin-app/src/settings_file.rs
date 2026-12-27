@@ -189,11 +189,24 @@ const SECTIONS: &[Section] = &[
 const SILENCES: &str = "it could keep a notice from you, an agent's waiting request among them";
 
 /// Top-level keys stored as a bare word in their own row.
-const SCALARS: &[(&str, &str, Kind)] = &[(
-    "disclosure",
-    "disclosureLevel",
-    Kind::OneOf(&["guided", "standard", "expert"]),
-)];
+const SCALARS: &[(&str, &str, Kind)] = &[
+    (
+        "disclosure",
+        "disclosureLevel",
+        Kind::OneOf(&["guided", "standard", "expert"]),
+    ),
+    // `own` starts the command the person typed in Settings, which this file cannot name.
+    (
+        "editor",
+        crate::editor::KEY,
+        Kind::OneOf(crate::editor::CHOICES),
+    ),
+    (
+        "dock_icon",
+        crate::dock_icon::KEY,
+        Kind::OneOf(&[crate::dock_icon::SHOW, crate::dock_icon::HIDE]),
+    ),
+];
 
 /// Top-level names a person may reasonably try, each refused by name rather than as a typo.
 const KEPT_OUT: &[&str] = &[
@@ -215,6 +228,8 @@ const KEPT_OUT: &[&str] = &[
     "permissions",
     "isolation",
     "triggers",
+    "editor_command",
+    "start_at_login",
 ];
 
 /// One row the file sets: merged into the stored object, or replacing a bare word.
@@ -441,6 +456,16 @@ pub fn mirrors(key: &str) -> bool {
     SECTIONS.iter().any(|s| s.key == key) || SCALARS.iter().any(|(_, k, _)| *k == key)
 }
 
+/// Store a row this file mirrors, and write it into the file: what `settings_set` does, for a
+/// key whose own command checked the value first.
+pub fn set(store: &Store, key: &str, value: &str) -> anyhow::Result<()> {
+    let _guard = lock();
+    let before = store.kv_get(key)?;
+    store.kv_set(key, value)?;
+    write_back(store, &path(), key, before.as_deref(), value);
+    Ok(())
+}
+
 const HEADER: &str = "\
 # Tervin's settings. Saving this file applies it; a line Tervin cannot read is named in
 # the window, and then nothing in the file is applied until it is fixed.
@@ -449,8 +474,8 @@ const HEADER: &str = "\
 #
 # Not read from here, because a file a program can write must not loosen what Tervin
 # guards: the rules and their switches, Touch ID, the Bridge, consent to a project, what
-# may leave the machine, agents' permissions, clipboard grants, quiet hours and which
-# notices are posted. Set those in Settings.
+# may leave the machine, agents' permissions, clipboard grants, quiet hours, which
+# notices are posted, starting at login and an editor command of your own. Set those in Settings.
 ";
 
 /// After the window stored `after` under `key`, put the change into the file: only the
@@ -765,6 +790,27 @@ mod tests {
         ] {
             assert!(read(&format!("\"{key}\" = true\n")).is_err());
         }
+    }
+
+    /// A dotfiles repository can write this file, so it may choose and never name a program (#985).
+    #[test]
+    fn the_file_chooses_a_known_editor_and_cannot_name_a_command_or_start_at_login() {
+        let store = store();
+        assert_eq!(
+            apply(&store, "editor = \"zed\"\ndock_icon = \"hide\"\n"),
+            Ok(true)
+        );
+        let at = |key: &str| store.kv_get(key).unwrap().unwrap();
+        assert_eq!(at(crate::editor::KEY), "zed");
+        assert_eq!(at(crate::dock_icon::KEY), crate::dock_icon::HIDE);
+        for refused in [
+            "editor = \"sh -c {file}\"\n",
+            "editor_command = \"vim\"\n",
+            "start_at_login = true\n",
+        ] {
+            assert!(read(refused).is_err(), "{refused}");
+        }
+        assert_eq!(store.kv_get(crate::editor::COMMAND_KEY).unwrap(), None);
     }
 
     #[test]

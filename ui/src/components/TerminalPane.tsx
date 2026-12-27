@@ -120,6 +120,7 @@ import {
   anyReadout,
   describeBroadcast,
   describeError,
+  errorCode,
   keyContextFor,
   noteClipboardText,
   approvalsForThread,
@@ -1831,6 +1832,9 @@ export function paneFramesPaste(paneId: string): boolean {
  * `submit` is `submitStep`, and `lib/steprunner.ts` appends the carriage return — see
  * that file's header, and `submitToPane` above.
  */
+/** Whether the pane's shell is reading a line: nothing typed before that reaches its prompt. */
+export const paneAtPrompt = (paneId: string): boolean => atItsPrompt(handlesByPane.get(paneId));
+
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
   submit: submitStep,
@@ -3814,6 +3818,8 @@ interface OpenConfirm {
   /** Where it points after symlinks — the only string that says where this goes. */
   path: string;
   reason: string;
+  /** Where in the file, when it is the chosen editor that would open it. */
+  at?: { line: number | null; column: number | null };
 }
 
 /**
@@ -4385,7 +4391,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             end: { x: match.end, y: lineNumber },
           },
           text: match.text,
-          activate: () => void activateLink(match, paneId),
+          activate: () => void activateLink(match, paneId, linkActions),
           hover: (_e: MouseEvent, _t: string) => undefined,
           leave: () => undefined,
         }));
@@ -6976,7 +6982,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
-            onLink={(match) => void activateLink(match, paneId)}
+            onLink={(match) => void activateLink(match, paneId, linkActions)}
             onFill={(line) => fillEmptyPrompt(paneId, line)}
             onInsert={(line) => {
               const wrote = writeToPane(paneId, line);
@@ -7168,7 +7174,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           onConfirm={() => {
             // The resolved path, not the text that was clicked: it is what the dialog
             // showed, and what the answer was about.
-            void openThroughHost(openConfirm.path, linkActions, true);
+            void openThroughHost(openConfirm.path, linkActions, true, openConfirm.at);
             setOpenConfirm(null);
           }}
         />
@@ -8283,7 +8289,7 @@ function ContextMenu({
   if (state.link) {
     items.unshift({
       label: state.link.hint,
-      run: () => void activateLink(state.link!, paneId),
+      run: () => void activateLink(state.link!, paneId, actions),
     });
     // The way out of Tervin, for the files the panel is the wrong window for. A left
     // click now opens a path in the panel, which is right for the source files agents
@@ -8299,6 +8305,10 @@ function ContextMenu({
       items.splice(1, 0, {
         label: "Open with default application",
         run: () => void openThroughHost(absolute, actions),
+      });
+      items.splice(1, 0, {
+        label: t("pane.link.openInEditor"),
+        run: () => void openThroughHost(absolute, actions, false, linkPosition(link)),
       });
     }
   }
@@ -8589,7 +8599,7 @@ function OpenConfirmDialog({
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">Opens with your default application for this file.</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{request.at ? "Opens in the editor you chose in Settings." : "Opens with your default application for this file."}</span>
           {/* Focus starts on Cancel, unlike the paste prompt: this dialog exists
               because the destination is somewhere it should not be, and a stray
               Return must not be the thing that opens it. */}
@@ -8618,7 +8628,11 @@ function OpenConfirmDialog({
  * different files — and only once `pane://cwd` began updating the store, which is to
  * say the moment the feature started working. One reader is what makes them agree.
  */
-export async function activateLink(match: LinkMatch, paneId: string): Promise<void> {
+export async function activateLink(
+  match: LinkMatch,
+  paneId: string,
+  actions?: LinkActions,
+): Promise<void> {
   const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? ".";
   const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
   const pane = useWorkspace.getState().panes[paneId];
@@ -8662,6 +8676,22 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
       // The system handler is still reachable and is now chosen rather than assumed:
       // `Open with default application` on the same link's context menu. That is where a
       // `.png` or a `.pdf` should go, and the reader is the one who knows which it is.
+      //
+      // Unless the person chose an editor (#985). The host holds that choice and answers
+      // `no_editor` without one, before it looks at the path. An editor that would not start
+      // is said, and the file is still shown. A press with nowhere to ask goes to the panel.
+      if (actions) {
+        try {
+          const at = linkPosition(match);
+          const outcome = await api.openInEditor(absolute, at.line, at.column);
+          if (outcome.kind === "needs_confirmation") {
+            actions.confirm({ path: outcome.path, reason: outcome.reason, at });
+          }
+          return;
+        } catch (e) {
+          if (errorCode(e) !== "no_editor") actions.notice(describeError(e));
+        }
+      }
       useWorkspace.getState().setMarkdownFile(absolute);
       return;
     }
@@ -8682,6 +8712,8 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
   }
 }
 
+const linkPosition = (link: LinkMatch) => ({ line: link.line ?? null, column: link.column ?? null });
+
 /**
  * Ask the host to open a path, and act on what it says.
  *
@@ -8697,11 +8729,14 @@ async function openThroughHost(
   path: string,
   actions: LinkActions,
   confirmed = false,
+  at?: OpenConfirm["at"],
 ): Promise<void> {
   try {
-    const outcome = await api.openPath(path, confirmed);
+    const outcome = await (at
+      ? api.openInEditor(path, at.line, at.column, confirmed)
+      : api.openPath(path, confirmed));
     if (outcome.kind === "needs_confirmation") {
-      actions.confirm({ path: outcome.path, reason: outcome.reason });
+      actions.confirm({ path: outcome.path, reason: outcome.reason, at });
     }
   } catch (e) {
     actions.notice(describeError(e));

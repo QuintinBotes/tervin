@@ -42,6 +42,26 @@
 	</array>
 
 	<!--
+	  `.command` files (#985). `Alternate` puts Tervin under Open With and leaves the file's
+	  default application as it is. Opening one starts nothing: `src/command_file.rs` shows it.
+	-->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Terminal shell script</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.terminal.shell-script</string>
+			</array>
+		</dict>
+	</array>
+
+	<!--
 	  "Open in Tervin", in the Services submenu.
 
 	  What this declaration buys is precise, and it is smaller than the mockup's row: an
