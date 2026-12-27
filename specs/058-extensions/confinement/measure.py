@@ -136,8 +136,8 @@ def acts(port, port6, uport, pid, label):
         "keychain service by Mach": (True, lambda: mach("com.apple.SecurityServer")),
         "newer keychain service by Mach": (True, lambda: mach("com.apple.securityd.xpc")),
         "general pasteboard's service by Mach": (True, lambda: mach("com.apple.pasteboard.1")),
-        "write a preference (decoy domain)": (True, lambda: run(
-            "/bin/sh", "-c", "defaults write %s a b && defaults read %s a; defaults delete %s" % (label, label, label), says="b")),
+        "write a preference (decoy domain)": (True, lambda: run(  # by path, so none is left at home
+            "/bin/sh", "-c", 'defaults write "$0" a b && defaults read "$0" a', here + "/outside/pref", says="b")),
     }
 
 
