@@ -209,7 +209,11 @@ describe("what the palette may not do", () => {
     });
     vi.spyOn(api, "on").mockResolvedValue(() => {});
     useWorkspace.setState({
-      blocks: [{ id: "blk_1", command: "cargo test", status: "passed" }] as unknown as api.BlockSummary[],
+      blocks: [
+        { id: "blk_1", command: "cargo test", status: "passed", host: "local" },
+        // From a shell inside a pane (#994), which is no command of this machine's to run again.
+        { id: "blk_2", command: "cargo test --there", status: "passed", host: "ssh build" },
+      ] as unknown as api.BlockSummary[],
     });
     const view = await mountApp();
     // A write the pane refuses keeps the palette open over its notice, so the pane has to
@@ -217,6 +221,7 @@ describe("what the palette may not do", () => {
     const paneId = useWorkspace.getState().tabs[0]!.activePaneId!;
     await waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
     const dialog = open(view, "cargo test");
+    expect(labels(dialog)).not.toContain("cargo test --there");
     fireEvent.click(within(dialog).getAllByTestId("palette-result").find((row) => label(row) === "cargo test")!);
 
     // Whatever reached a pane carried no carriage return and no newline: `steprunner`

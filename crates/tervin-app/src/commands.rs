@@ -608,9 +608,14 @@ fn pane_sink(
             // reason: its marks place things on the screen.
             // With them, the ones a shell set up inside this pane's own signed (#994).
             let mut marks = chunk.signed_marks.clone();
+            let mut read = None;
             if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
-                if let Some(pane) = state.panes.read().get(&chunk.pane_id) {
-                    marks.extend(pane.builder.far_marks(&chunk));
+                let mut panes = state.panes.write();
+                let pane = panes.get_mut(&chunk.pane_id);
+                if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                    let (far, events) = pane.builder.consume_with_marks(&chunk);
+                    marks.extend(far);
+                    read = Some(events);
                 }
             }
             if !marks.is_empty() {
@@ -678,10 +683,11 @@ fn pane_sink(
             // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
             // an OSC handler, which is why the bytes above go to the renderer verbatim.
 
-            let events = match state.panes.write().get_mut(&chunk.pane_id) {
-                Some(pane) => pane.builder.consume(&chunk),
-                None => Vec::new(),
-            };
+            let events =
+                read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                    Some(pane) => pane.builder.consume(&chunk),
+                    None => Vec::new(),
+                });
             handle_block_events(&state, &app, events);
         }
         PtyEvent::SecureInput { pane_id, active } => {
@@ -19700,7 +19706,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(emits, 5, "an emit this test does not know how to read");
+        assert_eq!(emits, 7, "an emit this test does not know how to read");
     }
 
     #[test]

@@ -2507,23 +2507,28 @@ next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination
 A shell in `ssh`, a container or another shell can be made to mark its commands with one line (#994), which
 `shell-integration/src/set_up.rs` holds: it defines functions in the running bash (5.1 or later) or zsh and writes
 no file. `tervin-app/src/far_shell.rs` shows it, compares what comes back with what was shown, and sends it with
-one Return; `block-engine/src/far.rs` says whether a prompt is waiting and reads the marks. Three decisions hold it up.
+one Return, holding `AppState::pane_order` so that no other write to a pane gets in between; `block-engine/src/far.rs` says whether a prompt is waiting and reads the marks. Three decisions hold it up.
 
 **A prompt is known to be waiting only from the line editor's own bracketed-paste sequence**, seen after the last
 Return, with nothing typed since. Nothing here can see the other machine's processes, and that is what does
 cross. A shell that never sends it (`sh`, dash, ash, bash 3.2) is refused rather than guessed at. `python` and `psql`
-send it as well, so after the first prompt the line it is on has to end as that first one did.
+send it as well, and so does a startup question, so a prompt also has to be marked as a shell's is: a `$`, `#` or `%` at
+its end, or a symbol such as `❯`. After the first prompt it has to carry the same mark and follow a Control-C, because
+a shell asking for the rest of a line can look just like one that waits for a new one.
 
 **A far mark carries the offer's token, which proves nothing.** That machine knows it. So `BlockEvent::FarStarted` and
 `FarFinished` are events of their own, and the host draws and stores the Block and does nothing else with it: no
-Run, dispatch, checkpoint, banner or `ctl` wait. `far::host_name` gives it a host with a space in it, which no machine
+Run, dispatch, checkpoint, banner or `ctl` answer. `far::host_name` gives it a host with a space in it, which no machine
 has, and `command_history` and `pane_block_facts` leave those out. `host`, `cwd`, `standing` and
 `reports_commands` never read a far mark
 (`a_shell_that_was_set_up_says_what_it_ran_and_how_it_ended`). A new reader of Blocks that acts on one has to
 leave these out too.
 
-**One command is open at a time**, because the window pairs the n-th start mark with the n-th Block. So the first far
-prompt closes the `ssh` Block, with no exit status and a note that says why.
+**The `ssh` Block waits underneath.** The window pairs the n-th start mark with the n-th Block, so one command is open
+at a time; the first far prompt sets the `ssh` Block aside without ending it, and this pane's own next mark ends it with
+its own status (`the_command_that_led_to_the_shell_ends_with_its_own_status`). Its card is out by then and says "Still
+running". `consume_with_marks` answers with the marks and the events of a chunk together, because a line given up between
+two calls would leave the window with a start and no card for it.
 
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant

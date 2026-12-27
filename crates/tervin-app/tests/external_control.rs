@@ -3508,6 +3508,15 @@ fn wait_block_answers_how_a_block_ended_or_that_it_was_still_running() {
     assert_eq!(at_once["finished"], json!(true), "{at_once}");
     assert_eq!(at_once["exit_code"], json!(0));
 
+    // What a shell set up inside a pane's own reported (#994) is not told as an end seen here.
+    let far = block_engine::Block::new(pane_id.clone(), SessionId::new(), "ls", "", "ssh build");
+    ws.state.store.upsert_block(&far).unwrap();
+    for verb in ["wait-block", "read-block"] {
+        let answer = client.call(json!({ "verb": verb, "block_id": far.id.as_str() }));
+        let why = format!("No Block {} in this workspace.", far.id);
+        assert_eq!(answer["error"], json!(why), "{answer}");
+    }
+
     let unknown = client.call(json!({ "verb": "wait-block", "block_id": "blk_not_here" }));
     assert_eq!(
         unknown["error"],

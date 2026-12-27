@@ -86,6 +86,7 @@ import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { t } from "../lib/strings";
+import { isFarBlock } from "../terminal/farshell";
 import {
   defaultPaneFields,
   describeError,
@@ -1597,7 +1598,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Recent Blocks, so a command can be found and re-run without leaving the
     // keyboard.
     for (const block of s.blocks.slice(0, 60)) {
-      if (!block.command) continue;
+      // Nor what a shell inside a pane said it ran, which was no command of this machine's (#994).
+      if (!block.command || isFarBlock(block)) continue;
       out.push({
         id: `block.${block.id}`,
         label: block.command,

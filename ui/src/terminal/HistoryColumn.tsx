@@ -26,6 +26,7 @@ import { OutputFilter } from "./OutputFilter";
 import { loadOutput } from "./filterlines";
 import { CardMenu, type CardMenuHandle } from "./CardMenu";
 import { copyBlocks } from "./cardactions";
+import { isFarBlock, useFarShell } from "./farshell";
 import {
   agentBlocks,
   bodyOf,
@@ -126,6 +127,7 @@ export function HistoryColumn({
 }) {
   const cards = useSyncExternalStore(subscribeHistory, () => historyCards(paneId));
   const pending = useSyncExternalStore(subscribeHistory, () => pendingBlocks(paneId));
+  const far = useFarShell(cards.find((card) => card.block)?.block?.pane_id);
   const agents = useSyncExternalStore(subscribeHistory, agentBlocks);
   const evicted = useSyncExternalStore(subscribeHistory, () => evictedCards(paneId));
   const found = useSyncExternalStore(subscribeHistory, () => currentFind(paneId));
@@ -280,12 +282,14 @@ export function HistoryColumn({
         if (block?.note) notes.push(block.note);
         if (block?.output_truncated) notes.push(t("block.truncated.shell"));
         const inside = block ? nestedIn(block, agents, bound) : [];
+        // The `ssh` whose shell was set up: its card is out and it has not ended.
+        const led = far?.state === "set_up" && block?.status === "running" && block.command === far.command && !isFarBlock(block);
         const drawn = (
           <CommandCard
             key={card.key}
             command={block?.command ?? null}
             title={card.source ? t(SOURCE[card.source]) : undefined}
-            status={block?.status ?? null}
+            status={led ? "still_running" : (block?.status ?? null)}
             exitCode={block?.exit_code ?? null}
             durationMs={block?.duration_ms ?? null}
             lines={bodyOf(card)}
@@ -295,7 +299,8 @@ export function HistoryColumn({
             onEarlier={card.stored?.kind === "pages" || uncounted(card) ? () => void paneHistory(paneId)?.readPage(card.key) : undefined}
             onFold={() => paneHistory(paneId)?.releasePages(card.key)}
             match={found?.key === card.key ? found.line : null}
-            linkify={linkify}
+            // A path a set-up shell printed is not one on this machine.
+            linkify={block && isFarBlock(block) ? undefined : linkify}
             ink={ink}
             notes={notes}
             {...(block ? actions(block) : {})}

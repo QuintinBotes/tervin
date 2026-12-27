@@ -20,7 +20,7 @@ use crate::state::{AppState, PaneState};
 use block_engine::far::{FarAnswer, FarRefusal};
 use serde::Serialize;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::State;
 use tervin_core::PaneId;
 
@@ -68,7 +68,13 @@ fn refused(refusal: FarRefusal) -> CommandError {
         ),
         FarRefusal::OtherPrompt => (
             "far_shell_busy",
-            "The prompt that is waiting may belong to a program and not to the shell.",
+            "The prompt that is waiting may belong to a program and not to the shell. Tervin knows \
+             a shell's by a $, # or % at its end, or by a symbol such as \u{276f} or \u{279c}.",
+        ),
+        FarRefusal::Unfinished => (
+            "far_shell_busy",
+            "Tervin cannot tell whether the shell is waiting for the rest of a line. Press \
+             Control-C at the prompt, then try again.",
         ),
     };
     CommandError::new(code, format!("{why} Nothing was sent."))
@@ -106,11 +112,12 @@ pub fn offer(state: &AppState, id: &PaneId) -> Result<FarOffer> {
 }
 
 /// Send `line` and one Return, if it is the line that was shown and the prompt is still waiting.
-/// Gives back the token its answer carries.
-pub fn send(state: &AppState, id: &PaneId, line: &str) -> Result<String> {
-    // Under the order every other write to a pane takes, so a key pressed meanwhile either came
-    // first and is seen as half-typed text below, or goes after the Return.
+/// Gives back the token its answer carries, which counts for `within` this.
+pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Result<String> {
     state.origins.write_in_order(id.as_str(), None, || {
+        // A key pressed or a line filled in meanwhile, by whoever, either came first and is seen
+        // as half-typed text below, or goes after the Return.
+        let order = state.pane_order();
         let token = {
             let mut panes = state.panes.write();
             let pane = reachable(state, id, panes.get_mut(id))?;
@@ -126,61 +133,43 @@ pub fn send(state: &AppState, id: &PaneId, line: &str) -> Result<String> {
                     )
                 })?;
             pane.builder.may_set_up().map_err(refused)?;
-            pane.builder.expect_far(&token);
+            pane.builder.expect_far(&token, within);
             token
         };
         // Not under the lock above: the pane's output waits for it, and a shell that cannot
         // print its echo stops reading.
         state
-            .pane_write(id, format!("{line}\r").as_bytes())
-            .map_err(|e| {
-                give_up(state, id, &token);
-                CommandError::new("pty_write", e)
-            })?;
+            .pane_write_in(&order, id, format!("{line}\r").as_bytes())
+            .map_err(|e| CommandError::new("pty_write", e))?;
         Ok(token)
     })
 }
 
-fn give_up(state: &AppState, id: &PaneId, token: &str) -> FarAnswer {
-    match state.panes.write().get_mut(id) {
-        Some(pane) => pane.builder.give_up_far(token),
-        None => FarAnswer::Gone,
-    }
-}
-
-/// Wait for the shell to print a mark with `token`. After `within`, none that comes later counts.
-pub fn wait(state: &AppState, id: &PaneId, token: &str, within: Duration) -> Result<()> {
-    let deadline = Instant::now() + within;
+/// Wait for the shell to print a mark with `token`, or for the time [`send`] gave it to be over.
+pub fn wait(state: &AppState, id: &PaneId, token: &str) -> Result<()> {
     loop {
         let answer = match state.panes.read().get(id) {
             Some(pane) => pane.builder.far_answer(token),
             None => FarAnswer::Gone,
         };
-        // Asked once more as it is given up, so an answer that came just now is not thrown away.
-        let answer = match answer {
-            FarAnswer::Waiting if Instant::now() >= deadline => give_up(state, id, token),
+        let (code, why) = match answer {
             FarAnswer::Waiting => {
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
             }
-            answer => answer,
-        };
-        return match answer {
-            FarAnswer::Reporting => Ok(()),
-            FarAnswer::Gone => Err(CommandError::new(
+            FarAnswer::Reporting => return Ok(()),
+            FarAnswer::Gone => (
                 "far_shell_gone",
                 "The shell the line was sent to is not in this pane any more.",
-            )),
-            FarAnswer::Waiting => Err(CommandError::new(
+            ),
+            FarAnswer::Silent => (
                 "far_shell_silent",
-                format!(
-                    "It did not work. The line was sent and the shell did not answer within {} \
-                     seconds, so this pane draws no cards for it. It may be bash before 5.1 or \
-                     another shell.",
-                    within.as_secs()
-                ),
-            )),
+                "It did not work. The line was sent and the shell did not answer in time, so this \
+                 pane draws no cards for it. It may be bash before 5.1 or another shell, or its \
+                 settings may rule the line out.",
+            ),
         };
+        return Err(CommandError::new(code, why));
     }
 }
 
@@ -200,8 +189,8 @@ pub async fn far_shell_set_up(
     let state = Arc::clone(&state);
     let pane = PaneId::from_external(pane_id);
     tauri::async_runtime::spawn_blocking(move || {
-        let token = send(&state, &pane, &line)?;
-        wait(&state, &pane, &token, ANSWER_WITHIN)
+        let token = send(&state, &pane, &line, ANSWER_WITHIN)?;
+        wait(&state, &pane, &token)
     })
     .await
     .map_err(|e| CommandError::new("far_shell_set_up", e))?

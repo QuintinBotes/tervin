@@ -16,13 +16,14 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - In a pane whose shell is now inside `ssh`, a container or another shell, the header offers "Show its commands as
   cards". It shows the whole line Tervin would type there; one press sends it, and each command you run there then
-  gets a card with its output and exit code. It lasts until that shell ends, writes no file there and is asked
-  again every time.
+  gets a card with its output and exit code. It lasts until that shell ends, creates no file there and is asked
+  again every time. zsh keeps the line in its own history, as it keeps any other.
 - It works in bash 5.1 or later and in zsh. It is refused in other shells, and while a command, a full-screen
-  program or a password question has the pane or something is typed. If the shell does not answer in 10 seconds,
+  program or a password question has the pane or something is typed. After you have run something there, press
+  Control-C at the prompt first, so Tervin can tell that no line is unfinished. If the shell does not answer in 10 seconds,
   the pane says it did not work and draws no cards.
 - The cards show what that shell reports, which Tervin cannot check. They are not used for suggestions, rules,
-  steps or the ledger, and the `ssh` or `docker exec` card ends with no exit code.
+  steps or the ledger. The `ssh` or `docker exec` card stays "Still running" and ends with its own exit code.
 
 ### Suggestions at the prompt do more
 

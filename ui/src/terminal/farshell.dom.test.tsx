@@ -110,6 +110,9 @@ describe("a shell inside a pane's own", () => {
     expect(screen.queryByTestId("far-shell-offer")).toBeNull();
     await inside("unreported");
     expect(screen.getByTestId("far-shell-offer")).toBeTruthy();
+    // A shell with marks of its own is the same shell.
+    await tell("pane://integration", { paneId: backend, state: "unsigned" });
+    expect(screen.getByTestId("far-shell-offer")).toBeTruthy();
     await tell("pane://integration", { paneId: backend, state: "reporting", host: "local" });
     expect(screen.queryByTestId("far-shell-offer")).toBeNull();
   });
@@ -143,6 +146,42 @@ describe("a shell inside a pane's own", () => {
     expect(offer).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(screen.getByTestId("far-shell"), { key: "Escape" });
     expect(screen.queryByTestId("far-shell")).toBeNull();
+  });
+
+  it("the_ssh_that_led_there_keeps_its_own_card_and_ends_when_it_does", async () => {
+    const block = (id: string, command: string, exit_code: number | null, host = "local") => ({
+      id, command, exit_code, host, pane_id: backend, thread_id: null, cwd: "/", project: null,
+      started_at: "2026-12-27T10:00:00Z", duration_ms: exit_code === null ? null : 1000,
+      status: exit_code === null ? "running" : exit_code ? "failed" : "succeeded",
+      bookmarked: false, tags: [], note: null, output_total: 0, output_truncated: false, git_branch: null,
+      error_count: 0, warning_count: 0, tests: null, ports: [], preview: "",
+    });
+    const cards = () => screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"));
+    await print("\x1b]133;A\x07% \x1b]133;B\x07ssh build\r\n\x1b]133;C\x07Welcome\r\n");
+    await tell("block://started", block("own", "ssh build", null));
+    await inside("set_up");
+    await print("\x1b]133;A;far=ab12\x07$ \x1b]133;B;far=ab12\x07ls\r\n\x1b]133;C;far=ab12\x07there\r\n");
+    await tell("block://started", block("far", "ls", null, "ssh build"));
+    await print("\x1b]133;D;0;far=ab12\x07\x1b]133;A;far=ab12\x07$ ");
+    await tell("block://finished", block("far", "ls", 0, "ssh build"));
+    await print("");
+    expect(cards()).toEqual([expect.stringContaining("ssh build, Still running"), expect.stringContaining("ls, exit 0")]);
+
+    await print("bye\r\n\x1b]133;D;7\x07\x1b]133;A\x07% \x1b]133;B\x07");
+    await tell("block://finished", block("own", "ssh build", 7));
+    await print("");
+    expect(cards()).toEqual([expect.stringContaining("ssh build, exit 7"), expect.stringContaining("ls, exit 0")]);
+  });
+
+  it("a_line_that_went_unanswered_after_its_panel_was_closed_is_still_said", async () => {
+    await inside("unreported");
+    let fail = (_: unknown) => {};
+    send.mockImplementation(() => new Promise((_, no) => (fail = no)));
+    fireEvent.click(screen.getByTestId("far-shell-offer"));
+    fireEvent.click(await screen.findByRole("button", { name: "Send this line" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await act(async () => fail({ code: "far_shell_silent", message: "It did not work." }));
+    expect(useWorkspace.getState().notices).toContain("It did not work.");
   });
 
   it("has_no_line_read_at_its_prompt_and_the_pane_does_not_say_it_sees_what_runs", async () => {

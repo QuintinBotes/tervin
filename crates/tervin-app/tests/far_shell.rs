@@ -164,8 +164,8 @@ impl Pane {
 
     fn set_up(&self) {
         let line = self.offered();
-        let token = send(&self.state, &self.id, &line).unwrap();
-        wait(&self.state, &self.id, &token, ANSWER_WITHIN).unwrap();
+        let token = send(&self.state, &self.id, &line, ANSWER_WITHIN).unwrap();
+        wait(&self.state, &self.id, &token).unwrap();
     }
 
     /// Run `line` in the shell that was set up, and give back the card it made.
@@ -214,10 +214,12 @@ fn a_shell_in_a_shell_reports_after_one_press_and_only_until_it_ends() {
     assert_eq!(ran.exit_code, Some(4));
     assert!(ran.output.inline_text().contains("inside-42"));
 
-    // The command that led there is over as far as its card goes, and says so.
-    let led = pane.seen.lock().unwrap().own[0].clone();
-    assert_eq!((led.command.as_str(), led.exit_code), ("zsh -f", None));
-    assert!(led.note.unwrap().contains("is not recorded"));
+    // The command that led there is still running.
+    assert!(pane.seen.lock().unwrap().own.is_empty());
+    assert_eq!(
+        pane.state.panes.read()[&pane.id].builder.far_command(),
+        Some("zsh -f")
+    );
     // Nothing that needs to know where the pane stands takes the far shell's word.
     let standing = |pane: &Pane| {
         let panes = pane.state.panes.read();
@@ -227,8 +229,10 @@ fn a_shell_in_a_shell_reports_after_one_press_and_only_until_it_ends() {
     let twice = offer(&pane.state, &pane.id).unwrap_err();
     assert_eq!(twice.code, "far_shell_set_up");
 
-    pane.write("exit\r");
+    pane.write("exit 5\r");
     pane.at_its_own_prompt();
+    let led = pane.seen.lock().unwrap().own[0].clone();
+    assert_eq!((led.command.as_str(), led.exit_code), ("zsh -f", Some(5)));
     let far = pane.seen.lock().unwrap().far.len();
     pane.write("echo back\r");
     pane.until("card of its own shell", || {
@@ -256,15 +260,15 @@ fn nothing_is_sent_while_a_prompt_is_not_seen_waiting() {
     let line = pane.offered();
 
     // Another line than the one that was shown, and the one that was shown after that.
-    let other = send(&pane.state, &pane.id, "echo not-shown").unwrap_err();
+    let other = send(&pane.state, &pane.id, "echo not-shown", ANSWER_WITHIN).unwrap_err();
     assert_eq!(other.code, "far_shell_not_shown");
-    let spent = send(&pane.state, &pane.id, &line).unwrap_err();
+    let spent = send(&pane.state, &pane.id, &line, ANSWER_WITHIN).unwrap_err();
     assert_eq!(spent.code, "far_shell_not_shown");
 
     // Typed between the reading and the press.
     let line = pane.offered();
     pane.write("echo half");
-    let typed = send(&pane.state, &pane.id, &line).unwrap_err();
+    let typed = send(&pane.state, &pane.id, &line, ANSWER_WITHIN).unwrap_err();
     assert!(typed.message.contains("Something is typed"), "{typed:?}");
     pane.refused("Something is typed");
     pane.write("\x03");
@@ -276,10 +280,19 @@ fn nothing_is_sent_while_a_prompt_is_not_seen_waiting() {
     pane.write("\x03");
     pane.offered();
 
+    // A line that ran leaves a prompt that could also be asking for the rest of one.
+    pane.write("echo ran-$((1+1))\r");
+    pane.printed("ran-2");
+    pane.refused("Press Control-C at the prompt");
+    pane.write("\x03");
+    pane.offered();
+
     pane.write("read -s 'secret?Pass''word: '\r");
     pane.printed("Password: ");
     pane.refused("cannot tell that a prompt is waiting");
     pane.write("x\r");
+    pane.refused("Press Control-C at the prompt");
+    pane.write("\x03");
     pane.offered();
 
     pane.write("printf '\\e[?1049h'full-$((1+1)); sleep 60\r");
@@ -322,12 +335,13 @@ fn what_is_sent_is_what_was_shown_and_one_return_and_silence_is_said_to_be_a_fai
         None,
     );
     let shown = pane.offered();
-    let token = send(&pane.state, &pane.id, &shown).unwrap();
+    let brief = Duration::from_secs(2);
+    let token = send(&pane.state, &pane.id, &shown, brief).unwrap();
     pane.printed("got-it");
     let got = std::fs::read_to_string(&sent).unwrap();
     assert_eq!(got, format!("{shown}\r"));
 
-    let silent = wait(&pane.state, &pane.id, &token, Duration::from_millis(300)).unwrap_err();
+    let silent = wait(&pane.state, &pane.id, &token).unwrap_err();
     assert_eq!(silent.code, "far_shell_silent");
     assert!(silent.message.contains("did not work"), "{silent:?}");
 
@@ -339,6 +353,34 @@ fn what_is_sent_is_what_was_shown_and_one_return_and_silence_is_said_to_be_a_fai
     pane.printed("all-of-it");
     let seen = pane.seen.lock().unwrap();
     assert!(seen.far.is_empty() && seen.own.is_empty());
+}
+
+#[test]
+fn a_line_filled_in_from_anywhere_waits_until_the_set_up_line_and_its_return_are_written() {
+    let _one = one_at_a_time();
+    let Some(pane) = nested() else { return };
+    pane.offered();
+    let order = pane.state.pane_order();
+    let (state, id) = (Arc::clone(&pane.state), pane.id.clone());
+    let filled = std::thread::spawn(move || state.pane_write(&id, b"echo filled"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!filled.is_finished(), "it went in front of the Return");
+    assert!(offer(&pane.state, &pane.id).is_ok(), "or was counted");
+    drop(order);
+    filled.join().unwrap().unwrap();
+    pane.refused("Something is typed");
+}
+
+#[test]
+fn a_shell_that_stops_at_a_name_nobody_set_is_set_up_too() {
+    let _one = one_at_a_time();
+    if !std::path::Path::new(ZSH).exists() {
+        return;
+    }
+    let argv = [ZSH, "-f", "-i", "-u"];
+    let pane = Pane::open(&argv, Some(&argv[..3]), None);
+    pane.set_up();
+    assert_eq!(pane.far("(exit 6)").exit_code, Some(6));
 }
 
 #[test]
@@ -391,6 +433,12 @@ fn bash_in_a_running_container_reports_after_one_press_and_forgets_the_line() {
         "bash",
     ];
     let pane = Pane::open(&argv, Some(&argv), None);
+    // As a command that ran before it leaves the prompt, and under the setting that ends a shell
+    // function at a name nobody set.
+    pane.offered();
+    pane.write("set -u\r");
+    pane.refused("Press Control-C at the prompt");
+    pane.write("\x03");
     pane.set_up();
     let ran = pane.far("(exit 3)");
     assert_eq!((ran.command.as_str(), ran.exit_code), ("(exit 3)", Some(3)));

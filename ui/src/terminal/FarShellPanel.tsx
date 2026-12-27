@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Runs } from "@/design/tervin/Literal";
 import { farShellOffer, farShellSetUp, type FarShellOffer } from "../lib/api";
-import { describeError } from "../lib/store";
+import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 
 const HISTORY = { bash: "farshell.history.bash", zsh: "farshell.history.zsh" } as const;
@@ -45,7 +45,8 @@ export function FarShellPanel({ backendId, onClose }: { backendId: string; onClo
     farShellSetUp(backendId, line).then(
       () => mounted.current && onClose(),
       (e) => {
-        if (!mounted.current) return;
+        // Closed while it waited, and the person is still owed the answer.
+        if (!mounted.current) return useWorkspace.getState().pushNotice(describeError(e));
         setSending(false);
         // One press spends the line, so another press needs another.
         setOffer(null);

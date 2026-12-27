@@ -9,7 +9,7 @@
 //! command boundaries by scraping prompts guesses wrong on multi-line prompts,
 //! right-hand prompts, and reflow, and a wrong boundary is worse than none.
 
-use crate::far::{Far, FarAnswer, FarMark, FarRefusal};
+use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
@@ -373,8 +373,9 @@ impl InFlight {
 }
 
 /// What the Block of the command that led to a set-up shell says about its own end (#994).
-const HANDED_OVER: &str = "The shell inside this command was set up to report its own commands, so \
-                           what follows is on their cards and this command's own end is not recorded.";
+const HANDED_OVER: &str = "The shell inside this command was set up to report its own commands. What \
+                           was printed from then on is not kept here, and is on their cards where one \
+                           of them printed it.";
 
 /// Builds Blocks for one pane.
 pub struct BlockBuilder {
@@ -419,6 +420,11 @@ pub struct BlockBuilder {
     current: Option<InFlight>,
     /// The shell inside the command that took the prompt.
     far: Option<Far>,
+    /// The command that led to it, once it was set up, and the redraws counted for that command.
+    /// It is still running, and ends when this pane's own shell says so.
+    outer: Option<(InFlight, u64)>,
+    /// Something was written to the pane after the last Return.
+    typed: bool,
     /// True while a full-screen program owns the screen.
     ///
     /// Output is then a stream of redraws, not a command's results, so it is
@@ -527,6 +533,8 @@ impl BlockBuilder {
             pending_meta: None,
             current: None,
             far: None,
+            outer: None,
+            typed: false,
             alternate_screen: false,
             alt_screen_bytes: 0,
             marker_carry: Vec::new(),
@@ -575,13 +583,14 @@ impl BlockBuilder {
     pub fn set_launch_command(&mut self, argv: &[String]) {
         if let Some(env) = nested::classify_argv(argv) {
             let command = argv.join(" ");
-            self.far = Some(Far::new(env.clone(), command.clone()));
+            self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
             self.integration = PaneIntegration::Entered { env, command };
         }
     }
 
     /// `data` is about to be written to the pane, by whoever.
     pub fn written(&mut self, data: &[u8]) {
+        self.typed = far::typed_after(self.typed, data);
         if let Some(far) = &mut self.far {
             far.written(data);
         }
@@ -591,11 +600,6 @@ impl BlockBuilder {
     pub fn may_set_up(&self) -> Result<&NestedEnvironment, FarRefusal> {
         let far = self.far.as_ref().ok_or(FarRefusal::NotOffered)?;
         far.may_set_up().map(|()| &far.env)
-    }
-
-    /// Whether another shell took the prompt, which is when [`Self::written`] has to be told.
-    pub fn holds_far(&self) -> bool {
-        self.far.is_some()
     }
 
     /// The command that took the prompt.
@@ -615,10 +619,11 @@ impl BlockBuilder {
         self.far.as_mut()?.offered.take()
     }
 
-    /// Read marks that carry `token` from here on: the line that makes them is about to be sent.
-    pub fn expect_far(&mut self, token: &str) {
+    /// Read marks that carry `token` from here on, if the first comes `within` this: the line that
+    /// makes them is about to be sent.
+    pub fn expect_far(&mut self, token: &str, within: std::time::Duration) {
         if let Some(far) = &mut self.far {
-            far.expect(token.to_string());
+            far.expect(token.to_string(), within);
         }
     }
 
@@ -630,19 +635,24 @@ impl BlockBuilder {
         }
     }
 
-    /// The line sent with `token` was not answered in time, so no answer to it counts any more.
-    /// Says whether one had come after all.
-    pub fn give_up_far(&mut self, token: &str) -> FarAnswer {
-        match &mut self.far {
-            Some(far) => far.give_up(token),
-            None => FarAnswer::Gone,
+    /// [`Self::consume`], and the prompt marks in `chunk` that it believed of a set-up shell, as
+    /// they were written after `133;`: see [`PtyChunk::signed_marks`]. In one call, because a line
+    /// that was given up between the two would leave the window with a start and no card for it.
+    pub fn consume_with_marks(&mut self, chunk: &PtyChunk) -> (Vec<String>, Vec<BlockEvent>) {
+        if let Some(far) = &mut self.far {
+            far.expire();
         }
+        (self.far_marks(chunk), self.read_chunk(chunk))
     }
 
-    /// The prompt marks in `chunk` that [`Self::consume`] is about to believe of a set-up shell,
-    /// as they were written after `133;`. Asked before it, for the window: see
-    /// [`PtyChunk::signed_marks`].
-    pub fn far_marks(&self, chunk: &PtyChunk) -> Vec<String> {
+    /// Whether a set-up line was sent, so the marks have to be known before the bytes are drawn.
+    pub fn may_believe_far(&self) -> bool {
+        self.far
+            .as_ref()
+            .is_some_and(|far| far.answered().is_some())
+    }
+
+    fn far_marks(&self, chunk: &PtyChunk) -> Vec<String> {
         let Some(mut answered) = self.far.as_ref().and_then(Far::answered) else {
             return Vec::new();
         };
@@ -660,7 +670,7 @@ impl BlockBuilder {
             let signed = self.far.as_ref().and_then(|far| far.signed(&sequence));
             let Some(mark) = signed
                 .filter(|payload| payload.starts_with("133;"))
-                .and_then(crate::far::parse_mark)
+                .and_then(far::parse_mark)
             else {
                 continue;
             };
@@ -805,11 +815,16 @@ impl BlockBuilder {
     }
 
     pub fn open_block_id(&self) -> Option<BlockId> {
-        self.current.as_ref().map(|f| f.block.id.clone())
+        let outer = self.outer.as_ref().map(|(flight, _)| flight);
+        outer.or(self.current.as_ref()).map(|f| f.block.id.clone())
     }
 
     /// Consume one coalesced chunk of terminal output.
     pub fn consume(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
+        self.consume_with_marks(chunk).1
+    }
+
+    fn read_chunk(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
         let mut events = Vec::new();
         let len = chunk.bytes.len();
         let mut cursor = 0usize;
@@ -918,6 +933,12 @@ impl BlockBuilder {
             self.finish_command(None, events);
         }
         self.far = None;
+        if let Some((flight, redrawn)) = self.outer.take() {
+            // Its last partial line was the far shell's, and no line of this command's.
+            self.flush_triggers(events);
+            self.current = Some(flight);
+            self.alt_screen_bytes = redrawn;
+        }
     }
 
     /// Read `sequence` as a mark of the set-up shell, and say whether it was one.
@@ -939,10 +960,10 @@ impl BlockBuilder {
         match mark {
             FarMark::PromptStart => {
                 if !was_answered {
-                    // Cards need one command open at a time, and the shell inside this one is
-                    // what runs commands from here on.
-                    if let Some(flight) = &mut self.current {
+                    self.flush_triggers(events);
+                    if let Some(mut flight) = self.current.take() {
                         flight.block.note = Some(HANDED_OVER.to_string());
+                        self.outer = Some((flight, std::mem::take(&mut self.alt_screen_bytes)));
                     }
                 }
                 self.finish_command(None, events);
@@ -976,7 +997,7 @@ impl BlockBuilder {
             command,
             // No directory is told, and none of this machine's is where it ran.
             String::new(),
-            crate::far::host_name(&far.env),
+            far::host_name(&far.env),
         );
         block.note = Some(note);
         events.push(BlockEvent::FarStarted(block.clone()));
@@ -1374,7 +1395,7 @@ impl BlockBuilder {
                 None => nested::may_reach_another_host(&command),
             };
         let entered = nested::classify(&command).map(|env| {
-            self.far = Some(Far::new(env.clone(), command.clone()));
+            self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
             PaneIntegration::Entered {
                 env,
                 command: command.clone(),

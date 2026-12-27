@@ -191,12 +191,12 @@ export const STRINGS = {
   "farshell.title": "Show what the shell in here runs as cards",
   "farshell.sends": "Tervin types this line, all of it as you see it, and one Return into the shell inside",
   "farshell.changes":
-    "It changes that shell until the shell ends and writes no file there. It works in bash 5.1 or later and in zsh.",
+    "It changes that shell until the shell ends, and creates no file there. It works in bash 5.1 or later and in zsh.",
   "farshell.history.bash": "bash is told to drop the line from its history.",
   "farshell.history.zsh":
-    "zsh keeps the line in its history, unless HIST_IGNORE_SPACE is set there.",
+    "zsh keeps the line in its history, which it may save to its history file there, unless HIST_IGNORE_SPACE is set.",
   "farshell.history.unknown":
-    "bash is told to drop the line from its history. zsh keeps it, unless HIST_IGNORE_SPACE is set there.",
+    "bash is told to drop the line from its history. zsh keeps it, and may save it to its history file there, unless HIST_IGNORE_SPACE is set.",
   "farshell.word":
     "The cards then show what that shell reports. Tervin cannot check it, and runs no steps there.",
   "farshell.send": "Send this line",
@@ -3935,6 +3935,7 @@ export const STRINGS = {
   "card.stored.failed": "The stored output could not be read, so this is what the screen held: {detail}",
   "card.stored.aboveFailed": "{n, plural, one {# line} other {# lines}} above could not be read from the stored output: {detail}",
   "card.ended": "Ended, no status reported yet",
+  "card.stillRunning": "Still running",
   "card.interrupted": "Interrupted",
   "card.unknown": "No exit status reported",
   "card.unrecorded": "No record of this command reached the window. Drawn from the screen.",

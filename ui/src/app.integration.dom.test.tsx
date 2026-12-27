@@ -460,7 +460,7 @@ describe("a pane opened to run a command rather than a shell", () => {
     // arrives for this pane — the Block itself is the evidence, and it is enough.
     await act(async () => {
       for (const handler of listeners.get("block://started") ?? []) {
-        handler({ id: "block-1", pane_id: BACKEND_PANE, command: "uptime" });
+        handler({ id: "block-1", pane_id: BACKEND_PANE, command: "uptime", host: "local" });
       }
     });
     await settle();

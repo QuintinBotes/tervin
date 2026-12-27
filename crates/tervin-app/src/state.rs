@@ -19,7 +19,7 @@ use block_engine::{
 };
 use file_index::FileIndex;
 use git_service::GitService;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, MutexGuard, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine, Subject};
 use serde::Serialize;
 use session_manager::TerminalProfileConfig;
@@ -1087,6 +1087,8 @@ pub struct AppState {
     ///
     /// With when it began, which is what tells one question from the next in the same pane.
     secure_input: RwLock<HashMap<PaneId, Instant>>,
+    /// See [`AppState::pane_order`].
+    pane_order: Mutex<()>,
     /// When each pane last had a program's notification raised as a banner.
     ///
     /// Read and written only by `commands::notify_program`, under one lock, so the
@@ -1614,6 +1616,7 @@ impl AppState {
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashMap::new()),
+            pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
@@ -2228,17 +2231,31 @@ impl AppState {
     /// method means one place the precedence is decided, instead of three commands
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        self.pane_write_in(&self.pane_order(), pane_id, data)
+    }
+
+    /// Nothing else is written to a pane while this is held, so what was checked of a prompt is
+    /// still so when [`Self::pane_write_in`] writes to it (#994). One lock for every pane, as
+    /// `PendingOrigins` has: a write puts its bytes in a queue and does not wait for the program.
+    pub fn pane_order(&self) -> MutexGuard<'_, ()> {
+        self.pane_order.lock()
+    }
+
+    /// [`Self::pane_write`], for a caller that holds the order.
+    pub fn pane_write_in(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
         // Before the write, so that the prompt or command it brings is seen after it.
         let runs =
             data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
-        let holds_far = |pane: &PaneState| pane.builder.holds_far();
-        if runs || self.panes.read().get(pane_id).is_some_and(holds_far) {
-            if let Some(pane) = self.panes.write().get_mut(pane_id) {
-                if runs {
-                    pane.builder.return_written();
-                }
-                pane.builder.written(data);
+        if let Some(pane) = self.panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
             }
+            pane.builder.written(data);
         }
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);

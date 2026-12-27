@@ -10,6 +10,7 @@
 //! [`host_name`] gives it a host no machine can have, and the builder gives it no directory, no
 //! project and no parsed output. `specs/remote-setup-994/plan.md` has the rest.
 
+use crate::model::Block;
 use crate::nested::{NestedEnvironment, NestedKind};
 use crate::parse;
 use std::time::{Duration, Instant};
@@ -37,6 +38,8 @@ pub enum FarRefusal {
     StillWriting,
     /// A line editor is reading, and it may not be the shell's.
     OtherPrompt,
+    /// It looks like the shell's, and may be asking for the rest of an unfinished line.
+    Unfinished,
 }
 
 /// What became of the line that was sent.
@@ -44,6 +47,8 @@ pub enum FarRefusal {
 pub enum FarAnswer {
     Waiting,
     Reporting,
+    /// No answer came in time, and one that comes later is output.
+    Silent,
     /// The shell it was sent to is not in the pane any more.
     Gone,
 }
@@ -66,6 +71,14 @@ pub(crate) enum FarMark {
 struct Token {
     text: String,
     answered: bool,
+    /// When an answer is too late.
+    until: Instant,
+}
+
+impl Token {
+    fn is_over(&self) -> bool {
+        !self.answered && Instant::now() >= self.until
+    }
 }
 
 pub(crate) struct Far {
@@ -78,10 +91,12 @@ pub(crate) struct Far {
     reading: bool,
     /// Something other than a Return was written since the last one.
     typed: bool,
+    /// Control-C was the last thing written, so no line is unfinished.
+    interrupted: bool,
     /// No line editor here has finished a line yet, so the one reading is the shell's.
     first: bool,
-    /// The last character of the first prompt.
-    prompt_ends: Option<char>,
+    /// What marks the shell's own prompt: see [`shell_mark`].
+    mark: Option<char>,
     /// What was printed since the last newline.
     line: Vec<u8>,
     printed_at: Instant,
@@ -99,6 +114,11 @@ pub fn offered(env: &NestedEnvironment) -> bool {
         && matches!(env.shell.as_deref(), None | Some("bash" | "zsh"))
 }
 
+/// Whether a set-up shell reported this Block, so nothing in it is a fact of this machine.
+pub fn is_far(block: &Block) -> bool {
+    block.host.contains(' ')
+}
+
 /// The host of a Block from a set-up shell. The space is what no host name, and so no host a rule,
 /// a grant or OSC 7 can name, has in it.
 pub fn host_name(env: &NestedEnvironment) -> String {
@@ -113,16 +133,18 @@ pub fn host_name(env: &NestedEnvironment) -> String {
 }
 
 impl Far {
-    pub fn new(env: NestedEnvironment, command: String) -> Self {
+    /// `typed` says that something was already typed ahead for whatever `command` started.
+    pub fn new(env: NestedEnvironment, command: String, typed: bool) -> Self {
         Self {
             env,
             command,
             offered: None,
             token: None,
             reading: false,
-            typed: false,
+            typed,
+            interrupted: false,
             first: true,
-            prompt_ends: None,
+            mark: None,
             line: Vec::new(),
             printed_at: Instant::now(),
             alternate_screen: false,
@@ -163,57 +185,49 @@ impl Far {
 
     /// `data` is about to be written to the pane, by whoever.
     pub fn written(&mut self, data: &[u8]) {
-        if data.is_empty() || is_a_report(data) {
+        if is_a_report(data) {
             return;
         }
         // Before anything is echoed after it, the line is the prompt alone.
-        if self.reading && !self.typed && self.first && self.prompt_ends.is_none() {
-            self.prompt_ends = self.line_ends();
+        if self.reading && !self.typed && self.mark.is_none() {
+            self.mark = self.shell_mark();
         }
-        // ^C leaves the line, as a Return does.
-        match data.iter().rposition(|b| matches!(b, b'\r' | b'\n' | 0x03)) {
-            Some(at) => {
-                if self.reading {
-                    self.first = false;
-                }
-                self.reading = false;
-                self.typed = at + 1 < data.len();
-            }
-            None => self.typed = true,
+        if data.iter().any(|&b| leaves_the_line(b)) {
+            self.first &= !self.reading;
+            self.reading = false;
         }
+        self.interrupted = data.last() == Some(&0x03);
+        self.typed = typed_after(self.typed, data);
     }
 
-    /// The last character of the line on the screen that is not a space.
-    fn line_ends(&self) -> Option<char> {
+    fn shell_mark(&self) -> Option<char> {
         let text = parse::strip_ansi(&String::from_utf8_lossy(&self.line));
-        let drawn = text.rsplit('\r').find(|piece| !piece.trim().is_empty())?;
-        drawn.trim_end().chars().last()
+        shell_mark(text.rsplit('\r').find(|piece| !piece.trim().is_empty())?)
     }
 
-    /// Whether the last prompt is the shell's own: the first here, or one that ends as it did.
+    /// Whether the prompt that is waiting is the shell's own, with nothing before it on its line.
     ///
-    /// `python`, `psql` and `node` read with a line editor too. psql ends its prompt with a shell's
-    /// characters after one of its own, and a `>` alone asks for the rest of a line.
-    fn is_the_shells(&self) -> bool {
+    /// A program started from the shell reads with a line editor too, and so does the shell for
+    /// the rest of an unfinished line, where the person may have made both prompts alike. So a
+    /// prompt after the first has to be marked as that one was and to have followed a Control-C,
+    /// which leaves an unfinished line.
+    fn is_the_shells(&self) -> Result<(), FarRefusal> {
+        let mark = self.shell_mark().ok_or(FarRefusal::OtherPrompt)?;
         if self.first {
-            return true;
+            return Ok(());
         }
-        let Some(end) = self.line_ends() else {
-            return false;
-        };
-        if Some(end) != self.prompt_ends || end.is_alphanumeric() || end == '>' {
-            return false;
+        match self.mark {
+            Some(own) if own != mark => Err(FarRefusal::OtherPrompt),
+            Some(_) if self.interrupted => Ok(()),
+            _ => Err(FarRefusal::Unfinished),
         }
-        let text = parse::strip_ansi(&String::from_utf8_lossy(&self.line));
-        let before = text.trim_end().chars().rev().nth(1);
-        !(end == '#' && before.is_some_and(|c| "=-'\"*!($^".contains(c)))
     }
 
     /// Whether the line can be sent now.
     pub fn may_set_up(&self) -> Result<(), FarRefusal> {
         if !offered(&self.env) {
             Err(FarRefusal::NotOffered)
-        } else if self.token.is_some() {
+        } else if self.token.as_ref().is_some_and(|token| !token.is_over()) {
             Err(FarRefusal::AlreadySetUp)
         } else if self.alternate_screen {
             Err(FarRefusal::FullScreen)
@@ -223,35 +237,32 @@ impl Far {
             Err(FarRefusal::NoPrompt)
         } else if self.printed_at.elapsed() < QUIET {
             Err(FarRefusal::StillWriting)
-        } else if !self.is_the_shells() {
-            Err(FarRefusal::OtherPrompt)
         } else {
-            Ok(())
+            self.is_the_shells()
         }
     }
 
-    /// The line with this token is about to be sent.
-    pub fn expect(&mut self, token: String) {
+    /// The line with this token is about to be sent, and is answered `within` this or not at all.
+    pub fn expect(&mut self, token: String, within: Duration) {
         self.token = Some(Token {
             text: token,
             answered: false,
+            until: Instant::now() + within,
         });
     }
 
-    /// The line was not answered: from here on its marks are output.
-    pub fn give_up(&mut self, sent: &str) -> FarAnswer {
-        let answer = self.answer(sent);
-        if answer == FarAnswer::Waiting {
-            self.token = None;
-        }
-        answer
+    /// Let go of a line that was not answered in time. Before a chunk is read, so all of it is
+    /// read one way.
+    pub fn expire(&mut self) {
+        self.token.take_if(|token| token.is_over());
     }
 
     pub fn answer(&self, sent: &str) -> FarAnswer {
         match &self.token {
-            Some(token) if token.text == sent && token.answered => FarAnswer::Reporting,
-            Some(token) if token.text == sent => FarAnswer::Waiting,
-            _ => FarAnswer::Gone,
+            Some(token) if token.text != sent => FarAnswer::Gone,
+            Some(token) if token.answered => FarAnswer::Reporting,
+            Some(token) if !token.is_over() => FarAnswer::Waiting,
+            _ => FarAnswer::Silent,
         }
     }
 
@@ -305,6 +316,38 @@ impl Far {
         let echo = self.echo.as_ref()?;
         let echo = parse::strip_ansi(&String::from_utf8_lossy(echo));
         (echo.trim_end_matches(['\r', '\n']) == text).then(|| text.to_string())
+    }
+}
+
+/// Whether `byte` ends the line being typed: a Return, or the Control-C that drops it.
+fn leaves_the_line(byte: u8) -> bool {
+    matches!(byte, b'\r' | b'\n' | 0x03)
+}
+
+/// Whether something is typed and not sent once `data` is written, where `typed` was before it.
+pub(crate) fn typed_after(typed: bool, data: &[u8]) -> bool {
+    match data.last() {
+        Some(last) if !is_a_report(data) => !leaves_the_line(*last),
+        _ => typed,
+    }
+}
+
+/// The character that marks a prompt as a shell's: a `$`, `#` or `%` at its end, or the first
+/// symbol that is not ASCII, as in `➜  ~` and `❯`, of one that does not end as a question does.
+///
+/// Not a plain `>`, which asks for the rest of a line and is `python`'s, `node`'s and `mysql`'s.
+/// psql ends its prompt with a shell's `#` after a character of its own.
+/// shortcut: a prompt with none of these, or with a right-hand side after it, is refused; it
+/// needs a way to ask that shell which prompt this is.
+fn shell_mark(line: &str) -> Option<char> {
+    let line = line.trim_end();
+    let mut ends = line.chars().rev();
+    let (end, before) = (ends.next()?, ends.next());
+    match end {
+        '#' if before.is_some_and(|c| "=-'\"*!($^".contains(c)) => None,
+        '$' | '#' | '%' => Some(end),
+        ':' | '?' | '>' => None,
+        _ => line.chars().find(|c| !c.is_ascii() && !c.is_alphanumeric()),
     }
 }
 
@@ -372,6 +415,7 @@ mod tests {
                 shell: None,
             },
             "ssh build".into(),
+            false,
         )
     }
 
@@ -419,10 +463,33 @@ mod tests {
         far.printed(b"\r\nfile\r\n", [false].into_iter(), false);
         assert_eq!(quiet(&mut far), Err(FarRefusal::NoPrompt), "still running");
         prompt(&mut far, "build:/srv$ ");
+        let unfinished = Err(FarRefusal::Unfinished);
+        assert_eq!(quiet(&mut far), unfinished, "PS2 can look like this too");
+        far.written(b"\x03");
+        prompt(&mut far, "^C\r\nbuild:/srv$ ");
         assert_eq!(quiet(&mut far), Ok(()));
 
         far.printed(b"~", [].into_iter(), true);
         assert_eq!(quiet(&mut far), Err(FarRefusal::FullScreen));
+    }
+
+    #[test]
+    fn a_question_asked_before_the_shell_starts_is_not_a_prompt() {
+        for (asked, may) in [
+            ("db:~$ ", true),
+            ("root@db:/# ", true),
+            ("db% ", true),
+            ("\u{279c}  ~ ", true),
+            ("~/src on \u{e0a0} main\r\n\u{276f} ", true),
+            ("Which environment? ", false),
+            ("Press Return to go on", false),
+            ("\u{2713} Choose one: ", false),
+            ("> ", false),
+        ] {
+            let mut far = ssh();
+            prompt(&mut far, asked);
+            assert_eq!(quiet(&mut far).is_ok(), may, "{asked}");
+        }
     }
 
     #[test]
@@ -431,7 +498,7 @@ mod tests {
             ("root@db:/# ", "postgres=# "),
             ("root@db:/# ", "postgres-# "),
             ("db:~$ ", ">>> "),
-            ("> ", "> "),
+            ("db:~$ ", "root@db:/# "),
             ("db:~$ ", "Password (try $1): "),
         ] {
             let mut far = ssh();
@@ -440,6 +507,8 @@ mod tests {
             far.written(b"x\r");
             far.printed(b"\r\n", [false].into_iter(), false);
             prompt(&mut far, other);
+            far.written(b"\x03");
+            prompt(&mut far, &format!("^C\r\n{other}"));
             assert_eq!(quiet(&mut far), Err(FarRefusal::OtherPrompt), "{other}");
         }
     }
@@ -452,6 +521,25 @@ mod tests {
         far.printed(b"psql\r\n", [false].into_iter(), false);
         prompt(&mut far, "postgres=# ");
         assert_eq!(quiet(&mut far), Err(FarRefusal::OtherPrompt));
+    }
+
+    #[test]
+    fn a_line_nobody_answered_in_time_is_over_and_another_may_be_sent() {
+        let mut far = ssh();
+        prompt(&mut far, "db% ");
+        far.expect("ab12".into(), Duration::ZERO);
+        assert_eq!(far.answer("ab12"), FarAnswer::Silent);
+        assert_eq!(quiet(&mut far), Ok(()));
+        far.expire();
+        assert_eq!(far.signed(b"\x1b]133;A;far=ab12\x07"), None);
+        assert_eq!(far.answer("ab12"), FarAnswer::Silent);
+
+        far.expect("cd34".into(), Duration::from_millis(1));
+        far.read("133;A").unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+        far.expire();
+        assert_eq!(far.answer("cd34"), FarAnswer::Reporting, "it had answered");
+        assert_eq!(far.answer("ab12"), FarAnswer::Gone);
     }
 
     #[test]
@@ -485,13 +573,11 @@ mod tests {
         let mut far = ssh();
         let mark = b"\x1b]133;A;far=ab12\x07";
         assert_eq!(far.signed(mark), None, "nothing was sent yet");
-        far.expect("ab12".into());
+        far.expect("ab12".into(), Duration::from_secs(60));
         assert_eq!(far.signed(mark), Some("133;A"));
         assert_eq!(far.signed(b"\x1b]133;A;far=ab13\x07"), None);
         assert_eq!(far.signed(b"\x1b]133;A\x07"), None);
         assert_eq!(far.signed(b"\x1b]133;D;0\x1b]133;A;far=ab12\x07"), None);
-        far.give_up("ab12");
-        assert_eq!(far.signed(mark), None, "an offer nobody answered is over");
     }
 
     #[test]
@@ -499,7 +585,7 @@ mod tests {
         use base64::Engine as _;
         let entry = base64::engine::general_purpose::STANDARD.encode("  501  make test");
         let mut far = ssh();
-        far.expect("ab12".into());
+        far.expect("ab12".into(), Duration::from_secs(60));
         far.read("133;A").unwrap();
         for (typed, said) in [("make test", Some("make test")), (" make secret", None)] {
             far.read("133;B").unwrap();

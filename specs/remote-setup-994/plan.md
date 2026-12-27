@@ -7,14 +7,14 @@ once, each time; that shell only; no file on the other machine.
 
 1. **The line** (`shell-integration/src/set_up.rs`). One line, printable ASCII, for bash 5.1 or later and for
    zsh. It defines a few functions in the running shell and adds them to its prompt hooks. It holds a
-   random token, and every mark the functions print ends in `;far=<token>`. It writes no file.
+   random token, and every mark the functions print ends in `;far=<token>`. It creates no file.
 2. **Which shell, and is it waiting** (`block-engine/src/far.rs`). `BlockBuilder` keeps what it has seen of a
    shell inside `ssh`, `docker exec`, `kubectl exec` or a subshell: the token, whether a line editor
-   is reading, and what was typed at it.
+   is reading, and what was typed at it, from before that shell started.
 3. **Two commands** (`tervin-app/src/far_shell.rs`). `far_shell_offer(pane)` makes a new token and answers
    with the whole line, or with why it is refused. `far_shell_set_up(pane, line)` takes the line back, refuses one that is not the
    line offered, asks again whether a prompt is waiting, writes that line and one Return, and waits ten
-   seconds for a mark.
+   seconds for a mark. From that last question to the write it holds the order every write to a pane takes.
 4. **The window** (`ui/src/terminal/FarShellPanel.tsx`). A button in the pane's header, and a panel with the whole
    line, what it does and one button that sends it.
 
@@ -44,9 +44,11 @@ turn bracketed paste on (`CSI ? 2004 h`) when they begin to read a line and off 
 - nothing was written to the pane after that Return: half-typed text;
 - the pane is not on the alternate screen and is not reading a password;
 - nothing was printed for 300 ms, so a prompt being drawn is not taken for one that waits;
-- it is the first line editor since the shell was entered, or its prompt ends in the character that first prompt ended
-  in. `python`, `psql` and `node` turn paste mode on as well. A `#` or `>` after `=`, `-` and the like is psql's and is
-  refused, and so is `>` alone, which is a continuation.
+- the prompt is marked as a shell's: a `$`, `#` or `%` at its end, or else a first symbol that is not ASCII (`❯`, `➜`) on a
+  line that does not end in `:`, `?` or `>`. `python`, `node` and a startup question turn paste mode on as well. A `#` after `=`,
+  `-` and the like is psql's. A `>` is a continuation;
+- it is the first line editor since the shell was entered, or its prompt carries that same mark and Control-C was the last
+  thing written. A person can set `PS2` to look like `PS1`, and Control-C leaves an unfinished line.
 
 Anything else is refused with the reason. bash before 5.1, `sh`, dash, ash and fish are refused or never answer: the line does nothing in them.
 A shell reached with `su` or `sudo -i` is not offered: the owner's answer names ssh and container shells.
@@ -58,24 +60,26 @@ A shell reached with `su` or `sudo -i` is not offered: the owner's answer names 
 - So nothing a far mark says is about this Mac. A Block from one has a host with a space in it (`ssh build-server`,
   `container api`), which no host name can be; an empty directory; no project, no git, no Thread, no parsed paths, ports or tests; and a note that says who reported it.
 - It is its own event, `BlockEvent::FarStarted` and `FarFinished`. The host stores the Block and draws it. It is not
-  recorded in the ledger, claims no dispatch, starts no checkpoint, raises no notification and does not end a `ctl wait-block`.
+  recorded in the ledger, claims no dispatch, starts no checkpoint, raises no notification, and `ctl` answers no question about it by id.
 - `BlockBuilder::host`, `cwd`, `standing` and `reports_commands` do not read it, so Rules, steps, triggers that run, `ctl submit` and the clipboard see the
   pane as they did before the press.
 - A trigger still matches the pane's output, as it does for any `ssh`. It is not told a far Block, so it can write no note on one.
 - A program on that machine can still draw a false card there. Nothing on this side can tell. The card names the shell
   it came from and carries a note that Tervin cannot check it.
 - `command_history` and `ctl`'s list of a pane's Blocks leave these out, so no suggestion, spelling or agent takes one for a command run here.
-- In the window a far prompt is not read as a line: no suggestion, colour, completion or stored command.
+- In the window a far prompt is not read as a line: no suggestion, colour, completion or stored command. A far card makes no
+  link of a path, offers no `sudo` form, and is not a row of the command palette.
 
 ## The local command that led there
 
-Cards need one command open at a time. The first far mark closes the `ssh` or `docker exec` Block, with no exit
-status and a note that says its shell was set up and its own end is not recorded.
+Cards need one command open at a time. The first far prompt sets the `ssh` or `docker exec` Block aside, still running and
+with a note that what was printed from then on is not in it. The next mark of this pane's own shell ends it, with its own status.
 
 ## History
 
 The line begins with a space, and bash is told to delete it from its history once it has run (`history -d`), where
-it is there. zsh gives a running command no way to take itself out, so it stays unless `HIST_IGNORE_SPACE` is set.
+it is there. zsh gives a running command no way to take itself out, so it stays, in memory and in a history file if that shell saves
+one, unless `HIST_IGNORE_SPACE` is set.
 The offer says which.
 
 ## No protocol, schema or hook change

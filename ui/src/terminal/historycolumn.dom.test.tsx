@@ -409,6 +409,21 @@ describe("spec 049: links in a card", () => {
     expect(links.map((l) => l.getAttribute("title"))).toEqual(findLinks(out).map((m) => m.hint));
   });
 
+  it("what_a_shell_inside_the_pane_printed_is_no_link_to_a_file_here", async () => {
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    const history = attachHistory(paneId, term);
+    listenForMarks(term, history);
+    render(<HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} onLink={() => {}} />);
+    const out = ["error at src/checkout/retry.ts:42:7"];
+    const both = [{ cmd: "npm test", out }, { cmd: "npm test", out }];
+    await act(() => new Promise<void>((resolve) => term.write(session(both), resolve)));
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    act(() => history.bind(1, { id: "far", command: "npm test", host: "ssh build", tags: [], ports: [] } as unknown as api.BlockSummary));
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
   it("a_link_in_a_card_opens_through_the_grids_route_and_confirmation", async () => {
     vi.spyOn(api, "on").mockResolvedValue(() => {});
     const paneId = `col-${n++}`;

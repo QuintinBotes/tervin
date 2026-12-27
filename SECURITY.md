@@ -590,11 +590,11 @@ or a zsh inside `ssh`, a container or another shell, the pane's header offers on
 commands. You see the whole line and press once, every time; the host sends exactly that text and one Return
 (`what_is_sent_is_what_was_shown_and_one_return_and_silence_is_said_to_be_a_failure`), only while it sees a prompt
 waiting (`nothing_is_sent_while_a_prompt_is_not_seen_waiting`), and keeps nothing about the host. The line changes
-the running shell and writes no file. bash is told to drop it from its history; zsh keeps it unless
-`HIST_IGNORE_SPACE` is set, and the offer says so. The marks carry a token that machine can read, so a program
+the running shell and creates no file. bash is told to drop it from its history; zsh keeps it, and may save it to
+its history file there, unless `HIST_IGNORE_SPACE` is set, and the offer says so. The marks carry a token that machine can read, so a program
 there can draw a card that is false: a command that never ran, or a failure shown as a success. Such a card names
-the shell it came from, shows no directory of this Mac, and is not in the ledger, your command suggestions, a wait
-or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
+the shell it came from, shows no directory of this Mac and makes no link to a file, and is not in the ledger, your
+command suggestions, `tervin ctl` or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
 program there that imitates one can be sent the line, which holds nothing but its own text and that token.
 
 **The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory

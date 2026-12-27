@@ -65,8 +65,9 @@ impl Pane {
             assert!(Instant::now() < deadline, "no {what}: {:?}", self.text);
             if let Ok(PtyEvent::Chunk(chunk)) = self.rx.recv_timeout(Duration::from_millis(50)) {
                 self.text.push_str(&String::from_utf8_lossy(&chunk.bytes));
-                self.marks.extend(self.builder.far_marks(&chunk));
-                self.events.extend(self.builder.consume(&chunk));
+                let (marks, events) = self.builder.consume_with_marks(&chunk);
+                self.marks.extend(marks);
+                self.events.extend(events);
             }
         }
     }
@@ -79,7 +80,7 @@ impl Pane {
     fn set_up(&mut self) {
         self.read_until("waiting prompt", |pane| pane.builder.may_set_up().is_ok());
         self.write(&format!("{}\r", shell_integration::set_up::line("ab12")));
-        self.builder.expect_far("ab12");
+        self.builder.expect_far("ab12", TIMEOUT);
         self.read_until("answer", |pane| {
             pane.builder.far_answer("ab12") == FarAnswer::Reporting
         });
@@ -246,8 +247,7 @@ fn only_marks_with_the_token_of_the_line_that_was_sent_make_a_card() {
     };
     let cards = |builder: &mut BlockBuilder, text: &str| {
         let chunk = unsigned(&pane, text.as_bytes());
-        let marks = builder.far_marks(&chunk).len();
-        let events = builder.consume(&chunk);
+        let (marks, events) = builder.consume_with_marks(&chunk);
         let far = events
             .iter()
             .filter(|event| matches!(event, BlockEvent::FarStarted(_)))
@@ -256,11 +256,11 @@ fn only_marks_with_the_token_of_the_line_that_was_sent_make_a_card() {
             .iter()
             .any(|event| matches!(event, BlockEvent::Started(_)));
         assert!(!own, "a card of this machine: {events:?}");
-        (marks, far)
+        (marks.len(), far)
     };
 
     assert_eq!(cards(&mut builder, &cycle(";far=ab12")), (0, 0), "not sent");
-    builder.expect_far("ab12");
+    builder.expect_far("ab12", TIMEOUT);
     assert_eq!(cards(&mut builder, &cycle("")), (0, 0));
     assert_eq!(cards(&mut builder, &cycle(";far=cd34")), (0, 0));
     assert_eq!(cards(&mut builder, &cycle(";far=ab12")), (3, 1));
@@ -270,8 +270,8 @@ fn only_marks_with_the_token_of_the_line_that_was_sent_make_a_card() {
 
     // Nothing came in time, so what comes later is output.
     let (mut late, _) = over_ssh();
-    late.expect_far("ab12");
-    assert_eq!(late.give_up_far("ab12"), FarAnswer::Waiting);
+    late.expect_far("ab12", Duration::ZERO);
+    assert_eq!(late.far_answer("ab12"), FarAnswer::Silent);
     assert_eq!(cards(&mut late, &cycle(";far=ab12")), (0, 0));
 }
 
@@ -280,15 +280,16 @@ fn a_mark_cut_anywhere_by_a_read_is_the_same_mark() {
     let whole = b"\x1b]133;A;far=ab12\x07$ \x1b]7373;cmd=bHM=;far=ab12\x07\x1b]133;C;far=ab12\x07out\r\n\x1b]133;D;2;far=ab12\x07";
     for cut in 1..whole.len() {
         let (mut builder, pane) = over_ssh();
-        builder.expect_far("ab12");
+        builder.expect_far("ab12", TIMEOUT);
         let mut assembler = ChunkAssembler::new();
         let mut marks = Vec::new();
         let mut events = Vec::new();
         for part in [&whole[..cut], &whole[cut..]] {
             assembler.push(part);
             let chunk = assembler.take(pane.clone(), false, false);
-            marks.extend(builder.far_marks(&chunk));
-            events.extend(builder.consume(&chunk));
+            let (more, made) = builder.consume_with_marks(&chunk);
+            marks.extend(more);
+            events.extend(made);
         }
         assert_eq!(marks, ["A;far=ab12", "C;far=ab12", "D;2;far=ab12"], "{cut}");
         let block = events.iter().find_map(|event| match event {
@@ -299,5 +300,79 @@ fn a_mark_cut_anywhere_by_a_read_is_the_same_mark() {
         assert_eq!((block.command.as_str(), block.exit_code), ("ls", Some(2)));
         assert_eq!(block.host, "ssh build");
         assert_eq!(block.output.inline, b"out\r\n", "cut at {cut}");
+    }
+}
+
+/// A pane at the prompt of its own shell.
+fn at_its_own_prompt() -> (BlockBuilder, PaneId) {
+    let pane = PaneId::new();
+    let mut builder = BlockBuilder::new(
+        pane.clone(),
+        SessionId::new(),
+        "/here",
+        std::env::temp_dir(),
+    );
+    for text in [
+        "\x1b]133;A\x07\x1b]133;B\x07",
+        "\x1b]133;A\x07$ \x1b]133;B\x07",
+    ] {
+        builder.consume(&signed(&pane, text));
+    }
+    (builder, pane)
+}
+
+/// A chunk whose marks this pane's own shell signed.
+fn signed(pane: &PaneId, text: &str) -> PtyChunk {
+    let mut batch = ChunkAssembler::believing_every_mark();
+    batch.push(text.as_bytes());
+    batch.take(pane.clone(), false, false)
+}
+
+/// The pane's own shell is about to run `ssh build`.
+const GOES_TO_BUILD: &str = "\x1b]7373;cmd=c3NoIGJ1aWxk\x07\x1b]133;C\x07";
+
+#[test]
+fn the_command_that_led_to_the_shell_ends_with_its_own_status() {
+    let (mut builder, pane) = at_its_own_prompt();
+    builder.consume(&signed(&pane, GOES_TO_BUILD));
+    let led = builder.open_block_id().unwrap();
+    builder.consume(&unsigned(&pane, b"Welcome to build\r\n"));
+    builder.expect_far("ab12", TIMEOUT);
+    let card = "\x1b]7373;cmd=bHM=;far=ab12\x07\x1b]133;C;far=ab12\x07there\r\n\
+                \x1b]133;D;0;far=ab12\x07\x1b]133;A;far=ab12\x07";
+    for text in ["\x1b]133;A;far=ab12\x07$ ", card] {
+        let (_, events) = builder.consume_with_marks(&unsigned(&pane, text.as_bytes()));
+        let ended = |event: &BlockEvent| matches!(event, BlockEvent::Finished(_));
+        assert!(!events.iter().any(ended), "ssh still runs: {events:?}");
+        assert_eq!(builder.open_block_id().as_ref(), Some(&led));
+        assert_eq!(builder.standing(), None);
+    }
+    let events = builder.consume(&signed(&pane, "bye\r\n\x1b]133;D;7\x07"));
+    let ended: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            BlockEvent::Finished(block) => Some(block),
+            _ => None,
+        })
+        .collect();
+    let [ssh] = ended[..] else {
+        panic!("not one end: {events:?}")
+    };
+    assert_eq!((&ssh.id, ssh.exit_code), (&led, Some(7)));
+    assert_eq!(ssh.output.inline, b"Welcome to build\r\n");
+    assert!(ssh.note.as_ref().unwrap().contains("not kept here"));
+    assert_eq!(builder.open_block_id(), None);
+}
+
+#[test]
+fn what_was_typed_ahead_of_the_shell_is_half_a_line_at_its_prompt() {
+    for (ahead, may) in [("", Ok(())), ("echo pending; ", Err(FarRefusal::HalfTyped))] {
+        let (mut builder, pane) = at_its_own_prompt();
+        builder.written(b"ssh build\r");
+        builder.written(ahead.as_bytes());
+        builder.consume(&signed(&pane, GOES_TO_BUILD));
+        builder.consume(&unsigned(&pane, b"build:~$ \x1b[?2004h"));
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(builder.may_set_up().map(|_| ()), may, "{ahead:?}");
     }
 }
