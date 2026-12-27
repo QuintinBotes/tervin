@@ -306,9 +306,9 @@ pub struct Sidecars {
     publishing: Mutex<()>,
     /// Entries a new start replaced while their group was still ending: quit must reach them too.
     retiring: Mutex<Vec<Arc<Shared>>>,
-    /// Set when quit begins; nothing starts after it.
     /// Whether a process was ever spawned from this table.
     spawned: AtomicBool,
+    /// Set when quit begins; nothing starts after it.
     quitting: AtomicBool,
     /// Run just before the last check a spawn makes, for a test.
     before_spawn: Mutex<Option<Hook>>,
