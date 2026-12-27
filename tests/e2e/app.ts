@@ -163,6 +163,9 @@ export function launchEnv(home: string): Record<string, string | undefined> {
   env.TERM = "xterm-256color";
   // Set *after* the `CLAUDE_` sweep above, deliberately: see PARENT_AGENT_SESSION.
   env.CLAUDE_CODE_CHILD_SESSION = PARENT_AGENT_SESSION;
+  // A preview is a window of its own. Only a debug build reads this, and it keeps the window
+  // behind whatever the person at this Mac is doing.
+  env.TERVIN_PREVIEW_REHEARSAL = "behind";
   return env;
 }
 
