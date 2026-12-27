@@ -14825,14 +14825,25 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
 ///
 /// Only a workspace window may ask: the quick terminal has no New window. `async` because a window
 /// built from a synchronous command waits on the thread that has to build it.
+///
+/// `opening` is the window's own JSON, what the new one starts with (#982). It is kept for that
+/// window alone and not read here.
 #[tauri::command]
-pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+pub async fn window_new(
+    app: AppHandle,
+    window: tauri::Window,
+    opening: Option<String>,
+) -> Result<()> {
     if !crate::window::is_workspace(window.label()) {
         return Err(CommandError::new(
             "not_a_workspace_window",
             "A new window is opened from a Tervin workspace window.",
         ));
     }
+    // From the choice of a label until a window has it: a layout asks for several at once (#982), and
+    // two that chose the same one would leave one unopened and the other without its tabs.
+    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _making = MAKING.lock();
     let open = app.webview_windows();
     // A closed window's label is not reused in this run (#330): its close is still being
     // carried out, and must not act on the window that took its name.
@@ -14842,8 +14853,49 @@ pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
             .map(String::as_str)
             .chain(closed.iter().map(String::as_str)),
     );
-    crate::window::build_workspace(&app, &label)
-        .map_err(|e| CommandError::new("window_new", e.to_string()))
+    let state = app.state::<Arc<AppState>>();
+    // Before the window is built: its page may ask as soon as it loads.
+    if let Some(opening) = opening {
+        if opening.len() > MAX_WINDOW_OPENING {
+            return Err(CommandError::new(
+                "opening_too_long",
+                "That layout is too large to open in a new window.",
+            ));
+        }
+        state.window_openings.lock().insert(label.clone(), opening);
+    }
+    crate::window::build_workspace(&app, &label).map_err(|e| {
+        state.window_openings.lock().remove(&label);
+        CommandError::new("window_new", e.to_string())
+    })
+}
+
+/// Most bytes one window may hand the next: a layout of a few hundred panes, environments
+/// included, is well inside it.
+const MAX_WINDOW_OPENING: usize = 1024 * 1024;
+
+/// What this window was built to open, once (#982). `None` for a window that restores its session.
+#[tauri::command]
+pub fn window_opening_take(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+) -> Option<String> {
+    state.window_openings.lock().remove(window.label())
+}
+
+/// The workspace windows on screen, which saving a layout of every window has to hear from (#982).
+#[tauri::command]
+pub fn workspace_windows(app: AppHandle) -> Vec<String> {
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, window)| {
+            crate::window::is_workspace(label) && window.is_visible().unwrap_or(false)
+        })
+        .map(|(label, _)| label)
+        .collect();
+    labels.sort();
+    labels
 }
 
 #[tauri::command]

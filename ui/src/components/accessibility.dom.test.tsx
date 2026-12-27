@@ -36,6 +36,7 @@ import { join, resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import { SURFACES as DOCK_SURFACES, runAction } from "../App";
 import type * as api from "../lib/api";
+import { WORKTREE_TAB } from "../lib/templates";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
 import { PAGE_CSS } from "../design/pagesheets.testkit";
@@ -772,6 +773,11 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
           from_internet: null, rules: null, line: "/w/a.command", cwd: "/w", seal: "s",
         },
       }),
+  ],
+  [
+    "TabTemplates",
+    "a tab template's questions",
+    () => useWorkspace.setState({ tabTemplate: WORKTREE_TAB }),
   ],
   ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
   ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],

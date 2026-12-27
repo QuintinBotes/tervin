@@ -46,6 +46,7 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
+import { NewTabRows } from "./newtabs";
 import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
@@ -733,6 +734,8 @@ export function AppearanceSection() {
             why={t(`settings.newTerminal.${a.newButtonAction}`)}
           />
         </div>
+
+        <NewTabRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>File explorer</span>

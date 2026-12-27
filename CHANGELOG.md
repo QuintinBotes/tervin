@@ -24,6 +24,18 @@ marked superseded. Each entry below says what a person who used one of them does
 - A picture for a local endpoint was left out without a word, and an ACP agent that takes none was told so in your place. Both
   are now refused, and you are told.
 
+### Tab templates, what ⌘T opens, and layouts with several windows
+
+- A saved layout can ask before it opens. Write `{{branch}}` in a command and choose what it asks for: text, a folder, a
+  branch or a host. It can also open in a folder you choose, or in a new Git worktree. You see every folder and every command
+  with your answers in it, and one press opens them and runs the commands. Tervin never removes the worktree.
+- "New tab in a Git worktree" in the command palette asks for a branch and opens one terminal there.
+- Settings, Appearance, New tab opens: a terminal, as now and by default, a Git worktree, or one of your saved layouts. ⌘N and
+  the + button always open a terminal.
+- Settings, Appearance: the folder a new window, a new tab and a new pane start in, each on its own.
+- A layout can hold every open window: turn on "Every window" where you save it. A layout you saved before opens as it did, and its
+  commands are still typed and not run.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

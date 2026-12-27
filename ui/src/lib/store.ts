@@ -108,6 +108,8 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+import { chosenFolder, START_FOLDERS, type NewPlace } from "./startfolder";
+import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, type WindowOpening } from "./templates";
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
@@ -1411,6 +1413,15 @@ export interface Appearance {
    */
   newButtonAction: "tab" | "pane" | "window";
   /**
+   * What ⌘T opens (#982): `terminal`, `worktree`, or the id of a saved layout. New terminal and the
+   * `+` button do not read it, so there is always a key that gives a plain terminal.
+   */
+  newTabOpens: string;
+  /** Where a new window, tab and pane start: see `lib/startfolder`. */
+  newWindowFolder: string;
+  newTabFolder: string;
+  newPaneFolder: string;
+  /**
    * Name the bindings in force along the bottom of the window, above the status rail.
    *
    * Off by default, and that is not timidity either: it is a second permanent row of
@@ -1714,6 +1725,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerShowHidden: false,
   explorerShowIgnored: false,
   newButtonAction: "tab",
+  newTabOpens: "terminal",
+  ...START_FOLDERS,
   keyHints: false,
   restoreSession: true,
   keepTerminals: true,
@@ -2229,6 +2242,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.describeCommandOpen ||
     // A Return meant for Cancel or Run must not reach the shell under it.
     state.commandFile !== null ||
+    state.tabTemplate !== null ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2626,6 +2640,8 @@ interface WorkspaceState {
   describeCommandOpen: boolean;
   /** The `.command` file from Finder that is on screen, waiting for Run or Cancel (#985). */
   commandFile: api.CommandFile | null;
+  /** The template whose questions are on screen; nothing of it is open yet (#982). */
+  tabTemplate: LaunchConfiguration | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -4535,7 +4551,13 @@ interface WorkspaceActions {
    * Saved under the window's project root (spec 051, US7), and of one tab only when
    * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
+  saveLayout: (
+    name: string,
+    commands: Record<string, string>,
+    tabId?: string,
+    /** Other windows' tabs, and the questions that make it a template (#982). */
+    extras?: LayoutExtras,
+  ) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -4545,7 +4567,8 @@ interface WorkspaceActions {
    * behind a button called Launch.
    *
    * Synchronous, unlike the other launch paths here: everything a pane needs was saved
-   * with the configuration, so there is nothing to ask the host for. What the panes run
+   * with the configuration, so there is nothing to ask the host for. A template is the
+   * exception (#982): it is handed to the panel that asks, and opens from there. What the panes run
    * comes from the document; how they are drawn is decided again from the terminal
    * profiles in force, which is the same split session restore makes and for the same
    * reason.
@@ -5345,13 +5368,27 @@ export async function heldIfAgent(pane: Pane): Promise<Pane> {
 export function newPaneCwd(
   state: Pick<
     WorkspaceState,
-    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+    | "terminalProfiles"
+    | "defaultTerminalLaunch"
+    | "tabs"
+    | "activeTabId"
+    | "panes"
+    | "environment"
+    | "appearance"
   >,
+  /** What is being opened, whose own setting comes first when a person changed it (#982). */
+  place: NewPlace = "pane",
 ): string {
   const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
   const focused = focusedId ? state.panes[focusedId] : undefined;
   const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
-  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
+  const project = state.environment?.project_root;
+  const chosen = chosenFolder(state.appearance, place, {
+    focused: here,
+    project,
+    home: state.environment?.home,
+  });
+  return chosen ?? defaultPaneFields(state).cwd ?? (here || project) ?? ".";
 }
 
 /**
@@ -5973,6 +6010,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   commandHistoryOpen: false,
   describeCommandOpen: false,
   commandFile: null,
+  tabTemplate: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -8863,14 +8901,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands, tabId) => {
+  saveLayout: async (name, commands, tabId, extras = {}) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
       return false;
     }
 
-    const config = fromWorkspace(get(), {
+    const refused = unsavable(extras);
+    if (refused) {
+      get().pushNotice(refused);
+      return false;
+    }
+
+    const here = fromWorkspace(get(), {
       id: newLayoutId(),
       name: trimmed,
       savedAt: new Date().toISOString(),
@@ -8878,6 +8922,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       projectRoot: get().environment?.project_root ?? null,
       tabId,
     });
+    const config = withExtras(here, commands, extras);
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
     // put a row in the list that opens nothing.
@@ -8919,7 +8964,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
-  openLayout: (config) => {
+  openLayout: (layout) => {
+    // The one door every caller uses, so none can open a template with its questions unasked.
+    if (asksFirst(layout)) {
+      set({ tabTemplate: layout });
+      return;
+    }
+    const [config, ...others] = byWindow(layout);
+    for (const other of others) {
+      // Said in full now: the project is the process's, and can be another one once that window reads.
+      const project = get().environment?.project_root ?? null;
+      const opening: WindowOpening = { layout: pinned(other, project), root: project };
+      void api.windowNew(JSON.stringify(opening)).catch((e: unknown) => get().pushNotice(describeError(e)));
+    }
     // `null` rather than `[]` when the set has not been read: an unread file is not an
     // empty one, and the difference is the difference between saying nothing and saying
     // every profile has been deleted.

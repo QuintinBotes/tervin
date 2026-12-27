@@ -2702,6 +2702,22 @@ export const STRINGS = {
     "xterm's built-in renderer. The slower of the two and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
+  "settings.newTab.terminal": "Terminal",
+  "settings.newTab.worktree": "Git worktree",
+  "settings.newTab.gone": "a layout that is gone",
+  "settings.newTab.why":
+    "What New tab opens. New terminal and the + button always open a terminal. A layout from this list is one you saved; its commands are typed or shown to you first, as when you open it yourself.",
+  "settings.folder.default": "Default",
+  "settings.folder.focused": "Where you are working",
+  "settings.folder.project": "The open project",
+  "settings.folder.home": "Your home folder",
+  "settings.folder.choose": "Choose a folder…",
+  "settings.folder.why":
+    "Default is the folder of your default terminal profile. Without one, a tab and a pane start where you are working, and a window in the open project. If a folder you choose here is gone, the terminal starts in the open project.",
+  "settings.label.newTabOpens": "New tab opens",
+  "settings.label.newWindowFolder": "New window starts in",
+  "settings.label.newTabFolder": "New tab starts in",
+  "settings.label.newPaneFolder": "New pane starts in",
   "settings.newTerminal.tab": "The + button and New terminal open a new tab with a shell in it.",
   "settings.newTerminal.pane": "The + button and New terminal split the focused pane.",
   "settings.newTerminal.window": "The + button and New terminal open another window with a shell in it.",
@@ -3173,6 +3189,52 @@ export const STRINGS = {
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",
+  "template.newBranch": "The name of the new branch. It must not exist yet.",
+  "template.base": "The branch to start from. Empty means the commit that is checked out now.",
+  "template.pickFolder": "Choose a folder…",
+  "template.worktree.makes": "Open makes a Git worktree at",
+  "template.worktree.on": "on the new branch",
+  "template.worktree.from": "starting from",
+  "template.worktree.head": "the commit that is checked out now",
+  "template.worktree.stays": "Tervin never removes it.",
+  "template.worktree.leftUnopened":
+    "The worktree at {path} was made and is still there. Nothing was opened in it and no command was run, because its review was closed or the project changed first.",
+  "template.worktree.elsewhere":
+    "No command was run. In the new worktree, {path} leads to another folder than the one you saw. Each command is offered in its terminal.",
+  "template.offered": "Not run. It is offered in its terminal, and you press Return.",
+  "template.noShell": "Its shell did not start.",
+  "template.worktree.dirs":
+    "A pane whose folder is not in that commit opens at the root of the worktree.",
+  "template.asksFirst":
+    "This layout asks before it opens. With your answers in it, everything it would open and run is shown here first.",
+  "template.startsNothing": "No command is started.",
+  "template.starts":
+    "Each command above, except where it says otherwise, is run in its own terminal, after Tervin Rules has read it. A tab that opens behind another starts its commands when you first go to it.",
+  "template.open": "Open",
+  "template.openAndStart": "Open and run {n, plural, one {# command} other {# commands}}",
+  "template.review": "Review",
+  "template.back": "Back",
+  "template.cancel": "Cancel",
+  "template.window": "Window {n}",
+  "template.windows": "{n} windows",
+  "template.asks": "asks for {names}",
+  "template.in": "in",
+  "template.runs": "Opens",
+  "template.notStarted": "{command} was not run in {title}. {reason}",
+  "template.chosenGone":
+    "The layout that New tab opens is gone, so this is a terminal. Settings, Appearance says what New tab opens.",
+  "template.opensIn": "Opens in",
+  "template.opensIn.saved": "The same folders",
+  "template.opensIn.folder": "A folder you choose",
+  "template.opensIn.worktree": "A new Git worktree",
+  "template.kind.text": "Ask for text",
+  "template.kind.folder": "Ask for a folder",
+  "template.kind.branch": "Ask for a branch",
+  "template.kind.host": "Ask for a host",
+  "template.kind.none": "Not a question",
+  "template.everyWindow": "Every window, not only this one",
+  "template.editorHint":
+    "Write {example} in a command to be asked for it. A layout that asks shows you every command with your answers in it, and runs them when you press Open.",
   "commandFile.title": "Run this file?",
   "commandFile.where": "File",
   "commandFile.target": "Leads to",
@@ -3793,7 +3855,7 @@ export const STRINGS = {
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.layouts.hint":
-    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours.",
+    "Named pane arrangements you can reopen. A saved command is offered and Return is yours, unless the arrangement asks you something: then you see every command, and Open runs them.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",
@@ -5181,6 +5243,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "connections.saved.hint",
   "connections.shells.hint",
   "connections.layouts.hint",
+  "settings.newTab.why",
+  "settings.folder.why",
+  "template.starts",
+  "template.editorHint",
   // Tooltips that are caveats. A control's `title` is the weakest indication
   // `docs/INDICATION.md` allows and these four are carrying a limit in it anyway: what a
   // measurement is not, what an absence cannot be told apart from, and what forgetting or
