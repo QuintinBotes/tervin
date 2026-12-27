@@ -155,6 +155,18 @@ jobs:
         # generation rather than once per run.
         run: cargo install --locked cargo-audit cargo-deny
 
+      - name: The crate whose advisory is set aside is in no macOS build
+        # RUSTSEC-2026-0724 is ignored below and in `deny.toml` because zbus is built on Linux
+        # only. This is what makes that sentence something other than a hope.
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            found="$(cargo tree --workspace --all-features --edges all --prefix none --target "$target")"
+            if grep -q '^zbus ' <<<"$found"; then
+              echo "::error::zbus is in the $target build now, so RUSTSEC-2026-0724 cannot be ignored"
+              exit 1
+            fi
+          done
+
       - name: Advisories against the Rust dependency graph
         # RustSec's database, fetched when the step runs. That is what makes this the one
         # step here that can turn red on a commit that changed nothing: an advisory filed
@@ -174,7 +186,9 @@ jobs:
         # than the build; `cargo deny` below reads the build and does not report it. The
         # date is on that sentence because the database moves under it: a warning count
         # with no date reads as a promise instead of an observation.
-        run: cargo audit
+        #
+        # One id is ignored, with the reason and what ends it beside the same id in `deny.toml`.
+        run: cargo audit --ignore RUSTSEC-2026-0724
 
       - name: Licences, bans and sources
         # `deny.toml` is the argument; this line just runs it. All four checks, because
