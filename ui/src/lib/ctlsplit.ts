@@ -7,9 +7,10 @@
  * process, put it to Tervin Rules, recorded it and counted it.
  */
 
+import { flushSync } from "react-dom";
 import type { CtlWindowAct } from "./api";
 import { recorded } from "./layoutundo";
-import { beginPaneMove } from "./panemove";
+import { beginPaneMove, holdingKeyboard } from "./panemove";
 import { listPanes, splitPane } from "./panes";
 import type { Pane, useWorkspace } from "./store";
 import { followed } from "./tmuxtabs";
@@ -31,15 +32,17 @@ export function splitBeside(
   for (const id of panes) beginPaneMove(id);
   const direction = asked.direction === "down" ? "column" : "row";
   // Recorded as the person's own split is, so ⌘Z takes away one they did not want.
-  recorded(store, () =>
-    store.setState((now) => ({
-      tabs: now.tabs.map((each) =>
-        each.id === tab.id && each.root
-          ? { ...each, root: splitPane(each.root, paneId, direction, pane.id) }
-          : each,
-      ),
-      panes: { ...now.panes, [pane.id]: pane },
-    })),
-  );
+  const add = () =>
+    recorded(store, () =>
+      store.setState((now) => ({
+        tabs: now.tabs.map((each) =>
+          each.id === tab.id && each.root
+            ? { ...each, root: splitPane(each.root, paneId, direction, pane.id) }
+            : each,
+        ),
+        panes: { ...now.panes, [pane.id]: pane },
+      })),
+    );
+  holdingKeyboard(() => flushSync(add));
   return true;
 }

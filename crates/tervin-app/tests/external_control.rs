@@ -5885,6 +5885,78 @@ fn a_split_a_rule_denies_does_not_happen_and_says_why() {
     assert!(splits(&handed).is_empty());
 }
 
+/// The one that was already being answered when the person switched external control off.
+#[test]
+fn a_split_still_being_answered_when_control_goes_off_opens_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let handed: Handed = Arc::default();
+    let (seen, state) = (Arc::clone(&handed), Arc::clone(&ws.state));
+    let mut deps = ws.deps().windowed(Arc::new(move |pane, actor, act| {
+        seen.lock()
+            .unwrap()
+            .push((pane.to_string(), actor.to_string(), act.clone()))
+    }));
+    // The last thing read before an act is recorded and done, so the switch goes off after the
+    // request was admitted and before it is carried out.
+    let (panes, off) = (Arc::clone(&deps.panes), ws.deps());
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    deps.panes = Arc::new(move || {
+        if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            ctl::apply(&state, off.clone(), false).expect("could not switch it off");
+        }
+        panes()
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let folder = ws.home().display().to_string();
+    let scratch = tempfile::tempdir().unwrap();
+    let out = scratch.path().join("out");
+    let line = ctl_line(&ws, &format!("split-pane right '{folder}'"), &out);
+    let _pane = ws.open_shell_running(&format!(
+        "{line}; echo done >> '{}'; sleep 30",
+        out.display()
+    ));
+    wait_for_file(&out);
+    let action = format!(
+        "split-pane right {}",
+        std::path::Path::new(&folder)
+            .canonicalize()
+            .unwrap()
+            .display()
+    );
+    let deadline = Instant::now() + TIMEOUT;
+    while !rows_for(&ws, &action).contains(&by_tervin("denied")) {
+        assert!(Instant::now() < deadline, "{:?}", rows_for(&ws, &action));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+/// A split the person was asked about, whose folder went while the question stood.
+#[test]
+fn a_split_approved_after_its_folder_went_opens_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    ws.rule(
+        "Ask about panes",
+        rules_engine::Pattern::Program {
+            program: "split-pane".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    );
+    let folder = ws.home().join("going");
+    std::fs::create_dir_all(&folder).unwrap();
+    let (_, answers) = from_a_pane(&ws, &[&format!("split-pane right '{}'", folder.display())]);
+    let reply: Value = serde_json::from_str(answers[0].trim()).expect("JSON");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("it was not asked about");
+    std::fs::remove_dir(&folder).unwrap();
+    approve(&ws, id);
+    assert!(splits(&handed).is_empty());
+}
+
 /// The fifth is refused, and a pane it made does not have four of its own.
 #[test]
 fn a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it() {
@@ -5910,7 +5982,10 @@ fn a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it() {
             go.display(),
             ctl_line(&ws, &asked, &out)
         ));
-        ws.state.ctl_splits.opened(&made[0].3, child.as_str());
+        ws.state
+            .ctl_splits
+            .opened(&made[0].3, child.as_str(), "/")
+            .expect("its place was held");
         std::fs::write(&go, "").unwrap();
         (child, wait_for_file(&out))
     };

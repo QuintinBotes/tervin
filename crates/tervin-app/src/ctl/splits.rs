@@ -54,7 +54,15 @@ fn root_of(made: &HashMap<String, Split>, pane: &str) -> String {
 }
 
 /// Why `caller` may make no more, or `None`. Forgets the panes that are gone.
-fn full(made: &mut HashMap<String, Split>, caller: &str, open: &[String]) -> Option<String> {
+///
+/// `open` is asked with the map held: a list taken before could miss a pane whose shell started
+/// since, and give its place away.
+fn full(
+    made: &mut HashMap<String, Split>,
+    caller: &str,
+    open: impl Fn() -> Vec<String>,
+) -> Option<String> {
+    let open = open();
     let root = root_of(made, caller);
     made.retain(|_, s| match &s.pane {
         Some(pane) => open.contains(pane),
@@ -69,12 +77,16 @@ fn full(made: &mut HashMap<String, Split>, caller: &str, open: &[String]) -> Opt
 }
 
 impl Splits {
-    pub(super) fn full(&self, caller: &str, open: &[String]) -> Option<String> {
+    pub(super) fn full(&self, caller: &str, open: impl Fn() -> Vec<String>) -> Option<String> {
         full(&mut self.made.lock(), caller, open)
     }
 
     /// Hold a place for a pane beside `caller`, and the token the window hands back with it.
-    pub(super) fn reserve(&self, caller: &str, open: &[String]) -> Result<String, String> {
+    pub(super) fn reserve(
+        &self,
+        caller: &str,
+        open: impl Fn() -> Vec<String>,
+    ) -> Result<String, String> {
         let mut made = self.made.lock();
         if let Some(why) = full(&mut made, caller, open) {
             return Err(why);
@@ -89,12 +101,24 @@ impl Splits {
         Ok(token)
     }
 
-    /// The shell of the pane `token` was handed out for has started, as `pane`. A place that ran
-    /// out before its shell started is not brought back; the pane is then an ordinary one.
-    pub fn opened(&self, token: &str, pane: &str) {
-        if let Some(split) = self.made.lock().get_mut(token) {
-            split.pane = Some(pane.to_string());
+    /// `pane` is about to start its shell in the place `token` holds, in `cwd`; or why it may not.
+    ///
+    /// Asked before the shell starts. A place that ran out may have been given to another pane,
+    /// and starting this one too would pass [`MOST_SPLITS`]. The folder was there when it was
+    /// checked; a shell whose folder has gone since would start in the home folder and say nothing.
+    pub fn opened(&self, token: &str, pane: &str, cwd: &str) -> Result<(), String> {
+        if !std::path::Path::new(cwd).is_dir() {
+            return Err(format!("{cwd}, the folder it was asked for, is gone."));
         }
+        let mut made = self.made.lock();
+        let Some(split) = made.get_mut(token) else {
+            return Err(
+                "it was asked for through `tervin ctl` too long ago, and its place was given up."
+                    .to_string(),
+            );
+        };
+        split.pane = Some(pane.to_string());
+        Ok(())
     }
 }
 
@@ -183,41 +207,77 @@ pub(super) fn split(deps: &CtlDeps, fields: &Map<String, Value>) -> Value {
 mod tests {
     use super::*;
 
-    fn ids(ids: &[&str]) -> Vec<String> {
-        ids.iter().map(|id| id.to_string()).collect()
+    fn ids(ids: &[&'static str]) -> impl Fn() -> Vec<String> {
+        let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        move || ids.clone()
     }
 
     #[test]
     fn a_pane_a_caller_made_counts_for_that_caller_and_a_closed_one_gives_its_place_back() {
         let splits = Splits::default();
-        let first = splits.reserve("me", &ids(&["me"])).unwrap();
-        splits.opened(&first, "a");
+        let first = splits.reserve("me", ids(&["me"])).unwrap();
+        splits.opened(&first, "a", "/").unwrap();
         // From the pane it made, and still counted for the first.
         for n in ["b", "c", "d"] {
-            let token = splits.reserve("a", &ids(&["me", "a", "b", "c"])).unwrap();
-            splits.opened(&token, n);
+            let token = splits.reserve("a", ids(&["me", "a", "b", "c"])).unwrap();
+            splits.opened(&token, n, "/").unwrap();
         }
-        let all = ids(&["me", "a", "b", "c", "d"]);
-        assert!(splits.reserve("a", &all).is_err());
-        assert!(splits.reserve("me", &all).is_err());
-        assert!(splits.reserve("c", &all).is_err());
+        let all = || ids(&["me", "a", "b", "c", "d"]);
+        assert!(splits.reserve("a", all()).is_err());
+        assert!(splits.reserve("me", all()).is_err());
+        assert!(splits.reserve("c", all()).is_err());
         assert!(
-            splits.reserve("another", &all).is_ok(),
+            splits.reserve("another", all()).is_ok(),
             "one caller's cap is not another's"
         );
-        assert!(splits.reserve("me", &ids(&["me", "a", "b", "c"])).is_ok());
+        assert!(splits.reserve("me", ids(&["me", "a", "b", "c"])).is_ok());
     }
 
     #[test]
     fn a_place_whose_pane_never_opened_is_counted_and_then_given_back() {
         let splits = Splits::default();
-        for _ in 0..MOST_SPLITS {
-            splits.reserve("me", &ids(&["me"])).unwrap();
-        }
-        assert!(splits.reserve("me", &ids(&["me"])).is_err());
+        let late: Vec<_> = (0..MOST_SPLITS)
+            .map(|_| splits.reserve("me", ids(&["me"])).unwrap())
+            .collect();
+        assert!(splits.reserve("me", ids(&["me"])).is_err());
         for split in splits.made.lock().values_mut() {
             split.at = Instant::now().checked_sub(OPENS_WITHIN).unwrap();
         }
-        assert!(splits.reserve("me", &ids(&["me"])).is_ok());
+        assert!(splits.reserve("me", ids(&["me"])).is_ok());
+        // A pane that starts after its place was given away would be a fifth, so it does not.
+        assert!(splits.opened(&late[0], "a", "/").is_err());
+    }
+
+    #[test]
+    fn a_pane_that_starts_while_another_is_asked_for_keeps_its_place() {
+        let splits = Splits::default();
+        for pane in ["a", "b", "c"] {
+            let token = splits.reserve("me", ids(&["me", "a", "b", "c"])).unwrap();
+            splits.opened(&token, pane, "/").unwrap();
+        }
+        let fourth = splits.reserve("me", ids(&["me", "a", "b", "c"])).unwrap();
+        // Its shell starts once the next one is being counted, at the latest moment it can.
+        let open = Mutex::new(vec!["me", "a", "b", "c"]);
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| {
+                splits.reserve("me", || {
+                    assert!(splits.made.try_lock().is_none(), "counted from an old list");
+                    open.lock().iter().map(|id| id.to_string()).collect()
+                })
+            });
+            open.lock().push("d");
+            splits.opened(&fourth, "d", "/").unwrap();
+            assert!(asked.join().unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn a_pane_whose_folder_went_after_it_was_checked_does_not_start() {
+        let splits = Splits::default();
+        let folder = tempfile::tempdir().unwrap();
+        let cwd = folder.path().display().to_string();
+        let token = splits.reserve("me", ids(&["me"])).unwrap();
+        folder.close().unwrap();
+        assert!(splits.opened(&token, "a", &cwd).is_err());
     }
 }

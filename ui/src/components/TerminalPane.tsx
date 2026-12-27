@@ -142,7 +142,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
-import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { endPaneMove, keyboardIsHeld, paneIsMoving } from "../lib/panemove";
 import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
@@ -4980,6 +4980,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       const startArgs = held?.args ?? pane?.args ?? paneArgs ?? [];
       const startEnv = pane?.env ?? paneEnv ?? [];
       const fallbackCwd = pane?.fallbackCwd ?? null;
+      // One shell takes the place `split-pane` held. Starting another here is the person's act.
+      const spentToken = () =>
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now?.splitToken ? { panes: { ...s.panes, [paneId]: { ...now, splitToken: undefined } } } : {};
+        });
       void api
       .ptySpawn(
         {
@@ -5003,6 +5009,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         },
       )
       .then((response) => {
+        spentToken();
+        // Closed before its shell had an id to close it by: nothing else knows this one is there.
+        if (handles.disposed) {
+          void api.ptyClose(response.pane_id).catch(() => {});
+          return;
+        }
         started();
         handles.backendPaneId = response.pane_id;
         sendEarlyInput(response.pane_id);
@@ -5059,6 +5071,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       .catch((e) => {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
+        spentToken();
         earlyCwds = null;
         handles.earlyInput = null;
         setPaneConnecting(paneId, false);
@@ -6642,7 +6655,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     const term = handlesByPane.get(paneId)?.term;
     if (!term) return;
     if (active && !blocked) {
-      term.focus();
+      if (!keyboardIsHeld()) term.focus();
     } else {
       // Explicitly given up rather than left to the browser. A pane now stays mounted
       // when its tab is hidden and when another surface is up, and `active` going false

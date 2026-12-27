@@ -116,6 +116,7 @@
 
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use terminal_core::process::ChildProcess;
@@ -719,6 +720,9 @@ pub struct CtlDeps {
     pub screens: Arc<screen::Screens>,
     /// The panes callers made with `split-pane`, for the most one caller may have (#924).
     pub splits: Arc<splits::Splits>,
+    /// Set once the server these were handed to has stopped. A request already running then goes
+    /// on, because nothing can interrupt it, and asks this before it does anything.
+    pub stopped: Arc<AtomicBool>,
     /// Which sidecar a request's nonce names, and the one this request was found to be from.
     pub nonces: Nonces,
     /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
@@ -816,6 +820,14 @@ impl Nonces {
 pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
+    /// Why nothing may be done for a request now, as the end of a sentence: external control was
+    /// switched off while it was being answered.
+    pub(crate) fn off(&self) -> Option<String> {
+        self.stopped
+            .load(Ordering::Acquire)
+            .then(|| "external control was switched off".to_string())
+    }
+
     /// The production wiring: every closure closes over the one real `AppState`.
     ///
     /// `open_tab` and `resolved` stay parameters because they are the dependencies that
@@ -888,6 +900,7 @@ impl CtlDeps {
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
             splits: Arc::clone(&state.ctl_splits),
+            stopped: Arc::default(),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             caller_pane: None,
@@ -1367,6 +1380,8 @@ pub struct CtlServer {
     /// would be answered for a caller with no way to learn it (#555).
     asks: Arc<Asks>,
     notify: Notify,
+    /// See [`CtlDeps::stopped`].
+    stopped: Arc<AtomicBool>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
     /// with no Tauri anywhere in the process, and so stopping the listener can never
@@ -1376,7 +1391,10 @@ pub struct CtlServer {
 
 impl CtlServer {
     /// Bind the socket and serve until dropped.
-    pub fn start(socket: PathBuf, deps: CtlDeps) -> std::io::Result<Self> {
+    pub fn start(socket: PathBuf, mut deps: CtlDeps) -> std::io::Result<Self> {
+        // This server's own, so one started later does not wake what this one left behind.
+        let stopped = Arc::new(AtomicBool::new(false));
+        deps.stopped = Arc::clone(&stopped);
         // Made here, not only at startup: under a deep home the temp fallback is left to
         // whoever binds in it (#407).
         if let Some(dir) = socket.parent() {
@@ -1434,6 +1452,7 @@ impl CtlServer {
             socket,
             asks,
             notify,
+            stopped,
             shutdown: Some(shutdown_tx),
             runtime: Some(runtime),
         })
@@ -1472,6 +1491,7 @@ impl tervin_core::platform::ControlSocket for CtlServer {
 
 impl Drop for CtlServer {
     fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         if self.asks.withdraw_all() {
             (self.notify)(News::Ended(ask::WITHDRAWN));
         }
@@ -4495,6 +4515,7 @@ mod tests {
             }),
             screens: Arc::default(),
             splits: Arc::default(),
+            stopped: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
             driver: Arc::new(|_, _| None),

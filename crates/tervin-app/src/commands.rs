@@ -530,6 +530,13 @@ pub async fn pty_spawn(
         },
     );
 
+    if let Some(token) = &request.split_token {
+        if let Err(why) = state.ctl_splits.opened(token, pane_id.as_str(), &cwd) {
+            state.forget_pane(&pane_id);
+            return Err(CommandError::new("pty_spawn", why));
+        }
+    }
+
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
     let sink = pane_sink(
@@ -544,10 +551,6 @@ pub async fn pty_spawn(
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
-    if let Some(token) = &request.split_token {
-        state.ctl_splits.opened(token, pane_id.as_str());
-    }
-
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
         shell,

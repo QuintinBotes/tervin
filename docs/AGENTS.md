@@ -1932,8 +1932,9 @@ quits or external control goes off. Every pane names the binary and the socket i
 for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** `send-text`, `run-command`, `open-tab` and `split-pane` reach a pane or a window, so `--submit` goes through
-Tervin Rules and the rest are held to the picker rule. The six below it answer and never
+acting is gated.** `send-text`, `run-command`, `open-tab` and `split-pane` reach a pane or a window.
+`--submit` and `split-pane` go through Tervin Rules; a text without it is held to the picker rule, and
+`open-tab` to its folder check. The six below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
 Thread is holding: `list-approvals` reads them like the six above, and `answer` refuses
@@ -1952,7 +1953,9 @@ the audit keeps and the pane opens in are the same. It types nothing and moves n
 nor the tab in front. It is rated Moderate and let through; a rule can deny it or put it to you. One
 caller may have four such panes open, and a pane it made counts for it: four halvings of a common
 window leave the smallest pane that still shows a prompt and some output. The count is this run of
-Tervin's. In a tab that follows a tmux session nothing is opened and a notice says so.
+Tervin's. A pane whose shell has not started within thirty seconds of the request, or whose folder has
+gone by then, does not start, and says why where its shell would be. In a tab that follows a tmux
+session nothing is opened and a notice says so.
 
 `send-text` types the text at the prompt and sends no Return of its own — the rule every
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never

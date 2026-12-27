@@ -624,6 +624,9 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
 /// Why a line decided for `cwd` on `host` cannot be written to `pane_id` now, as the end of a
 /// sentence, or `None` when it can.
 pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -> Option<String> {
+    if let Some(why) = deps.off() {
+        return Some(why);
+    }
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return Some(format!("pane {pane_id} is no longer open"));
     };
@@ -909,6 +912,7 @@ mod tests {
             origin: None,
             caller_pane: None,
             splits: Arc::default(),
+            stopped: Arc::default(),
         };
         (deps, writes)
     }

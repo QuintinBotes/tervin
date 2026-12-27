@@ -11,7 +11,8 @@ window's commands. The owner's answers of 2026-12-27 are the scope.
 - **What it can say.** A direction and a folder. No text, no command, no name. The folder meets
   `open-tab`'s check, through one shared function.
 - **Decided.** Tervin Rules judge it as `Subject::Control` with the effect `Opens`, rated Moderate and
-  allowed by default as `open-tab` is; a rule can deny or ask. Both audit rows are written before
+  allowed by default; a rule can deny or ask. (`open-tab` is not put to the rules, only to the same
+  folder check.) Both audit rows are written before
   the window is told.
 - **The cap.** Four panes open at once for one caller, counted by the host. A pane a caller made counts
   for that caller, so a chain of panes shares one four. The place is held before the window is told

@@ -9536,6 +9536,7 @@ mod tests {
             "focus-tab",
             "close-pane",
             "close-tab",
+            "split-pane",
             "rename-pane",
             "rename-tab",
             "group-tab",
