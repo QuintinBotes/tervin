@@ -3820,7 +3820,7 @@ export const STRINGS = {
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.layouts.hint":
-    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours, except in an arrangement that asks you something first: that one shows every command and runs them when you press Open.",
+    "Named pane arrangements you can reopen. A saved command is offered and Return is yours, unless the arrangement asks you something: then you see every command, and Open runs them.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",
