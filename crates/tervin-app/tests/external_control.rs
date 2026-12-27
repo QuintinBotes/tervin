@@ -926,14 +926,23 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
             }))
         };
         // The first submit waits for the prompt, three seconds at most; a login shell can be
-        // slower than that, so it is asked again while nothing was sent.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while submit(&mut client, "true")["ok"] != json!(true) {
+        // slower than that, so it is asked again until one is seen to run. PowerShell says it is
+        // at a prompt when its hook loads and drops what comes before the first one it draws, the
+        // Return too, so a line sent and not seen to run is given up with a ^C first.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let first = submit(&mut client, "true");
+            if first["block_id"].is_string() {
+                break;
+            }
             assert!(
                 Instant::now() < deadline,
-                "{program}: {}",
+                "{program}: {first}\n{}",
                 snapshot(&output)
             );
+            if first["ok"] == json!(true) {
+                ws.state.pane_write(&pane_id, b"\x03").unwrap();
+            }
         }
 
         for (at, round) in [("both", 11), ("right", 22), ("lines", 33)] {
@@ -969,11 +978,18 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
             std::thread::sleep(GRACE);
 
             let line = format!("printf 'decided %s\\n' {round}");
-            let submitted = submit(&mut client, &line);
+            // Refused for want of a prompt, nothing was sent and the text is still there: on a slow
+            // machine PowerShell takes longer than the wait to draw one.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let mut submitted = submit(&mut client, &line);
+            while submitted["ok"] == json!(false) && Instant::now() < deadline {
+                submitted = submit(&mut client, &line);
+            }
             assert_eq!(
                 submitted["submitted"],
                 json!(true),
-                "{program}: {submitted}"
+                "{program}, {at}: {submitted}\n{}",
+                snapshot(&output)
             );
             let block = submitted["block_id"].as_str().unwrap_or_else(|| {
                 panic!("{program}, {at}: another line ran:\n{}", snapshot(&output))
