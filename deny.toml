@@ -24,7 +24,14 @@ all-features = true
 # check is that it is allowed to go red for that reason. An entry added below must name
 # the advisory id, the crate, and what would let the entry be removed again — an ignore
 # with no exit condition is a permanent decision written as a temporary one.
-ignore = []
+ignore = [
+  # A message on D-Bus can cut a program off from it. Linux only: `tauri-plugin-opener` uses zbus
+  # there, no macOS build has it, and the step in `ci.yml` before `cargo audit` fails if one ever
+  # does. On 2026-12-27 every release of that plugin, 2.7.3 and 3.0.0-alpha.3 included, asks for zbus
+  # 5, and the fix is in 6.9.0 only. Remove this, and the same id in `ci.yml`, when a release of the
+  # plugin takes a patched zbus, and before Linux is claimed.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5, under tauri-plugin-opener on Linux only; no release of the plugin takes the fix" },
+]
 
 # A yanked crate is one its author withdrew from crates.io, usually because it was
 # broken or because it was the version an advisory names. `Cargo.lock` still pins it, so
