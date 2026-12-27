@@ -2011,6 +2011,31 @@ export const STRINGS = {
   "explorer.menu.label": "Actions for {name}",
   "explorer.menu.open": "Open",
   "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.file": "New file",
+  "explorer.menu.folder": "New folder",
+  "explorer.menu.rename": "Rename",
+  "explorer.menu.trash": "Move to the Trash",
+  "explorer.new": "New",
+  "explorer.new.why": "Make a file or a folder in {name}.",
+  "explorer.change.name": "Name",
+  "explorer.change.cancel": "Cancel",
+  "explorer.change.keep": "Keep it",
+  "explorer.change.file.title": "New file in",
+  "explorer.change.file.go": "Make the file",
+  "explorer.change.folder.title": "New folder in",
+  "explorer.change.folder.go": "Make the folder",
+  "explorer.change.rename.title": "Rename",
+  "explorer.change.rename.go": "Rename",
+  "explorer.change.trash.title": "Move to the Trash:",
+  "explorer.change.trash.go": "Move to the Trash",
+  "explorer.change.trash.folder": "and everything in it.",
+  /* An edit is in no file and in no Trash, so its loss is the half nothing brings back. */
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {There is an unsaved edit here, and it goes too. It is in no file, so Tervin cannot bring it back.} other {There are # unsaved edits here, and they go too. They are in no file, so Tervin cannot bring them back.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {There is an unsaved edit here. It goes to the new name with the file and is still not saved.} other {There are # unsaved edits here. They go to the new name with their files and are still not saved.}}",
+  "explorer.change.editThere":
+    "Nothing was renamed. Tervin still holds an unsaved edit under that name, and this one would replace it.",
   "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
@@ -2022,7 +2047,7 @@ export const STRINGS = {
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
-    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert types the path at the prompt with no Return.",
+    "Right-click a row, or press Shift-F10, to open, copy, insert, reveal, make, rename or trash. Insert types the path at the prompt with no Return.",
 
   /* ------------------------------------------------------------------ the file viewer */
 

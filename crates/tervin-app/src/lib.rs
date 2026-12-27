@@ -42,6 +42,7 @@ pub mod drive;
 pub mod extension_git;
 pub mod extension_program;
 pub mod extensions;
+pub mod file_ops;
 pub mod gates;
 pub mod grill;
 pub mod handoff_snapshots;
@@ -1740,6 +1741,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
+            commands::fs_create,
+            commands::fs_rename,
+            commands::fs_trash,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,

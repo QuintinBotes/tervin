@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Files: make, rename and move to the Trash
+
+- Right-click a row in the file tree for New file, New folder, Rename and Move to the Trash. New, at the top, makes
+  one in the folder the tree lists. Nothing that is already there is replaced.
+- An edit you have not saved is named first. A rename takes it along; the Trash loses it, and says so.
+- A link is not moved to the Trash, and neither is anything where macOS has no Trash. Tervin does not delete it
+  another way.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

@@ -29,7 +29,7 @@
  * ## An unsaved edit is kept, never asked about
  *
  * Switching modes, following a link to another document, and closing the panel all
- * **keep** the edit: it goes into `DRAFTS` below, keyed by path, and comes back when the
+ * **keep** the edit: it goes into `DRAFTS`, in `drafts.ts`, keyed by path, and comes back when the
  * file does. Nothing on this path asks *are you sure* and nothing on it discards on a
  * single press.
  *
@@ -113,6 +113,7 @@ import { FileCompare } from "./FileCompare";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
+import { DRAFTS } from "./drafts";
 
 /**
  * The measure, in characters.
@@ -128,29 +129,6 @@ const MEASURE = "74ch";
 const BAND = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
 /** One line that gives way to the controls beside it rather than wrapping. */
 const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
-
-/**
- * Edits that have been made and not yet written, by path.
- *
- * Outside React on purpose. The panel unmounts every time it is closed and every time
- * the workspace re-renders it away, and state that lived inside it would take the edit
- * with it — so this is what makes *Close* a safe key to press with an unsaved change on
- * screen. It is also what makes following a link out of a document and coming back
- * return the reader to their own text rather than to the file's.
- *
- * An entry is written on the first keystroke that differs from the file, removed when
- * the buffer comes back to matching it, removed on a save, and removed on a confirmed
- * discard. So the map holds exactly the files that have work in them, which is what
- * lets `edited` be a fact rather than a comparison the panel has to keep redoing — and
- * it is bounded by how many files somebody has edited without saving, which is a number
- * a person produces rather than a loop.
- *
- * It is deliberately not persisted anywhere. A draft that survived quitting Tervin would
- * be a second copy of somebody's file living in Tervin's own storage, out of sight of
- * git and of every tool they would look for it with; the honest lifetime for an
- * unwritten edit is the session it was typed in.
- */
-const DRAFTS = new Map<string, string>();
 
 /**
  * What each open file is called on its tab.

@@ -111,6 +111,8 @@ import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Shortcut } from "./Shortcut";
+import { FileChangeBar, type FileChange } from "./FileChange";
+import { isUnder } from "./drafts";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 
@@ -220,6 +222,8 @@ interface RowMenuState {
   path: string;
   name: string;
   isDir: boolean;
+  /** The directory the tree lists, which can be made in and not renamed from here. */
+  isRoot?: boolean;
 }
 
 /**
@@ -561,10 +565,41 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
    * left alone. `load` never cached, so this was only ever about which directories were
    * asked about.
    */
-  const refreshTree = useCallback(() => {
-    void load(root, ROOT);
-    for (const path of expanded) void load(path, path);
-  }, [root, expanded, load]);
+  const reread = useCallback(
+    (open: Set<string>) => {
+      void load(root, ROOT);
+      for (const path of open) void load(path, path);
+    },
+    [root, load],
+  );
+  const refreshTree = useCallback(() => reread(expanded), [reread, expanded]);
+
+  /** The bar that makes, renames or trashes one entry, or `null`. */
+  const [change, setChange] = useState<FileChange | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+
+  /** Draw the tree as a finished change left it, with every other folder still open. */
+  function changed(done: FileChange, to: string | null) {
+    setChange(null);
+    const open = new Set<string>();
+    if (done.kind === "file" || done.kind === "folder") {
+      for (const path of expanded) open.add(path);
+      // Opened, or the new row is behind a closed folder.
+      if (done.at !== root) open.add(done.at);
+    } else {
+      for (const path of expanded) {
+        if (!isUnder(path, done.at)) open.add(path);
+        else if (to !== null) open.add(to + path.slice(done.at.length));
+      }
+      // What was read under the old name. Kept, a later folder of that name would open on it.
+      setChildren((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([path]) => !isUnder(path, done.at))),
+      );
+    }
+    setExpanded(open);
+    setSelected(to);
+    reread(open);
+  }
 
   /**
    * Re-read the tree when the window comes back.
@@ -601,6 +636,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     // and a tree that came back still claiming a row is selected would be claiming it
     // about a file this panel is no longer showing.
     setSelected(null);
+    setChange(null);
     // `root` rather than `null`. `null` means "the project root" to `fs_list_dir`, which
     // was the same directory until this panel started following the focused pane, and is
     // the whole of the bug if it is left: the header would name where the pane is while
@@ -656,6 +692,22 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         <span className={`${NOTE} min-h-0 min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap`} data-testid="explorer-root" title={root ?? undefined}>
           {displayRoot(root, s.environment?.home ?? null)}
         </span>
+        {root !== null && (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-testid={`explorer-new-${where}`}
+            title={t("explorer.new.why", { name: displayRoot(root, s.environment?.home ?? null) })}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              const name = displayRoot(root, s.environment?.home ?? null);
+              setMenu({ x: box.left, y: box.bottom, path: root, name, isDir: true, isRoot: true });
+            }}
+          >
+            {t("explorer.new")}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -735,7 +787,20 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         )}
       </div>
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      {change && (
+        <FileChangeBar
+          key={`${change.kind}:${change.at}`}
+          change={change}
+          onDone={(to) => changed(change, to)}
+          onCancel={() => {
+            setChange(null);
+            // Back to the row it was about, or the keyboard is left nowhere.
+            list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+          }}
+        />
+      )}
+
+      <div ref={list} className="min-h-0 min-w-0 flex-1 overflow-auto">
         {isSearch ? (
           <SearchResults
             failure={failure}
@@ -883,6 +948,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             s.setMarkdownFile(path);
           }}
           onReveal={(path) => void reveal(path)}
+          onChange={setChange}
           onClose={() => setMenu(null)}
           where={where}
         />
@@ -995,18 +1061,28 @@ function RowMenu({
   state,
   onOpen,
   onReveal,
+  onChange,
   onClose,
   where,
 }: {
   state: RowMenuState;
   onOpen: (path: string) => void;
   onReveal: (path: string) => void;
+  onChange: (change: FileChange) => void;
   onClose: () => void;
   where: ExplorerSurface;
 }) {
   const s = useWorkspace();
   // `false` from `run` is a refusal it has already said, and the menu stays up for it.
   const items: { label: string; testid: string; run: () => boolean | void }[] = [];
+  const { path, name, isDir } = state;
+  // A folder's row makes things in it, and a file's row makes them beside it.
+  const at = isDir ? path : path.slice(0, path.lastIndexOf("/"));
+  const make = (["file", "folder"] as const).map((kind) => ({
+    label: t(`explorer.menu.${kind}`),
+    testid: `explorer-menu-${kind}`,
+    run: () => onChange({ kind, at, name: isDir ? name : basename(at), isDir: true }),
+  }));
 
   // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
@@ -1055,7 +1131,15 @@ function RowMenu({
       testid: "explorer-menu-reveal",
       run: () => onReveal(state.path),
     },
+    ...make,
+    ...(["rename", "trash"] as const).map((kind) => ({
+      label: t(`explorer.menu.${kind}`),
+      testid: `explorer-menu-${kind}`,
+      run: () => onChange({ kind, at: path, name, isDir }),
+    })),
   );
+  // The folder the tree lists has no row, so what a row would act on is not offered for it.
+  const rows = state.isRoot ? make : items;
 
   return (
     <div
@@ -1068,12 +1152,12 @@ function RowMenu({
       onMouseDown={(e) => e.stopPropagation()}
       style={{
         // Nudged inside the viewport so a menu summoned near an edge stays reachable.
-        // Same arithmetic as the terminal's menu, against this one's own width and rows.
+        // Same arithmetic as the terminal's menu, against this one's own width and its 32px rows.
         left: Math.min(state.x, window.innerWidth - 220),
-        top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
+        top: Math.min(state.y, window.innerHeight - rows.length * 32 - 16),
       }}
     >
-      {items.map((item) => (
+      {rows.map((item) => (
         <button
           key={item.testid}
           role="menuitem"
