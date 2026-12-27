@@ -88,7 +88,7 @@ pub(crate) fn view(extension: &Extension) -> Option<ProgramView> {
     })
 }
 
-fn asks_of(program: &Program) -> Vec<AskView> {
+pub(crate) fn asks_of(program: &Program) -> Vec<AskView> {
     let view = |(ask, reason): &(Ask, String)| AskView {
         ask: ask.name(),
         means: ask.means(),
@@ -272,7 +272,7 @@ pub fn install(
     root: &Path,
     folder: &Path,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
 ) -> Result<()> {
     replacing(state, |stop| {
         extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)
@@ -285,11 +285,19 @@ pub(crate) fn install_fetched(
     root: &Path,
     origin: &crate::extension_git::Origin,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
 ) -> Result<()> {
     let held = &state.fetched_extensions;
     replacing(state, |stop| {
         extensions::install_fetched(&state.store, root, held, origin, digest, replaces, stop)
+    })
+}
+
+/// Put back the version kept for `id`, with the program of the one in use stopped first. Starts
+/// nothing.
+pub fn go_back(state: &AppState, root: &Path, id: &str, digest: &str) -> Result<()> {
+    replacing(state, |stop| {
+        extensions::go_back(&state.store, root, id, digest, stop)
     })
 }
 
@@ -344,7 +352,7 @@ fn withdrawn(store: &Store, id: &str) -> Option<Vec<String>> {
 }
 
 /// Whether the person has left `ask` on. A list that cannot be read withdraws every one.
-fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
+pub(crate) fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
     withdrawn(store, id).is_some_and(|names| !names.iter().any(|name| name == ask.name()))
 }
 

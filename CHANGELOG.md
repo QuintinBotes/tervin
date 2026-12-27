@@ -18,7 +18,11 @@ marked superseded. Each entry below says what a person who used one of them does
   What it adds is listed under its name, and Remove deletes Tervin's copy.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
-  The list and the row show the whole commit. Tervin connects when you press the button and never to look for an update.
+  The list and the row show the whole commit. Tervin connects when you press the button and never by itself.
+- Check for an update, on an extension's row, reads the same address or folder again. You see what the new version
+  newly asks for, then each file that differs, and take it or leave it. What you have stays in use until you do.
+- Tervin keeps the version an update replaced, and Go back puts it back. If a GitHub repository's number changed, the
+  sheet says it is another publisher's.
 - An extension can also run a program, as you. Tervin does not stop what that program does on its own. It
   starts only when you press Start on its row, and keeps running when you change project.
 - What the program may ask Tervin for is listed with a switch for each: show a status, rows, a form or a badge,

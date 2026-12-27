@@ -1365,6 +1365,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With none installed it is one catalogue sentence above the Install button, which is the way out of it.",
   },
+  "surfaces/settings/extension-update.tsx": {
+    sites: false,
+    because: "With no file that differs it says so in a sentence, and a check that finds nothing draws no sheet at all.",
+  },
   "surfaces/settings/extension-program.tsx": {
     sites: false,
     because: "Drawn only under an extension that has a program, and a list that could not be read says why there.",

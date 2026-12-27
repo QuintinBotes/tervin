@@ -2856,7 +2856,14 @@ later read hashes again, and a copy whose digest is not the recorded one is list
 `preview_guard.rs`'s lookup decides which addresses are public, the person's `git` is pinned to them
 and fetches one commit into a bare repository, and `ls-tree` and `cat-file` print it, so there is no
 checkout for a repository's own files to act in. The address and commit are kept under
-`extension.origin:<id>`, beside the digest they are about.
+`extension.origin:<id>`, beside the digest they are about, with the branch or tag that was typed and
+GitHub's number for the repository, or the folder.
+`extensions.rs`'s `check` takes such a source and reads it again on a press (#958), and any sheet over a copy
+that is in use carries what `tervin-app/src/extension_update.rs` says differs: asks, command, publisher and
+files, through the same scrubbed `git` and `git-service`'s parser. A sheet sends back which install
+it was compared with, its digest and when it was agreed to, and one over any other is refused. What it
+replaces is written again, out of the bytes that were agreed to, to a folder that only the record under
+`extension.previous:<id>` names, and going back is an install of that folder through the same installer.
 Nothing on that path is given a project's directory, so a clone cannot install, answer for or
 configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
 source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`

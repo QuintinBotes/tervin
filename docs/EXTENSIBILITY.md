@@ -82,7 +82,8 @@ already arrives from outside the binary along five routes:
   them; a changed byte puts the whole extension out of use until they are asked again. Everything
   it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
   does. It comes from a folder, or from a public Git address at one commit (#954), which the row
-  keeps saying. Nothing is fetched but on the press, and nothing updates itself.
+  keeps saying. Nothing is fetched but on the press, and nothing updates itself: an update is a sheet of what
+  differs that the person asks for and takes or leaves, and the version before it is kept (#958).
 - **An extension's program** (#955): `[program] command` names a file of the folder, with its
   executable bit set, and `[asks]` names what it may ask Tervin for, each with a reason: `show status`,
   `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings

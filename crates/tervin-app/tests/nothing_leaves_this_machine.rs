@@ -276,7 +276,8 @@ struct Site {
 /// The twenty-ninth is #916's address that adds a secret: it listens on loopback for the agent the
 /// person started, and sends a read to the one site they named.
 /// The thirtieth is #954's fetch of an extension: the person's own `git`, asked for one commit at
-/// the address they typed, on the press that names it.
+/// the address they typed, on the press that names it, and since #958 GitHub's number for a
+/// github.com repository, on the same press.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -373,7 +374,8 @@ const OUTBOUND: &[Site] = &[
                   https://api.github.com/repos/QuintinBotes/tervin/releases/latest`, directly: \
                   no proxy, no redirect, no retry. Only while the switch in Settings, About is \
                   on, which it is not until a person turns it on: then on a timer, at most once \
-                  in 24 hours, and on each press of Check now.",
+                  in 24 hours, and on each press of Check now. Its request function \
+                  is also `extension_git.rs`'s, whose row says what for.",
         carries: "no body, no cookie, no token, nothing of yours and not this build's version. \
                   Two fixed headers, `Accept: */*` and `User-Agent: release-check`, and the \
                   `Host`. Like any HTTPS request, the connection shows GitHub this machine's \
@@ -637,12 +639,16 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/extension_git.rs",
         constructs: &["\"fetch\"", "\"ls-remote\""],
         reaches: "the public https address the person typed under Settings, Extensions, on port \
-                  443, on the press of Install from a Git address and never otherwise. Tervin \
+                  443, on the press of Install from a Git address, or of Check for an update on an \
+                  extension installed from one, and never otherwise. Tervin \
                   looks the name up once, refuses it if any answer is not public, and holds the \
                   person's own `git` to those answers. No redirect is followed, no proxy is used \
-                  and no submodule is fetched.",
+                  and no submodule is fetched. For a github.com repository the same press then sends \
+                  one `GET https://api.github.com/repos/{owner}/{name}` for its number, through \
+                  `newer_version.rs`'s one request function: no proxy, no redirect, no retry.",
         carries: "the address's path, the name of the branch or tag or the commit, and Git's own \
-                  headers, which name its version. No sign-in, cookie or token, and nothing of \
+                  headers, which name its version. To GitHub's API, the owner and the name out of \
+                  that address, `Accept: */*` and `User-Agent: repository-check`. No sign-in, cookie or token, and nothing of \
                   any project: the person's Git configuration and environment do not reach it.",
     },
     Site {

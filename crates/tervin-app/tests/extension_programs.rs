@@ -197,16 +197,22 @@ impl Fixture {
         std::fs::write(dir.join("extension.toml"), manifest).unwrap();
     }
 
+    /// What the window draws of the folder now.
+    fn sheet(&self) -> extensions::Sheet {
+        let (store, way) = (&self.state.store, Default::default());
+        extensions::inspect(store, &extensions::dir(), self.folder.path(), &way).expect("a sheet")
+    }
+
     /// Install what is in the folder now, as the sheet's Install does.
     fn install(&self) {
         let root = extensions::dir();
-        let sheet = extensions::inspect(&root, self.folder.path()).expect("a sheet");
+        let sheet = self.sheet();
         program::install(
             &self.state,
             &root,
             &sheet.folder,
             &sheet.digest,
-            sheet.replaces,
+            sheet.replaces.as_deref(),
         )
         .expect("installed");
     }
@@ -836,13 +842,61 @@ fn a_start_pressed_while_it_is_replaced_removed_or_quit_leaves_nothing_running()
 }
 
 #[test]
+fn the_installed_version_runs_until_an_update_is_taken_and_neither_that_nor_going_back_starts_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]).running();
+    let (pid, root) = (ext.pid("started"), extensions::dir());
+    program::set_ask(&ext.state, ID, "show row", false).unwrap();
+    let list = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
+    let first = ext.row().digest;
+
+    ext.write(&format!("{RUNS}# two\n"), &["show row", "show status"]);
+    let (held, way) = (Default::default(), Default::default());
+    let at = list().origin.unwrap().at;
+    let source = extensions::source_of(&ext.state.store, &root, ID, &at, None).unwrap();
+    let sheet = extensions::check(&ext.state.store, &root, &held, ID, &source, &way).unwrap();
+    let update = sheet.update.as_ref().unwrap();
+    let asks: Vec<_> = update.asks.iter().map(|a| (a.ask.ask, a.off)).collect();
+    assert_eq!(asks, [("show status", false)]);
+    // On screen for longer than a running copy is read again.
+    std::thread::sleep(GRACE);
+    assert!(ext.row().running && alive(pid), "looking at it stopped it");
+    assert_eq!(ext.row().digest, first);
+
+    let over = sheet.replaces.as_deref();
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, over).unwrap();
+    assert!(!alive(pid), "the old program outlived its files");
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid], "taking it started it");
+    assert_eq!(
+        ext.row().withdrawn,
+        ["show row"],
+        "an update switched it on"
+    );
+
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the update", || ext.pids("started").len() == 2);
+    let second = ext.pid("started");
+    let back = list().previous.unwrap();
+    assert_eq!(back.digest, first);
+    // One it does not keep stops nothing.
+    assert!(program::go_back(&ext.state, &root, ID, &sheet.digest).is_err());
+    assert!(ext.row().running && alive(second));
+    program::go_back(&ext.state, &root, ID, &back.digest).unwrap();
+    assert!(!alive(second));
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid, second], "going back started it");
+    assert_eq!((ext.row().digest, list().problem), (first, None));
+}
+
+#[test]
 fn an_install_that_is_refused_stops_nothing() {
     let _lock = one_at_a_time();
     let ext = Fixture::with(RUNS, &[]).running();
     let root = extensions::dir();
-    let sheet = extensions::inspect(&root, ext.folder.path()).unwrap();
+    let sheet = ext.sheet();
     // A sheet from before it was installed here.
-    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false);
+    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, None);
     assert_eq!(refused.unwrap_err().code, "extension_changed");
     assert!(ext.row().running && alive(ext.pid("started")));
 }

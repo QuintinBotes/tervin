@@ -4945,6 +4945,47 @@ export interface ExtensionProgramRow {
 export interface ExtensionOrigin {
   address: string;
   commit: string;
+  /** What the person wrote for it. Null in a record from before Tervin kept that. */
+  revision: string | null;
+  /** GitHub's number for the repository. Null is "not known". */
+  repository: number | null;
+}
+
+/** Where an extension's files are read from. Mirrors `extensions::Source`. */
+export type ExtensionSource = ExtensionOrigin | { folder: string };
+
+/** One side of a changed file. Mirrors `extension_update::Side`. */
+export interface ExtensionFileSide {
+  bytes: number;
+  sha256: string;
+  executable: boolean;
+}
+
+/** A file an update changes. Mirrors `extension_update::FileChange`. */
+export interface ExtensionFileChange {
+  path: string;
+  /** Null for a file that is new. */
+  was: ExtensionFileSide | null;
+  /** Null for one that is gone. */
+  now: ExtensionFileSide | null;
+  /** Whether `hunks` is the whole difference, and why not. */
+  shown: "text" | "same_bytes" | "not_text" | "too_long" | "not_compared";
+  hunks: Hunk[];
+}
+
+/** What differs from the copy in use. Mirrors `extension_update::Changes`. */
+export interface ExtensionChanges {
+  /** The version in use. */
+  version: string;
+  publisher: "same_folder" | "same_repository" | "another_repository" | "elsewhere" | "not_known";
+  from: ExtensionSource | null;
+  /** `off` is one the person switched off before, which stays off. */
+  asks: (ExtensionAsk & { off: boolean })[];
+  dropped: string[];
+  command: { was: string | null; now: string | null } | null;
+  files: ExtensionFileChange[];
+  /** Why Git could not compare the text, or null. */
+  not_compared: string | null;
 }
 
 /** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
@@ -4958,7 +4999,10 @@ export interface ExtensionSheet {
   program: ExtensionProgram | null;
   files: ExtensionFile[];
   digest: string;
-  replaces: boolean;
+  /** Which install this replaces, as the host named it, or null for none. Sent back as it is. */
+  replaces: string | null;
+  /** Null where nothing is installed or that copy is not in use. */
+  update: ExtensionChanges | null;
 }
 
 /** One installed extension. Mirrors `extensions::Row`. */
@@ -4974,8 +5018,10 @@ export interface ExtensionRow {
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
-  /** Only while it is in use. Null for one from a folder. `at` is when it was installed. */
-  origin: (ExtensionOrigin & { at: string }) | null;
+  /** Only while it is in use. Null where Tervin has no record of it. `at` is when it was installed. */
+  origin: (ExtensionSource & { at: string }) | null;
+  /** The version the last update replaced, which Tervin keeps. */
+  previous: { version: string; digest: string; origin: (ExtensionSource & { at: string }) | null } | null;
 }
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
@@ -4993,6 +5039,15 @@ export const extensionInstall = ({ folder, origin, digest, replaces }: Extension
   origin
     ? invoke<ExtensionRow[]>("extension_install_fetched", { origin, digest, replaces })
     : invoke<ExtensionRow[]>("extension_install", { folder, digest, replaces });
+
+/** Read where an installed one came from again, once. This connects for a Git address. `at` is the
+ * row's, so a press never reads a source the row does not show. */
+export const extensionCheck = (id: string, at: string, revision: string | null) =>
+  invoke<ExtensionSheet>("extension_check", { id, at, revision });
+
+/** Put back the version an update replaced, if it is still the one with `digest`. */
+export const extensionGoBack = (id: string, digest: string) =>
+  invoke<ExtensionRow[]>("extension_go_back", { id, digest });
 
 export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
 
