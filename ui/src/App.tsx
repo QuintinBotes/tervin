@@ -4231,6 +4231,11 @@ export function dispatchAction(
       s.setPalette(true);
       return "done";
     case "search.open":
+      // On Settings the key searches Settings (#985), which has a field of its own.
+      if (s.surface === "settings") {
+        document.querySelector<HTMLElement>('[data-testid="settings-search"]')?.focus();
+        return "done";
+      }
       s.setSurface("terminal");
       s.setSearch(true);
       return "done";

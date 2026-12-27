@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { SettingsRow } from "@/design/tervin/Settings";
+import { FOUND_LABEL, FOUND_LINE, FOUND_ROW, SettingsRow } from "@/design/tervin/Settings";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
@@ -157,10 +157,10 @@ export function Group({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2 border-t py-3">
+    <div {...FOUND_ROW} className="flex min-w-0 flex-col gap-2 border-t py-3">
       <div className="flex flex-col gap-0.5">
-        <div className="font-medium">{label}</div>
-        {hint && <div className="max-w-[68ch] text-xs text-muted-foreground">{hint}</div>}
+        <div {...FOUND_LABEL} className="font-medium">{label}</div>
+        {hint && <div {...FOUND_LINE} className="max-w-[68ch] text-xs text-muted-foreground">{hint}</div>}
       </div>
       {children}
     </div>
@@ -206,7 +206,7 @@ export function SwitchRow({
   const hintId = `toggle-hint-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const reasonId = useId();
   return (
-    <div data-testid={testId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div {...FOUND_ROW} data-testid={testId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="inline-flex items-center gap-2">
         <Switch
           checked={on}
@@ -219,10 +219,10 @@ export function SwitchRow({
           {on ? t("settings.on") : t("settings.off")}
         </span>
       </span>
-      <span>{label}</span>
+      <span {...FOUND_LABEL}>{label}</span>
       {disabled && <Reason id={reasonId}>{disabledReason}</Reason>}
       {hint && (
-        <span id={hintId} className="text-xs text-muted-foreground">
+        <span {...FOUND_LINE} id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </span>
       )}
@@ -384,7 +384,7 @@ export function ChoiceRow<T extends string>({
         ))}
       </ToggleGroup>
       {disabled && <Reason id={reasonId}>{disabledReason}</Reason>}
-      {why && <div className="text-xs text-pretty text-muted-foreground">{why}</div>}
+      {why && <div {...FOUND_LINE} className="text-xs text-pretty text-muted-foreground">{why}</div>}
     </div>
   );
 }
@@ -414,8 +414,8 @@ export function TextField({
 }) {
   const noteId = useId();
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    <label {...FOUND_ROW} className="flex min-w-0 flex-col gap-1">
+      <span {...FOUND_LABEL} className="text-xs font-medium text-muted-foreground">{label}</span>
       <Input
         type="text"
         value={value}
@@ -426,7 +426,7 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
       />
       {note && (
-        <span id={noteId} className="text-xs text-muted-foreground">
+        <span {...FOUND_LINE} id={noteId} className="text-xs text-muted-foreground">
           {note}
         </span>
       )}

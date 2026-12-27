@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FOUND_LABEL, FOUND_ROW } from "@/design/tervin/Settings";
 import { cn } from "@/lib/utils";
 
 /** A framed list whose rows are separated by one hairline. */
@@ -64,8 +65,8 @@ export function LabelledInput({
   max?: number;
 }) {
   return (
-    <label className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    <label {...FOUND_ROW} className={cn("flex min-w-0 flex-col gap-1", className)}>
+      <span {...FOUND_LABEL} className="text-xs font-medium text-muted-foreground">{label}</span>
       <Input
         type={type ?? "text"}
         min={min}
