@@ -874,7 +874,7 @@ tool's name is a self-report here as everywhere on the socket.
 or watch", since the text waited for may be drawn after the attach. While a wait runs the window sends
 the host the pane's screen as it changes; no line, match or position leaves the host. So one attach
 answers one question about at most five minutes of one pane. A wait ends when the person takes the
-screen back, the pane reads input it does not echo, the pane goes or external control goes off
+screen back, the pane reads input it does not echo, the pane or its program ends, or external control goes off
 (`a_wait_ends_when_the_person_takes_the_screen_back`,
 `a_wait_ends_when_the_pane_starts_to_read_a_password`). A deny on `read-screen` or `wait-text` refuses
 it, read again before it answers. The pattern is the caller's: it is at most 256 characters, compiled

@@ -14,6 +14,8 @@ import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth 
 import { useWorkspace, type Pane } from "./lib/store";
 import { listPanes, type PaneNode } from "./lib/panes";
 import { REOPEN_WINDOW_MS } from "./lib/reopen";
+import { splitBeside } from "./lib/ctlsplit";
+import { requestCloseTabs } from "./App";
 
 let spawned: api.SpawnRequest[];
 const s = () => useWorkspace.getState();
@@ -242,5 +244,97 @@ describe("undoing a layout change", () => {
     await undo();
     expect(drawn(front().root)).toEqual(before);
     expect(s().notices.some((n) => n.startsWith("tmux arranges this tab"))).toBe(true);
+  });
+
+  /** A program running in `id`, as `block://started` leaves it. */
+  const busy = (id: string) =>
+    act(async () =>
+      useWorkspace.setState({
+        runningBlocks: { x: { blockId: "x", paneId: id, command: "make", startedAt: 1 } } as never,
+      }),
+    );
+  const confirm = async () => {
+    await act(async () => document.querySelector<HTMLElement>("[data-testid=close-confirm]")!.click());
+    await settle();
+  };
+  /** `tervin ctl split-pane`, arriving while a question is open. */
+  const fromAProgram = (beside: string, cwd: string) =>
+    act(async () => {
+      splitBeside(useWorkspace, beside, { direction: "right", cwd, token: cwd }, (at) => ({
+        ...pane(at.slice(1)),
+        cwd: at,
+      }));
+    });
+
+  it("a_pane_a_program_opened_while_the_question_stood_is_kept_and_so_is_its_change", async () => {
+    const first = await two();
+    await busy(`b-${run}`);
+    await undo();
+    await fromAProgram(first, "/c");
+    await spawns(3);
+    await confirm();
+    expect(listPanes(front().root!)).toEqual([first, `c-${run}`]);
+    expect(s().notices.some((n) => n.startsWith("The panes have changed since"))).toBe(true);
+    // The close it made is the last change now, and the program's split the one before it.
+    await undo();
+    expect(listPanes(front().root!)).toHaveLength(3);
+    await undo();
+  });
+
+  it("a_tab_that_gained_a_pane_while_its_close_was_asked_about_is_asked_about_again", async () => {
+    const first = await two();
+    await act(async () => s().addPane(pane("other"), s().addTab()));
+    await act(async () => s().setActiveTab(s().tabs[0]!.id));
+    const id = front().id;
+    await act(async () => s().closeTab(id));
+    // Closed by the store, so nothing to reopen: made again the way a person does.
+    expect(s().panes[first]).toBeUndefined();
+    await act(async () => s().splitFocusedPane("row", pane("d")));
+    await busy(`other-${run}`);
+    await act(async () => requestCloseTabs([front().id]));
+    await fromAProgram(`other-${run}`, "/e");
+    await confirm();
+    expect(s().panes[`e-${run}`]).toBeDefined();
+    expect(s().pendingClose?.panes).toContain(`e-${run}`);
+    await confirm();
+    expect(s().panes[`e-${run}`]).toBeUndefined();
+  });
+
+  it("a_detach_done_again_brings_its_tab_forward_with_its_terminal", async () => {
+    await two();
+    await act(async () => s().detachPane(`b-${run}`));
+    await undo();
+    await undo(true);
+    expect(s().tabs).toHaveLength(2);
+    expect(front().activePaneId).toBe(`b-${run}`);
+    await act(async () => s().closeTab(front().id));
+    await settle();
+    expect(api.ptyClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("two_closes_in_a_row_come_back_into_one_tab_as_they_stood", async () => {
+    const first = await two();
+    await act(async () => s().resizeFocusedToward("left"));
+    const { sizes } = front().root as Extract<PaneNode, { type: "split" }>;
+    await act(async () => s().addPane(pane("other"), s().addTab()));
+    await act(async () => s().setActiveTab(s().tabs[0]!.id));
+    for (const _ of [1, 2]) {
+      const input = document.querySelector(".terminal-surface .xterm-helper-textarea");
+      await act(async () => {
+        pressKey(input ?? document.body, "w", { meta: true });
+      });
+      await settle();
+    }
+    expect(s().panes[first]).toBeUndefined();
+    expect(s().tabs).toHaveLength(1);
+    await undo();
+    await undo();
+    expect(s().tabs).toHaveLength(2);
+    const back = s().tabs[0]!.root as Extract<PaneNode, { type: "split" }>;
+    expect(listPanes(back)).toHaveLength(2);
+    expect(back.sizes).toEqual(sizes);
+    // And the resize before both still steps back on the panes there now.
+    await undo();
+    expect((s().tabs[0]!.root as Extract<PaneNode, { type: "split" }>).sizes).toEqual([0.5, 0.5]);
   });
 });

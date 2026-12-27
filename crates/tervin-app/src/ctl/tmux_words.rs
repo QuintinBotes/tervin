@@ -10,8 +10,8 @@
 
 use crate::cli::{
     PANE_FLAG, SUBMIT_FLAG, VERB_CLOSE_PANE, VERB_CLOSE_TAB, VERB_FOCUS_PANE, VERB_FOCUS_TAB,
-    VERB_NOTIFY, VERB_OPEN_TAB, VERB_READ_SCREEN, VERB_RENAME_PANE, VERB_RENAME_TAB, VERB_SEND_KEY,
-    VERB_SEND_TEXT, VERB_SPLIT_PANE,
+    VERB_LIST_PANES, VERB_NOTIFY, VERB_OPEN_TAB, VERB_READ_SCREEN, VERB_RENAME_PANE,
+    VERB_RENAME_TAB, VERB_SEND_KEY, VERB_SEND_TEXT, VERB_SPLIT_PANE,
 };
 
 /// tmux's keys that `send-key` has, under each name. `C-c` and its like are matched as written.
@@ -270,6 +270,11 @@ fn read(word: &str, words: &[String], alone: &str, valued: &str) -> Result<Read,
                 } else {
                     joined.to_string()
                 };
+                // tmux takes the last. Two panes named in one line is a mistake here, and either
+                // one chosen in silence would act on a pane the other half did not mean.
+                if read.flags.iter().any(|(each, _)| *each == flag) {
+                    return Err(format!("`{word}` was given -{flag} twice"));
+                }
                 read.flags.push((flag, value));
                 break;
             } else {
@@ -301,6 +306,11 @@ pub(super) fn translated(words: &[String]) -> Result<Option<Vec<String>>, String
     };
     let asked = match word {
         // Tervin's split never takes the keyboard, so `-d` is what it does anyway.
+        // Tervin has the word itself, and answers in JSON: tmux's flags for it say how to print.
+        "list-panes" | "lsp" if word == "lsp" || rest.iter().any(|w| !w.starts_with("--")) => {
+            nothing_after(&read(word, rest, "", "")?)?;
+            vec![VERB_LIST_PANES.to_string()]
+        }
         "split-window" | "splitw" => {
             let mut read = read(word, rest, "dhv", "c")?;
             nothing_after(&read)?;
@@ -454,6 +464,7 @@ mod tests {
                 &["split-pane", "down", "/a b"],
             ),
             (&["split-window"], &["split-pane", "down"]),
+            (&["lsp"], &["list-panes"]),
             (&["new-window", "-c/work"], &["open-tab", "/work"]),
             (
                 &["select-pane", "-t", "p1"],
@@ -513,6 +524,12 @@ mod tests {
             (&["split-window", "vim"], "`vim`"),
             (&["new-window", "-n", "api"], "-n"),
             (&["kill-pane"], "-t <pane-id>"),
+            (&["kill-pane", "-t", "p1", "-t", "p2"], "-t twice"),
+            (&["send-keys", "-tp1", "-tp2", "x"], "-t twice"),
+            (&["split-window", "-c", "/a", "-c", "/b"], "-c twice"),
+            (&["select-pane", "-t", "p1", "-Ta", "-Tb"], "-T twice"),
+            (&["list-panes", "-F", "#{pane_id}"], "-F"),
+            (&["lsp", "-a"], "-a"),
             (&["kill-pane", "-a", "-t", "p1"], "-a"),
             (&["select-pane", "-L"], "-L"),
             (&["capture-pane", "-t", "p1"], "-p"),
@@ -545,7 +562,7 @@ mod tests {
             return;
         };
         for word in String::from_utf8_lossy(&listed.stdout).split_whitespace() {
-            if !matches!(word, "list-panes" | "lsp") {
+            if word != VERB_LIST_PANES {
                 assert_ne!(asked(&[word]), Ok(None), "{word} is not known to be tmux's");
             }
         }

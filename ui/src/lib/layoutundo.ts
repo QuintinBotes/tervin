@@ -14,7 +14,7 @@
  * In memory, for this window: the shells an entry names do not outlive it either.
  */
 
-import { listPanes, type PaneNode } from "./panes";
+import { closePane, deserialise, listPanes, serialise, type PaneNode } from "./panes";
 import { beginPaneMove } from "./panemove";
 import type { ClosedArrangement } from "./reopen";
 import {
@@ -233,15 +233,24 @@ function put(store: Store, change: Change, side: Side): void {
       tabs.splice(touched.index, 0, { ...to, zoomedPaneId: null });
     }
   }
-  const front = tabs.some((tab) => tab.id === s.activeTabId)
+  // A tab put back comes to the front, as it did when it was made: one never in front has no
+  // terminal drawn for the shells it holds, and closing it then would leave them running.
+  const added = tabs.find((tab) => !s.tabs.some((one) => one.id === tab.id));
+  const front = added
+    ? added.id
+    : tabs.some((tab) => tab.id === s.activeTabId)
     ? s.activeTabId
     : (change.tabs.find((touched) => touched[side])?.[side]?.id ?? tabs[0]?.id ?? null);
   store.setState({ tabs, activeTabId: front, broadcast: survivingBroadcast(s.broadcast, tabs) });
   withdrawBroadcastNotices(store.getState(), s.broadcast);
 }
 
-/** Reopen what `change` closed, where it stood, and give the change under its new ids. */
-function reopened(store: Store, change: Change, reopen: LayoutHost["reopen"]): Map<string, string>[] | null {
+/** Reopen what `change` closed, where it stood, and give what puts a change under the new ids. */
+function reopened(
+  store: Store,
+  change: Change,
+  reopen: LayoutHost["reopen"],
+): ((one: Change) => Change) | null {
   const s = store.getState();
   if (!change.closed || s.recentlyClosed[0] !== change.closed || !s.reopenClosed(reopen)) return null;
   const { before, index } = change.tabs[0]!;
@@ -255,7 +264,31 @@ function reopened(store: Store, change: Change, reopen: LayoutHost["reopen"]): M
     rest.splice(index, 0, { ...before!, ...tab });
     store.setState({ tabs: rest });
   }
-  return [panes, new Map([[before!.id, tab.id]])];
+  const tabs = new Map([[before!.id, tab.id]]);
+  // The closes before this one name the tab and panes that ended, and go back into these.
+  const again = new Map(
+    store.getState().recentlyClosed.map((close) => [close, close.pane ? moved(close, panes, tabs) : close]),
+  );
+  store.setState({ recentlyClosed: [...again.values()] });
+  const follow = (one: Change): Change =>
+    one.closed ? { ...one, closed: again.get(one.closed) ?? one.closed } : one;
+  done = done.map(follow);
+  undone = undone.map(follow);
+  return (one) => follow(renamed(one, panes, tabs));
+}
+
+/** Reopen's record of one closed pane, with the place it stood under the ids that place has now. */
+function moved(
+  close: ClosedArrangement,
+  panes: Map<string, string>,
+  tabs: Map<string, string>,
+): ClosedArrangement {
+  const at = close.pane!;
+  const tree = deserialise(at.tree, (id) => panes.get(id) ?? id);
+  return {
+    ...close,
+    pane: { ...at, tabId: tabs.get(at.tabId) ?? at.tabId, tree: tree ? serialise(tree) : at.tree },
+  };
 }
 
 /**
@@ -303,20 +336,33 @@ export function stepLayout(store: Store, forward: boolean, host: LayoutHost): vo
       return settle(change, (one) => renamed(one, map, new Map()));
     }
     // Asked as a close is: the shell a split made may be running something.
-    return host.closePane(change.made.paneId, () => {
-      const left = change.tabs.flatMap((touched) => leaves(touched.before));
-      const open = store.getState().panes;
-      if (left.every((id) => open[id])) put(store, change, "before");
+    const { paneId } = change.made;
+    return host.closePane(paneId, () => {
+      // The question can stand while a program splits this tab, and putting the old tree back
+      // would leave that pane's shell running in no tab. The close is then an ordinary one, which
+      // has been recorded as itself on top of what came between.
+      const closed: Change = {
+        tabs: change.tabs.map((touched) => ({
+          ...touched,
+          after: touched.after && {
+            ...touched.after,
+            root: touched.after.root && closePane(touched.after.root, paneId),
+          },
+        })),
+      };
+      if (!stands(store.getState(), closed, "after")) {
+        return store.getState().pushNotice(t("layout.changedSince"));
+      }
+      put(store, change, "before");
       settle(change);
     });
   }
 
   if (change.closed !== undefined) {
     if (!forward) {
-      const ids = reopened(store, change, host.reopen);
-      if (!ids) return drop("layout.closeIsGone");
-      const [panes, tabs] = ids;
-      return settle(change, (one) => renamed(one, panes!, tabs!));
+      const underNewIds = reopened(store, change, host.reopen);
+      if (!underNewIds) return drop("layout.closeIsGone");
+      return settle(change, underNewIds);
     }
     const { before, after } = change.tabs[0]!;
     const gone = leaves(before).filter((id) => !leaves(after).includes(id));

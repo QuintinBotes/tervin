@@ -2252,7 +2252,7 @@ regular expression, and says only whether one did. The window sends Tervin the s
 while the wait runs, so the text may be on a screen drawn after you attached it, which is why the
 menu row says "or watch"; none of it is handed out. A notice says when a wait begins, and **Take this
 screen back** in the same menu ends one, as it ends an attach nobody has used. A wait also ends with
-the pane, when the pane starts to read a password, when external control goes off, after its
+the pane or the program in it, when the pane starts to read a password, when external control goes off, after its
 `--timeout` (60 seconds, at most 300) and never later than five minutes from your attach. A pattern
 is at most 256 characters, one that would be costly to match is refused, and one pane has one wait
 at a time. It is rated Low and audited, and a rule that denies `read-screen` denies it too.

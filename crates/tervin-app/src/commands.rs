@@ -14354,15 +14354,17 @@ pub fn ctl_take_screen_back(state: State<'_, Arc<AppState>>, pane_id: String) ->
 pub fn ctl_watched_screen(
     state: State<'_, Arc<AppState>>,
     pane_id: String,
+    wait: u64,
     screen: crate::ctl::screen::Screen,
 ) -> bool {
-    watched_screen(&state, &pane_id, screen)
+    watched_screen(&state, &pane_id, wait, screen)
 }
 
 /// [`ctl_watched_screen`] without a window, for the tests.
 pub fn watched_screen(
     state: &Arc<AppState>,
     pane_id: &str,
+    wait: u64,
     screen: crate::ctl::screen::Screen,
 ) -> bool {
     if crate::ctl::screen::unfit(&screen).is_some() {
@@ -14373,7 +14375,7 @@ pub fn watched_screen(
             .end(pane_id, crate::ctl::screen_wait::End::NoScreen);
         return false;
     }
-    state.screens.watches.show(pane_id, screen)
+    state.screens.watches.show(pane_id, wait, screen)
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.

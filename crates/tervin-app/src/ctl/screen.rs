@@ -91,6 +91,12 @@ impl Screens {
         self.watches.end(pane_id, End::Withdrawn) || attached
     }
 
+    /// The pane's program has ended, or the pane has: a wait on it is over. The window can start
+    /// another shell where this one was, which nobody attached.
+    pub fn pane_gone(&self, pane_id: &str) {
+        self.watches.end(pane_id, End::PaneClosed);
+    }
+
     /// External control going off: nothing given while it was on outlives it.
     pub fn take_all_back(&self) {
         self.waiting.lock().clear();

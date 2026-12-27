@@ -170,7 +170,7 @@ export function KeyReference() {
       // And the Ghostty config's and tmux's, which are in the keymap and in no list of the person's.
       ...keymap
         .all()
-        .filter((binding) => isLaidUnder(binding.id))
+        .filter((binding) => isLaidUnder(binding.id) && keymap.reaches(binding.id))
         .map((binding) => ({
           binding,
           keys: binding.keys,

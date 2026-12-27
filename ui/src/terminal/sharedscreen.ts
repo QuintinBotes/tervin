@@ -20,8 +20,8 @@ const BETWEEN_SCREENS_MS = 250;
 
 /** When each pane was attached, by the host's id for it. */
 const attached = new Map<string, number>();
-/** What stops sending each watched pane's screen. */
-const watched = new Map<string, () => void>();
+/** The wait looking at each watched pane, and what stops sending it the screen. */
+const watched = new Map<string, { wait: number; stop: () => void }>();
 
 export async function attachScreen(backendId: string, term: Terminal): Promise<void> {
   await api.ctlAttachScreen(backendId, captureScreen(term));
@@ -43,11 +43,14 @@ export async function takeScreenBack(backendId: string): Promise<boolean> {
 
 /** Answer the host beginning or ending a wait on a pane this window draws. */
 export function watchScreen(
-  { paneId: backendId, watching }: api.CtlScreenWatch,
-  term: Terminal | null,
+  { paneId: backendId, wait, watching }: api.CtlScreenWatch,
+  /** The terminal drawing that pane's program now. One is reused for the next program in it. */
+  terminal: () => Terminal | null,
   notice: (message: string) => void,
 ): void {
-  watched.get(backendId)?.();
+  const running = watched.get(backendId);
+  if (watching || running?.wait === wait) running?.stop();
+  const term = terminal();
   if (!watching || !term) return;
   attached.delete(backendId);
 
@@ -57,9 +60,11 @@ export function watchScreen(
     if (timer !== null) clearTimeout(timer);
     parsed.dispose();
     resized.dispose();
-    watched.delete(backendId);
+    if (watched.get(backendId)?.wait === wait) watched.delete(backendId);
   };
   const send = () => {
+    // Another shell was started in this pane: it is not the one whose screen was attached.
+    if (terminal() !== term) return stop();
     changed = false;
     // Held for the whole interval even when nothing changes, so a burst cannot send two at once.
     timer = setTimeout(() => {
@@ -67,7 +72,7 @@ export function watchScreen(
       if (changed) send();
     }, BETWEEN_SCREENS_MS);
     // A pane the host refuses, or one no wait looks at now, is sent no more of.
-    api.ctlWatchedScreen(backendId, captureScreen(term)).then((more) => !more && stop(), stop);
+    api.ctlWatchedScreen(backendId, wait, captureScreen(term)).then((more) => !more && stop(), stop);
   };
   // What xterm has read rather than what it has painted: a pane in a tab behind paints nothing.
   const parsed = term.onWriteParsed(() => {
@@ -78,7 +83,7 @@ export function watchScreen(
     changed = true;
     if (timer === null) send();
   });
-  watched.set(backendId, stop);
+  watched.set(backendId, { wait, stop });
   notice(t("pane.watchScreen.began"));
   send();
 }

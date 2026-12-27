@@ -9345,14 +9345,16 @@ export const ctlAttachScreen = (paneId: string, screen: Screen) =>
 /** Take an attach back, and end the wait looking at the pane. False when neither was left. */
 export const ctlTakeScreenBack = (paneId: string) => invoke<boolean>("ctl_take_screen_back", { paneId });
 
-/** The pane's screen as it is now, for the wait looking at it. False once none is. */
-export const ctlWatchedScreen = (paneId: string, screen: Screen) =>
-  invoke<boolean>("ctl_watched_screen", { paneId, screen });
+/** The pane's screen as it is now, for the wait `wait`. False once that one is not looking. */
+export const ctlWatchedScreen = (paneId: string, wait: number, screen: Screen) =>
+  invoke<boolean>("ctl_watched_screen", { paneId, wait, screen });
 
 /** Where the host says a `wait-text` began or ended on a pane, by the host's id for it. */
 export const CTL_SCREEN_WATCH_EVENT = "ctl://screen-watch";
 export interface CtlScreenWatch {
   paneId: string;
+  /** Which wait, since the end of one can arrive after the next on the pane has begun. */
+  wait: number;
   watching: boolean;
 }
 

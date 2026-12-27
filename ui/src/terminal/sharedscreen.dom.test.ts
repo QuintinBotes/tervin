@@ -34,7 +34,7 @@ function host(answer: () => boolean = () => true): string[] {
   const seen: string[] = [];
   vi.spyOn(api, "ctlAttachScreen").mockResolvedValue(undefined);
   vi.spyOn(api, "ctlTakeScreenBack").mockResolvedValue(true);
-  vi.spyOn(api, "ctlWatchedScreen").mockImplementation(async (_pane, screen) => {
+  vi.spyOn(api, "ctlWatchedScreen").mockImplementation(async (_pane, _wait, screen) => {
     seen.push(screen.lines.join("\n"));
     return answer();
   });
@@ -50,14 +50,14 @@ it("a_screen_is_sent_only_while_a_wait_runs_and_once_for_a_burst", async () => {
   await pause();
   expect(seen).toEqual([]);
 
-  watchScreen({ paneId: "p1", watching: true }, term, notice);
+  watchScreen({ paneId: "p1", wait: 1, watching: true }, () => term, notice);
   expect(seen).toEqual(["one"]);
   expect(notice).toHaveBeenCalledOnce();
   for (const word of [" two", " three", " four"]) await write(term, word);
   await pause();
   expect(seen).toEqual(["one", "one two three four"]);
 
-  watchScreen({ paneId: "p1", watching: false }, term, notice);
+  watchScreen({ paneId: "p1", wait: 1, watching: false }, () => term, notice);
   await write(term, "!");
   await pause();
   expect(seen).toHaveLength(2);
@@ -67,7 +67,7 @@ it("a_screen_is_sent_only_while_a_wait_runs_and_once_for_a_burst", async () => {
 it("a_host_with_no_wait_left_is_sent_no_more", async () => {
   const seen = host(() => false);
   const term = terminal();
-  watchScreen({ paneId: "p2", watching: true }, term, () => {});
+  watchScreen({ paneId: "p2", wait: 1, watching: true }, () => term, () => {});
   await write(term, "a");
   await pause();
   await write(term, "b");
@@ -87,4 +87,43 @@ it("an_attach_can_be_taken_back_until_it_lapses", async () => {
   await attachScreen("p3", term);
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 60 * 1000);
   expect(screenIsShared("p3")).toBe(false);
+});
+
+it("the_end_of_an_earlier_wait_leaves_the_next_one_running_and_able_to_end", async () => {
+  const seen = host();
+  const term = terminal();
+  const answers: ((more: boolean) => void)[] = [];
+  vi.mocked(api.ctlWatchedScreen).mockImplementation((_pane, wait, screen) => {
+    seen.push(`${wait}:${screen.lines[0]}`);
+    return new Promise((resolve) => answers.push(resolve));
+  });
+  const say = (wait: number, watching: boolean) =>
+    watchScreen({ paneId: "p4", wait, watching }, () => term, () => {});
+  say(1, true);
+  say(2, true);
+  // The host's answer to the first wait's screen, and its end, both after the second began.
+  answers[0]!(false);
+  say(1, false);
+  await pause();
+  expect(screenIsShared("p4")).toBe(true);
+  await write(term, "a");
+  await pause();
+  expect(seen.at(-1)).toBe("2:a");
+  say(2, false);
+  await write(term, "b");
+  await pause();
+  expect(seen.at(-1)).toBe("2:a");
+});
+
+it("a_shell_started_where_the_watched_one_ended_is_not_sent", async () => {
+  const seen = host();
+  const term = terminal();
+  let drawing: Terminal | null = term;
+  watchScreen({ paneId: "p5", wait: 1, watching: true }, () => drawing, () => {});
+  await pause();
+  drawing = null;
+  await write(term, "another shell");
+  await pause();
+  expect(seen).toEqual([""]);
+  expect(screenIsShared("p5")).toBe(false);
 });

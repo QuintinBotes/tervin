@@ -6,10 +6,11 @@
 //! those later screens is all that leaves this module: never a line, a match or a position.
 //!
 //! A wait ends with the attach. It never outlasts [`ATTACH_LASTS`], and it ends at once when the
-//! person takes the screen back, the pane starts to read a password, the pane goes, or external
-//! control is switched off.
+//! person takes the screen back, the pane starts to read a password, the pane or its program ends,
+//! or external control is switched off.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -63,7 +64,7 @@ impl End {
             Self::TimedOut => "The text was not on the screen before the wait ran out.",
             Self::Withdrawn => "The person took the screen back, or turned external control off.",
             Self::SecureInput => SECURE_INPUT_REFUSAL,
-            Self::PaneClosed => "The pane is no longer in this window.",
+            Self::PaneClosed => "The pane was closed, or the program in it ended.",
             Self::NoScreen => {
                 "Tervin's window sent no screen for this pane, so nothing was looked at."
             }
@@ -76,18 +77,38 @@ struct Seen {
     /// The newest screen not looked at yet.
     screen: Option<Screen>,
     ended: Option<End>,
+    /// The caller has been told the text came, so there is nothing left to end.
+    answered: bool,
 }
 
 #[derive(Default)]
 struct Watch {
+    id: u64,
     seen: Mutex<Seen>,
     changed: Condvar,
 }
 
 impl Watch {
-    fn end(&self, why: End) {
-        self.seen.lock().ended.get_or_insert(why);
+    /// End it, if it was still waiting.
+    fn end(&self, why: End) -> bool {
+        let mut seen = self.seen.lock();
+        if seen.answered || seen.ended.is_some() {
+            return false;
+        }
+        seen.ended = Some(why);
         self.changed.notify_all();
+        true
+    }
+
+    /// The one point where a match becomes the answer: whatever ended the wait before it wins,
+    /// and nothing after it says it did.
+    fn answer(&self, until: Instant) -> Option<End> {
+        let mut seen = self.seen.lock();
+        if seen.ended.is_none() && Instant::now() >= until {
+            seen.ended = Some(End::TimedOut);
+        }
+        seen.answered = seen.ended.is_none();
+        seen.ended
     }
 }
 
@@ -95,6 +116,9 @@ impl Watch {
 #[derive(Default)]
 pub struct Watches {
     running: Mutex<HashMap<String, Arc<Watch>>>,
+    /// The last wait's number. A pane's next wait has another, so a screen sent for the one
+    /// before is not read by it.
+    last: AtomicU64,
 }
 
 impl Watches {
@@ -103,10 +127,16 @@ impl Watches {
         self.running.lock().contains_key(pane_id)
     }
 
-    /// The window sending the pane's screen as it is now. False when no wait is looking, which
-    /// tells the window to send no more.
-    pub fn show(&self, pane_id: &str, screen: Screen) -> bool {
-        let Some(watch) = self.running.lock().get(pane_id).cloned() else {
+    /// The number of the wait looking at this pane's screen.
+    pub fn on(&self, pane_id: &str) -> Option<u64> {
+        self.running.lock().get(pane_id).map(|watch| watch.id)
+    }
+
+    /// The window sending the pane's screen as it is now, for the wait `id`. False when that wait
+    /// is not looking, which tells the window to send no more.
+    pub fn show(&self, pane_id: &str, id: u64, screen: Screen) -> bool {
+        let watch = self.running.lock().get(pane_id).cloned();
+        let Some(watch) = watch.filter(|watch| watch.id == id) else {
             return false;
         };
         watch.seen.lock().screen = Some(screen);
@@ -114,13 +144,10 @@ impl Watches {
         true
     }
 
-    /// End the wait on this pane, if one is running.
+    /// End the wait on this pane. False when none was waiting still.
     pub fn end(&self, pane_id: &str, why: End) -> bool {
         let watch = self.running.lock().get(pane_id).cloned();
-        if let Some(watch) = &watch {
-            watch.end(why);
-        }
-        watch.is_some()
+        watch.is_some_and(|watch| watch.end(why))
     }
 
     pub fn end_all(&self) {
@@ -135,7 +162,10 @@ impl Watches {
         if running.contains_key(pane_id) {
             return None;
         }
-        let watch = Arc::new(Watch::default());
+        let watch = Arc::new(Watch {
+            id: self.last.fetch_add(1, Ordering::Relaxed) + 1,
+            ..Watch::default()
+        });
         running.insert(pane_id.to_string(), Arc::clone(&watch));
         Some(watch)
     }
@@ -145,6 +175,7 @@ impl Watches {
 struct Running<'a> {
     deps: &'a CtlDeps,
     pane_id: &'a str,
+    wait: u64,
 }
 
 impl Drop for Running<'_> {
@@ -157,6 +188,7 @@ impl Drop for Running<'_> {
             .remove(self.pane_id);
         (self.deps.notify)(News::Watching {
             pane_id: self.pane_id,
+            wait: self.wait,
             watching: false,
         });
     }
@@ -207,17 +239,18 @@ pub(super) fn wait(
             crate::block_watch::MOST_WAITS
         ));
     };
-    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return error(format!("No pane {pane_id} in this window."));
-    };
     let judged = || {
+        // As the pane is now: the project whose rules it meets is the one its shell is in.
+        let pane = (deps.panes)().into_iter().find(|p| p.id == pane_id)?;
         let ctx = super::submit_context(deps, tool, &pane.cwd, &pane.host);
         // A rule against reading a screen is one against asking what is on it.
         let answer =
             judge(deps, &ctx, crate::cli::VERB_READ_SCREEN).and_then(|_| judge(deps, &ctx, action));
-        (ctx, answer)
+        Some((ctx, answer))
     };
-    let (ctx, answer) = judged();
+    let Some((ctx, answer)) = judged() else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
     let refuse = |why: &str| {
         audit(
             deps,
@@ -231,7 +264,11 @@ pub(super) fn wait(
     let Some(watch) = deps.screens.watches.begin(pane_id) else {
         return refuse("Another wait is already looking at this pane's screen.");
     };
-    let _running = Running { deps, pane_id };
+    let _running = Running {
+        deps,
+        pane_id,
+        wait: watch.id,
+    };
     // Spent whatever the answer below: one attach is one request.
     let attached = deps.screens.take_attach(pane_id);
     if (deps.secure_input)(pane_id) {
@@ -250,21 +287,29 @@ pub(super) fn wait(
     }
     (deps.notify)(News::Watching {
         pane_id,
+        wait: watch.id,
         watching: true,
     });
     let began = Instant::now();
     let until = (began + Duration::from_secs(timeout_s)).min(attached_at + ATTACH_LASTS);
-    let end = look(deps, pane_id, &watch, &pattern, began, until);
+    let mut end = look(deps, pane_id, &watch, &pattern, began, until);
     // As they are when it answers: a rule written while it waited is met, and so is a launch
     // whose token has ended.
     if end.is_none() {
-        if let Err(why) = judged().1 {
-            return refuse(&why);
+        match judged() {
+            Some((_, Ok(_))) => {}
+            Some((_, Err(why))) => return refuse(&why),
+            None => {
+                watch.end(End::PaneClosed);
+            }
         }
         if let Some(why) = deps.nonces.retired() {
             return refuse(&why);
         }
-        return json!({ "ok": true, "pane_id": pane_id, "matched": true });
+        end = watch.answer(until);
+        if end.is_none() {
+            return json!({ "ok": true, "pane_id": pane_id, "matched": true });
+        }
     }
     let end = end.unwrap_or(End::TimedOut);
     json!({
@@ -304,15 +349,19 @@ fn look(
         if (deps.secure_input)(pane_id) {
             return Some(End::SecureInput);
         }
+        // One whose program has ended is as gone: the shell the window starts there next is another.
+        if !(deps.panes)()
+            .iter()
+            .any(|p| p.id == pane_id && p.alive != Some(false))
+        {
+            return Some(End::PaneClosed);
+        }
         if let Some(screen) = screen {
             any = true;
+            // [`Watch::answer`] has the last word on whether it still counts.
             if screen.lines.iter().any(|line| pattern.is_match(line)) {
-                // Taken back while it was being read is taken back.
-                return watch.seen.lock().ended;
+                return None;
             }
-        }
-        if !(deps.panes)().iter().any(|p| p.id == pane_id) {
-            return Some(End::PaneClosed);
         }
         if !any && began.elapsed() >= FIRST_SCREEN {
             return Some(End::NoScreen);
@@ -351,5 +400,24 @@ mod tests {
         assert!(!compiled("^(a+)+$").unwrap().is_match(&screen));
         // Generous for a loaded machine: backtracking would not end at all.
         assert!(began.elapsed() < Duration::from_secs(20));
+    }
+
+    /// Between a match and the reply the person can take the screen back, or the time run out.
+    #[test]
+    fn a_wait_taken_back_as_its_match_is_decided_is_not_answered_yes() {
+        let later = Instant::now() + Duration::from_secs(60);
+        let watches = Watches::default();
+        let watch = watches.begin("p").unwrap();
+        assert!(watches.end("p", End::Withdrawn));
+        assert_eq!(watch.answer(later), Some(End::Withdrawn));
+
+        // Answered first, there is nothing left to take back, and the person is told so.
+        let watches = Watches::default();
+        let watch = watches.begin("p").unwrap();
+        assert_eq!(watch.answer(later), None);
+        assert!(!watches.end("p", End::Withdrawn));
+
+        let late = Watches::default().begin("p").unwrap();
+        assert_eq!(late.answer(Instant::now()), Some(End::TimedOut));
     }
 }

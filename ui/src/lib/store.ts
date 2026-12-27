@@ -1173,6 +1173,11 @@ export interface PendingClose {
    * once the tab has gone, and every shell in the tab by name, since all of them end.
    */
   replaceWith?: { config: LaunchConfiguration; shells: string[] };
+  /**
+   * The panes the question was about. A program can add one while it stands, and a yes to closing
+   * these is not a yes to closing that, so the question is then asked again.
+   */
+  panes?: string[];
   /** What the close was a step of (undoing a split), run once it is confirmed and done. */
   after?: () => void;
 }

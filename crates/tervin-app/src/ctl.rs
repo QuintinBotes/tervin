@@ -999,7 +999,7 @@ impl CtlDeps {
 pub const REQUESTS_EVENT: &str = "ctl://requests";
 
 /// The event a `wait-text` beginning or ending on a pane reaches the window on (#986):
-/// `{ "paneId": string, "watching": boolean }`.
+/// `{ "paneId": string, "wait": number, "watching": boolean }`.
 pub const SCREEN_WATCH_EVENT: &str = "ctl://screen-watch";
 
 /// The `notify` closure production uses: the event, and the approval banner a held agent's
@@ -1020,10 +1020,14 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
                 None
             }
             News::Ended(sentence) => Some(sentence.to_string()),
-            News::Watching { pane_id, watching } => {
+            News::Watching {
+                pane_id,
+                wait,
+                watching,
+            } => {
                 let _ = app.emit(
                     SCREEN_WATCH_EVENT,
-                    json!({ "paneId": pane_id, "watching": watching }),
+                    json!({ "paneId": pane_id, "wait": wait, "watching": watching }),
                 );
                 return;
             }

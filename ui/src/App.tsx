@@ -976,8 +976,11 @@ export default function App() {
       }),
       // `tervin ctl wait-text` beginning or ending on a pane the person attached (#986).
       api.on<api.CtlScreenWatch>(api.CTL_SCREEN_WATCH_EVENT, (p) => {
-        const paneId = paneIdForBackendPane(p.paneId);
-        watchScreen(p, paneId ? terminalIn(paneId, null) : null, store().pushNotice);
+        const terminal = () => {
+          const paneId = paneIdForBackendPane(p.paneId);
+          return paneId ? terminalIn(paneId, null) : null;
+        };
+        watchScreen(p, terminal, store().pushNotice);
       }),
       // An agent someone started in a pane. Arrives before that Thread's events, which
       // the store holds rather than draws until it has been told the Thread exists.
@@ -1688,6 +1691,12 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             onClick={() => {
               // Answered once, whenever tmux gets to it.
               dismiss();
+              const now = useWorkspace.getState().tabs.filter((tab) => closing.includes(tab.id)).flatMap(panesIn);
+              if (pending.panes && now.join() !== pending.panes.join()) {
+                return pending.replaceWith
+                  ? requestReplaceTab(pending.replaceWith.config)
+                  : requestCloseTabs(closing, pending.after);
+              }
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
                 endPane(useWorkspace, pending.paneId);
@@ -3763,6 +3772,9 @@ function requestCloseTab(tabId: string): void {
   requestCloseTabs([tabId]);
 }
 
+/** In an order of their own, because moving two panes about ends no more than was asked. */
+const panesIn = (tab: Tab): string[] => (tab.root ? listPanes(tab.root).sort() : []);
+
 /** Close several tabs with one question about all of them, or with none (#975). */
 export function requestCloseTabs(tabIds: string[], after?: () => void): void {
   const s = useWorkspace.getState();
@@ -3789,6 +3801,7 @@ export function requestCloseTabs(tabIds: string[], after?: () => void): void {
     ...(tabs.length > 1 ? { tabIds: tabs.map((tab) => tab.id) } : {}),
     paneId: null,
     title: names.join(", "),
+    panes: tabs.flatMap(panesIn),
     running,
     unobserved,
     ...(after ? { after } : {}),
@@ -3863,6 +3876,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
     tabId: tab.id,
     paneId: null,
     title: tabDisplayTitle(tab, s.panes),
+    panes: panesIn(tab),
     ...whatEndsWith(tab),
     replaceWith: {
       config,

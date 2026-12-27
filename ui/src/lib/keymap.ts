@@ -1687,6 +1687,24 @@ export class Keymap {
     return out;
   }
 
+  /**
+   * Whether a key laid under the person's own can be reached: not where they bound the same keys,
+   * or the first of them alone, which is answered before a sequence is considered.
+   */
+  reaches(id: string): boolean {
+    const row = this.compiled.find((c) => c.binding.id === id);
+    return (
+      !!row &&
+      !this.compiled.some(
+        (c) =>
+          !isLaidUnder(c.binding.id) &&
+          (c.binding.when === row.binding.when || c.binding.when === "global") &&
+          c.chords.length <= row.chords.length &&
+          c.chords.every((chord, i) => sameChord(chord, row.chords[i]!)),
+      )
+    );
+  }
+
   /** The chord for an action, for displaying a hint next to a menu item. */
   keysFor(id: string): string | null {
     const found = this.compiled.find((c) => c.binding.id === id);

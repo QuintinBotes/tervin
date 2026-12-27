@@ -76,7 +76,12 @@ pub enum News<'a> {
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
     /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
-    Watching { pane_id: &'a str, watching: bool },
+    /// `wait` tells one from the next on the same pane, whose messages can cross.
+    Watching {
+        pane_id: &'a str,
+        wait: u64,
+        watching: bool,
+    },
 }
 
 pub type Notify = Arc<dyn Fn(News<'_>) + Send + Sync>;

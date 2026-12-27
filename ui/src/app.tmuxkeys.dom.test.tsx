@@ -137,3 +137,15 @@ it("settings_and_the_key_list_say_what_the_keys_are_and_which_do_nothing", async
   const list = render(<KeyReference />);
   expect(list.baseElement.textContent).toContain("⌃B ⇧%");
 });
+
+it("the_key_list_leaves_out_tmuxs_keys_behind_a_ctrl_b_the_person_gave_something_else", async () => {
+  await on();
+  await act(async () =>
+    useWorkspace.setState({
+      customKeybindings: [{ id: "mine", action: "palette.open", keys: "ctrl+b", when: "global" }],
+    }),
+  );
+  const list = render(<KeyReference />);
+  expect(list.baseElement.textContent).toContain("⌃B");
+  expect(list.baseElement.textContent).not.toContain("⌃B ⇧%");
+});

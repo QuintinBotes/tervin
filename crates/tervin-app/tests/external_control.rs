@@ -5422,8 +5422,10 @@ fn wait_text(
     })
 }
 
+/// What the window sends for the wait looking at the pane now, or for the first there ever was.
 fn show(ws: &Workspace, pane_id: &PaneId, line: &str) -> bool {
-    tervin_app::commands::watched_screen(&ws.state, pane_id.as_str(), drawn(line))
+    let wait = ws.state.screens.watches.on(pane_id.as_str()).unwrap_or(1);
+    tervin_app::commands::watched_screen(&ws.state, pane_id.as_str(), wait, drawn(line))
 }
 
 #[test]
@@ -5530,6 +5532,94 @@ fn a_wait_ends_when_the_pane_starts_to_read_a_password() {
     });
     assert_eq!(reply["matched"], json!(false), "{reply}");
     assert_eq!(reply["ended"], json!("secure_input"), "{reply}");
+}
+
+/// A prompt answered between two of the wait's own looks still ends it.
+#[test]
+fn a_password_read_too_briefly_to_be_seen_waiting_still_ends_a_wait() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.set_secure_input(&pane_id, true);
+        ws.state.set_secure_input(&pane_id, false);
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ended"], json!("secure_input"), "{reply}");
+}
+
+#[test]
+fn a_wait_ends_with_the_program_it_looked_at_and_never_answers_for_the_next_one() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.end_pane(&pane_id, Some(0));
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ended"], json!("pane_closed"), "{reply}");
+}
+
+/// Two waits on one pane, the first ended by the person: a screen sent for it is not the second's.
+#[test]
+fn a_screen_sent_for_an_earlier_wait_is_not_read_by_the_next() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let watches = &ws.state.screens.watches;
+    attach(&ws, &pane_id);
+    let mut first = 0;
+    wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        first = watches.on(pane_id.as_str()).expect("a wait is looking");
+        ws.state.screens.take_back(pane_id.as_str());
+    });
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 1, || {
+        let id = pane_id.as_str();
+        assert!(!tervin_app::commands::watched_screen(
+            &ws.state,
+            id,
+            first,
+            drawn("ok")
+        ));
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+}
+
+/// The rules are asked again where the shell is by then, not where it was when the wait began.
+#[test]
+fn a_wait_meets_the_rules_of_the_folder_its_shell_moved_to() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let folder = tempfile::tempdir().unwrap();
+    let there = folder.path().canonicalize().unwrap();
+    let mut rule = rules_engine::PolicyRule::new(
+        "No screens in there",
+        rules_engine::Pattern::Program {
+            program: "wait-text".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    rule.within = Some(there.display().to_string());
+    ws.state.rules.add_rule(rule);
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.panes.write().get_mut(&pane_id).unwrap().builder = BlockBuilder::new(
+            pane_id.clone(),
+            SessionId::new(),
+            there.display().to_string(),
+            ws.state.spill_dir.clone(),
+        );
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ok"], json!(false), "{reply}");
 }
 
 #[test]
