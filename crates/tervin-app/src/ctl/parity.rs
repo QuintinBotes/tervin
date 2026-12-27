@@ -32,10 +32,10 @@ pub struct Row {
 /// The arrangement is the person's: splits and moves rearrange what they are reading.
 const LAYOUT: &str = "The arrangement of panes is the person's: an agent splitting or moving \
      them would move what the person is reading. Splitting panes from scripts is not built, \
-     by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own.";
+     by the owner's decision; open-tab gives an agent a shell of its own.";
 
 /// The scrollback stays the person's: only the screen is served, and only on an attach.
-const SCROLLBACK: &str = "The scrollback is not served to an agent (spec 040 FR-008). read-screen \
+const SCROLLBACK: &str = "The scrollback is not served to an agent. read-screen \
      gives the screen once the person attaches the pane; list-blocks and read-block give each \
      command's facts.";
 
@@ -107,7 +107,7 @@ pub static PARITY: &[Row] = &[
         actions: &[],
         agent: Agent::Refused(
             "What a command printed is withheld from every reader outside, by the owner's \
-             decision of 2026-12-10 (spec 040 T032).",
+             decision of 2026-12-10.",
         ),
     },
     Row {
@@ -125,8 +125,7 @@ pub static PARITY: &[Row] = &[
         actions: &["search.everywhere"],
         agent: Agent::Refused(
             "tervin ctl has no search verb. An agent running tervin mcp can search file and \
-             note text through its knowledge tool, which is off until the person turns it on \
-             (spec 014).",
+             note text through its knowledge tool, which is off until the person turns it on.",
         ),
     },
     Row {
@@ -297,7 +296,7 @@ pub static PARITY: &[Row] = &[
         actions: &["terminal.hints"],
         agent: Agent::Refused(
             "Hints read what is on the screen, which is served only when the person attaches \
-             the pane (spec 040 T028). list-blocks and read-block give each command's facts.",
+             the pane. list-blocks and read-block give each command's facts.",
         ),
     },
     Row {
