@@ -18,13 +18,33 @@ export interface FoundRow {
 
 const said = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 
-/** Every row drawn under `page`. */
+/** What a `<label>` around its own field says, without what is in the field. */
+function nameOf(label: Element): string {
+  const words = label.cloneNode(true) as Element;
+  for (const field of words.querySelectorAll("input, textarea, select, button")) field.remove();
+  return said(words);
+}
+
+/**
+ * Whether `row` is put away by something the page itself holds. Landing on a row shows the page
+ * and opens its group, and can show nothing else, so such a row is not one to land on.
+ */
+function putAway(row: HTMLElement, page: HTMLElement): boolean {
+  for (let el: HTMLElement | null = row; el && el !== page; el = el.parentElement) {
+    if (el.hasAttribute("hidden") && !el.hasAttribute("data-settings-group")) return true;
+  }
+  return false;
+}
+
+/** Every row drawn under `page`, and every field a plain `<label>` is drawn around. */
 export function rowsOn(page: HTMLElement): FoundRow[] {
   const found: FoundRow[] = [];
-  for (const labelled of page.querySelectorAll("[data-settings-label]")) {
-    const row = labelled.closest<HTMLElement>("[data-settings-row]");
-    const label = said(labelled);
-    if (!row || !label) continue;
+  for (const labelled of page.querySelectorAll<HTMLElement>("[data-settings-label], label:not([data-settings-row])")) {
+    const marked = labelled.hasAttribute("data-settings-label");
+    if (!marked && !labelled.querySelector("input, textarea, select, button")) continue;
+    const row = marked ? labelled.closest<HTMLElement>("[data-settings-row]") : labelled;
+    const label = marked ? said(labelled) : nameOf(labelled);
+    if (!row || !label || putAway(row, page)) continue;
     // A row can hold rows of its own; their explanations are theirs.
     const line = [...row.querySelectorAll("[data-settings-line]")]
       .filter((el) => el.closest("[data-settings-row]") === row)

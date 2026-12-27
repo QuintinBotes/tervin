@@ -104,4 +104,17 @@ describe("the search in Settings", () => {
     // The groups mounted for the search are gone with it.
     expect(view.container.querySelectorAll("[data-settings-group]").length).toBe(0);
   });
+
+  it("a_field_with_only_a_label_is_found_and_a_row_put_away_inside_the_page_is_not", () => {
+    const page = document.createElement("div");
+    page.hidden = true;
+    page.innerHTML = `
+      <div data-settings-group="g" hidden>
+        <label><span>SCF server</span><input value="typed" /></label>
+        <label><span>Language</span><select><option>Dutch</option></select></label>
+        <label for="x">Named elsewhere</label>
+        <div hidden><label><span>Git address</span><input /></label></div>
+      </div>`;
+    expect(rowsOn(page).map((f) => f.label)).toEqual(["SCF server", "Language"]);
+  });
 });
