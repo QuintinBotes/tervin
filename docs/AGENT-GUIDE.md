@@ -112,8 +112,8 @@ The same attach can be spent on waiting instead:
 
 It answers when a line on that pane's screen matches the regular expression, `"matched":true`, or
 `"matched":false` with `ended`: `timed_out`, `withdrawn` (the person took the screen back),
-`secure_input`, `pane_closed` or `no_screen`. You are never given the text. A program that says when
-it is done needs none of this: `wait-block` does not ask the person for anything.
+`secure_input`, `pane_closed`, `no_screen` or `moved` (the person moved the pane to another window).
+You are never given the text. A program that says when it is done needs none of this: `wait-block` does not ask the person for anything.
 
 To follow several things at once, keep one connection open:
 

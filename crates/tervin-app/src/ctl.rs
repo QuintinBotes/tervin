@@ -850,7 +850,8 @@ impl CtlDeps {
             aliases: Arc::new(crate::aliases_snapshot),
             panes: Arc::new(move || panes.ctl_pane_rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
-                writer.pane_write(&tervin_core::PaneId::from_external(pane_id), bytes)
+                let pane = tervin_core::PaneId::from_external(pane_id);
+                writer.pane_write_now(&writer.pane_order(), &pane, bytes)
             }),
             secure_input: Arc::new(move |pane_id| {
                 secure.is_secure_input(&tervin_core::PaneId::from_external(pane_id))

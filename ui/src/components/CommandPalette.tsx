@@ -119,7 +119,8 @@ import { actingOn } from "../surfaces/terminal/pickedtabs";
 import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
-import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, sendToWindow, writeToPane } from "./TerminalPane";
+import { useOtherWindows, windowName } from "./otherwindows";
 
 /**
  * The four groups the design draws, in the order it draws them.
@@ -273,8 +274,7 @@ export interface Entry {
    * The redesign's palette keeps rows that answer nothing and prints the reason beside
    * them in the accent, rather than dropping them — an action missing from a list that
    * claims to cover the product is a worse answer than one that says what pressing it
-   * gets you. Two families use it: a bound action `ACTION_STATUS` records as dispatched
-   * by nothing, and {@link SINGLE_WINDOW}, which is a refusal rather than a gap.
+   * gets you. A bound action `ACTION_STATUS` records as dispatched by nothing uses it.
    *
    * It occupies the row's right-hand column *instead of* {@link hint}, never beside it,
    * and that is a decision rather than a layout constraint. The column is one thing per
@@ -352,38 +352,6 @@ const NOT_A_PALETTE_ROW = new Set([
   // keyboard is in the palette.
   "approval.deny",
 ]);
-
-/**
- * The one row here that names something Tervin has decided not to build.
- *
- * Every other refused row in this palette is an action that exists and has no
- * dispatcher; this is a request the product answers *no* to. A terminal that puts a pane
- * in a window of its own is what iTerm2, Ghostty and Terminal.app all do, so somebody
- * arriving from one of them types "detach" and — before this row — got the pane-to-tab
- * action and no explanation of the difference. An absent route is drawn with the reason
- * rather than left out, which is `docs/DESIGN.md`'s rule about a route that does not
- * resolve, and the alternative here was the worse half of it: a search that comes back
- * empty reads as "Tervin has not got round to it".
- *
- * The claim is checkable rather than aspirational. `docs/ARCHITECTURE.md` records that
- * this build "has two Tauri plugins and one window", and every pane in the tree belongs
- * to a tab of that window — so there is nowhere for a detached pane to go. The second
- * sentence names what does exist, because a refusal that leaves somebody with nothing to
- * do next is half an answer.
- *
- * `Workspace` rather than a category of its own: nineteen rows about panes, tabs and the
- * window already carry it, and a new category would be a column measurement in
- * `palette.ranking.dom.test.tsx` bought for one row.
- */
-export const SINGLE_WINDOW = {
-  id: "window.detach.refused",
-  label: t("palette.detach"),
-  category: "Workspace",
-  reason: t("palette.detach.reason"),
-  // The refusal and what exists instead, and nothing after them: "which is the nearest
-  // thing that exists" was the notice grading its own answer.
-  sentence: t("palette.detach.sentence"),
-} as const;
 
 /**
  * How many commits the palette holds.
@@ -588,6 +556,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // written — "⌘⇧I" in an order `formatChord` never emits, and a Zoom hint naming a
   // chord that does not zoom.
   const keymap = keymapInForce(s);
+  const windows = useOtherWindows(true);
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
@@ -1126,6 +1095,29 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         if (paneId) s.detachPane(paneId);
       },
     });
+    // To a window that is open. To a new one is an action, so it has its row further down (#980).
+    const movedTab = s.tabs.find((tab) => tab.id === s.activeTabId);
+    const movedPane = focusedPane();
+    for (const other of windows) {
+      const window = windowName(other);
+      if (movedTab) {
+        out.push({
+          id: `tab.window.${other.label}`,
+          label: t("windowMove.tab.to", { window }),
+          category: "Workspace",
+          run: () => void sendToWindow([{ tabId: movedTab.id }], other.label),
+        });
+      }
+      // The only pane of a tab is the tab, which the row above moves with its name.
+      if (movedPane && movedTab?.root && listPanes(movedTab.root).length > 1) {
+        out.push({
+          id: `pane.window.${other.label}`,
+          label: t("windowMove.pane.to", { window }),
+          category: "Workspace",
+          run: () => void sendToWindow([{ paneId: movedPane }], other.label),
+        });
+      }
+    }
     // Surfaces, so every one is reachable from the keyboard. `SURFACES` is the
     // switcher's own list rather than a second copy of it: the copy that stood here had
     // four members to the switcher's five, and the missing one was History — bound to
@@ -1587,17 +1579,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         });
       },
     });
-    // The refusal, drawn as a row for the reason at {@link SINGLE_WINDOW}. Pressing it
-    // answers in full, exactly as the keyboard rows with no dispatcher do — the column
-    // holds one clause and the notice holds the rest, including what to do instead.
-    out.push({
-      id: SINGLE_WINDOW.id,
-      label: SINGLE_WINDOW.label,
-      category: SINGLE_WINDOW.category,
-      reason: SINGLE_WINDOW.reason,
-      run: () => s.pushNotice(SINGLE_WINDOW.sentence),
-    });
-
     // Agent profiles: this is the fast path for switching account or install.
     for (const profile of s.agents?.profiles ?? []) {
       out.push({
@@ -1865,7 +1846,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, windows]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

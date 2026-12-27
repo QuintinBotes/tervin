@@ -1504,6 +1504,8 @@ pub struct AppState {
     /// here before the PTY registry, which is what lets a control-mode pane share the
     /// UI's ordinary write path. See [`crate::tmux_cc`].
     pub tmux_cc: crate::tmux_cc::TmuxCc,
+    /// Which window each pane's output goes to, and the panes on their way to another (#980).
+    pub moves: crate::pane_move::Moves,
     /// The external control socket's listener, while one is running.
     ///
     /// `None` is the shipped default and the whole of the off state: no listener, no
@@ -1842,6 +1844,7 @@ impl AppState {
             screens: Arc::default(),
             ctl_splits: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
+            moves: crate::pane_move::Moves::default(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
             // building state must not open a socket another process could write to.
@@ -2411,6 +2414,21 @@ impl AppState {
         self.pane_order.lock()
     }
 
+    /// [`Self::pane_write_in`], for a line that was let through because of where the pane stands:
+    /// refused while the pane is on its way to another window, when that was read from output
+    /// older than what the pane has printed (#980).
+    pub fn pane_write_now(
+        &self,
+        order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        self.pane_write_in(order, pane_id, data)
+    }
+
     /// [`Self::pane_write`], for a caller that holds the order.
     pub fn pane_write_in(
         &self,
@@ -2418,6 +2436,9 @@ impl AppState {
         pane_id: &PaneId,
         data: &[u8],
     ) -> anyhow::Result<()> {
+        if self.moves.keep_typed(pane_id, data) {
+            return Ok(());
+        }
         // Before the write, so that the prompt or command it brings is seen after it.
         let runs =
             data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
@@ -2826,6 +2847,7 @@ impl AppState {
     /// Drop a pane's record, and what programs put on it.
     pub fn forget_pane(&self, pane_id: &PaneId) {
         self.panes.write().remove(pane_id);
+        self.moves.forget(pane_id);
         self.screens.pane_gone(pane_id.as_str());
         crate::sidecar::target_gone(self, pane_id.as_str());
         // A notice still held for quiet hours would open a pane that is not there.

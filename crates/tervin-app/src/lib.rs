@@ -79,6 +79,7 @@ pub mod open_files;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod pane_move;
 pub mod partner;
 pub mod peer;
 pub mod ports;
@@ -1278,6 +1279,10 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    if window::waits_for_a_move(window) {
+                        api.prevent_close();
+                        return;
+                    }
                     window::closed(window.app_handle(), window.label());
                 }
                 window::CloseIntent::LetItClose => {}
@@ -1503,6 +1508,14 @@ pub fn run() -> anyhow::Result<()> {
             tab_templates::template_questions,
             tab_templates::template_fill,
             tab_templates::template_worktree_cut,
+            pane_move::pane_move_begin,
+            pane_move::pane_move_emptied,
+            pane_move::pane_move_give_up,
+            pane_move::pane_move_listening,
+            pane_move::pane_move_parcel,
+            pane_move::pane_move_send,
+            pane_move::pane_move_take,
+            pane_move::pane_move_windows,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,

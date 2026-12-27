@@ -213,6 +213,8 @@ export function runsOfLine(
  */
 const full = new WeakSet<CardRow>();
 export const fullRow = (row: CardRow): boolean => full.has(row);
+/** Say so of a row read in another window (#980). */
+export const markFullRow = (row: CardRow): void => void full.add(row);
 
 /**
  * Buffer lines `[from, to)` of the active buffer as logical lines: a row xterm marks as

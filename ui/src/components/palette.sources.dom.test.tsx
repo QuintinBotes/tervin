@@ -42,7 +42,6 @@ import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
 import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord, keymapFor } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
-import { SINGLE_WINDOW } from "./CommandPalette";
 
 /** A pane record with nothing in it but the fields every pane has. */
 function paneRecord(id: string, over: Partial<Pane> = {}): Pane {
@@ -570,40 +569,29 @@ describe("the palette sources that read state the workspace already holds", () =
   });
 });
 
-describe("a route the product refuses", () => {
-  it("is_a_row_that_says_why_rather_than_a_search_that_comes_back_empty", async () => {
-    // Every other refused row in the palette is an action that exists with no
-    // dispatcher. This one is a request the product answers *no* to: three terminals
-    // people arrive from put a pane in a window of its own, so "detach" is typed here by
-    // somebody who expects it to be there. Before this row the query found Detach pane
-    // to new tab — a different thing, offered with no word about the difference.
+describe("a tab or a pane to another window", () => {
+  it("offers_a_new_window_and_each_one_that_is_open_for_the_tab_and_for_one_pane_of_several", async () => {
+    vi.spyOn(api, "paneMoveWindows").mockResolvedValue([
+      { label: "main-2", number: 2, folders: ["api"], under_pointer: false },
+    ]);
     const view = await mountApp();
+    const labels = () => paletteRows(view).map((r) => r.label);
 
-    search(view, "own window");
-    const row = rowLabelled(view, SINGLE_WINDOW.label);
-    expect(row.category).toBe(SINGLE_WINDOW.category);
-    // The right-hand column carries the refusal where a runnable row carries its chord,
-    // and it is the clause rather than a chord: a chord printed here would be an
-    // instruction to press a key that detaches nothing.
-    expect(row.hint).toBe(SINGLE_WINDOW.reason);
+    search(view, "to window 2");
+    await waitFor(() => expect(labels()).toContain("Move tab to window 2 (api)"));
+    // The one pane of a tab is the tab, and two rows for one thing would be a riddle.
+    expect(labels()).not.toContain("Move pane to window 2 (api)");
 
-    const at = paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label);
-    fireEvent.click(view.getAllByTestId("palette-result")[at]!);
+    const s = useWorkspace.getState();
+    act(() => s.splitFocusedPane("row", paneRecord("second")));
+    await waitFor(() => expect(labels()).toContain("Move pane to window 2 (api)"));
 
-    // The whole answer, on screen, where the column stopped — including what to do
-    // instead, which is what separates a refusal from a dead end.
-    await waitFor(() =>
-      expect(
-        [...document.querySelectorAll('[data-testid="notice"]')].map((n) => n.textContent ?? ""),
-      ).toContainEqual(expect.stringContaining(SINGLE_WINDOW.sentence)),
-    );
-    // And nothing happened to the panes. The claim is not "the row is harmless" — it is
-    // that a row naming something Tervin will not do does not quietly do the nearest
-    // thing it can.
-    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
-    expect(useWorkspace.getState().tabs).toHaveLength(1);
+    search(view, "to new window");
+    expect(labels()).toEqual(expect.arrayContaining(["Move tab to new window", "Move pane to new window"]));
   });
+});
 
+describe("a row that only says why", () => {
   it("marks_a_reason_as_a_reason_rather_than_drawing_it_like_a_chord", async () => {
     // A palette row separates the rows that are here to be pressed from the rows that
     // are here to be read, which is a distinction the eye has to make before the press
@@ -615,12 +603,13 @@ describe("a route the product refuses", () => {
     // live or selected, and a refusal is neither. The distinction is the same one.
     const view = await mountApp();
 
-    search(view, "own window");
+    search(view, "Find next");
     const refused = view.getAllByTestId("palette-result")[
-      paletteRows(view).findIndex((r) => r.label === SINGLE_WINDOW.label)
+      paletteRows(view).findIndex((r) => r.label === "Find next")
     ]!;
     const reason = [...refused.querySelectorAll("span")].at(-1)!;
-    expect(reason.textContent).toBe(SINGLE_WINDOW.reason);
+    const status = ACTION_STATUS["search.next"];
+    expect(status?.where === "none" && status.reason.startsWith(reason.textContent!)).toBe(true);
     expect(reason.style.color).toBe("var(--foreground)");
 
     // The control: a row that does dispatch draws its chord with no colour of its own,

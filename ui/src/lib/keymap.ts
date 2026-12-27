@@ -193,6 +193,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
+  // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
+  { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
+  { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
   // No default chord: `tab.new` can be set to open the same thing, and it asks before it opens.
   { id: "tab.worktree", label: "New tab in a Git worktree", keys: "", when: "global" },
@@ -568,6 +571,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
+  "pane.window": { where: "window" },
+  "tab.window": { where: "window" },
   "tab.new": { where: "window" },
   "tab.worktree": { where: "window" },
   "terminal.new": { where: "window" },

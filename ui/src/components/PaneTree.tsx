@@ -39,7 +39,7 @@ import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
-import { TerminalPane } from "./TerminalPane";
+import { TerminalPane, dropOutside } from "./TerminalPane";
 
 interface Props {
   node: PaneNode;
@@ -562,5 +562,6 @@ export function beginPaneDrag(
       else store.movePaneToTab(paneId, target.tabId);
     },
     onCancel: end,
+    onOutside: () => void dropOutside([{ paneId }]),
   });
 }

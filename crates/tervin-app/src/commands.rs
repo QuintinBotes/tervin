@@ -555,12 +555,14 @@ pub async fn pty_spawn(
 
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output,
         Arc::new(AtomicBool::new(true)),
     );
+    state.moves.route(pane_id.clone(), Arc::clone(&route));
+    let sink = Arc::new(move |event| route.event(event));
 
     // The quick terminal's one pane is in no saved session, so no later launch would show it
     // again: it ends with Tervin, as it always has (#992).
@@ -634,146 +636,158 @@ pub fn spawn_directory(request: &SpawnRequest, root: &Path) -> (String, bool) {
 /// of it would write a reply to a question asked before Tervin restarted. So until the
 /// boundary arrives the bytes are drawn and nothing else. `pty_spawn` passes a flag
 /// that starts true, which costs it one relaxed load per flush.
+///
+/// The channel is the route's and not this closure's, because the pane can go to another
+/// window while it runs: see [`crate::pane_move`].
 fn pane_sink(
     state: Arc<AppState>,
     app: AppHandle,
     on_output: Channel<InvokeResponseBody>,
     live: Arc<AtomicBool>,
-) -> Arc<dyn Fn(PtyEvent) + Send + Sync> {
-    Arc::new(move |event: PtyEvent| match event {
-        PtyEvent::Chunk(chunk) => {
-            // Which prompt marks in these bytes the pane's own shell signed. The window reads
-            // the marks out of the bytes itself and cannot check them, so it is told first, on
-            // the channel that keeps the order (#161). Replayed output too, for the same
-            // reason: its marks place things on the screen.
-            // With them, the ones a shell set up inside this pane's own signed (#994).
-            let mut marks = chunk.signed_marks.clone();
-            let mut read = None;
-            if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
-                let mut panes = state.panes.write();
-                let pane = panes.get_mut(&chunk.pane_id);
-                if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
-                    let (far, events) = pane.builder.consume_with_marks(&chunk);
-                    marks.extend(far);
-                    read = Some(events);
+) -> Arc<crate::pane_move::Route> {
+    crate::pane_move::Route::new(
+        on_output,
+        Arc::clone(&live),
+        move |on_output, event| match event {
+            PtyEvent::Chunk(chunk) => {
+                // Which prompt marks in these bytes the pane's own shell signed. The window reads
+                // the marks out of the bytes itself and cannot check them, so it is told first, on
+                // the channel that keeps the order (#161). Replayed output too, for the same
+                // reason: its marks place things on the screen.
+                // With them, the ones a shell set up inside this pane's own signed (#994).
+                let mut marks = chunk.signed_marks.clone();
+                let mut read = None;
+                if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                    let mut panes = state.panes.write();
+                    let pane = panes.get_mut(&chunk.pane_id);
+                    if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                        let (far, events) = pane.builder.consume_with_marks(&chunk);
+                        marks.extend(far);
+                        read = Some(events);
+                    }
                 }
-            }
-            if !marks.is_empty() {
-                let marks = serde_json::json!({ "kind": "marks", "marks": marks });
-                let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
-            }
+                if !marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
 
-            // Bytes to the renderer next: nothing else may delay drawing. Replayed
-            // output goes here too — it is what the pane looked like, and the user is
-            // owed the screen they left behind.
-            let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
+                // Bytes to the renderer next: nothing else may delay drawing. Replayed
+                // output goes here too — it is what the pane looked like, and the user is
+                // owed the screen they left behind.
+                let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
 
-            if !live.load(Ordering::Acquire) {
-                return;
-            }
+                if !live.load(Ordering::Acquire) {
+                    return;
+                }
 
-            // Colour-scheme handling before the Block engine, because it is not a Block
-            // concern: it is the terminal answering a question the program asked.
-            answer_color_scheme(&state, &chunk);
+                // Colour-scheme handling before the Block engine, because it is not a Block
+                // concern: it is the terminal answering a question the program asked.
+                answer_color_scheme(&state, &chunk);
 
-            // A program stating its own progress, OSC 9;4. Read off the chunk here
-            // rather than routed through the Block engine, because the alternate
-            // screen pauses Block capture and a TUI installer at 42% is exactly who
-            // sends these. Live-only by position — replayed bytes returned above — so
-            // a number from a run that already ended is never re-announced. Only the
-            // last state in the chunk travels: the earlier ones were superseded
-            // within the same flush, and this is current state, not history. JSON is
-            // fine here — this is a parsed signal, not terminal bytes.
-            let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
-                ShellSignal::Progress { progress } => Some(progress),
-                _ => None,
-            });
-            if let Some(progress) = last_progress {
-                let _ = app.emit(
-                    "pane://progress",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "progress": progress,
-                    }),
-                );
-            }
-
-            // A program stating its own status, OSC 7501, read here for the reasons
-            // progress is: before the Block engine because a full-screen agent is
-            // who reports one, live only by position, JSON because it is a parsed
-            // signal. At most the last report and a prompt that began after it.
-            for change in
-                terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
-            {
-                let _ = app.emit(
-                    "pane://program-status",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "change": change,
-                    }),
-                );
-            }
-
-            // `133;B` is deliberately *not* announced here. It says the shell has drawn
-            // a prompt and is reading, and what the UI wants from it is a column — which
-            // only means anything at the point in the byte stream where the marker sits.
-            // An event travels on a different transport from the bytes, so it cannot be
-            // ordered against them, and the pane component ended up waiting for xterm's
-            // whole write queue to drain instead: a column past any type-ahead the same
-            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
-            // an OSC handler, which is why the bytes above go to the renderer verbatim.
-
-            let events =
-                read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
-                    Some(pane) => pane.builder.consume(&chunk),
-                    None => Vec::new(),
+                // A program stating its own progress, OSC 9;4. Read off the chunk here
+                // rather than routed through the Block engine, because the alternate
+                // screen pauses Block capture and a TUI installer at 42% is exactly who
+                // sends these. Live-only by position — replayed bytes returned above — so
+                // a number from a run that already ended is never re-announced. Only the
+                // last state in the chunk travels: the earlier ones were superseded
+                // within the same flush, and this is current state, not history. JSON is
+                // fine here — this is a parsed signal, not terminal bytes.
+                let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
+                    ShellSignal::Progress { progress } => Some(progress),
+                    _ => None,
                 });
-            handle_block_events(&state, &app, events);
-        }
-        PtyEvent::SecureInput { pane_id, active } => {
-            // Recorded before it is announced, and announced only on a change. The
-            // window's own gates read the store's answer, so a pane must never be able
-            // to be drawn as holding one before this crate would refuse a write for it.
-            //
-            // Deliberately outside the `live` check above. A pane replaying a daemon's
-            // buffer is not producing Blocks, but it is a live pty that can be at a
-            // password prompt right now — that is exactly what a reattach into a
-            // half-finished `sudo` looks like, and the gates have to be closed for it.
-            if state.set_secure_input(&pane_id, active) {
+                if let Some(progress) = last_progress {
+                    let _ = app.emit(
+                        "pane://progress",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "progress": progress,
+                        }),
+                    );
+                }
+
+                // A program stating its own status, OSC 7501, read here for the reasons
+                // progress is: before the Block engine because a full-screen agent is
+                // who reports one, live only by position, JSON because it is a parsed
+                // signal. At most the last report and a prompt that began after it.
+                for change in
+                    terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
+                {
+                    let _ = app.emit(
+                        "pane://program-status",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "change": change,
+                        }),
+                    );
+                }
+
+                // `133;B` is deliberately *not* announced here. It says the shell has drawn
+                // a prompt and is reading, and what the UI wants from it is a column — which
+                // only means anything at the point in the byte stream where the marker sits.
+                // An event travels on a different transport from the bytes, so it cannot be
+                // ordered against them, and the pane component ended up waiting for xterm's
+                // whole write queue to drain instead: a column past any type-ahead the same
+                // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
+                // an OSC handler, which is why the bytes above go to the renderer verbatim.
+
+                let events =
+                    read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                        Some(pane) => pane.builder.consume(&chunk),
+                        None => Vec::new(),
+                    });
+                handle_block_events(&state, &app, events);
+            }
+            PtyEvent::SecureInput { pane_id, active } => {
+                // Recorded before it is announced, and announced only on a change. The
+                // window's own gates read the store's answer, so a pane must never be able
+                // to be drawn as holding one before this crate would refuse a write for it.
+                //
+                // Deliberately outside the `live` check above. A pane replaying a daemon's
+                // buffer is not producing Blocks, but it is a live pty that can be at a
+                // password prompt right now — that is exactly what a reattach into a
+                // half-finished `sudo` looks like, and the gates have to be closed for it.
+                if state.set_secure_input(&pane_id, active) {
+                    let _ = app.emit(
+                        SECURE_INPUT_EVENT,
+                        serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                    );
+                    if active {
+                        crate::notices::password_asked(&state, &app, &pane_id);
+                    }
+                }
+            }
+            PtyEvent::Exited { pane_id, exit_code } => {
+                // Written onto the record, which `list-panes` on the control socket reads back.
+                let events = state.end_pane(&pane_id, exit_code);
+                handle_block_events(&state, &app, events);
+                // A pane that has ended is reading nothing. Cleared without an event of its
+                // own, because an `active: false` racing this one would be a claim about a
+                // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
+                // on the exit it is already handling, which is the same edge arriving once
+                // instead of twice.
+                state.set_secure_input(&pane_id, false);
+                // The Threads stay on disk — the conversation happened. Only the live
+                // session mapping goes, so a new agent in a reused pane id starts clean.
+                for thread_id in state.pane_agents.forget_pane(&pane_id) {
+                    let update = state.agent_blocks.turn_ended(&thread_id);
+                    if !update.abandoned.is_empty() {
+                        crate::agent_blocks::apply(
+                            state.recorder.rows(),
+                            &state.blocks,
+                            &app,
+                            update,
+                        );
+                    }
+                }
+                state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
                 let _ = app.emit(
-                    SECURE_INPUT_EVENT,
-                    serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                    "pane://exited",
+                    serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
                 );
-                if active {
-                    crate::notices::password_asked(&state, &app, &pane_id);
-                }
             }
-        }
-        PtyEvent::Exited { pane_id, exit_code } => {
-            // Written onto the record, which `list-panes` on the control socket reads back.
-            let events = state.end_pane(&pane_id, exit_code);
-            handle_block_events(&state, &app, events);
-            // A pane that has ended is reading nothing. Cleared without an event of its
-            // own, because an `active: false` racing this one would be a claim about a
-            // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
-            // on the exit it is already handling, which is the same edge arriving once
-            // instead of twice.
-            state.set_secure_input(&pane_id, false);
-            // The Threads stay on disk — the conversation happened. Only the live
-            // session mapping goes, so a new agent in a reused pane id starts clean.
-            for thread_id in state.pane_agents.forget_pane(&pane_id) {
-                let update = state.agent_blocks.turn_ended(&thread_id);
-                if !update.abandoned.is_empty() {
-                    crate::agent_blocks::apply(state.recorder.rows(), &state.blocks, &app, update);
-                }
-            }
-            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
-            let _ = app.emit(
-                "pane://exited",
-                serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
-            );
-        }
-    })
+        },
+    )
 }
 
 /// What a reattaching pane is told about the output it was just sent.
@@ -867,32 +881,41 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    state.open_pane(
-        id.clone(),
-        PaneState {
-            builder,
-            thread_id: None,
-            // No title and no exit: the shell has been running since before this
-            // process started, so neither has been observed by it yet. The next
-            // OSC 0/2 fills the title in.
-            title: None,
-            exited: false,
-            // A pane taken back is a pane this window can see again, so whatever was
-            // recorded about losing it is over. Written by replacing the record rather
-            // than by clearing a field, because everything else about the pane — the
-            // builder, its spill directory — is new here too.
-            supervisor_lost: None,
-            window: webview.label().to_string(),
-        },
-    );
+    let record = PaneState {
+        builder,
+        thread_id: None,
+        // No title and no exit: the shell has been running since before this
+        // process started, so neither has been observed by it yet. The next
+        // OSC 0/2 fills the title in.
+        title: None,
+        exited: false,
+        // A pane taken back is a pane this window can see again, so whatever was
+        // recorded about losing it is over. Written by replacing the record rather
+        // than by clearing a field, because everything else about the pane — the
+        // builder, its spill directory — is new here too.
+        supervisor_lost: None,
+        window: webview.label().to_string(),
+    };
+    // One on its way to another window is that move's until it ends (#980).
+    if (state.moves)
+        .unless_moving(&id, || state.open_pane(id.clone(), record))
+        .is_none()
+    {
+        return Err(CommandError::new(
+            "pty_attach",
+            "This pane is moving to another window.",
+        ));
+    }
 
     let live = Arc::new(AtomicBool::new(false));
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output.clone(),
         Arc::clone(&live),
     );
+    let routed = Arc::clone(&route);
+    let sink = Arc::new(move |event| routed.event(event));
 
     let boundary_live = Arc::clone(&live);
     let boundary = Box::new(move |replay: terminal_core::Replay| {
@@ -937,7 +960,9 @@ pub async fn pty_attach(
         }
     };
 
-    if !status.alive {
+    if status.alive {
+        state.moves.route(id.clone(), route);
+    } else {
         state.forget_pane(&id);
     }
 
@@ -2242,12 +2267,15 @@ pub fn write_to_pane(
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
     state.origins.write_in_order(pane.as_str(), origin, || {
-        if let Some(decided) = decided {
+        let written = if let Some(decided) = decided {
+            // Taken before the look, so a pane that moves is held or let go on one side of both.
+            let order = state.pane_order();
             still_there(state, pane, decided)?;
-        }
-        state
-            .pane_write(pane, data)
-            .map_err(|e| pane_refused("pty_write", e))
+            state.pane_write_now(&order, pane, data)
+        } else {
+            state.pane_write(pane, data)
+        };
+        written.map_err(|e| pane_refused("pty_write", e))
     })
 }
 
@@ -2401,8 +2429,20 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
-pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+pub fn pty_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: String,
+) -> Result<()> {
     let id = PaneId::from_external(pane_id);
+    // A pane that moved is not ended by the copy the other window is taking down (#980).
+    let elsewhere = (state.panes.read().get(&id)).is_some_and(|p| p.window != window.label());
+    if elsewhere {
+        return Err(CommandError::new(
+            "pty_close",
+            "This pane is another window's.",
+        ));
+    }
     state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
@@ -14918,17 +14958,8 @@ pub async fn window_new(
     }
     // From the choice of a label until a window has it: a layout asks for several at once (#982), and
     // two that chose the same one would leave one unopened and the other without its tabs.
-    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-    let _making = MAKING.lock();
-    let open = app.webview_windows();
-    // A closed window's label is not reused in this run (#330): its close is still being
-    // carried out, and must not act on the window that took its name.
-    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
-    let label = crate::window::next_label(
-        open.keys()
-            .map(String::as_str)
-            .chain(closed.iter().map(String::as_str)),
-    );
+    let _making = crate::window::making();
+    let label = crate::window::free_label(&app);
     let state = app.state::<Arc<AppState>>();
     // Before the window is built: its page may ask as soon as it loads.
     if let Some(opening) = opening {

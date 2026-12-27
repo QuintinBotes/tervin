@@ -45,6 +45,7 @@ pub enum End {
     SecureInput,
     PaneClosed,
     NoScreen,
+    Moved,
 }
 
 impl End {
@@ -56,6 +57,7 @@ impl End {
             Self::SecureInput => "secure_input",
             Self::PaneClosed => "pane_closed",
             Self::NoScreen => "no_screen",
+            Self::Moved => "moved",
         }
     }
 
@@ -67,6 +69,9 @@ impl End {
             Self::PaneClosed => "The pane was closed, or the program in it ended.",
             Self::NoScreen => {
                 "Tervin's window sent no screen for this pane, so nothing was looked at."
+            }
+            Self::Moved => {
+                "The person moved the pane to another window, which was not asked for its screen."
             }
         }
     }

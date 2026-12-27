@@ -139,7 +139,7 @@ pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Resu
         // Not under the lock above: the pane's output waits for it, and a shell that cannot
         // print its echo stops reading.
         state
-            .pane_write_in(&order, id, format!("{line}\r").as_bytes())
+            .pane_write_now(&order, id, format!("{line}\r").as_bytes())
             .map_err(|e| CommandError::new("pty_write", e))?;
         Ok(token)
     })

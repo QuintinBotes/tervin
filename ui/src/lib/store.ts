@@ -6976,6 +6976,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         tabs,
         panes,
         runningBlocks,
+        // As `removePane` does, and for its reason.
+        clipboardRequests: s.clipboardRequests.filter((r) => !ids.includes(r.paneId)),
         // Whatever raised the question, it has been answered by the tab going away.
         pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.

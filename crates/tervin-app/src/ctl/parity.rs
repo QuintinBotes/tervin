@@ -188,6 +188,8 @@ pub static PARITY: &[Row] = &[
             "pane.move.up",
             "pane.move.down",
             "pane.detach",
+            "pane.window",
+            "tab.window",
             "tab.move.prev",
             "tab.move.next",
         ],

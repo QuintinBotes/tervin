@@ -1213,7 +1213,7 @@ again.
 - **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
   fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The notice states that.
-- **A pane belongs to the window that opened it, and cannot move to another.** Workspace windows
+- **A pane belongs to one window at a time.** It can move to another (#980, below). Workspace windows
   (#330) are webviews of one process, so there is one `AppState::panes`, keyed on ids `pty_spawn`
   mints and no two windows share, and one `BlockBuilder` per pane. `PaneState::window` records the
   owner. `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` still
@@ -4772,9 +4772,37 @@ which adopt it. The host reads "Reopen last session" itself (`window::restore_en
 that has not heard the switch move cannot save a session back. An allowed clipboard host is read
 again from settings before a write.
 
-**Not built.** A pane or a tab does not move between windows: its output channel is bound to the
-webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
-changed in one window reaches another at its next launch.
+**Not built.** The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting changed in
+one window reaches another at its next launch.
+
+### A running pane moves by changing who reads its output (#980)
+
+`tervin-app/src/pane_move.rs` keeps one `Route` per pane, and the pseudo-terminal's sink writes to that
+and never to a window's channel, so the process and the reader thread are not touched by a move.
+The route sends to one channel, or it holds. It begins to hold only where a chunk ended between escape
+sequences and between UTF-8 characters, since a half-read sequence is in no screen that can be sent, and
+then says `held`, with the move's number, on the channel of the window that has the pane, which now knows it
+has every byte before.
+Exits, Blocks and notices are behind the held output, so each happens once and in order. A password prompt
+is the exception and is current throughout. What is typed meanwhile, in either window, is kept in one queue
+and written after. A line Tervin checked a prompt for is refused instead.
+
+The window giving the pane away reads its terminal (`ui/src/terminal/paneparcel.ts`), sends that as one raw
+body, and keeps the terminal. The other draws all of it, registers its listeners, and only then calls
+`pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Setting a move's
+`ending` is the one decision**: the taking window, the 15-second limit, a closing window and a full hold (64
+MiB) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
+or reattach begins on a pane that is still being read out. Anything but a take gives the pane back to the
+window that never put its terminal down. That window cannot close meanwhile: `window::waits_for_a_move` holds
+its close back, and one whose pane came back stays open. Until the take, the receiving window's copy is
+provisional: taking it down ends no process, it is not saved, and typing at it is not broadcast. `pty_close`
+refuses a window that does not have the pane. Terminal bytes are in the raw part of the body. The JSON beside them is
+the tab, the pane records, the finished commands as they are already drawn, and line numbers.
+`ui/src/lib/windowmove.ts` is both windows' half.
+
+Not moved: tmux tabs, whose panes belong to a control-mode connection; a pane its supervisor lost; one that has
+not started; the quick terminal's. Left behind on a move: images on the screen, a shifted-in line-drawing
+character set, custom tab stops and a cursor saved with DECSC, which xterm's serialiser does not write.
 
 ### The picture behind the terminal is a copy
 

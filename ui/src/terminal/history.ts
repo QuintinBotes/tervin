@@ -23,7 +23,7 @@
 import type { IMarker, Terminal } from "@xterm/xterm";
 import { blockOutputPage, type BlockSummary } from "../lib/api";
 import { parseOutput } from "./outputparse";
-import { logicalLines, type CardRow } from "./wellc";
+import { fullRow, logicalLines, markFullRow, type CardRow } from "./wellc";
 
 /** Where rows no Block owns came from, which is what their card says about them. */
 export type UnattributedSource = "replay" | "restore" | "before" | "unpaired";
@@ -126,7 +126,27 @@ interface Segment {
   trimmed: boolean;
 }
 
+/** A line of the normal buffer, `gone` where its row was trimmed away, or null where none was marked. */
+type PackedLine = number | "gone" | null;
+
+/** A pane's finished commands and what it needs to go on with the one running, as plain data (#980). */
+export interface PackedHistory {
+  cards: { card: HistoryCard; full: [number[], number[]] }[];
+  records: [number, BlockSummary][];
+  open: { ordinal: number; from: PackedLine; out: PackedLine; end: PackedLine; below: boolean }[];
+  pendingPrompt: PackedLine;
+  source: UnattributedSource | null;
+  released: number;
+  unattributed: number;
+  clearedAfter: string | null;
+  evicted: number;
+}
+
 export interface PaneHistory {
+  /** Everything a pane's history holds, for the window the pane is moving to. */
+  pack(): PackedHistory;
+  /** Go on from another window's. `at` marks a line of the screen it was packed with. */
+  unpack(packed: PackedHistory, at: (line: number) => IMarker | null): void;
   /** `133;A`. Returns the handler's answer: false, or a promise of it while a slice reads. */
   promptStart(): false | Promise<false>;
   /** `133;C`, with the ordinal the pane's pairing gives this command. */
@@ -661,6 +681,55 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     },
     markSource(next) {
       source = next;
+    },
+    pack() {
+      const packed = (m: IMarker | null): PackedLine => (m ? (lineOf(m) ?? "gone") : null);
+      const rows = (lines: CardRow[]) => lines.flatMap((row, i) => (fullRow(row) ? [i] : []));
+      return {
+        // The last page of each and not the ones scrolled back to: those are in the store.
+        cards: history.snapshot.map((c) => {
+          const card =
+            c.stored?.kind === "pages"
+              ? { ...c, lines: c.stored.last.lines, stored: { ...c.stored, ...c.stored.last, lines: undefined, last: undefined } }
+              : c;
+          return { card: card as HistoryCard, full: [rows(card.prompt), rows(card.lines)] };
+        }),
+        records: [...records],
+        open: open.map((b) => ({ ...b, from: packed(b.from), out: packed(b.out), end: packed(b.end) })),
+        pendingPrompt: packed(pendingPrompt),
+        source,
+        released,
+        unattributed,
+        clearedAfter: history.clearedAfter,
+        evicted: history.evicted,
+      };
+    },
+    unpack(packed, at) {
+      const marked = (line: PackedLine): IMarker | null => {
+        if (line === null) return null;
+        const marker = at(line === "gone" ? 0 : line);
+        // Held and disposed, which is how `segments` knows the row was trimmed.
+        if (line === "gone") marker?.dispose();
+        return marker;
+      };
+      forget();
+      records.clear();
+      for (const [ordinal, block] of packed.records) records.set(ordinal, block);
+      open = packed.open.map((b) => ({ ...b, from: marked(b.from), out: marked(b.out), end: marked(b.end) }));
+      pendingPrompt = marked(packed.pendingPrompt);
+      ({ source, released, unattributed } = packed);
+      history.clearedAfter = packed.clearedAfter;
+      history.evicted = packed.evicted;
+      publish(
+        packed.cards.map(({ card, full }) => {
+          for (const i of full[0]) markFullRow(card.prompt[i]!);
+          for (const i of full[1]) markFullRow(card.lines[i]!);
+          if (card.stored?.kind !== "pages") return card;
+          const { start, above } = card.stored;
+          return { ...card, stored: { kind: "pages", start, above, last: { lines: card.lines, start, above } } };
+        }),
+      );
+      syncPending();
     },
     removeCards() {
       generation += 1;

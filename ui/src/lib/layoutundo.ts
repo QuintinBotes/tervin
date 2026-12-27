@@ -90,7 +90,20 @@ function same(a: PaneNode | null | undefined, b: PaneNode | null | undefined): b
 const byTmux = (s: Pick<WorkspaceState, "panes">, tab: Tab | null | undefined): boolean =>
   !!tab && (!!tab.tmuxCc || leaves(tab).some((id) => followed(s, id)));
 
+let unrecorded = false;
+
+/** Run `act` and keep nothing of it: what a move to another window leaves cannot be stepped to (#980). */
+export function withoutRecord(act: () => void): void {
+  unrecorded = true;
+  try {
+    act();
+  } finally {
+    unrecorded = false;
+  }
+}
+
 function record(store: Store, before: WorkspaceState, resize: boolean): void {
+  if (unrecorded) return;
   const now = store.getState();
   if (before.tabs === now.tabs) return;
   // A tab with no pane yet is not a tab anybody arranged.
