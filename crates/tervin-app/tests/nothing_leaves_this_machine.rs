@@ -637,7 +637,9 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/extension_git.rs",
         constructs: &["\"fetch\"", "\"ls-remote\""],
         reaches: "the public https address the person typed under Settings, Extensions, on port \
-                  443, on the press of Install from a Git address and never otherwise. Tervin \
+                  443, on the press of Install from a Git address; a catalogue's address, on the \
+                  press that reads it; and the address its entry names, on the press of that \
+                  entry's Install. Never otherwise. Tervin \
                   looks the name up once, refuses it if any answer is not public, and holds the \
                   person's own `git` to those answers. No redirect is followed, no proxy is used \
                   and no submodule is fetched.",

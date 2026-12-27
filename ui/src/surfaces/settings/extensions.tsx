@@ -24,6 +24,7 @@ import { t } from "../../lib/strings";
 import { dayLabel, formatClock } from "../../lib/time";
 import { LabelledInput } from "./bodyparts";
 import { SettingsButton } from "./controls";
+import { Catalogues, Revocations } from "./extension-catalogues";
 import { ProgramOnSheet, useExtensionPrograms } from "./extension-program";
 
 /** What a file adds, in a sentence. */
@@ -77,6 +78,11 @@ function Sheet({
       <p className="m-0">
         {t(sheet.origin ? "extensions.sheet.whatGit" : "extensions.sheet.what", { n: sheet.files.length })}
       </p>
+      {sheet.listed !== null && (
+        <p className="m-0 break-all" data-testid="extension-listed">
+          <Literal text={t("extensions.sheet.listed", { address: sheet.listed })} mono={false} />
+        </p>
+      )}
       {sheet.replaces && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
       {sheet.program && <ProgramOnSheet program={sheet.program} />}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -146,14 +152,11 @@ export function ExtensionsSection() {
     }
   }, []);
 
-  const list = useCallback(
-    () =>
-      void doing(async () => {
-        useWorkspace.getState().setExtensions(await api.extensionList());
-        setListed(true);
-      }),
-    [doing],
-  );
+  const readRows = useCallback(async () => {
+    useWorkspace.getState().setExtensions(await api.extensionList());
+    setListed(true);
+  }, []);
+  const list = useCallback(() => void doing(readRows), [doing, readRows]);
   // Read again on open: the copies are files, and one may have changed since the launch.
   useEffect(list, [list]);
   const programOf = useExtensionPrograms(rows, list);
@@ -186,6 +189,12 @@ export function ExtensionsSection() {
       setSaid(t("extensions.removed", { id }));
     });
 
+  const turnOn = (row: api.ExtensionRow) =>
+    doing(async () => {
+      useWorkspace.getState().setExtensions(await api.extensionTurnOn(row.id, row.revoked));
+      setSaid(t("extensions.turnedOn", { id: row.id }));
+    });
+
   return (
     <div className="flex min-w-0 flex-col" data-testid="extensions-section">
       <SettingsNote>{t("extensions.about")}</SettingsNote>
@@ -213,30 +222,43 @@ export function ExtensionsSection() {
                 </>
               }
               description={
-                row.problem === null ? (
-                  <span className="break-all">
-                    {summary(row.files)}{" "}
-                    {row.origin ? (
-                      <Literal
-                        text={t("extensions.fromGit", {
-                          address: row.origin.address,
-                          commit: row.origin.commit,
-                          when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
-                        })}
-                        mono={false}
-                      />
-                    ) : (
-                      t("extensions.fromFolder")
-                    )}
-                  </span>
-                ) : (
-                  <>
-                    {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
-                  </>
-                )
+                <>
+                  {row.problem === null ? (
+                    <span className="break-all">
+                      {summary(row.files)}{" "}
+                      {row.origin ? (
+                        <Literal
+                          text={t("extensions.fromGit", {
+                            address: row.origin.address,
+                            commit: row.origin.commit,
+                            when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
+                          })}
+                          mono={false}
+                        />
+                      ) : (
+                        t("extensions.fromFolder")
+                      )}
+                    </span>
+                  ) : (
+                    <>
+                      {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
+                    </>
+                  )}
+                  <Revocations revoked={row.revoked} />
+                </>
               }
             >
-              {row.ours && row.problem !== null && (
+              {row.revoked.some((r) => !r.on) && (
+                <SettingsButton
+                  variant="ghost"
+                  size="inline"
+                  label={t("extensions.turnOn.label", { id: row.id })}
+                  onClick={() => void turnOn(row)}
+                >
+                  {t("extensions.turnOn")}
+                </SettingsButton>
+              )}
+              {row.ours && row.problem !== null && row.revoked.every((r) => r.on) && (
                 <SettingsButton
                   variant="ghost"
                   size="inline"
@@ -291,6 +313,10 @@ export function ExtensionsSection() {
           </div>
         </>
       )}
+      {/* Kept while the sheet is up, so a cancelled one comes back to the same search. */}
+      <div hidden={sheet !== null}>
+        <Catalogues doing={doing} say={setSaid} onSheet={setSheet} changed={readRows} />
+      </div>
     </div>
   );
 }

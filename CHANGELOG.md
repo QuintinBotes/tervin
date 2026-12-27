@@ -23,6 +23,10 @@ marked superseded. Each entry below says what a person who used one of them does
   starts only when you press Start on its row, and keeps running when you change project.
 - What the program may ask Tervin for is listed with a switch for each: show a status, rows, a form or a badge,
   and read which folder each pane is in. It cannot ask to answer an approval or to read what a pane printed.
+- Settings, Advanced, Extensions can read catalogues: signed lists of extensions, each at an address you add. Tervin
+  comes with none. You see the key's fingerprint before you add one, and another key later stops the read.
+- An extension whose files a catalogue revoked is turned off when you next read that catalogue, and its row has the reason.
+  You can remove it or turn it on again. Listed does not mean reviewed: nobody has read the code for you.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 

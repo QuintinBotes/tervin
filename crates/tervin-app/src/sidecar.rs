@@ -1264,7 +1264,7 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
     match &read.consent {
         Consent::Given { at } if Some(at) == shared.consent_at.as_ref() => {}
         _ if person => {
-            return Err("Stopped because the extension was installed again or removed since Start was pressed.".into())
+            return Err("Stopped because the extension was installed again, turned on again or removed since Start was pressed.".into())
         }
         Consent::Given { .. } => {
             return Err("Stopped because consent to .tervin/ was withdrawn and given again since Start was pressed. Start it again.".into())
@@ -1273,6 +1273,10 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
             return Err("Stopped because .tervin/ changed since you consented to it. Read it again to start it.".into())
         }
         Consent::Unasked => return Err("Stopped because consent to .tervin/ was withdrawn.".into()),
+    }
+    // These are the bytes it was started from, which declared it then: what is new is a revocation.
+    if person && read.declared.is_err() {
+        return Err(crate::extension_catalogue::STOPPED.into());
     }
     if !crate::ctl::is_enabled(&state.store) {
         return Err(format!(

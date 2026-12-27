@@ -1213,6 +1213,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
 | Extensions | manifest `api = 0` | not stable | `block-engine/src/extension.rs` parser tests |
+| Extension catalogues | index `format` 0 | not stable | `tervin-app/src/extension_catalogue.rs` parser tests |
 
 Both stores ask a file's stamp before opening it for writing, in
 `tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
@@ -2885,6 +2886,15 @@ stops it and says which. It runs in a process group of its own with a fresh 32-b
 restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
 it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
 lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
+
+**A catalogue is a list, a pinned key and records of its own** (spec 058, #957). `tervin-app/src/extension_catalogue.rs`
+takes two files from `extension_git.rs`, has `/usr/bin/ssh-keygen` check one against the other, compares the
+fingerprint it prints with the pinned one, and only then parses. The signed text is kept under
+`extension.catalogue:<address>`, and a later read replaces the record it was compared with or none (`kv_swap`), because two Tervins can share the
+database. An entry's `sha256` is `extension::read`'s digest, the one consent is to, so
+nothing new is hashed. Every revocation of a list, installed or not, is copied to `extension.revoked:<digest>`, which every reader of an
+installed copy asks beside the consent: what is off depends on neither the catalogue nor the extension still being there.
+Turning one on again records the consent anew, which ends any start made under the old one.
 
 **An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
 `Owner` is what differs: a program's runs are in `AppState::programs`, which no project change

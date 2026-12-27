@@ -51,6 +51,7 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   files: FILES,
   palettes: [exported],
   origin: null,
+  revoked: [],
   ...over,
 });
 
@@ -63,6 +64,7 @@ const sheet = (over: Partial<api.ExtensionSheet> = {}): api.ExtensionSheet => ({
   files: FILES,
   digest: "d".repeat(64),
   replaces: false,
+  listed: null,
   ...over,
 });
 
@@ -101,6 +103,7 @@ const program = (over: Partial<api.ExtensionProgramRow> = {}): api.ExtensionProg
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+  vi.spyOn(api, "catalogueList").mockResolvedValue([]);
   useWorkspace.getState().setExtensions([]);
 });
 afterEach(cleanup);

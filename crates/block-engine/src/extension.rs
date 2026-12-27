@@ -254,6 +254,7 @@ pub struct Extension {
     /// Every file, in the order the digest was taken in.
     pub files: Vec<File>,
     /// SHA-256 over every path, every byte and every executable bit, as lowercase hex.
+    /// `docs/EXTENSIBILITY.md` defines it, for a catalogue's maintainer to compute too.
     pub digest: String,
 }
 
@@ -271,6 +272,13 @@ pub fn is_id(text: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
+}
+
+/// Whether `text` is three whole numbers with a dot between them.
+pub fn is_version(text: &str) -> bool {
+    let number =
+        |part: &str| (1..=9).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+    text.split('.').count() == 3 && text.split('.').all(number)
 }
 
 /// Read `text` as an `extension.toml`, or say in one sentence why it cannot be used.
@@ -297,10 +305,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             manifest.id
         ));
     }
-    let parts: Vec<&str> = manifest.version.split('.').collect();
-    let number =
-        |part: &&str| (1..=9).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
-    if parts.len() != 3 || !parts.iter().all(number) {
+    if !is_version(&manifest.version) {
         return Err(format!(
             "its version is {:?}. A version is three whole numbers, such as 1.0.0",
             manifest.version
@@ -633,7 +638,8 @@ fn plain(text: &str) -> bool {
     text.chars().all(plain_char)
 }
 
-fn plain_char(c: char) -> bool {
+/// [`plain`], of one character: what an author's text is cleaned by.
+pub fn plain_char(c: char) -> bool {
     !(c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_bidi(c))
 }
 
@@ -674,6 +680,35 @@ mod tests {
             std::fs::write(path, contents).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn the_program_in_the_document_computes_the_digest_tervin_does() {
+        use std::os::unix::fs::PermissionsExt;
+        let document = include_str!("../../../docs/EXTENSIBILITY.md");
+        let (_, rest) = document.split_once("```python\n").unwrap();
+        let (program, _) = rest.split_once("```").unwrap();
+        // A folder beside a file its name starts, and one whose name is not ASCII: the orders differ.
+        let dir = folder(&[
+            (MANIFEST, GOOD),
+            ("commands.toml", COMMANDS),
+            ("a/b", "x"),
+            ("a.txt", ""),
+            ("\u{e9}", "y"),
+        ]);
+        let run = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.path().join("a/b"), run).unwrap();
+        let Ok(out) = std::process::Command::new("python3")
+            .args(["-c", program])
+            .current_dir(dir.path())
+            .output()
+        else {
+            return; // No Python here.
+        };
+        assert!(out.status.success(), "{out:?}");
+        let said = String::from_utf8(out.stdout).unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert_eq!(said.trim(), read(&root).unwrap().digest);
     }
 
     fn whole() -> tempfile::TempDir {

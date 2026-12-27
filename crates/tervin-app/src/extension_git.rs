@@ -1,8 +1,11 @@
 //! An extension's files from a Git address, pinned to a commit (spec 058, slice 3).
 //!
-//! [`fetch`] is the one thing here that connects, and it runs only on the person's press. It
+//! [`fetch`] connects, and it runs only on the person's press. It
 //! answers with the files in memory and leaves nothing on disk; `extensions.rs` draws them on its
 //! sheet and installs them as it does a folder's.
+//!
+//! [`fetch_index`] is the other: a catalogue's list and its signature, by the same way, on the
+//! person's press to read it.
 //!
 //! **Nothing in the repository gets to run.** The person's own `git` fetches one commit into a
 //! bare repository and prints its files. There is never a checkout, so a hook, a filter, LFS and
@@ -47,6 +50,13 @@ const OLDEST_GIT: (u32, u32) = (2, 37);
 /// The longest address and the longest name of a branch or tag. Git hosts stop at about 255 for a name.
 const MAX_ADDRESS: usize = 2048;
 const MAX_REVISION: usize = 255;
+
+/// A catalogue's two files, and the most Tervin reads of each. A thousand entries of about a
+/// kilobyte are a megabyte; an OpenSSH signature with an ED25519 key is about 300 bytes.
+pub(crate) const INDEX: &str = "index.json";
+pub(crate) const SIGNATURE: &str = "index.json.sig";
+const MAX_INDEX: u64 = 1024 * 1024;
+const MAX_SIGNATURE: u64 = 4096;
 
 /// Where files came from: what the sheet shows, and what an install keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,7 +128,7 @@ fn refused(why: impl std::fmt::Display) -> CommandError {
 }
 
 /// The address to fetch from, as Tervin will use and show it.
-fn address(typed: &str) -> Result<Url> {
+pub(crate) fn address(typed: &str) -> Result<Url> {
     let url = Url::parse(typed.trim()).ok().filter(|url| {
         on_the_internet(url)
             && url.port().is_none()
@@ -136,7 +146,7 @@ fn address(typed: &str) -> Result<Url> {
     })
 }
 
-fn is_commit(text: &str) -> bool {
+pub(crate) fn is_commit(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -155,7 +165,6 @@ fn is_name(text: &str) -> bool {
 /// Read the extension at `typed`, at `revision`: a full commit, or a branch or tag, which is
 /// turned into the commit it names now.
 pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
-    let deadline = Instant::now() + way.limit;
     let url = address(typed)?;
     let revision = revision.trim();
     if !is_commit(revision) && !is_name(revision) {
@@ -163,43 +172,13 @@ pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
             "Write a commit's full 40 characters, or the name of a branch or a tag.",
         ));
     }
-    let site = Site {
-        host: url.host_str().unwrap_or_default().to_string(),
-        port: 443,
-    };
-    let found = public_addresses(&site, &way.internet).ok_or_else(|| {
-        refused(format!(
-            "{} was not found, or one of its addresses is on this machine or a private network. \
-             Tervin installs from public sites only.",
-            site.host
-        ))
-    })?;
-
-    let git = Git::new(&url, &found, way, deadline)?;
-    git.run(&["init", "--quiet", "--bare", "--template=", "."], 0)?;
+    let git = reach(&url, way)?;
     let commit = if is_commit(revision) {
         revision.to_ascii_lowercase()
     } else {
         git.commit_of(revision)?
     };
-    git.run(
-        &[
-            "fetch",
-            "--quiet",
-            "--no-progress",
-            "--depth=1",
-            "--no-tags",
-            "--no-recurse-submodules",
-            "--no-write-fetch-head",
-            "--",
-            &git.url,
-            &commit,
-        ],
-        0,
-    )?;
-    if git.run(&["cat-file", "-t", &commit], 64)?.trim_ascii() != b"commit" {
-        return Err(refused(format!("{commit} is not a commit.")));
-    }
+    git.take(&commit)?;
     let files = git.scratch.0.join("files");
     std::fs::create_dir(&files).map_err(unwritten)?;
     let listed = git.write_files(&commit, &files)?;
@@ -222,15 +201,66 @@ pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
     })
 }
 
+/// A catalogue's list and its signature as they are in one commit, not looked at yet.
+#[derive(Debug, Clone)]
+pub struct Signed {
+    pub origin: Origin,
+    pub index: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+/// Read the catalogue at `typed`, as its default branch has it now.
+pub fn fetch_index(typed: &str, way: &Way) -> Result<Signed> {
+    let url = address(typed)?;
+    let git = reach(&url, way)?;
+    let commit = git.head()?;
+    git.take(&commit)?;
+    Ok(Signed {
+        index: git.file(&commit, INDEX, MAX_INDEX)?,
+        signature: git.file(&commit, SIGNATURE, MAX_SIGNATURE)?,
+        origin: Origin {
+            address: url.to_string(),
+            commit,
+        },
+    })
+}
+
+/// The person's `git` in an empty repository, held to the public addresses `url` has now.
+fn reach(url: &Url, way: &Way) -> Result<Git> {
+    let deadline = Instant::now() + way.limit;
+    let site = Site {
+        host: url.host_str().unwrap_or_default().to_string(),
+        port: 443,
+    };
+    let found = public_addresses(&site, &way.internet).ok_or_else(|| {
+        refused(format!(
+            "{} was not found, or one of its addresses is on this machine or a private network. \
+             Tervin installs from public sites only.",
+            site.host
+        ))
+    })?;
+
+    let git = Git::new(url, &found, way, deadline)?;
+    git.run(&["init", "--quiet", "--bare", "--template=", "."], 0)?;
+    Ok(git)
+}
+
+#[cfg(test)]
+impl Way {
+    pub(crate) fn look_up_nothing(&mut self) {
+        self.internet.look_up = Box::new(|_| Ok(Vec::new()));
+    }
+}
+
 fn unwritten(e: std::io::Error) -> CommandError {
     refused(format!("Tervin could not write the files it fetched: {e}."))
 }
 
 /// A folder only this person can enter, deleted with everything in it however the fetch ends.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new(under: &Path) -> std::io::Result<Self> {
+    pub(crate) fn new(under: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
         // Resolved, because on a Mac the temporary folder is reached through a link.
         let at = under.canonicalize()?.join(format!(
@@ -415,6 +445,65 @@ impl Git {
                 .flatten()
                 .any(|pack| pack.metadata().is_ok_and(|m| m.len() >= MAX_FETCHED))
         })
+    }
+
+    /// Fetch `commit` alone, and see that it is one.
+    fn take(&self, commit: &str) -> Result<()> {
+        self.run(
+            &[
+                "fetch",
+                "--quiet",
+                "--no-progress",
+                "--depth=1",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-write-fetch-head",
+                "--",
+                &self.url,
+                commit,
+            ],
+            0,
+        )?;
+        if self.run(&["cat-file", "-t", commit], 64)?.trim_ascii() != b"commit" {
+            return Err(refused(format!("{commit} is not a commit.")));
+        }
+        Ok(())
+    }
+
+    /// The commit the default branch is at now.
+    fn head(&self) -> Result<String> {
+        let printed = self.run(&["ls-remote", "--", &self.url, "HEAD"], MAX_LISTING)?;
+        String::from_utf8_lossy(&printed)
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(id, name)| *name == "HEAD" && is_commit(id))
+            .map(|(id, _)| id.to_string())
+            .ok_or_else(|| refused("That repository has no default branch to read."))
+    }
+
+    /// The bytes of the file `name` at the top of `commit`, at most `most` of them.
+    fn file(&self, commit: &str, name: &str, most: u64) -> Result<Vec<u8>> {
+        let at = format!("{commit}:{name}");
+        let size = self.run(&["cat-file", "-s", &at], 64).map_err(|why| {
+            refused(format!(
+                "Tervin could not read {name} at the top of that repository, and a catalogue has \
+                 {INDEX} and {SIGNATURE} there. {}",
+                why.message
+            ))
+        })?;
+        let size = String::from_utf8_lossy(&size);
+        if size
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .is_none_or(|size| size > most)
+        {
+            return Err(refused(format!(
+                "{name} is {} bytes, and Tervin reads at most {most}.",
+                size.trim()
+            )));
+        }
+        self.run(&["cat-file", "blob", &at], most)
     }
 
     /// The commit the branch or the tag called `name` is at now.
@@ -613,7 +702,7 @@ fn why(said: &str) -> String {
 /// and then points `git` at this file's port, where the rule would have pinned that address. Both
 /// fields are private and the second exists under `cfg(test)` alone. Nothing leaves this machine.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::extensions;
     use block_engine::Store;
@@ -623,12 +712,12 @@ mod tests {
     use std::net::{Ipv4Addr, TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
 
-    const HOST: &str = "code.example.com";
+    pub(crate) const HOST: &str = "code.example.com";
     const MANIFEST: &str =
         "[extension]\nid = \"example-dev.release\"\nversion = \"1.0.0\"\napi = 0\n";
     const COMMANDS: &str = "[[command]]\nname = \"Logs\"\ncommand = \"tail -f a.log\"\n";
 
-    struct Bench {
+    pub(crate) struct Bench {
         held: tempfile::TempDir,
         port: u16,
         /// The first line of each request.
@@ -637,7 +726,7 @@ mod tests {
 
     impl Bench {
         /// One served repository holding a good extension on `main`.
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let held = tempfile::tempdir().unwrap();
             let at = held.path();
             for folder in ["served", "work", "temp"] {
@@ -691,11 +780,11 @@ mod tests {
             bench
         }
 
-        fn at(&self, path: &str) -> PathBuf {
+        pub(crate) fn at(&self, path: &str) -> PathBuf {
             self.held.path().join(path)
         }
 
-        fn git(&self, args: &[&str], input: Option<&[u8]>) -> String {
+        pub(crate) fn git(&self, args: &[&str], input: Option<&[u8]>) -> String {
             let stdin = self.at("stdin");
             std::fs::write(&stdin, input.unwrap_or_default()).unwrap();
             let out = Command::new("git")
@@ -712,14 +801,14 @@ mod tests {
             String::from_utf8(out.stdout).unwrap().trim().to_string()
         }
 
-        fn put(&self, path: &str, text: impl AsRef<[u8]>) {
+        pub(crate) fn put(&self, path: &str, text: impl AsRef<[u8]>) {
             let to = self.at("work").join(path);
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
             std::fs::write(to, text).unwrap();
         }
 
         /// Commit what is in the work folder and serve it.
-        fn commit(&self, message: &str) -> String {
+        pub(crate) fn commit(&self, message: &str) -> String {
             self.git(&["add", "-A"], None);
             self.git(&["commit", "-q", "-m", message], None);
             let commit = self.git(&["rev-parse", "HEAD"], None);
@@ -764,7 +853,7 @@ mod tests {
             self.git(&["hash-object", "-w", "--stdin"], Some(text.as_bytes()))
         }
 
-        fn way(&self) -> Way {
+        pub(crate) fn way(&self) -> Way {
             self.way_where("93.184.216.34")
         }
 
@@ -786,7 +875,7 @@ mod tests {
             }
         }
 
-        fn asked(&self) -> Vec<String> {
+        pub(crate) fn asked(&self) -> Vec<String> {
             self.asked.lock().unwrap().clone()
         }
 
