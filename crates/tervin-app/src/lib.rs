@@ -44,6 +44,7 @@ pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
 pub mod extension_program;
+pub mod extension_update;
 pub mod extensions;
 pub mod gates;
 pub mod grill;
@@ -1475,6 +1476,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_install,
             commands::extension_fetch,
             commands::extension_install_fetched,
+            commands::extension_check,
+            commands::extension_go_back,
             commands::extension_remove,
             commands::extension_programs,
             commands::extension_start,

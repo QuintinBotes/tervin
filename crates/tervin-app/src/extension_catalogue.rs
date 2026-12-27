@@ -843,9 +843,19 @@ mod tests {
         fn install(&self, from: &Bench) -> String {
             let _ = std::fs::remove_dir_all(from.at("work/.git"));
             let folder = from.at("work").canonicalize().unwrap();
-            let sheet = extensions::inspect(&self.root(), &folder).unwrap();
+            let sheet = {
+                let way = Way::default();
+                extensions::inspect(&self.store, &self.root(), &folder, &way).unwrap()
+            };
             let (store, root) = (&self.store, self.root());
-            extensions::install(store, &root, &folder, &sheet.digest, sheet.replaces).unwrap();
+            extensions::install(
+                store,
+                &root,
+                &folder,
+                &sheet.digest,
+                sheet.replaces.as_deref(),
+            )
+            .unwrap();
             sheet.digest
         }
 
@@ -1043,9 +1053,12 @@ mod tests {
         let origin = got.origin.clone();
         held.keep(got);
         let (store, root) = (&desk.store, desk.root());
-        extensions::install_fetched(store, &root, &held, &origin, &digest, false, |_| Ok(()))
+        extensions::install_fetched(store, &root, &held, &origin, &digest, None, |_| Ok(()))
             .unwrap();
-        assert_eq!(desk.row().origin.unwrap().from, origin);
+        assert_eq!(
+            desk.row().origin.unwrap().from,
+            extensions::Source::Git(origin)
+        );
     }
 
     #[test]

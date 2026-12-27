@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955), 6 (#957), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955), 6 (#957), 7 (#958), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.

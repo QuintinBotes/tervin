@@ -91,6 +91,18 @@ pub struct ConfinementView {
     pub failed: Option<String>,
 }
 
+/// What `now` would reach that `was` does not, for the sheet of an update. A program that is new is
+/// held against one that says nothing: that it is there at all is said of it already.
+pub(crate) fn wider(was: &Extension, now: &Extension) -> Option<ConfinementView> {
+    let reach = |of: &Extension| match of.manifest.program.as_ref().map(|p| &p.confinement) {
+        None | Some(Confinement::Full) => 0,
+        Some(Confinement::Network(_)) => 1,
+        Some(Confinement::Unconfined(_)) => 2,
+    };
+    let program = now.manifest.program.as_ref()?;
+    (reach(now) > reach(was)).then(|| confinement_view(&program.confinement))
+}
+
 fn confinement_view(confinement: &Confinement) -> ConfinementView {
     let (network, unconfined) = match confinement {
         Confinement::Full => (None, None),
@@ -145,7 +157,7 @@ pub(crate) fn view(extension: &Extension) -> Option<ProgramView> {
     })
 }
 
-fn asks_of(program: &Program) -> Vec<AskView> {
+pub(crate) fn asks_of(program: &Program) -> Vec<AskView> {
     let view = |(ask, reason): &(Ask, String)| AskView {
         ask: ask.name(),
         means: ask.means(),
@@ -482,9 +494,9 @@ pub fn install(
     root: &Path,
     folder: &Path,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
 ) -> Result<()> {
-    replacing(state, root, Some(folder), digest, replaces, |stop| {
+    replacing(state, replaces.is_some(), |stop| {
         extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)
     })
 }
@@ -495,11 +507,19 @@ pub(crate) fn install_fetched(
     root: &Path,
     origin: &crate::extension_git::Origin,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
 ) -> Result<()> {
     let held = &state.fetched_extensions;
-    replacing(state, root, None, digest, replaces, |stop| {
+    replacing(state, replaces.is_some(), |stop| {
         extensions::install_fetched(&state.store, root, held, origin, digest, replaces, stop)
+    })
+}
+
+/// Put back the version kept for `id`, with the program of the one in use stopped first. Starts
+/// nothing.
+pub fn go_back(state: &AppState, root: &Path, id: &str, digest: &str) -> Result<()> {
+    replacing(state, true, |stop| {
+        extensions::go_back(&state.store, root, id, digest, stop)
     })
 }
 
@@ -507,17 +527,13 @@ pub(crate) fn install_fetched(
 /// else can refuse it. `folder` is where the files were read, unless they came from Git.
 fn replacing(
     state: &AppState,
-    root: &Path,
-    folder: Option<&Path>,
-    digest: &str,
     replaces: bool,
     install: impl FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<()>,
 ) -> Result<()> {
     let _changing = CHANGING.lock();
-    let replaced = std::cell::RefCell::new((String::new(), None));
+    let replaced = std::cell::RefCell::new(String::new());
     install(&|id| {
-        // Before the answer changes, which the old record is tied to.
-        *replaced.borrow_mut() = (id.to_string(), extensions::source(&state.store, id));
+        *replaced.borrow_mut() = id.to_string();
         stopped(
             state,
             id,
@@ -529,24 +545,7 @@ fn replacing(
         // What a Remove could not delete is not the new one's to read.
         delete_home(id)
     })?;
-    let (id, before) = replaced.into_inner();
-    state.programs.forget(&id);
-    let folder = match folder {
-        Some(folder) => folder,
-        // From Git: a folder with the same files is not where these came from.
-        None => return extensions::forget_source(&state.store, &id),
-    };
-    // Agreeing to a changed copy reads that copy, and is not where the person writes it.
-    let itself = extensions::same_folder(&root.join(&id), folder);
-    let from = if itself {
-        before
-    } else {
-        Some(folder.to_path_buf())
-    };
-    if let Some(from) = from {
-        // It is installed: without this its row only has no press to read the folder again.
-        let _ = extensions::keep_source(&state.store, &id, &from, digest);
-    }
+    state.programs.forget(&replaced.into_inner());
     Ok(())
 }
 
@@ -584,7 +583,7 @@ fn withdrawn(store: &Store, id: &str) -> Option<Vec<String>> {
 }
 
 /// Whether the person has left `ask` on. A list that cannot be read withdraws every one.
-fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
+pub(crate) fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
     withdrawn(store, id).is_some_and(|names| !names.iter().any(|name| name == ask.name()))
 }
 

@@ -82,15 +82,16 @@ already arrives from outside the binary along five routes:
   them; a changed byte puts the whole extension out of use until they are asked again. Everything
   it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
   does. It comes from a folder, or from a public Git address at one commit (#954), which the row
-  keeps saying. Nothing is fetched but on the press, and nothing updates itself.
+  keeps saying. Nothing is fetched but on the press, and nothing updates itself: an update is a sheet of what
+  differs that the person asks for and takes or leaves, and the version before it is kept (#958).
 - **An extension's program** (#955): `[program] command` names a file of the folder, with its
   executable bit set, and `[asks]` names what it may ask Tervin for, each with a reason: `show status`,
   `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings
   and belongs to the person, so a change of project leaves it running. The contract
   it speaks over the control socket, with every operation, limit and refusal, is
   [EXTENSION-API.md](EXTENSION-API.md). It is `0`: it may change without notice.
-- **A kit for writing one** (#959): `tervin extension new`, `check` and `pack`, two examples in
-  `examples/extensions/`, and "Read the folder again" on the row of one installed from a folder.
+- **A kit for writing one** (#959): `tervin extension new`, `check` and `pack`, and two examples in
+  `examples/extensions/`. "Check for an update", on the row of one installed from a folder, reads that folder again.
 - **What that program can touch** (#964): on macOS, its own copy, the tools of macOS, Xcode and Homebrew, and one private
   folder that is its `HOME` and `TMPDIR`. Not the person's files, so not `~/.gitconfig` or `~/.kube/config`, and not the
   network. Two keys of `[program]` change that, each with the author's reason, which the person reads first:

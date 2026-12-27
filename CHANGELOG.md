@@ -18,7 +18,11 @@ marked superseded. Each entry below says what a person who used one of them does
   What it adds is listed under its name, and Remove deletes Tervin's copy.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
-  The list and the row show the whole commit. Tervin connects when you press the button and never to look for an update.
+  The list and the row show the whole commit. Tervin connects when you press the button and never by itself.
+- Check for an update, on an extension's row, reads the same address or folder again. You see what the new version
+  newly asks for, then each file that differs, and take it or leave it. What you have stays in use until you do.
+- Tervin keeps the version an update replaced, and Go back puts it back. If a GitHub repository's number changed, the
+  sheet says it is another publisher's.
 - An extension can also run a program. It starts only when you press Start on its row, and keeps running when you
   change project.
 - macOS keeps that program from your files and the network. Tervin checks that on your Mac before the first start, and
@@ -33,8 +37,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 - To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
-  `docs/EXTENSION-API.md`, whose contract is number 0 and may change. Read the folder again, on the row, reads the
-  folder you installed it from.
+  `docs/EXTENSION-API.md`, whose contract is number 0 and may change.
 
 ### ⌘N opens a terminal
 

@@ -47,8 +47,6 @@ const revocation = (over: Partial<api.ExtensionRevocation> = {}): api.ExtensionR
 const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   id: "example-dev.apple",
   folder: "/data/extensions/example-dev.apple",
-  digest: "a".repeat(64),
-  source: null,
   version: "1.0.0",
   ours: true,
   problem: null,
@@ -57,6 +55,7 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   palettes: [],
   origin: null,
   revoked: [],
+  previous: null,
   ...over,
 });
 
@@ -156,13 +155,14 @@ describe("Catalogues in Settings", () => {
 
     vi.spyOn(api, "catalogueFetch").mockResolvedValue({
       folder: "",
-      origin: { address: "https://code.example.com/apple.git", commit: COMMIT },
+      origin: { address: "https://code.example.com/apple.git", commit: COMMIT, revision: COMMIT, repository: null },
       id: "example-dev.apple",
       version: "1.0.0",
       program: null,
       files: [],
       digest: "a".repeat(64),
-      replaces: false,
+      replaces: null,
+      update: null,
       listed: ADDRESS,
     });
     const page = document.body.textContent!;

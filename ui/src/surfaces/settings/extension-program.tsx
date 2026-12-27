@@ -15,10 +15,10 @@ import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { SettingsButton, SwitchRow } from "./controls";
 
-const COMMAND = "m-0 rounded-md border bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap";
+export const COMMAND = "m-0 rounded-md border bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap";
 
 /** Why the author says so, marked as the author's. */
-function Reason({ text }: { text: string }) {
+export function Reason({ text }: { text: string }) {
   return (
     <span className="text-xs text-muted-foreground">
       {t("extensions.program.reason")} <Literal text={text} mono={false} />
@@ -31,7 +31,7 @@ function Reason({ text }: { text: string }) {
  * out. Where the check failed nothing is said of macOS: the host's sentence says why, and the caller
  * draws it.
  */
-function Confinement({ of }: { of: api.ExtensionConfinement }) {
+export function Confinement({ of }: { of: api.ExtensionConfinement }) {
   const reason = of.unconfined ?? of.network;
   const said = of.unconfined !== null
     ? "extensions.program.warning"

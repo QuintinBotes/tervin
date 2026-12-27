@@ -401,6 +401,12 @@ mod tests {
             .join(name)
     }
 
+    /// What the window's sheet says of `folder`, with nothing installed.
+    fn inspected(root: &Path, folder: &Path) -> crate::commands::Result<crate::extensions::Sheet> {
+        let store = block_engine::Store::open_in_memory().unwrap();
+        crate::extensions::inspect(&store, root, folder, &Default::default())
+    }
+
     #[test]
     fn both_examples_are_ones_tervin_installs_and_draw_no_warning() {
         for (name, kinds) in [
@@ -470,7 +476,7 @@ mod tests {
             let kept = std::fs::read(folder.join(path)).ok();
             std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
             std::fs::write(folder.join(path), text).unwrap();
-            let sheet = crate::extensions::inspect(held.path(), &folder).unwrap_err();
+            let sheet = inspected(held.path(), &folder).unwrap_err();
             assert_eq!(check(&folder).unwrap_err(), sheet.message, "{path}");
             match kept {
                 Some(kept) => std::fs::write(folder.join(path), kept).unwrap(),
@@ -487,7 +493,7 @@ mod tests {
         std::fs::write(folder.join("workflows/notes.txt"), "x").unwrap();
         std::fs::write(folder.join(".DS_Store"), "x").unwrap();
         let said = check(&folder).unwrap();
-        let sheet = crate::extensions::inspect(held.path(), &folder).unwrap();
+        let sheet = inspected(held.path(), &folder).unwrap();
         assert!(said.contains(&sheet.digest), "{said}");
         for file in &sheet.files {
             assert!(said.contains(&file.path), "{said}");

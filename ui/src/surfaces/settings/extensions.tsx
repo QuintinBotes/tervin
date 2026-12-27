@@ -8,12 +8,14 @@
  * A Git address is the second way in, to the same list: the press fetches one commit, and the sheet
  * shows all forty characters of it, whatever was typed.
  *
+ * Over a copy that is in use the sheet is an update: what differs first, then the whole of it, unless
+ * the files are somebody else's now. Then the whole comes first, as at a first install (#958).
+ *
  * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
  * only" is what the manifest declares, and is not a finding about the files; the other word is
  * "Runs a program", and `extension-program.tsx` draws that program.
  *
- * "Read the folder again" is for a person writing one: the folder it was installed from, through the
- * same list. Nothing watches that folder, and nothing is read without the press.
+ * Nothing watches the folder one was installed from: a check for an update reads it again, on the press.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +31,7 @@ import { LabelledInput } from "./bodyparts";
 import { SettingsButton } from "./controls";
 import { Catalogues, Revocations } from "./extension-catalogues";
 import { ProgramOnSheet, useExtensionPrograms } from "./extension-program";
+import { PublisherLine, UntilTaken, UpdateRow, WhatDiffers, differs, newPublisher, sourceWords } from "./extension-update";
 
 /** What a file adds, in a sentence. */
 function addsLine(file: api.ExtensionFile): string {
@@ -67,16 +70,34 @@ function Sheet({
   onInstall: () => void;
   onCancel: () => void;
 }) {
-  const title = t("extensions.sheet.title", { id: sheet.id, version: sheet.version });
+  const { update } = sheet;
+  const title = update
+    ? t("extensions.update.title", { id: sheet.id, was: update.version, now: sheet.version })
+    : t("extensions.sheet.title", { id: sheet.id, version: sheet.version });
+  const asFirst = update === null || newPublisher(update);
   return (
     <section aria-label={title} data-testid="extension-sheet" className="flex min-w-0 flex-col gap-3 border-t py-3 text-sm">
       <h3 className="m-0 text-sm font-medium">{title}</h3>
       {sheet.origin ? (
         <p className="m-0 break-all" data-testid="extension-origin">
-          <Literal text={t("extensions.sheet.from", { ...sheet.origin })} mono={false} />
+          <Literal text={t("extensions.sheet.from", { address: sheet.origin.address, commit: sheet.origin.commit })} mono={false} />
         </p>
       ) : (
         <Literal text={sheet.folder} />
+      )}
+      {update && (
+        <>
+          <PublisherLine sheet={sheet} update={update} />
+          <UntilTaken sheet={sheet} update={update} />
+          {!asFirst && (
+            <>
+              <WhatDiffers sheet={sheet} update={update} />
+              <h4 className="m-0 border-t pt-3 text-sm font-medium">
+                {t("extensions.update.everything", { version: sheet.version })}
+              </h4>
+            </>
+          )}
+        </>
       )}
       <p className="m-0">
         {t(sheet.origin ? "extensions.sheet.whatGit" : "extensions.sheet.what", { n: sheet.files.length })}
@@ -86,7 +107,7 @@ function Sheet({
           <Literal text={t("extensions.sheet.listed", { address: sheet.listed })} mono={false} />
         </p>
       )}
-      {sheet.replaces && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
+      {sheet.replaces !== null && update === null && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
       {sheet.program && <ProgramOnSheet program={sheet.program} />}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {sheet.files.map((file) => (
@@ -116,15 +137,23 @@ function Sheet({
           </li>
         ))}
       </ul>
+      {update && asFirst && (
+        <>
+          <h4 className="m-0 border-t pt-3 text-sm font-medium">
+            {t("extensions.update.differs", { version: update.version })}
+          </h4>
+          <WhatDiffers sheet={sheet} update={update} />
+        </>
+      )}
       <p className="m-0 text-xs break-all text-muted-foreground">
         {t("extensions.sheet.digest", { digest: sheet.digest })}
       </p>
       <div className="flex gap-2">
         <SettingsButton variant="primary" size="inline" testId="extension-install-yes" onClick={onInstall}>
-          {t("extensions.sheet.install")}
+          {t(update ? "extensions.update.take" : "extensions.sheet.install")}
         </SettingsButton>
         <SettingsButton variant="ghost" size="inline" testId="extension-install-no" onClick={onCancel}>
-          {t("extensions.sheet.cancel")}
+          {t(update ? "extensions.update.leave" : "extensions.sheet.cancel")}
         </SettingsButton>
       </div>
     </section>
@@ -150,6 +179,8 @@ export function ExtensionsSection() {
       await what();
     } catch (e) {
       setSaid(describeError(e));
+      // A refusal is often about a row that another window changed, so the rows are read again.
+      await api.extensionList().then(useWorkspace.getState().setExtensions, () => undefined);
     } finally {
       busy.current = false;
     }
@@ -165,18 +196,6 @@ export function ExtensionsSection() {
   const programOf = useExtensionPrograms(rows, list);
 
   const read = (folder: string) => doing(async () => setSheet(await api.extensionInspect(folder)));
-
-  /** The same list as a pick, unless what is there is what is in use. */
-  const reread = (id: string, folder: string) =>
-    doing(async () => {
-      const sheet = await api.extensionInspect(folder);
-      // Listed again: the copy can have changed since the page was drawn, and then it is not in use.
-      const now = await api.extensionList();
-      useWorkspace.getState().setExtensions(now);
-      if (now.some((row) => row.id === id && row.problem === null && sheet.id === id && sheet.digest === row.digest)) {
-        setSaid(t("extensions.reread.same", { id }));
-      } else setSheet(sheet);
-    });
 
   async function pick() {
     const picked = await open({ directory: true, multiple: false, title: t("extensions.pick") });
@@ -196,6 +215,30 @@ export function ExtensionsSection() {
       setSheet(null);
       useWorkspace.getState().setExtensions(await api.extensionInstall(from));
       setSaid(t("extensions.installed", { id: from.id }));
+    });
+
+  const check = (row: api.ExtensionRow, revision: string | null) =>
+    doing(async () => {
+      if (row.origin === null) return;
+      if ("address" in row.origin) {
+        setSaid(t("extensions.git.reading", { address: row.origin.address }));
+      }
+      const found = await api.extensionCheck(row.id, row.origin.at, revision);
+      if (differs(found.update)) {
+        setSheet(found);
+        setSaid(null);
+      } else {
+        const source = found.origin ?? { folder: found.folder };
+        const same = t("extensions.update.none", { id: row.id, source: sourceWords(source) });
+        const unknown = found.update?.publisher === "not_known";
+        setSaid(unknown ? `${same} ${t("extensions.update.notKnown")}` : same);
+      }
+    });
+
+  const goBack = (id: string, { digest, version }: { digest: string; version: string }) =>
+    doing(async () => {
+      useWorkspace.getState().setExtensions(await api.extensionGoBack(id, digest));
+      setSaid(t("extensions.previous.done", { id, version }));
     });
 
   const remove = (id: string) =>
@@ -243,9 +286,8 @@ export function ExtensionsSection() {
                       {summary(row.files)}{" "}
                       {row.origin ? (
                         <Literal
-                          text={t("extensions.fromGit", {
-                            address: row.origin.address,
-                            commit: row.origin.commit,
+                          text={t("extensions.fromSource", {
+                            source: sourceWords(row.origin),
                             when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
                           })}
                           mono={false}
@@ -283,16 +325,6 @@ export function ExtensionsSection() {
                   {t("extensions.again")}
                 </SettingsButton>
               )}
-              {row.source !== null && (
-                <SettingsButton
-                  variant="ghost"
-                  size="inline"
-                  label={t("extensions.reread.label", { id: row.id })}
-                  onClick={() => void reread(row.id, row.source!)}
-                >
-                  {t("extensions.reread")}
-                </SettingsButton>
-              )}
               {row.ours && (
                 <SettingsButton
                   variant="ghost"
@@ -305,6 +337,15 @@ export function ExtensionsSection() {
               )}
             </SettingsRow>,
             programOf(row.id),
+            row.ours && (
+              <UpdateRow
+                // A new copy has its own branch and version to go back to.
+                key={`update-${row.id}-${row.origin?.at}`}
+                row={row}
+                onCheck={(revision) => void check(row, revision)}
+                onBack={(previous) => void goBack(row.id, previous)}
+              />
+            ),
           ])}
           <div className="border-t py-3">
             <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>

@@ -231,16 +231,22 @@ impl Fixture {
         std::fs::write(dir.join("extension.toml"), manifest).unwrap();
     }
 
+    /// What the window draws of the folder now.
+    fn sheet(&self) -> extensions::Sheet {
+        let (store, way) = (&self.state.store, Default::default());
+        extensions::inspect(store, &extensions::dir(), self.folder.path(), &way).expect("a sheet")
+    }
+
     /// Install what is in the folder now, as the sheet's Install does.
     fn install(&self) {
         let root = extensions::dir();
-        let sheet = extensions::inspect(&root, self.folder.path()).expect("a sheet");
+        let sheet = self.sheet();
         program::install(
             &self.state,
             &root,
             &sheet.folder,
             &sheet.digest,
-            sheet.replaces,
+            sheet.replaces.as_deref(),
         )
         .expect("installed");
     }
@@ -1330,13 +1336,61 @@ fn a_start_pressed_while_it_is_replaced_removed_or_quit_leaves_nothing_running()
 }
 
 #[test]
+fn the_installed_version_runs_until_an_update_is_taken_and_neither_that_nor_going_back_starts_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]).running();
+    let (pid, root) = (ext.pid("started"), extensions::dir());
+    program::set_ask(&ext.state, ID, "show row", false).unwrap();
+    let list = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
+    let first = ext.row().digest;
+
+    ext.write(&format!("{RUNS}# two\n"), &["show row", "show status"]);
+    let (held, way) = (Default::default(), Default::default());
+    let at = list().origin.unwrap().at;
+    let source = extensions::source_of(&ext.state.store, &root, ID, &at, None).unwrap();
+    let sheet = extensions::check(&ext.state.store, &root, &held, ID, &source, &way).unwrap();
+    let update = sheet.update.as_ref().unwrap();
+    let asks: Vec<_> = update.asks.iter().map(|a| (a.ask.ask, a.off)).collect();
+    assert_eq!(asks, [("show status", false)]);
+    // On screen for longer than a running copy is read again.
+    std::thread::sleep(GRACE);
+    assert!(ext.row().running && alive(pid), "looking at it stopped it");
+    assert_eq!(ext.row().digest, first);
+
+    let over = sheet.replaces.as_deref();
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, over).unwrap();
+    assert!(!alive(pid), "the old program outlived its files");
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid], "taking it started it");
+    assert_eq!(
+        ext.row().withdrawn,
+        ["show row"],
+        "an update switched it on"
+    );
+
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the update", || ext.pids("started").len() == 2);
+    let second = ext.pid("started");
+    let back = list().previous.unwrap();
+    assert_eq!(back.digest, first);
+    // One it does not keep stops nothing.
+    assert!(program::go_back(&ext.state, &root, ID, &sheet.digest).is_err());
+    assert!(ext.row().running && alive(second));
+    program::go_back(&ext.state, &root, ID, &back.digest).unwrap();
+    assert!(!alive(second));
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid, second], "going back started it");
+    assert_eq!((ext.row().digest, list().problem), (first, None));
+}
+
+#[test]
 fn an_install_that_is_refused_stops_nothing() {
     let _lock = one_at_a_time();
     let ext = Fixture::with(RUNS, &[]).running();
     let root = extensions::dir();
-    let sheet = extensions::inspect(&root, ext.folder.path()).unwrap();
+    let sheet = ext.sheet();
     // A sheet from before it was installed here.
-    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false);
+    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, None);
     assert_eq!(refused.unwrap_err().code, "extension_changed");
     assert!(ext.row().running && alive(ext.pid("started")));
 }
@@ -1495,8 +1549,9 @@ fn the_example_program_shows_the_disk_through_what_its_manifest_asks_for() {
     ext.state.store.kv_delete(mode).unwrap();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/disk-space");
     let root = extensions::dir();
-    let sheet = extensions::inspect(&root, &folder).expect("a sheet");
-    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false).expect("installed");
+    let sheet = extensions::inspect(&ext.state.store, &root, &folder, &Default::default())
+        .expect("a sheet");
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, None).expect("installed");
     ext.control(true);
     ext.rule(rules_engine::Effect::Allow);
     let row = ext.row();
@@ -1563,50 +1618,30 @@ fn the_example_program_ends_when_its_hello_is_refused() {
     assert!(lines.next().is_none(), "and it sent nothing more");
 }
 
-// #959: "Read the folder again" is the folder the person installed from, and only while what is
-// installed came from there.
+// A Mac's data volume has a second name, so the copy can be named without a word of its own path.
 #[test]
-fn the_folder_it_was_installed_from_is_offered_again_while_it_is_there() {
+fn a_changed_copy_agreed_to_again_is_never_said_to_come_from_itself() {
     let _lock = one_at_a_time();
     let ext = Fixture::with(RUNS, &["show row"]);
     ext.install();
     let root = extensions::dir();
     let row = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
     let from = ext.folder.path().canonicalize().unwrap();
-    assert_eq!(row().source.as_ref(), Some(&from));
-    let sheet = |folder: &Path| extensions::inspect(&root, folder).unwrap();
-    assert_eq!(sheet(&from).digest, row().digest, "nothing changed yet");
+    let recorded = row().origin.map(|origin| origin.from);
+    assert_eq!(recorded, Some(extensions::Source::Folder { folder: from }));
 
-    // A change is in the folder and not in what Tervin uses, until it is agreed to.
-    ext.write(SPEAKS, &["show row"]);
-    assert_ne!(sheet(&from).digest, row().digest);
-    ext.install();
-    assert_eq!(sheet(&from).digest, row().digest);
-
-    // Agreeing to a copy that was changed is not a new folder to read.
     std::fs::write(ext.copy().join("notes"), "x").unwrap();
-    let copy = sheet(&ext.copy());
-    // On a Mac it has a second name, which is no other folder.
-    let second = Path::new("/System/Volumes/Data").join(copy.folder.strip_prefix("/").unwrap());
-    for folder in [&copy.folder, &second] {
+    let copy = ext.copy().canonicalize().unwrap();
+    let second = Path::new("/System/Volumes/Data").join(copy.strip_prefix("/").unwrap());
+    for folder in [&copy, &second] {
         if folder.exists() {
-            program::install(&ext.state, &root, folder, &copy.digest, true).unwrap();
+            let (store, way) = (&ext.state.store, Default::default());
+            let sheet = extensions::inspect(store, &root, folder, &way).unwrap();
+            let over = sheet.replaces.as_deref();
+            program::install(&ext.state, &root, folder, &sheet.digest, over).unwrap();
         }
-        assert_eq!((row().problem, row().source.as_ref()), (None, Some(&from)));
+        assert_eq!((row().problem, row().origin), (None, None));
     }
-
-    // Agreed to by any other road, the folder is not where these files are from.
-    let key = format!("{}{ID}", extensions::SOURCE_PREFIX);
-    let kept = ext.state.store.kv_get(&key).unwrap().unwrap();
-    let other = kept.replace(&copy.digest, &"0".repeat(64));
-    ext.state.store.kv_set(&key, &other).unwrap();
-    assert_eq!(row().source, None);
-    ext.state.store.kv_set(&key, &kept).unwrap();
-
-    std::fs::remove_dir_all(&from).unwrap();
-    assert_eq!(row().source, None);
-    program::remove(&ext.state, &root, ID).unwrap();
-    assert_eq!(ext.state.store.kv_get(&key).unwrap(), None);
 }
 
 #[test]
@@ -1650,6 +1685,8 @@ fn a_revocation_stops_the_running_program_and_only_two_presses_start_it_again() 
             origin: Origin {
                 address: address.into(),
                 commit: "c".repeat(40),
+                revision: None,
+                repository: None,
             },
             index: std::fs::read(desk.path().join("index.json")).unwrap(),
             signature: std::fs::read(desk.path().join("index.json.sig")).unwrap(),

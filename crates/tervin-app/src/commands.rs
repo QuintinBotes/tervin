@@ -3549,9 +3549,16 @@ pub async fn extension_list(
 /// Read a folder the person picked: every file in it, what each adds, and a digest of them all.
 /// Installs nothing.
 #[tauri::command]
-pub async fn extension_inspect(folder: String) -> Result<crate::extensions::Sheet> {
-    blocking(move || crate::extensions::inspect(&crate::extensions::dir(), Path::new(&folder)))
-        .await
+pub async fn extension_inspect(
+    state: State<'_, Arc<AppState>>,
+    folder: String,
+) -> Result<crate::extensions::Sheet> {
+    let store = state.store.clone();
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extensions::inspect(&store, &root, Path::new(&folder), &Default::default())
+    })
+    .await
 }
 
 /// Copy the extension in `folder` into Tervin's own, if its files are still the ones `digest` was
@@ -3561,11 +3568,12 @@ pub async fn extension_install(
     state: State<'_, Arc<AppState>>,
     folder: String,
     digest: String,
-    replaces: bool,
+    replaces: Option<String>,
 ) -> Result<Vec<crate::extensions::Row>> {
     let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
+        let replaces = replaces.as_deref();
         crate::extension_program::install(&app, &root, Path::new(&folder), &digest, replaces)?;
         crate::extensions::list(&app.store, &root)
     })
@@ -3582,8 +3590,9 @@ pub async fn extension_fetch(
 ) -> Result<crate::extensions::Sheet> {
     let state = state.inner().clone();
     blocking(move || {
-        let fetched = crate::extension_git::fetch(&address, &revision, &Default::default())?;
-        let sheet = crate::extensions::sheet_of_fetched(&crate::extensions::dir(), &fetched)?;
+        let (root, way) = (crate::extensions::dir(), Default::default());
+        let fetched = crate::extension_git::fetch(&address, &revision, &way)?;
+        let sheet = crate::extensions::sheet_of_fetched(&state.store, &root, &fetched, &way)?;
         state.fetched_extensions.keep(fetched);
         Ok(sheet)
     })
@@ -3596,12 +3605,48 @@ pub async fn extension_install_fetched(
     state: State<'_, Arc<AppState>>,
     origin: crate::extension_git::Origin,
     digest: String,
-    replaces: bool,
+    replaces: Option<String>,
 ) -> Result<Vec<crate::extensions::Row>> {
     let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
+        let replaces = replaces.as_deref();
         crate::extension_program::install_fetched(&app, &root, &origin, &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// Read the source of an installed extension again, once, for the sheet that says what an update
+/// would change. The one check there is, and it runs on the person's press alone. Installs nothing.
+#[tauri::command]
+pub async fn extension_check(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    at: String,
+    revision: Option<String>,
+) -> Result<crate::extensions::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        let source = crate::extensions::source_of(&app.store, &root, &id, &at, revision)?;
+        let held = &app.fetched_extensions;
+        crate::extensions::check(&app.store, &root, held, &id, &source, &Default::default())
+    })
+    .await
+}
+
+/// Put back the version an update replaced, if it is still the one with `digest`. Starts nothing.
+#[tauri::command]
+pub async fn extension_go_back(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    digest: String,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extension_program::go_back(&app, &root, &id, &digest)?;
         crate::extensions::list(&app.store, &root)
     })
     .await
@@ -3761,7 +3806,12 @@ pub async fn catalogue_fetch(
     blocking(move || {
         let way = Default::default();
         let fetched = crate::extension_catalogue::fetch(&app.store, &address, &id, &sha256, &way)?;
-        let mut sheet = crate::extensions::sheet_of_fetched(&crate::extensions::dir(), &fetched)?;
+        let mut sheet = crate::extensions::sheet_of_fetched(
+            &app.store,
+            &crate::extensions::dir(),
+            &fetched,
+            &way,
+        )?;
         sheet.listed = Some(address);
         app.fetched_extensions.keep(fetched);
         Ok(sheet)
@@ -13960,7 +14010,6 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "workspace_dir_consent",
     ),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
-    (crate::extensions::SOURCE_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),
     (
@@ -13968,6 +14017,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "catalogue_add",
     ),
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
+    (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -21622,7 +21672,7 @@ mod tests {
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
             format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
-            format!("{}a.b", crate::extensions::SOURCE_PREFIX),
+            format!("{}a.b", crate::extensions::PREVIOUS_PREFIX),
             format!("{}ab12", crate::extension_catalogue::REVOKED_PREFIX),
             format!("{}https://x", crate::extension_catalogue::CATALOGUE_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),

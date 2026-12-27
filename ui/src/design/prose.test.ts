@@ -749,6 +749,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/extensions.tsx":
     "Extensions draws no literal clause: a row's line is a count of what the extension adds or the " +
     "host's reason it is not in use, which `settings.extensions.dom.test.tsx` holds.",
+  "surfaces/settings/extension-update.tsx":
+    "An update draws no literal clause: every sentence is the catalogue's, and what differs is the host's " +
+    "`extension_update::changes`, which `extension_update.rs` holds.",
   "surfaces/settings/extension-program.tsx":
     "An extension's program draws no literal clause: where it stands and what is not met are the host's " +
     "`extension_program::rows`, which `extension_programs.rs` holds, and the rest are catalogue sentences.",

@@ -49,11 +49,10 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   problem: null,
   program: null,
   files: FILES,
-  digest: "c".repeat(64),
-  source: null,
   palettes: [exported],
   origin: null,
   revoked: [],
+  previous: null,
   ...over,
 });
 
@@ -65,8 +64,9 @@ const sheet = (over: Partial<api.ExtensionSheet> = {}): api.ExtensionSheet => ({
   program: null,
   files: FILES,
   digest: "d".repeat(64),
-  replaces: false,
   listed: null,
+  replaces: null,
+  update: null,
   ...over,
 });
 
@@ -147,7 +147,7 @@ describe("Extensions in Settings", () => {
   });
 
   it("a_git_address_connects_on_the_press_alone_and_the_sheet_and_the_row_say_the_whole_commit", async () => {
-    const origin = { address: "https://code.example.com/dusk.git", commit: "ab".repeat(20) };
+    const origin = { address: "https://code.example.com/dusk.git", commit: "ab".repeat(20), revision: "main", repository: null };
     const fetch = vi.spyOn(api, "extensionFetch").mockResolvedValue(sheet({ folder: "", origin }));
     await show([]);
     fireEvent.change(screen.getByLabelText("Git address"), { target: { value: origin.address } });
@@ -167,14 +167,14 @@ describe("Extensions in Settings", () => {
     vi.unstubAllGlobals();
     expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
       "extension_install",
-      { folder: "/picked/dusk", digest: "d".repeat(64), replaces: false },
+      { folder: "/picked/dusk", digest: "d".repeat(64), replaces: null },
     ]);
     expect(invoke.mock.calls.map(([command, args]) => [command, args])).toContainEqual([
       "extension_install_fetched",
-      { origin, digest: "d".repeat(64), replaces: false },
+      { origin, digest: "d".repeat(64), replaces: null },
     ]);
     const said = screen.getByTestId(`extension-${ID}`).textContent;
-    expect(said).toContain(`From ${origin.address} at ${origin.commit},`);
+    expect(said).toContain(`Installed from ${origin.address} at commit ${origin.commit},`);
     expect(said).toMatch(/2020 \d\d:\d\d\./);
     expect(fetch).toHaveBeenCalledOnce();
   });
@@ -207,42 +207,10 @@ describe("Extensions in Settings", () => {
     await show([row({ problem: "Its files changed after you agreed to them.", palettes: [] })]);
     expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("Not in use. Its files changed");
     expect(resolvePalette(PALETTE_ID).matched).toBe(false);
-    const inspect = vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ replaces: true }));
+    const inspect = vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ replaces: "e".repeat(64) }));
     await press(`Read the files of ${ID} again`);
     expect(inspect).toHaveBeenCalledWith(`/data/extensions/${ID}`);
-    expect(screen.getByTestId("extension-sheet").textContent).toContain(`You already have ${ID}.`);
-  });
-
-  it("the_folder_it_was_installed_from_is_read_again_on_a_press_through_the_same_list", async () => {
-    await show([row({ source: "/work/dusk" })]);
-    const inspect = vi.spyOn(api, "extensionInspect");
-    const install = vi.spyOn(api, "extensionInstall").mockResolvedValue([row({ source: "/work/dusk" })]);
-    expect(inspect, "read without a press").not.toHaveBeenCalled();
-    // What is in use already: said, and there is nothing to agree to.
-    inspect.mockResolvedValueOnce(sheet({ digest: "c".repeat(64), replaces: true }));
-    await press(`Read the folder ${ID} was installed from again`);
-    expect(inspect).toHaveBeenCalledWith("/work/dusk");
-    expect(screen.queryByTestId("extension-sheet")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("nothing to install");
-    // Changed bytes: the whole list and the same consent as a first install.
-    const changed = sheet({ folder: "/work/dusk", replaces: true });
-    inspect.mockResolvedValueOnce(changed);
-    await press(`Read the folder ${ID} was installed from again`);
-    expect(screen.getByTestId("extension-sheet").textContent).toContain(`You already have ${ID}.`);
-    expect(screen.getAllByTestId("extension-file")).toHaveLength(FILES.length);
-    expect(install, "installed without an answer").not.toHaveBeenCalled();
-    await press("Install");
-    expect(install).toHaveBeenCalledWith(changed);
-  });
-
-  it("the_same_files_are_still_listed_where_the_copy_in_use_is_not_them", async () => {
-    await show([row({ source: "/work/dusk" })]);
-    // The copy was changed after the page was drawn.
-    const changed = row({ source: "/work/dusk", digest: "a".repeat(64), problem: "Its files changed after you agreed to them." });
-    vi.spyOn(api, "extensionList").mockResolvedValue([changed]);
-    vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ digest: "c".repeat(64), replaces: true }));
-    await press(`Read the folder ${ID} was installed from again`);
-    expect(screen.getByTestId("extension-sheet")).toBeTruthy();
+    expect(screen.getByTestId("extension-sheet").textContent).toContain(`You already have ${ID}, and that copy is not in use`);
   });
 
   it("a_folder_tervin_did_not_install_is_listed_with_nothing_to_press", async () => {
@@ -472,5 +440,156 @@ describe("Extensions in Settings", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const GIT = { address: "https://github.com/dev/dusk", commit: "ab".repeat(20), revision: "main", repository: 7 };
+  const AT = "2020-01-02T10:00:00Z";
+  const side = (sha: string, executable = false): api.ExtensionFileSide => ({ bytes: 3, sha256: sha.repeat(64), executable });
+  const UPDATE: api.ExtensionChanges = {
+    version: "1.0.0",
+    publisher: "same_repository",
+    from: GIT,
+    asks: [{ ...PROGRAM.asks[1]!, off: false }],
+    dropped: ["show form"],
+    command: { was: "bin/status", now: "bin/status --watch" },
+    files: [
+      {
+        path: "bin/status",
+        was: side("1"),
+        now: side("2", true),
+        shown: "text",
+        hunks: [
+          {
+            old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, section: null, digest: "",
+            lines: [
+              { kind: "removed", content: "\tls", old_lineno: 1, new_lineno: null },
+              { kind: "added", content: "\trm\u202e x", old_lineno: null, new_lineno: 1 },
+            ],
+          },
+        ],
+      },
+      { path: "logo.png", was: side("3"), now: side("4"), shown: "not_text", hunks: [] },
+      { path: "long.txt", was: null, now: side("5"), shown: "too_long", hunks: [] },
+    ],
+    wider: { network: null, unconfined: "Reads your kubeconfig", checked: false, failed: null },
+    not_compared: null,
+  };
+  const newer = (update: Partial<api.ExtensionChanges> = {}, origin: Partial<api.ExtensionOrigin> = {}) =>
+    sheet({
+      version: "1.1.0",
+      program: PROGRAM,
+      origin: { ...GIT, commit: "cd".repeat(20), ...origin },
+      replaces: "e".repeat(64),
+      update: { ...UPDATE, ...update },
+    });
+
+  it("looks_for_an_update_on_the_press_alone_and_says_what_it_newly_asks_for_before_any_file", async () => {
+    const check = vi.spyOn(api, "extensionCheck").mockResolvedValue(newer());
+    const install = vi.spyOn(api, "extensionInstall").mockResolvedValue([row({ version: "1.1.0" })]);
+    await show([row({ origin: { ...GIT, at: AT } })]);
+    expect(check, "opening the page looked for one").not.toHaveBeenCalled();
+    await press(`Check for an update to ${ID}`);
+    expect(check).toHaveBeenCalledExactlyOnceWith(ID, AT, "main");
+
+    const drawn = screen.getByTestId("extension-sheet").textContent ?? "";
+    const order = [
+      `Update ${ID} from 1.0.0 to 1.1.0?`,
+      "GitHub's number for the repository is still 7.",
+      "Version 1.0.0 stays in use",
+      "It would reach more than the version you have:",
+      "Runs a program as you.",
+      "Reads your kubeconfig",
+      "It newly asks Tervin for:",
+      "read pane.cwd",
+      "Its command changed. It was:",
+      "It no longer asks for: show form",
+      "3 files differ from version 1.0.0.",
+      "It can now be run as a program.",
+      "logo.png",
+      "Everything in version 1.1.0",
+    ].map((said) => [said, drawn.indexOf(said)] as const);
+    for (const [said, at] of order) expect(at, said).toBeGreaterThan(-1);
+    const places = order.map(([, at]) => at);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+
+    const [text, binary, long] = screen.getAllByTestId("extension-change").map((f) => f.textContent ?? "");
+    expect(text).toContain("It can now be run as a program.");
+    // What would turn the line around is named, and so is a tab, which could have become spaces.
+    expect(text).toContain("U+0009rmU+202E x");
+    expect(binary).toContain("Not text");
+    expect(binary).toContain(`SHA-256 before: ${"3".repeat(64)}SHA-256 now: ${"4".repeat(64)}`);
+    expect(long).toContain("New file. Not shown");
+    expect(long).not.toContain("SHA-256 before");
+    expect(install, "drawing it installed it").not.toHaveBeenCalled();
+    await press("Update");
+    expect(install).toHaveBeenCalledExactlyOnceWith(newer());
+  });
+
+  it("leaving_an_update_installs_nothing_and_one_with_no_difference_asks_nothing", async () => {
+    const check = vi.spyOn(api, "extensionCheck").mockResolvedValueOnce(newer());
+    const install = vi.spyOn(api, "extensionInstall");
+    await show([row({ origin: { ...GIT, at: AT } })]);
+    await press(`Check for an update to ${ID}`);
+    await press("Leave it as it is");
+    expect(screen.queryByTestId("extension-sheet")).toBeNull();
+    check.mockResolvedValueOnce(newer({ files: [], asks: [], command: null, dropped: [], publisher: "not_known" }));
+    fireEvent.change(screen.getByLabelText(`Commit, branch or tag of ${ID}`), { target: { value: "v2" } });
+    await press(`Check for an update to ${ID}`);
+    expect(check).toHaveBeenLastCalledWith(ID, AT, "v2");
+    expect(screen.queryByTestId("extension-sheet")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(
+      `${ID}: no file differs. The files at ${GIT.address} at commit ${"cd".repeat(20)} are the ones you have. ` +
+        "Whether this is still the same publisher is not known.",
+    );
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("another_publisher_is_said_first_with_the_whole_sheet_before_what_differs", async () => {
+    const check = vi.spyOn(api, "extensionCheck");
+    await show([row({ origin: { ...GIT, at: AT } })]);
+    // Even where not one file differs.
+    check.mockResolvedValueOnce(newer({ publisher: "another_repository", files: [], asks: [], dropped: [], command: null }, { repository: 8 }));
+    await press(`Check for an update to ${ID}`);
+    const drawn = screen.getByTestId("extension-sheet").textContent ?? "";
+    expect(drawn).toContain("GitHub's number for it was 7 and is now 8, so treat it as a new publisher");
+    const at = (said: string) => drawn.indexOf(said);
+    expect(at("new publisher")).toBeLessThan(at("Version 1.0.0 stays"));
+    expect(at("tail -f")).toBeGreaterThan(-1);
+    expect(drawn).toContain("keeps nothing to go back to");
+    expect(at("tail -f")).toBeLessThan(at("What differs from version 1.0.0"));
+    await press("Leave it as it is");
+
+    check.mockResolvedValueOnce(newer({ publisher: "not_known" }, { repository: null }));
+    await press(`Check for an update to ${ID}`);
+    const said = screen.getByTestId("extension-publisher").textContent;
+    expect(said).toBe("Whether this is still the same publisher is not known.");
+  });
+
+  it("a_folder_is_checked_again_and_a_commit_is_left_to_the_person", async () => {
+    const check = vi.spyOn(api, "extensionCheck").mockRejectedValue({ code: "extension_io", message: "It is gone." });
+    await show([row({ origin: { folder: "/picked/dusk", at: AT } })]);
+    expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("Installed from the folder /picked/dusk,");
+    await press(`Check for an update to ${ID}`);
+    expect(check).toHaveBeenCalledExactlyOnceWith(ID, AT, null);
+    expect(screen.getByRole("status").textContent).toBe("It is gone.");
+    cleanup();
+    await show([row({ origin: { ...GIT, revision: GIT.commit, at: AT } })]);
+    expect(screen.getByLabelText<HTMLInputElement>(`Commit, branch or tag of ${ID}`).value).toBe("");
+    cleanup();
+    // One Tervin has no record of has nothing to read again.
+    await show([row()]);
+    expect(screen.queryByRole("button", { name: `Check for an update to ${ID}` })).toBeNull();
+  });
+
+  it("going_back_names_the_version_and_sends_the_digest_it_showed", async () => {
+    const previous = { version: "0.9.0", digest: "9".repeat(64), origin: { ...GIT, at: AT } };
+    const back = vi.spyOn(api, "extensionGoBack").mockResolvedValue([row({ version: "0.9.0" })]);
+    const start = vi.spyOn(api, "extensionStart");
+    await show([row({ previous, problem: "Its files changed after you agreed to them.", palettes: [] })]);
+    expect(screen.getByTestId(`extension-update-${ID}`).textContent).toContain("before this one, 0.9.0, from https://");
+    await press(`Go back to version 0.9.0 of ${ID}`);
+    expect(back).toHaveBeenCalledExactlyOnceWith(ID, previous.digest);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe(`${ID} is at 0.9.0 again. Nothing was started.`);
   });
 });
