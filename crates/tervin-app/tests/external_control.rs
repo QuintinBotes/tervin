@@ -1211,7 +1211,8 @@ fn a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound() {
 
 /// Wait until the shell [`injected`] opened is at a prompt its editor reads.
 fn at_its_prompt(ws: &Workspace, output: &Arc<Mutex<String>>, at: &str) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // zsh took over 30s to come back from a 40 KB line on a Mac at a load of 50.
+    let deadline = Instant::now() + Duration::from_secs(120);
     let placed = || {
         let rows = ws.state.ctl_pane_rows();
         rows.iter().any(|row| row.unplaced.is_none())
