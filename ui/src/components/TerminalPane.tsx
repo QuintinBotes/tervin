@@ -1192,6 +1192,24 @@ function ambiguousTailStart(buf: Uint8Array): number {
   return buf.length;
 }
 
+/** How long output waits for the decoder. It is a few kilobytes to compile, in milliseconds; past a
+ * second a pane with its text and no image is better than one that shows nothing. */
+const DECODER_WAIT_MS = 1000;
+
+/**
+ * Wait until `addon` can decode a Sixel. It compiles its decoder after it is loaded, drops every
+ * image that comes before that, and offers nothing public to wait on (0.9.0), so this reads its
+ * private field. Were that renamed, every first image would wait out the second above, and
+ * `draws_the_inline_images_it_held…` in `drawing.dom.test.ts` would fail.
+ */
+async function sixelDecoder(addon: unknown): Promise<void> {
+  const handler = (addon as { _handlers?: Map<string, { _dec?: unknown }> })._handlers?.get("sixel");
+  const until = performance.now() + DECODER_WAIT_MS;
+  while (handler && !handler._dec && performance.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 4));
+  }
+}
+
 /**
  * The pane's write path for PTY bytes, loading the image addon on first evidence.
  *
@@ -1201,8 +1219,8 @@ function ambiguousTailStart(buf: Uint8Array): number {
  * handler that loaded the addon mid-sequence would lose the image that asked for it.
  * The write path can be: the introducer is spotted before the bytes reach the parser,
  * the chunk and everything after it are held while the module is fetched, and the
- * flush replays them in order — so the first image renders, through an addon that did
- * not exist when its bytes arrived. A read that ends *inside* a possible introducer
+ * flush replays them in order once its decoder is ready — so the first image renders,
+ * through an addon that did not exist when its bytes arrived. A read that ends *inside* a possible introducer
  * is withheld at the ambiguous suffix until the next read decides it, for the same
  * reason: written through, its sequence would already own its handlers.
  *
@@ -1302,16 +1320,16 @@ export class ImageAddonGate {
       imageAddonModule ??= import("@xterm/addon-image");
       const { ImageAddon } = await imageAddonModule;
       if (!this.disposed) {
-        this.term.loadAddon(
-          new ImageAddon({
-            // Bounded, because a program can emit images faster than they are
-            // scrolled away and this is a per-pane cost.
-            storageLimit: 48,
-            enableSizeReports: true,
-            sixelSupport: true,
-            iipSupport: true,
-          }),
-        );
+        const addon = new ImageAddon({
+          // Bounded, because a program can emit images faster than they are
+          // scrolled away and this is a per-pane cost.
+          storageLimit: 48,
+          enableSizeReports: true,
+          sixelSupport: true,
+          iipSupport: true,
+        });
+        this.term.loadAddon(addon);
+        await sixelDecoder(addon);
         attached = true;
       }
     } catch {
