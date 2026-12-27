@@ -138,7 +138,7 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
          Everything else is one line per event. \
          Nothing was redacted: a secret in a prompt or a message is here as it was written.\n\nLeft out:\n\n\
          - what commands printed, and what tools and file reads returned\n\
-         - what was attached to a prompt, beyond its description\n\
+         - what was attached to a prompt, beyond its description, unless it was sent as part of the prompt\n\
          - the runtime's raw messages\n",
         inline(&thread.task_title),
         inline(&thread.agent.display_name),

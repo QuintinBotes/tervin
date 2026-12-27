@@ -351,6 +351,18 @@ impl Attachment {
     }
 }
 
+/// A prompt with its attachments before it as their text, in the order they were attached, for a
+/// runtime whose turn is one text. `None` where one has no text: an image, which the caller
+/// refuses in its own words.
+pub(crate) fn with_attachments(content: String, attachments: &[Attachment]) -> Option<String> {
+    let mut parts = attachments
+        .iter()
+        .map(Attachment::to_prompt_text)
+        .collect::<Option<Vec<_>>>()?;
+    parts.push(content);
+    Some(parts.join("\n\n"))
+}
+
 /// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
 /// `true`, `false`, `inf` and `nan`.
 ///
@@ -1639,6 +1651,14 @@ mod tests {
         .unwrap();
         assert_eq!(picked.to_prompt_text().as_deref(), Some("a\n```\nb"));
         assert_eq!(picked.describe(), "commit 3f2a91c");
+        let second = Attachment::Text {
+            label: "b".into(),
+            text: "second".into(),
+        };
+        assert_eq!(
+            with_attachments("why?".into(), &[picked, second]).as_deref(),
+            Some("a\n```\nb\n\nsecond\n\nwhy?")
+        );
     }
 
     #[test]
