@@ -3943,7 +3943,18 @@ session record to search. `nothing_claims_a_session_source` and
 convenience: a pane's buffer lives inside its xterm instance and never crosses IPC, so the host
 cannot be asked about it. The search box scans the panes in this process and merges the group in,
 five lines per pane against the twenty a host source gets, because this group is divided between
-panes and the others are not.
+panes and the others are not. `ui/src/components/terminalsearch.ts` reads every row of the grid and
+every card, newest first, in slices of 8 ms so that a keystroke is not held up. A pane reading input
+it does not echo is left out and counted, and a regular expression is refused there, because
+JavaScript's engine can hang the window on one.
+
+**The text of the project's files is read when it is asked for, and kept nowhere** (#983).
+`file-index/src/grep.rs` walks the tree the name index walks, through the same `walker`, and opens each
+file without following a link, so what git ignores, every hidden file and anything outside the project is
+left out. An index would be faster and would be a second copy of a project's text, which is what a person
+is asked about before `knowledge.sqlite3` is made. `tervin-app/src/text_search.rs` sends what is found over a
+channel as it comes and holds the flag that stops it. Every bound that was reached, on size, line length, number,
+depth or time, is a count in the `Report` and a sentence under the group.
 
 ## Tasks have a count, and no denominator
 

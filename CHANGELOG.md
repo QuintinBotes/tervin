@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Search the text of every file, and of every open terminal
+
+- Search everywhere (⇧⌘F) has a new group, Text in files: lines of the files in the open project, read as they are
+  now and kept nowhere. Press a line and its file opens there. Files git ignores and hidden files, such as `.env`,
+  are left out.
+- Match case and Regular expression are beside the search field. Results are drawn as they come, Stop ends a search,
+  and the group says when it ended early and what it left out.
+- Open terminals are now searched in full, finished commands included, newest line first. A pane that is reading a
+  password is left out, and the group says so. Terminals are searched for plain text only.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

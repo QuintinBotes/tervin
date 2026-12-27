@@ -36,6 +36,8 @@
  * the other does not.
  */
 
+import { useEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import { t } from "../lib/strings";
 
 /** Files the viewer renders as markdown rather than drawing as their own text. */
@@ -84,7 +86,11 @@ const TAB_STOP = 8;
  * render — both of those are the panel's, one level up, and belong there because they
  * are facts about the read rather than about the file.
  */
-export function FileView({ text }: { text: string }) {
+export function FileView({ text, at = null }: { text: string; at?: { line: number } | null }) {
+  const target = useRef<HTMLDivElement | null>(null);
+  // jsdom has no `scrollIntoView`.
+  useEffect(() => target.current?.scrollIntoView?.({ block: "center" }), [at]);
+
   // A file ending in a newline splits with an empty string after its last line. That
   // string is the terminator of the line above rather than a line of its own — `wc -l`
   // counts newlines and every editor numbers what comes before them — so it goes, and
@@ -121,9 +127,11 @@ export function FileView({ text }: { text: string }) {
       {lines.map((line, i) => (
         <div
           key={i}
+          ref={at?.line === i + 1 ? target : undefined}
+          aria-current={at?.line === i + 1 ? "location" : undefined}
           // The number sits on the first row of a wrapped line rather than floating in
           // the middle of it, which centring would do.
-          className="flex min-w-0 items-baseline"
+          className={cn("flex min-w-0 items-baseline", at?.line === i + 1 && "bg-accent")}
         >
           <span
             className="flex-none text-right text-xs text-muted-foreground tabular-nums"

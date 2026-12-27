@@ -57,9 +57,10 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `clarify.rs` spec 032's two, beside the prompt one shows and the other sends. `scf_runner.rs`
  * holds #328's eight, beside the one lease they act on, and `newer_version.rs` #928's three, beside
  * the one request the switch lets out. `secret_address.rs` holds #916's four, beside the one place
- * the value is kept.
+ * the value is kept, and `text_search.rs` #983's two, beside the flag one of them raises to stop the
+ * other.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

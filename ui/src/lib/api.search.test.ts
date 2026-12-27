@@ -33,7 +33,9 @@ vi.mock("@tauri-apps/api/core", () => ({
     return Promise.resolve({ hits: [], sources: [] });
   },
   // `api.ts` imports it for the terminal's output channel; nothing here opens one.
-  Channel: class {},
+  Channel: class {
+    onmessage = () => {};
+  },
 }));
 
 const api = await import("./api");
@@ -49,9 +51,12 @@ const COMMANDS_RS = join(
   "commands.rs",
 );
 
+const TEXT_SEARCH_RS = join(COMMANDS_RS, "..", "text_search.rs");
+const GREP_RS = join(COMMANDS_RS, "..", "..", "..", "file-index", "src", "grep.rs");
+
 /** The parameter names of one `#[tauri::command]`, less the ones Tauri supplies itself. */
-function parameters(name: string): string[] {
-  const source = readFileSync(COMMANDS_RS, "utf8");
+function parameters(name: string, file = COMMANDS_RS): string[] {
+  const source = readFileSync(file, "utf8");
   const at = source.search(new RegExp(`pub (?:async )?fn ${name}\\s*\\(`));
   expect(at, `commands.rs no longer declares ${name}`).toBeGreaterThan(-1);
   const open = source.indexOf("(", at);
@@ -68,11 +73,11 @@ function parameters(name: string): string[] {
     .filter((param) => param !== "state" && param !== "app" && param !== "window");
 }
 
-/** The fields `SearchRequest` declares, which is what goes inside `request`. */
-function requestFields(): string[] {
-  const source = readFileSync(COMMANDS_RS, "utf8");
-  const at = source.indexOf("pub struct SearchRequest");
-  expect(at, "commands.rs no longer declares SearchRequest").toBeGreaterThan(-1);
+/** The fields a request type declares, which is what goes inside `request`. */
+function requestFields(type = "SearchRequest", file = COMMANDS_RS): string[] {
+  const source = readFileSync(file, "utf8");
+  const at = source.indexOf(`pub struct ${type}`);
+  expect(at, `${file} no longer declares ${type}`).toBeGreaterThan(-1);
   const open = source.indexOf("{", at);
   const close = source.indexOf("}", open);
   return [...source.slice(open, close).matchAll(/^\s*pub ([a-z_][a-z0-9_]*)\s*:/gm)].map(
@@ -112,5 +117,40 @@ describe("the universal search wrapper", () => {
     // which of the two did it.
     await api.searchAll("  A1B2C3D ");
     expect((calls[0]!.args.request as Record<string, unknown>).query).toBe("  A1B2C3D ");
+  });
+});
+
+describe("the wrapper of the search through files", () => {
+  it("sends_what_the_command_declares_and_stops_the_search_it_started", async () => {
+    const run = api.textSearch("a  b", { regex: true, caseSensitive: false, limit: 7 }, () => {});
+    run.stop();
+    await run.done;
+
+    expect(calls.map((c) => c.command)).toEqual(["text_search", "text_search_stop"]);
+    const request = calls[0]!.args.request as Record<string, unknown>;
+    // Tauri reads a Rust `on_found` from a JavaScript `onFound`.
+    expect(Object.keys(calls[0]!.args).map((k) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`))).toEqual(
+      parameters("text_search", TEXT_SEARCH_RS),
+    );
+    expect(Object.keys(request).sort()).toEqual(requestFields("TextSearch", TEXT_SEARCH_RS).sort());
+    expect(request).toMatchObject({ query: "a  b", regex: true, case_sensitive: false, limit: 7 });
+    expect(calls[1]!.args).toEqual({ id: request.id });
+  });
+
+  it("the_bounds_its_sentences_name_are_the_ones_the_host_holds", async () => {
+    const { t } = await import("./strings");
+    const grep = readFileSync(GREP_RS, "utf8");
+    const lib = readFileSync(join(GREP_RS, "..", "lib.rs"), "utf8");
+    expect(grep).toContain("MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;");
+    expect(t("search.text.left.large", { n: 1 })).toContain("4 MB");
+    expect(grep).toContain("MAX_LINE_BYTES: usize = 64 * 1024;");
+    expect(t("search.text.left.lines", { n: 1 })).toContain("64 KB");
+    expect(lib).toContain("MAX_DEPTH: usize = 24;");
+    expect(t("search.text.left.deep", { n: 1 })).toContain("24 levels");
+    expect(lib).toContain("WALK_BUDGET: Duration = Duration::from_secs(20);");
+    expect(t("search.text.time")).toContain("20 seconds");
+    const view = readFileSync(join(new URL("./", import.meta.url).pathname, "..", "components", "UniversalSearch.tsx"), "utf8");
+    expect(grep).toContain("MAX_HITS: usize = 500;");
+    expect(view).toContain("TEXT_ROWS_ALONE = 500;");
   });
 });

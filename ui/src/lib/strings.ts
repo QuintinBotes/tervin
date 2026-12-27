@@ -1859,7 +1859,7 @@ export const STRINGS = {
   /* ------------------------------------------------------------------ search everywhere */
 
   "search.label": "Search everywhere",
-  "search.placeholder": "Search scrollback, Blocks, prompts, files and commits",
+  "search.placeholder": "Search terminals, Blocks, prompts, files, their text and commits",
   "search.kind.scrollback": "Scrollback",
   "search.kind.scrollback.hint": "What the open panes are holding right now",
   "search.kind.blocks": "Blocks",
@@ -1868,6 +1868,8 @@ export const STRINGS = {
   "search.kind.prompts.hint": "What you asked agents, and what they answered",
   "search.kind.files": "Files",
   "search.kind.files.hint": "Paths in the open project's index",
+  "search.kind.text": "Text in files",
+  "search.kind.text.hint": "Lines of the files in the open project, as they are now",
   "search.kind.commits": "Commits",
   "search.kind.commits.hint": "This repository's recent history",
 
@@ -1901,11 +1903,47 @@ export const STRINGS = {
   "search.row.search": "Search",
   "search.row.narrow": "Narrow",
   "search.kind.suffix": "{hint}. With nothing chosen, every kind is searched.",
+  "search.mode.case": "Match case",
+  "search.mode.case.hint": "Match case, in the text of files and terminals",
+  "search.mode.regex": "Regular expression",
+  "search.mode.regex.hint": "Search the text of files with a regular expression",
+  "search.mode.stores":
+    "Blocks, prompts, file names and commits are not searched while Match case or Regular expression is on.",
+  "search.stop": "Stop",
+  "search.stop.hint": "End this search and keep what it found",
+  "search.stopped": "You stopped this search, so the rest was not read.",
+
+  "search.text.heading": "Text in files",
+  "search.text.none": "No file in the open project has a line that matches “{query}”.",
+  "search.text.none.yet": "No match yet.",
+  "search.text.reading": "{n, plural, one {# file} other {# files}} read so far.",
+  "search.text.read": "{n, plural, one {# file} other {# files}} read.",
+  "search.text.scope": "Files git ignores and hidden files, such as .env, are not searched.",
+  "search.text.matches": "It stopped at {n} matches. Choose only Text in files for up to {most}.",
+  "search.text.matches.all": "It stopped at {n} matches, so there may be more.",
+  "search.text.time": "It ran out of time after 20 seconds, so the rest was not read.",
+  "search.text.cut":
+    "{n, plural, one {# file has} other {# files have}} more matching lines than are shown.",
+  "search.text.left": "Left out: {left}.",
+  "search.text.left.large": "{n, plural, one {# file} other {# files}} over 4 MB",
+  "search.text.left.binary": "{n, plural, one {# file that is} other {# files that are}} not UTF-8 text",
+  "search.text.left.unreadable":
+    "{n, plural, one {# file or folder} other {# files or folders}} that could not be read",
+  "search.text.left.deep": "{n, plural, one {# folder} other {# folders}} more than 24 levels down",
+  "search.text.left.lines": "{n, plural, one {# line} other {# lines}} over 64 KB",
+  "search.text.filtered":
+    "Not searched: a file's text says nothing about who wrote it, where or when. {named} {n, plural, one {is} other {are}} set. Clear it to search the files again.",
+
   // The hand-rolled plural this catalogue exists for, in its original form:
-  // `${panes} pane${panes === 1 ? "" : "s"} searched`. Three bounds and no reasoning
-  // between them — the argument for the per-pane cap is at the constant that sets it.
+  // `${panes} pane${panes === 1 ? "" : "s"} searched`.
   "search.scrollback.bound":
-    "{panes, plural, one {# pane searched} other {# panes searched}}: the most recent {lines} lines of each, and at most {rows} matching lines per pane. A tab you have not opened has no terminal to search. {find}",
+    "{panes, plural, one {# pane searched} other {# panes searched}}, newest line first, with at most {rows} matching lines per pane. A tab you have not opened has no terminal to search. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# pane is reading input it does not show, such as a password, and was} other {# panes are reading input they do not show, such as a password, and were}} not searched.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# long command was} other {# long commands were}} searched in part. Blocks searches what they printed.",
+  "search.scrollback.regex":
+    "Not searched: open terminals are searched for plain text only, because a regular expression could hold up the window. {find}",
   // The second hand-rolled plural: `set.length > 0 ? "are" : "is"`, counted off the
   // number of filters named in `{named}` rather than off a separate flag.
   "search.scrollback.filtered":
@@ -1915,6 +1953,7 @@ export const STRINGS = {
   "search.scrollback.none":
     "No pane has a terminal yet, so there is no scrollback to search. A tab that has never been on screen has not started a shell.",
   "search.scrollback.closed": "That pane has closed, so its scrollback is no longer there.",
+  "search.scrollback.gone": "That line is no longer in the pane: it was cleared, or scrolled out of what the pane keeps.",
   "search.scrollback.find": "{chord} searches the pane in front of you and all of it.",
   "search.scrollback.findUnbound":
     "Find in terminal searches the pane in front of you and all of it.",
@@ -4345,6 +4384,16 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "search.filter.agent.hint",
   "search.filter.host.hint",
   "search.filter.within.hint",
+  "search.mode.stores",
+  "search.text.scope",
+  "search.text.matches",
+  "search.text.matches.all",
+  "search.text.time",
+  "search.text.filtered",
+  "search.scrollback.secret",
+  "search.scrollback.inPart",
+  "search.scrollback.regex",
+  "search.scrollback.gone",
   "search.scrollback.bound",
   "search.scrollback.filtered",
   "search.scrollback.none",

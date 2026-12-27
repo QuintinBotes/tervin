@@ -1068,7 +1068,7 @@ const SITES: Site[] = [
   },
   {
     file: "components/UniversalSearch.tsx",
-    says: "Blocks, prompts, files and commits were not searched.",
+    says: "Blocks, prompts, file names and commits were not searched.",
     kind: "unavailable",
   },
   {

@@ -21,7 +21,8 @@
 //!
 //! **What the files say is another question, and somebody is asked it first.** The index
 //! above is of names. [`store`] holds a project's text, for searching it in words, and
-//! only for a project a person switched that on for.
+//! only for a project a person switched that on for. [`grep`] reads the files as they are at
+//! the moment it is asked, and keeps nothing.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -44,6 +45,7 @@
 pub mod chunk;
 pub mod fusion;
 pub mod fuzzy;
+pub mod grep;
 pub mod store;
 pub mod vectors;
 
@@ -336,30 +338,10 @@ fn walk(root: &Path) -> Snapshot {
     walk_bounded(root, MAX_ENTRIES, MAX_DEPTH)
 }
 
-/// The walk, with its two size bounds as arguments.
-///
-/// `walk` is the only caller outside tests, and it passes the real constants. The
-/// bounds are parameters so a test can actually reach the truncation path: proving
-/// a 200,000-entry cap by creating 200,001 real files costs far more than the proof
-/// is worth, and a bound no test ever reaches is a bound a refactor can quietly
-/// drop. `WALK_BUDGET` is deliberately not a parameter — reaching it needs a slow
-/// filesystem rather than a small number, which is a different kind of test and one
-/// this suite does not have.
-fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
-    let started = Instant::now();
-    let mut entries: Vec<Entry> = Vec::new();
-    let mut truncated = false;
-
-    if !root.is_dir() {
-        return Snapshot {
-            root: root.to_path_buf(),
-            entries,
-            truncated: false,
-            duration_ms: started.elapsed().as_millis() as u64,
-        };
-    }
-
-    let walker = ignore::WalkBuilder::new(root)
+/// The files and directories Tervin looks at below `root`: the one answer for the index of
+/// names and for a search of what the files say.
+fn walker(root: &Path, max_depth: usize) -> ignore::Walk {
+    ignore::WalkBuilder::new(root)
         .max_depth(Some(max_depth))
         // Every ignore mechanism a developer expects to work.
         .hidden(true)
@@ -396,9 +378,33 @@ fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
                 entry.file_type().is_some_and(|t| !t.is_dir()) || !protects(&root, entry.path())
             }
         })
-        .build();
+        .build()
+}
 
-    for result in walker {
+/// The walk, with its two size bounds as arguments.
+///
+/// `walk` is the only caller outside tests, and it passes the real constants. The
+/// bounds are parameters so a test can actually reach the truncation path: proving
+/// a 200,000-entry cap by creating 200,001 real files costs far more than the proof
+/// is worth, and a bound no test ever reaches is a bound a refactor can quietly
+/// drop. `WALK_BUDGET` is deliberately not a parameter — reaching it needs a slow
+/// filesystem rather than a small number, which is a different kind of test and one
+/// this suite does not have.
+fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
+    let started = Instant::now();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut truncated = false;
+
+    if !root.is_dir() {
+        return Snapshot {
+            root: root.to_path_buf(),
+            entries,
+            truncated: false,
+            duration_ms: started.elapsed().as_millis() as u64,
+        };
+    }
+
+    for result in walker(root, max_depth) {
         // Checked before the entry is taken, not after the walk: the cap exists to
         // bound what this loop holds in memory, so a version that collected the
         // whole tree and trimmed it afterwards would produce the same snapshot

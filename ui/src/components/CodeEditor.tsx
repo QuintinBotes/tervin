@@ -557,6 +557,8 @@ export interface CodeEditorProps {
   text: string;
   /** The accessible name of the box, which is the file's name and its state. */
   label: string;
+  /** The line to go to, counted from one. A new object goes there again. */
+  at?: { line: number } | null;
   onChange: (next: string) => void;
 }
 
@@ -571,7 +573,7 @@ export interface CodeEditorProps {
  * text the editor just produced back into it would move the cursor to the end of the
  * file on every character typed.
  */
-export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
+export function CodeEditor({ path, text, label, at = null, onChange }: CodeEditorProps) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   // The callback the update listener reaches, refreshed on every render. Without it the
@@ -685,6 +687,16 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     });
     current.scrollDOM.scrollTop = top;
   }, [text]);
+
+  // After the effect that makes the editor, so a file opened at a line has one to move. The
+  // cursor goes there too, which is what marks the line; clamped, because the file may be
+  // shorter than when it was searched.
+  useEffect(() => {
+    const current = view.current;
+    if (!current || !at) return;
+    const { from } = current.state.doc.line(Math.min(at.line, current.state.doc.lines));
+    current.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+  }, [at, path]);
 
   // The accessible name, set on the element rather than through the facet it was
   // configured with. A facet is fixed for the life of a configuration and would need a

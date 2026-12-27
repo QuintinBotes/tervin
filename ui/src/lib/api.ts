@@ -6765,6 +6765,54 @@ export interface SearchFilters {
 export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}) =>
   invoke<SearchResults>("search_all", { request: { query, limit, filters } });
 
+/** One line of one file that matched. Mirrors `file_index::grep::Hit`. */
+export interface TextHit {
+  /** Below the `root` it came with. */
+  path: string;
+  line: number;
+  text: string;
+}
+
+/** What was found since the last of these. Mirrors `text_search::Found`. */
+export interface TextFound {
+  root: string;
+  files: number;
+  hits: TextHit[];
+}
+
+/** What a search read, and what it did not. Mirrors `file_index::grep::Report`. */
+export interface TextReport {
+  files: number;
+  matches: number;
+  stopped: "asked" | "matches" | "time" | null;
+  too_large: number;
+  not_text: number;
+  unreadable: number;
+  long_lines: number;
+  cut_files: number;
+  too_deep: number;
+}
+
+/** Search the text of the open project's files, as they are now. `stop` ends it early. */
+export function textSearch(
+  query: string,
+  options: { regex: boolean; caseSensitive: boolean; limit: number },
+  onFound: (found: TextFound) => void,
+): { done: Promise<TextReport>; stop: () => void } {
+  const id = crypto.randomUUID();
+  const channel = new Channel<TextFound>();
+  channel.onmessage = onFound;
+  const { regex, caseSensitive, limit } = options;
+  return {
+    done: invoke<TextReport>("text_search", {
+      request: { id, query, regex, case_sensitive: caseSensitive, limit },
+      onFound: channel,
+    }),
+    // A stop that is not delivered costs the rest of a bounded search and nothing on screen.
+    stop: () => void invoke("text_search_stop", { id }).catch(() => {}),
+  };
+}
+
 // ------------------------------------------------------------------ tasks
 
 /**
