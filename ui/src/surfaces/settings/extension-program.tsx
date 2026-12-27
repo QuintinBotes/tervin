@@ -2,8 +2,8 @@
  * The programs of installed extensions (spec 058, #955): each one's command, Start and Stop, a
  * switch for each thing it may ask Tervin for, and what it is showing.
  *
- * The switches are over what it asks Tervin for and nothing else, so the sentence that Tervin does
- * not stop what it does on its own is drawn with them. The author's reasons and what the program
+ * The switches are over what it asks Tervin for and nothing else, so what macOS keeps it from, or
+ * that nothing stops what it does on its own, is drawn with them (#964). The author's reasons and what the program
  * printed are an outsider's words, drawn through `Literal`.
  */
 
@@ -15,14 +15,42 @@ import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { SettingsButton, SwitchRow } from "./controls";
 
-const COMMAND = "m-0 rounded-md border bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap";
+export const COMMAND = "m-0 rounded-md border bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap";
 
-/** Why the author says it asks, marked as the author's. */
-function Reason({ ask }: { ask: api.ExtensionAsk }) {
+/** Why the author says so, marked as the author's. */
+export function Reason({ text }: { text: string }) {
   return (
     <span className="text-xs text-muted-foreground">
-      {t("extensions.program.reason")} <Literal text={ask.reason} mono={false} />
+      {t("extensions.program.reason")} <Literal text={text} mono={false} />
     </span>
+  );
+}
+
+/**
+ * What macOS keeps the program from, or that nothing does, with the author's reason for either way
+ * out. Where the check failed nothing is said of macOS: the host's sentence says why, and the caller
+ * draws it.
+ */
+export function Confinement({ of }: { of: api.ExtensionConfinement }) {
+  const reason = of.unconfined ?? of.network;
+  const said = of.unconfined !== null
+    ? "extensions.program.warning"
+    : of.failed !== null
+      ? of.network !== null
+        ? "extensions.program.network.asked"
+        : null
+      : of.network !== null
+        ? of.checked
+          ? "extensions.program.confined.network"
+          : "extensions.program.confined.network.unchecked"
+        : of.checked
+          ? "extensions.program.confined"
+          : "extensions.program.confined.unchecked";
+  return (
+    <div className="flex min-w-0 flex-col">
+      {said !== null && <p className="m-0 font-medium">{t(said)}</p>}
+      {reason !== null && <Reason text={reason} />}
+    </div>
   );
 }
 
@@ -30,7 +58,8 @@ function Reason({ ask }: { ask: api.ExtensionAsk }) {
 export function ProgramOnSheet({ program }: { program: api.ExtensionProgram }) {
   return (
     <div data-testid="extension-sheet-program" className="flex min-w-0 flex-col gap-2">
-      <p className="m-0 font-medium">{t("extensions.program.warning")}</p>
+      {program.confinement.failed !== null && <p className="m-0 font-medium">{program.confinement.failed}</p>}
+      <Confinement of={program.confinement} />
       <p className="m-0">{t("extensions.program.starts")}</p>
       <pre className={COMMAND}>
         <Literal text={program.command} />
@@ -43,7 +72,7 @@ export function ProgramOnSheet({ program }: { program: api.ExtensionProgram }) {
               <span>
                 <code>{ask.ask}</code> {ask.means}
               </span>
-              <Reason ask={ask} />
+              <Reason text={ask.reason} />
             </li>
           ))}
         </ul>
@@ -66,7 +95,7 @@ function Program({ row, again }: { row: api.ExtensionProgramRow; again: () => vo
 
   return (
     <div data-testid={`extension-program-${id}`} className="flex min-w-0 flex-col gap-2 pb-3 pl-4 text-sm">
-      <p className="m-0">{t("extensions.program.warning")}</p>
+      {row.confinement && <Confinement of={row.confinement} />}
       <pre className={COMMAND}>
         <Literal text={row.command} />
       </pre>
@@ -132,7 +161,7 @@ function Program({ row, again }: { row: api.ExtensionProgramRow; again: () => vo
             label={t("extensions.program.switch", { id, ask: ask.ask })}
             hint={ask.means}
           />
-          <Reason ask={ask} />
+          <Reason text={ask.reason} />
         </div>
       ))}
       {row.shown && (

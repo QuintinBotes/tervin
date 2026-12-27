@@ -1213,6 +1213,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
 | Extensions | manifest `api = 0` | not stable | `block-engine/src/extension.rs` parser tests |
+| Extension catalogues | index `format` 0 | not stable | `tervin-app/src/extension_catalogue.rs` parser tests |
 
 Both stores ask a file's stamp before opening it for writing, in
 `tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
@@ -2856,7 +2857,14 @@ later read hashes again, and a copy whose digest is not the recorded one is list
 `preview_guard.rs`'s lookup decides which addresses are public, the person's `git` is pinned to them
 and fetches one commit into a bare repository, and `ls-tree` and `cat-file` print it, so there is no
 checkout for a repository's own files to act in. The address and commit are kept under
-`extension.origin:<id>`, beside the digest they are about.
+`extension.origin:<id>`, beside the digest they are about, with the branch or tag that was typed and
+GitHub's number for the repository, or the folder.
+`extensions.rs`'s `check` takes such a source and reads it again on a press (#958), and any sheet over a copy
+that is in use carries what `tervin-app/src/extension_update.rs` says differs: asks, command, publisher and
+files, through the same scrubbed `git` and `git-service`'s parser. A sheet sends back which install
+it was compared with, its digest and when it was agreed to, and one over any other is refused. What it
+replaces is written again, out of the bytes that were agreed to, to a folder that only the record under
+`extension.previous:<id>` names, and going back is an install of that folder through the same installer.
 Nothing on that path is given a project's directory, so a clone cannot install, answer for or
 configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
 source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`
@@ -2886,6 +2894,15 @@ restart asks Rules with `preview` and holds nothing. Project close and quit end 
 it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
 lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
 
+**A catalogue is a list, a pinned key and records of its own** (spec 058, #957). `tervin-app/src/extension_catalogue.rs`
+takes two files from `extension_git.rs`, has `/usr/bin/ssh-keygen` check one against the other, compares the
+fingerprint it prints with the pinned one, and only then parses. The signed text is kept under
+`extension.catalogue:<address>`, and a later read replaces the record it was compared with or none (`kv_swap`), because two Tervins can share the
+database. An entry's `sha256` is `extension::read`'s digest, the one consent is to, so
+nothing new is hashed. Every revocation of a list, installed or not, is copied to `extension.revoked:<digest>`, which every reader of an
+installed copy asks beside the consent: what is off depends on neither the catalogue nor the extension still being there.
+Turning one on again records the consent anew, which ends any start made under the old one.
+
 **An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
 `Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
 touches, and it is declared by the installed copy, started in `/` with a short environment, never
@@ -2897,6 +2914,12 @@ too rather than judged as any other caller's. A call is checked for its process,
 connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
 call acts in, and both audit rows are written before it acts.
 
+**A program is confined by the one function that can start it so** (#964). `tervin-app/src/confine.rs` is the only
+place that names `sandbox-exec`, with `extension.sb` compiled in, and its `command` gives no process until `check`
+has seen the profile hold on this Mac in this launch. `extension_program::command` goes to it for every program whose
+manifest does not say `unconfined`, so a failed check is a program that does not start and never one that starts
+without the profile. A program's private folder is made under the lock of the spawn, so a Remove finds it or prevents it.
+
 **What a program puts on a pane or a Task is sent, not polled** (#956). `Sidecars::publish` sends the whole
 list on `sidecar://contributions`, and for extensions their badges alone on `extension://contributions`, after
 each change and never the same list twice. Each has a number, and a window keeps the highest, because two
@@ -2904,6 +2927,15 @@ sends can arrive the other way round; a window's own read is numbered with them.
 `AppState::end_pane`, `forget_pane` and `task_delete` take what was on a target
 with it, under the lock a contribution is written in. `ui/src/lib/contributions.ts` sorts both by target, and
 `ui/src/components/Contributed.tsx` reads one target each, so a change draws a badge again and no terminal.
+
+`tervin-app/src/extension_cli.rs` is `tervin extension new|check|pack` (#959), which needs no running
+Tervin. `check` reads a folder with `extension::read`, as the install sheet does, so both refuse in one
+sentence; `new` writes one of the two folders of `examples/extensions/` under another id, so the
+template is what the tests install and start; `pack` writes the files the digest covers as an
+uncompressed ustar archive, which nothing in Tervin reads yet. `docs/EXTENSION-API.md` is the contract,
+and `extension_program.rs`'s tests compare it with `OPERATIONS`, the refusal words, the asks, the
+manifest's keys and every bound, both ways. An install keeps its folder under `extension.folder:<id>`
+beside the digest agreed to, so the record holds only while those are the files in use.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -4468,10 +4500,10 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
-so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
+so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
 constants and `tests/man_and_completions.rs` holds both directions.
 
 `tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files

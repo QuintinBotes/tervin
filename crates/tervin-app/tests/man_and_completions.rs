@@ -296,6 +296,20 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             ),
         }
     }
+    for verb in cli::EXTENSION.verbs {
+        // With no folder named, nothing is read or written.
+        let ran = run(home.path(), &["extension", verb.verb]);
+        assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+        let missing = match verb.verb {
+            "new" => "needs --id",
+            "check" | "pack" => "needs one folder",
+            added => panic!(
+                "`extension {added}` is in the table and this test has no probe for it; \
+                 decide what proves the parser accepts it without side effects"
+            ),
+        };
+        assert!(ran.stderr.contains(missing), "{}", ran.stderr);
+    }
     for shell in cli::COMPLETIONS.verbs {
         let ran = run(home.path(), &["completions", shell.verb]);
         assert_eq!(ran.code, Some(cli::EXIT_OK), "{}", ran.stderr);
@@ -367,6 +381,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
         (
             "route_cli.rs",
             include_str!("../src/route_cli.rs"),
+            "pub fn run_subcommand",
+            "\" =>",
+        ),
+        (
+            "extension_cli.rs",
+            include_str!("../src/extension_cli.rs"),
             "pub fn run_subcommand",
             "\" =>",
         ),

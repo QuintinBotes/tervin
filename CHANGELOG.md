@@ -18,13 +18,26 @@ marked superseded. Each entry below says what a person who used one of them does
   What it adds is listed under its name, and Remove deletes Tervin's copy.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
-  The list and the row show the whole commit. Tervin connects when you press the button and never to look for an update.
-- An extension can also run a program, as you. Tervin does not stop what that program does on its own. It
-  starts only when you press Start on its row, and keeps running when you change project.
+  The list and the row show the whole commit. Tervin connects when you press the button and never by itself.
+- Check for an update, on an extension's row, reads the same address or folder again. You see what the new version
+  newly asks for, then each file that differs, and take it or leave it. What you have stays in use until you do.
+- Tervin keeps the version an update replaced, and Go back puts it back. If a GitHub repository's number changed, the
+  sheet says it is another publisher's.
+- An extension can also run a program. It starts only when you press Start on its row, and keeps running when you
+  change project.
+- macOS keeps that program from your files and the network. Tervin checks that on your Mac before the first start, and
+  if the check fails the program does not start. An author can ask for the network, or to run unconfined, and you
+  read the reason before you install. Tervin does not stop what an unconfined program does on its own.
 - What the program may ask Tervin for is listed with a switch for each: show a status, rows, a form or a badge,
   and read which folder each pane is in. It cannot ask to answer an approval or to read what a pane printed.
+- Settings, Advanced, Extensions can read catalogues: signed lists of extensions, each at an address you add. Tervin
+  comes with none. You see the key's fingerprint before you add one, and another key later stops the read.
+- An extension whose files a catalogue revoked is turned off when you next read that catalogue, and its row has the reason.
+  You can remove it or turn it on again. Listed does not mean reviewed: nobody has read the code for you.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
+- To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
+  `docs/EXTENSION-API.md`, whose contract is number 0 and may change.
 
 ### ⌘N opens a terminal
 

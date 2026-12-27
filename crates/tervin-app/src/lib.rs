@@ -31,6 +31,7 @@ pub mod cli;
 pub mod code_map;
 pub mod commands;
 pub mod config_watch;
+pub mod confine;
 pub mod connect;
 pub mod connection_profiles;
 pub mod containers;
@@ -39,8 +40,11 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extension_catalogue;
+pub mod extension_cli;
 pub mod extension_git;
 pub mod extension_program;
+pub mod extension_update;
 pub mod extensions;
 pub mod gates;
 pub mod grill;
@@ -1472,6 +1476,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_install,
             commands::extension_fetch,
             commands::extension_install_fetched,
+            commands::extension_check,
+            commands::extension_go_back,
             commands::extension_remove,
             commands::extension_programs,
             commands::extension_start,
@@ -1480,6 +1486,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_ask,
             commands::extension_form_answer,
             commands::extension_contributions,
+            commands::extension_turn_on,
+            commands::catalogue_list,
+            commands::catalogue_look,
+            commands::catalogue_add,
+            commands::catalogue_read,
+            commands::catalogue_remove,
+            commands::catalogue_fetch,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,
