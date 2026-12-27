@@ -606,8 +606,15 @@ fn pane_sink(
             // the marks out of the bytes itself and cannot check them, so it is told first, on
             // the channel that keeps the order (#161). Replayed output too, for the same
             // reason: its marks place things on the screen.
-            if !chunk.signed_marks.is_empty() {
-                let marks = serde_json::json!({ "kind": "marks", "marks": chunk.signed_marks });
+            // With them, the ones a shell set up inside this pane's own signed (#994).
+            let mut marks = chunk.signed_marks.clone();
+            if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                if let Some(pane) = state.panes.read().get(&chunk.pane_id) {
+                    marks.extend(pane.builder.far_marks(&chunk));
+                }
+            }
+            if !marks.is_empty() {
+                let marks = serde_json::json!({ "kind": "marks", "marks": marks });
                 let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
             }
 
@@ -1010,7 +1017,7 @@ fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
 /// secret to signed it (#161), and this pane has none.
 fn managed_command_note(program: &str) -> String {
     format!(
-        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here: only a shell Tervin started can sign what it reports."
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here by themselves: only a shell Tervin started can sign what it reports."
     )
 }
 
@@ -1528,6 +1535,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         &to_emit,
                         crate::state::notification_prefs_in(&store),
                     );
+                });
+            }
+            // Drawn and kept, and nothing else: no Run, dispatch, checkpoint, banner or waiting
+            // `ctl` takes that shell's word for a command (#994).
+            BlockEvent::FarStarted(block) => {
+                let _ = app.emit("block://started", BlockSummary::from(&block));
+            }
+            BlockEvent::FarFinished(block) => {
+                let store = state.store.clone();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = store.upsert_block(&block) {
+                        tracing::warn!("could not persist block {}: {e}", block.id);
+                    }
+                    let _ = app.emit("block://finished", BlockSummary::from(&block));
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -2069,6 +2091,7 @@ fn integration_payload_with(
         }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
+        PaneIntegration::SetUp { env, command } => ("set_up", env, command),
     };
 
     // Only for an alias the config actually names — an invented expansion would be
@@ -2088,6 +2111,7 @@ fn integration_payload_with(
         "configuredTarget": configured,
         "shell": env.shell,
         "command": command,
+        "canSetUp": label != "set_up" && block_engine::far::offered(env),
     })
 }
 

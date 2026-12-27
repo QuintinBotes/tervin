@@ -16,7 +16,7 @@
  * the pane has to be able to report, the step has to arrive as one command, and Tervin
  * Rules has to allow it. What that caller adds is {@link StepRunRequest.trigger}.
  *
- * ## This is the one place in the product that presses Return
+ * ## This is the one place in the window that presses Return
  *
  * `SavedCommands`, `DirectoryJump`, `CommandPalette`, `FileExplorer` and a launch
  * configuration's stored command all put text on a prompt and leave the newline to the
@@ -29,7 +29,9 @@
  * one has run. Typing step one and waiting for a Return, then typing step two, is not a
  * smaller claim; it is the same sequence with the user made into its scheduler. So the
  * consent is given to the sequence, in a surface that lists every line it will submit,
- * and this module appends the carriage return. Nothing else in `ui/src` does.
+ * and this module appends the carriage return. Nothing else in `ui/src` does. The host sends one
+ * line of Tervin's own with a Return, to set up a shell inside a pane's (#994), on the same argument:
+ * `crates/tervin-app/src/far_shell.rs`.
  *
  * ## One step is one line
  *

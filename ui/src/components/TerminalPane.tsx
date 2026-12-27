@@ -214,6 +214,8 @@ import { keepMouse, mouseKept } from "../terminal/mousereport";
 import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../terminal/selection";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
+import { FarShellPanel } from "../terminal/FarShellPanel";
+import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -524,7 +526,7 @@ interface Handles {
    * One entry, not a list: the previous prompt's line has been submitted and is no
    * longer being edited, so nothing would ever read it.
    */
-  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean } | null;
+  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean; /** A set-up shell's, so no line is read at it (#994). */ far?: boolean } | null;
   /**
    * The prompt a `133;C` has already opened a Block on, or null.
    *
@@ -1580,7 +1582,7 @@ export function currentLine(paneId: string): string | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   const prompt = handles.prompt;
-  if (!prompt) return null;
+  if (!prompt || prompt.far) return null;
 
   const buffer = handles.term.buffer.active;
   if (buffer.type !== "normal") return null;
@@ -2628,8 +2630,9 @@ export function paneObservability(paneId: string): PaneObservability {
   }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
-  return handles.noBlocksReason
-    ? { kind: "unobserved", reason: handles.noBlocksReason }
+  const reason = handles.noBlocksReason ?? farShellReason(handles.backendPaneId);
+  return reason
+    ? { kind: "unobserved", reason }
     : { kind: "observed" };
 }
 
@@ -3554,7 +3557,7 @@ function loadSuggestionHistory(again: boolean): void {
  * and that, `markedCommandOpen` is false and the row can hold whatever the program wrote there.
  */
 function atItsPrompt(handles: Handles | undefined): handles is Handles {
-  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered;
+  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered && !handles.prompt.far;
 }
 
 /**
@@ -3697,7 +3700,7 @@ function promptContext(paneId: string): PromptContext {
       !handles.markedCommandOpen &&
       !handles.takingBack &&
       !pane?.secureInput,
-    prompt: handles?.prompt ?? null,
+    prompt: handles?.prompt?.far ? null : (handles?.prompt ?? null),
     cwd: pane?.cwd ?? null,
     aliases: environment?.aliases ?? null,
   };
@@ -4544,7 +4547,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (!press || press.x !== event.clientX || press.y !== event.clientY) return;
       const keys = promptMoveKeys(
         term,
-        handles.prompt,
+        handles.prompt?.far ? null : handles.prompt,
         handles.markedCommandOpen,
         event.clientX,
         event.clientY,
@@ -5372,7 +5375,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       // *change* and the builder starts in `reporting`: a pane whose far side has the
       // hook all along never sends one, and would otherwise keep the spawn's sentence
       // for the rest of the session.
-      withdrawNoBlocks(paneId);
+      if (!isFarBlock(block)) withdrawNoBlocks(paneId);
       // The one place both pane ids are known, which is why the running registry is fed
       // from here rather than from App: `block.pane_id` is the id the *backend* made in
       // `pty_spawn`, and the store keys panes by the id the UI made before the shell
@@ -5842,6 +5845,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         return;
       }
 
+      if (payload.state === "set_up") {
+        // Cards are drawn, so that they are not goes. What they are worth is the header's to say.
+        withdrawNoBlocks(paneId);
+        withdrawUnplacedBlocks(paneId);
+        return;
+      }
+
       // `entered` is a hypothesis about a command line and is deliberately not shown
       // as anything. `ssh build-server` may reach a host that loads the hook, and the
       // far side's first mark corrects it before anyone had to guess; meanwhile the
@@ -6229,7 +6239,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
-      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX };
+      const far = data.includes(";far=");
+      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX, far };
       handles.prompt = at;
       // xterm disposes a marker when its row is trimmed out of scrollback. Clearing
       // the reference is what turns that into `currentLine` answering null rather
@@ -6237,6 +6248,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       marker.onDispose(() => {
         if (handles.prompt === at) handles.prompt = null;
       });
+      if (far) return false;
       offerStoredCommand();
       // The command that just ran is history now, so the next suggestion can offer it.
       loadSuggestionHistory(true);
@@ -7270,6 +7282,13 @@ function PaneHead({
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
+  const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
+  const far = useFarShell(backendId);
+  const [settingUp, setSettingUp] = useState(false);
+  // The offer goes with the shell it was made for, and does not come back with the next one.
+  useEffect(() => {
+    if (!far) setSettingUp(false);
+  }, [far]);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
   const asked = useWorkspace((st) => st.renamingPaneId === paneId);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
@@ -7339,6 +7358,8 @@ function PaneHead({
           ? { text: "not recording commands", why: noBlocks }
           : unplaced
             ? { text: "some prompt marks", why: unplaced }
+            : backendId && far?.state === "set_up"
+            ? { text: t("farshell.seeing"), why: farShellReason(backendId) ?? "" }
             : {
                 text: "shell integration on",
                 why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
@@ -7403,6 +7424,7 @@ function PaneHead({
   const nameText = name ?? (ordinal === null ? "pane" : `pane ${ordinal}`);
 
   return (
+    <>
     <PaneHeader
       nameId={paneNameId(paneId)}
       name={nameText}
@@ -7471,6 +7493,19 @@ function PaneHead({
             </span>
           )}
           <PaneContributed paneId={paneId} />
+          {far?.state === "unreported" && far.canSetUp && !exited && !altScreen && (
+            <Button
+              size="xs"
+              variant="outline"
+              className={WELL_BUTTON}
+              data-testid="far-shell-offer"
+              aria-expanded={settingUp}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setSettingUp(!settingUp)}
+            >
+              {t("farshell.offer")}
+            </Button>
+          )}
         </>
       }
       where={where}
@@ -7495,6 +7530,16 @@ function PaneHead({
       // readout is about the session in front of you.
       readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
     />
+    {settingUp && backendId && (
+      <FarShellPanel
+        backendId={backendId}
+        onClose={() => {
+          setSettingUp(false);
+          handlesByPane.get(paneId)?.term.focus();
+        }}
+      />
+    )}
+    </>
   );
 }
 

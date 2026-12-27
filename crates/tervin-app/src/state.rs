@@ -2229,9 +2229,15 @@ impl AppState {
     /// each deciding it again.
     pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
         // Before the write, so that the prompt or command it brings is seen after it.
-        if data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data) {
+        let runs =
+            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
+        let holds_far = |pane: &PaneState| pane.builder.holds_far();
+        if runs || self.panes.read().get(pane_id).is_some_and(holds_far) {
             if let Some(pane) = self.panes.write().get_mut(pane_id) {
-                pane.builder.return_written();
+                if runs {
+                    pane.builder.return_written();
+                }
+                pane.builder.written(data);
             }
         }
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {

@@ -8,7 +8,7 @@
  *
  * ## What is agreed to is the rendered lines
  *
- * `lib/steprunner.ts` is the only thing in the product that presses Return, and its
+ * `lib/steprunner.ts` is the only thing in the window that presses Return, and its
  * header says what buys that: consent given to a sequence shown in full beforehand. This
  * surface is that showing. The step list on the review screen is not a summary and not a
  * count — it is the exact strings that go to the prompt, produced by the host from the

@@ -46,6 +46,7 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
+pub mod far_shell;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -1422,6 +1423,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            far_shell::far_shell_offer,
+            far_shell::far_shell_set_up,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,

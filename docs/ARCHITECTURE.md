@@ -911,7 +911,8 @@ acts on a mark only if it is on that list
 the secret. A tmux control-mode pane has no list and so has no marks.
 
 The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
-`ssh` with a hook placed there by hand. The pane says so. [SECURITY.md](../SECURITY.md) lists what a
+`ssh` with a hook placed there by hand. The pane says so, and can offer to set up a bash or zsh there; what that
+shell then marks is kept apart from this one's (below, "A shell inside the pane's own"). [SECURITY.md](../SECURITY.md) lists what a
 program running as you can still do, and `specs/signed-marks-161/plan.md` has the rest of the reasoning.
 
 ### The alternate screen pauses capture
@@ -2500,6 +2501,29 @@ mark: plenty of shells that will never produce a Block emit OSC 7, so reading it
 would be a capability claimed from configuration. The host a pane reports *for* is refreshed by the
 next mark instead, so `Block.host` comes from OSC 7 alone and an SSH destination travels as
 `env.target`.
+
+### A shell inside the pane's own is set up for one press, and its cards are its own word
+
+A shell in `ssh`, a container or another shell can be made to mark its commands with one line (#994), which
+`shell-integration/src/set_up.rs` holds: it defines functions in the running bash (5.1 or later) or zsh and writes
+no file. `tervin-app/src/far_shell.rs` shows it, compares what comes back with what was shown, and sends it with
+one Return; `block-engine/src/far.rs` says whether a prompt is waiting and reads the marks. Three decisions hold it up.
+
+**A prompt is known to be waiting only from the line editor's own bracketed-paste sequence**, seen after the last
+Return, with nothing typed since. Nothing here can see the other machine's processes, and that is what does
+cross. A shell that never sends it (`sh`, dash, ash, bash 3.2) is refused rather than guessed at. `python` and `psql`
+send it as well, so after the first prompt the line it is on has to end as that first one did.
+
+**A far mark carries the offer's token, which proves nothing.** That machine knows it. So `BlockEvent::FarStarted` and
+`FarFinished` are events of their own, and the host draws and stores the Block and does nothing else with it: no
+Run, dispatch, checkpoint, banner or `ctl` wait. `far::host_name` gives it a host with a space in it, which no machine
+has, and `command_history` and `pane_block_facts` leave those out. `host`, `cwd`, `standing` and
+`reports_commands` never read a far mark
+(`a_shell_that_was_set_up_says_what_it_ran_and_how_it_ended`). A new reader of Blocks that acts on one has to
+leave these out too.
+
+**One command is open at a time**, because the window pairs the n-th start mark with the n-th Block. So the first far
+prompt closes the `ssh` Block, with no exit status and a note that says why.
 
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
@@ -5452,11 +5476,13 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+will be sent. There are two, and a third needs an argument this good. `ui/src/lib/steprunner.ts`
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
+Nothing else in `ui/src` does. The other is `tervin-app/src/far_shell.rs` (#994): one line of Tervin's own, about
+a thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
+sends it, and the host refuses any text but the one it showed and appends the Return itself. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
 `crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
@@ -5492,8 +5518,8 @@ writers that may send a carriage return go through `submitToPane`: this one, and
 through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
 paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
 because a paste's gate counts line feeds and nothing else.
-A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
-with the installer; judge a new surface by the argument above rather than by precedent.
+An earlier exception, the remote shell-integration installer, wrote files on the other machine and went on
+2026-09-02; `far_shell.rs` writes none; judge a new surface by the argument above rather than by precedent.
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the

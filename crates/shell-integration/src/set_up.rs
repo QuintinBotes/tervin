@@ -1,0 +1,73 @@
+//! The one line that sets up a shell Tervin did not start: inside `ssh`, `docker exec` or
+//! another shell (#994).
+//!
+//! It is shown whole and sent only on a press, so it is one line of printable ASCII and as short
+//! as it can be. It changes the running shell and writes no file. Every mark it makes the shell
+//! print ends in `;far=<token>`, which says which offer the mark answers and never that it is true:
+//! `block-engine/src/far.rs` says what such a mark may do.
+//!
+//! The first test makes every other shell pass over it, and the quotes keep them from reading
+//! what is inside. bash needs 5.1, the first whose line editor says when it is waiting.
+
+/// `TOKEN` is replaced. No `'` inside the quotes, and no `!`, which bash would expand.
+///
+/// The space in front is what `ignorespace` and `HIST_IGNORE_SPACE` leave out of the history.
+/// bash is told to drop the line where it kept it; zsh has no way to.
+const LINE: &str = concat!(
+    r#" [ -n "$BASH_VERSION$ZSH_VERSION" ] && eval '"#,
+    r#"__tervin_far() { printf "\033]%s;far=TOKEN\007" "$1"; }; "#,
+    r#"__tervin_far_text() { printf %s "$1" | base64 | tr -d "\n"; }; "#,
+    r#"__tervin_far_prompt() { local s=$?; "#,
+    r#"[ -z "$BASH_VERSION" ] || __tervin_far_last="$(HISTTIMEFORMAT= history 1)"; "#,
+    r#"__tervin_far "133;D;$s"; __tervin_far "133;A"; "#,
+    r#"[[ "$PS1" == *far=TOKEN* ]] || PS1="$PS1$__tervin_far_open$(__tervin_far "133;B")$__tervin_far_close"; "#,
+    r#"return $s; }; "#,
+    r#"if [ -n "$ZSH_VERSION" ]; then __tervin_far_open="%{" __tervin_far_close="%}"; "#,
+    r#"__tervin_far_ran() { __tervin_far "7373;cmd=$(__tervin_far_text "$1")"; __tervin_far "133;C"; }; "#,
+    r#"precmd_functions+=(__tervin_far_prompt); preexec_functions+=(__tervin_far_ran); "#,
+    r#"elif [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 51 ]; then __tervin_far_open="\[" __tervin_far_close="\]"; "#,
+    r#"__tervin_far_ran() { local e="$(HISTTIMEFORMAT= history 1)" k=entry; "#,
+    r#"[[ "$e" == "$__tervin_far_last" ]] && k=again; "#,
+    r#"__tervin_far "7373;$k=$(__tervin_far_text "$e")"; __tervin_far "133;C"; }; "#,
+    r#"PROMPT_COMMAND="__tervin_far_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; "#,
+    r#"PS0="$PS0\$(__tervin_far_ran)"; "#,
+    r#"case "$(history 1)" in *far=TOKEN*) history -d -1;; esac; fi'"#,
+);
+
+/// The line for one offer. `token` is hexadecimal, so it needs no quoting.
+pub fn line(token: &str) -> String {
+    debug_assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+    LINE.replace("TOKEN", token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_is_one_visible_line_that_other_shells_pass_over() {
+        let line = line("0123abcd");
+        assert!(line.bytes().all(|b| (0x20..0x7f).contains(&b)), "{line}");
+        assert!(!line.contains("TOKEN") && !line.contains('!'), "{line}");
+        assert_eq!(line.matches('\'').count(), 2, "{line}");
+
+        for (shell, args) in [
+            ("/bin/sh", vec!["-c"]),
+            ("dash", vec!["-c"]),
+            ("fish", vec!["-c"]),
+        ] {
+            // macOS's `sh` is a bash 3.2, which is older than the line sets up.
+            let Ok(run) = std::process::Command::new(shell)
+                .args(args)
+                .arg(&line)
+                .output()
+            else {
+                continue;
+            };
+            assert!(
+                run.stdout.is_empty() && run.stderr.is_empty(),
+                "{shell} did something with the line: {run:?}"
+            );
+        }
+    }
+}

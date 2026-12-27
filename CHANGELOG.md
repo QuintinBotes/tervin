@@ -12,6 +12,18 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Cards for commands inside ssh and containers
+
+- In a pane whose shell is now inside `ssh`, a container or another shell, the header offers "Show its commands as
+  cards". It shows the whole line Tervin would type there; one press sends it, and each command you run there then
+  gets a card with its output and exit code. It lasts until that shell ends, writes no file there and is asked
+  again every time.
+- It works in bash 5.1 or later and in zsh. It is refused in other shells, and while a command, a full-screen
+  program or a password question has the pane or something is typed. If the shell does not answer in 10 seconds,
+  the pane says it did not work and draws no cards.
+- The cards show what that shell reports, which Tervin cannot check. They are not used for suggestions, rules,
+  steps or the ledger, and the `ssh` or `docker exec` card ends with no exit code.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

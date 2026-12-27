@@ -186,6 +186,26 @@ export const STRINGS = {
   "app.notice.passwordAsked": "A command in tab {tab}, pane {pane} asks for a password.",
   "pane.programWaiting": "a program here says it is waiting for input",
   "pane.head.externalStatus": "reported by {actor}: {text}",
+  // A shell inside `ssh`, a container or another shell, set up with one line (#994).
+  "farshell.offer": "Show its commands as cards",
+  "farshell.title": "Show what the shell in here runs as cards",
+  "farshell.sends": "Tervin types this line, all of it as you see it, and one Return into the shell inside",
+  "farshell.changes":
+    "It changes that shell until the shell ends and writes no file there. It works in bash 5.1 or later and in zsh.",
+  "farshell.history.bash": "bash is told to drop the line from its history.",
+  "farshell.history.zsh":
+    "zsh keeps the line in its history, unless HIST_IGNORE_SPACE is set there.",
+  "farshell.history.unknown":
+    "bash is told to drop the line from its history. zsh keeps it, unless HIST_IGNORE_SPACE is set there.",
+  "farshell.word":
+    "The cards then show what that shell reports. Tervin cannot check it, and runs no steps there.",
+  "farshell.send": "Send this line",
+  "farshell.again": "Try again",
+  "farshell.close": "Close",
+  "farshell.waiting": "Sent. Waiting up to {n} seconds for the shell to answer.",
+  "farshell.seeing": "cards from the shell in here",
+  "farshell.reports":
+    "The cards in this pane are what the shell inside `{command}` reports. Tervin cannot check it.",
   "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.
