@@ -584,12 +584,13 @@ async fn a_codex_that_ended_while_away_is_reported_with_when_and_that_nobody_was
     // SAFETY: the scripted agent this test started.
     unsafe { libc::kill(agent.pid as i32, libc::SIGKILL) };
     until("it to end", || agent.now() == Now::Gone).await;
-    let gone = tervin_core::now();
     sleep(Duration::from_secs(1)).await;
+    // Not the moment this test saw it gone: its holder can notice a little after that.
+    let back = tervin_core::now();
     let (mut second, _) = peer.take_back(&person).await;
     let last = events_to(&mut second, "while Tervin was closed").await;
     let last = last.last().unwrap();
     assert!(last.summary.contains("signal: 9"), "{}", last.summary);
-    assert!(last.ts <= gone);
+    assert!(last.ts < back);
     assert!(!second.session.is_running());
 }
