@@ -4840,9 +4840,12 @@ export interface ShellCompletions {
  * `cwd` is not decoration: `git checkout ` completes to the branches of the
  * repository it was asked from and to nothing at all outside one, so the pane's
  * directory is half the question. Null falls back to the project root.
+ *
+ * `whileTyping` is for a question nobody pressed a key to ask (#972): the shell answers or
+ * nothing does, and no program is run for its `--help`, whatever Settings says.
  */
-export const shellComplete = (line: string, cwd: string | null) =>
-  invoke<ShellCompletions>("shell_complete", { line, cwd });
+export const shellComplete = (line: string, cwd: string | null, whileTyping = false) =>
+  invoke<ShellCompletions>("shell_complete", { line, cwd, whileTyping });
 
 /**
  * The `shell_complete` failure that means the shell it resolved was gone before it ran.

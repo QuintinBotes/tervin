@@ -13,6 +13,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import type { ShellEnvironment } from "../lib/api";
+import { IGNORED_SUGGESTIONS_KEY, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
+import { runAction } from "../App";
 import { TerminalPane, currentLine, paneObservability } from "./TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
 
@@ -24,6 +26,8 @@ const CELL_WIDTH = 8;
 const CELL_HEIGHT = 18;
 
 let feed: ((bytes: Uint8Array) => void) | null = null;
+/** The store's `kv` rows, as `settings_get` and `settings_set` read and write them. */
+let rows: Record<string, string> = {};
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -51,6 +55,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   feed = null;
+  rows = {};
+  vi.spyOn(api, "settingsGet").mockImplementation(async (key) => rows[key] ?? null);
+  vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
+    rows[key] = value;
+  });
+  vi.spyOn(api, "shellComplete").mockResolvedValue(completions([]));
+  loadIgnoredSuggestions();
   window.localStorage.setItem("tervin.renderer.force", "dom");
   vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
   vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
@@ -95,6 +106,14 @@ afterEach(() => {
   cleanup();
   window.localStorage.clear();
 });
+
+function completions(values: string[]): api.ShellCompletions {
+  return {
+    candidates: values.map((value) => ({ value, description: null })),
+    support: { level: "supported" },
+    help_program: null,
+  };
+}
 
 function output(text: string) {
   feed!(new TextEncoder().encode(text));
@@ -202,5 +221,174 @@ describe("Inline suggestions from history", () => {
     await waitFor(() => expect(currentLine(PANE)).toBe("git st"));
     expect(api.commandHistory).not.toHaveBeenCalled();
     expect(ghost()).toBeNull();
+  });
+});
+
+describe("one word of a suggestion, and none of it again (#972)", () => {
+  it("the_word_key_types_one_word_and_leaves_the_rest_drawn", async () => {
+    await typedAtPrompt("git sta");
+    await waitFor(() => expect(ghost()?.textContent).toBe("tus"));
+    output("sh");
+    await waitFor(() => expect(ghost()?.textContent).toBe(" pop"));
+    output("\b\b\b\b\x1b[K");
+    await waitFor(() => expect(currentLine(PANE)).toBe("git s"));
+    await setSuggestionIgnored("git status", true);
+    output("t");
+    await waitFor(() => expect(ghost()?.textContent).toBe("ash pop"));
+    clearSent();
+
+    expect(runAction("suggestion.word", PANE)).toBe(true);
+
+    expect(sent()).toBe("ash");
+    output("ash");
+    await waitFor(() => expect(ghost()?.textContent).toBe(" pop"));
+  });
+
+  it("no_key_types_a_suggestion_at_a_program_or_after_another_line", async () => {
+    await typedAtPrompt("git st");
+    await waitFor(() => expect(ghost()?.textContent).toBe("atus"));
+    // Return: the last render still shows the suggestion, and the shell has it no more. A
+    // shell that marks a command's start only at its end says nothing about it here.
+    press("Enter", { keyCode: 13 });
+    clearSent();
+    expect(runAction("suggestion.word", PANE)).toBe(false);
+    expect(runAction("suggestion.ignore", PANE)).toBe(false);
+    press("ArrowRight");
+    expect(sent()).toBe("\x1b[C");
+    expect(rows[IGNORED_SUGGESTIONS_KEY]).toBeUndefined();
+  });
+
+  it("both_keys_are_the_programs_while_nothing_is_drawn", async () => {
+    await typedAtPrompt("cargo");
+    clearSent();
+    expect(runAction("suggestion.word", PANE)).toBe(false);
+    expect(runAction("suggestion.ignore", PANE)).toBe(false);
+    expect(sent()).toBe("");
+    expect(rows[IGNORED_SUGGESTIONS_KEY]).toBeUndefined();
+  });
+
+  it("an_ignored_command_is_kept_and_not_drawn_again_until_it_is_brought_back", async () => {
+    await typedAtPrompt("git st");
+    await waitFor(() => expect(ghost()?.textContent).toBe("atus"));
+
+    expect(runAction("suggestion.ignore", PANE)).toBe(true);
+
+    expect(sent()).toBe("");
+    await waitFor(() => expect(ghost()?.textContent).toBe("ash pop"));
+    await waitFor(() => expect(rows[IGNORED_SUGGESTIONS_KEY]).toBe('["git status"]'));
+
+    await setSuggestionIgnored("git status", false);
+    expect(rows[IGNORED_SUGGESTIONS_KEY]).toBe("[]");
+    output("a");
+    await waitFor(() => expect(ghost()?.textContent).toBe("tus"));
+  });
+});
+
+describe("a suggestion from the shell's completions (#972)", () => {
+  const asks = () => (api.shellComplete as unknown as ReturnType<typeof vi.fn>).mock.calls;
+  const on = (pane: { remote?: boolean } = {}) =>
+    useWorkspace.setState((s) => ({
+      appearance: { ...s.appearance, shellSuggestions: true },
+      panes: { ...s.panes, [PANE]: { ...s.panes[PANE]!, ...pane } },
+    }));
+  const pauseOver = () => new Promise((resolve) => setTimeout(resolve, 450));
+
+  it("asks_once_after_a_pause_and_draws_the_shells_answer", async () => {
+    on();
+    vi.spyOn(api, "shellComplete").mockResolvedValue(completions(["checkout", "cherry"]));
+    await typedAtPrompt("git c");
+    output("h");
+    await waitFor(() => expect(currentLine(PANE)).toBe("git ch"));
+    output("e");
+
+    await waitFor(() => expect(ghost()?.textContent).toBe("ckout"));
+
+    // The line as it stood at the pause, in the pane's folder, and never a program's --help.
+    expect(asks()).toEqual([["git che", "/fixture", true]]);
+    // Typing on through it asks nothing more.
+    output("ck");
+    await waitFor(() => expect(ghost()?.textContent).toBe("out"));
+    await pauseOver();
+    expect(asks()).toHaveLength(1);
+    expect(sent()).toBe("");
+  });
+
+  it("a_program_that_writes_on_the_prompts_row_is_not_asked_about", async () => {
+    on();
+    await typedAtPrompt("");
+    press("Enter", { keyCode: 13 });
+    output("patch");
+    await waitFor(() => expect(currentLine(PANE)).toBe("patch"));
+    await pauseOver();
+    expect(asks()).toEqual([]);
+  });
+
+  it("switching_it_off_during_the_pause_is_enough", async () => {
+    on();
+    await typedAtPrompt("npm r");
+    await waitFor(() => expect(ghost()).toBeNull());
+    useWorkspace.setState((s) => ({ appearance: { ...s.appearance, shellSuggestions: false } }));
+    await pauseOver();
+    expect(asks()).toEqual([]);
+  });
+
+  it("an_answer_is_not_kept_for_the_next_prompt", async () => {
+    on();
+    vi.spyOn(api, "shellComplete").mockResolvedValue(completions(["checkout"]));
+    await typedAtPrompt("git ch");
+    await waitFor(() => expect(ghost()?.textContent).toBe("eckout"));
+    output(`\r\n${PROMPT}${PROMPT_END}git ch`);
+    await waitFor(() => expect(asks()).toHaveLength(2));
+  });
+
+  it("history_is_drawn_first_and_the_shell_is_not_asked", async () => {
+    on();
+    await typedAtPrompt("git st");
+    await waitFor(() => expect(ghost()?.textContent).toBe("atus"));
+    await pauseOver();
+    expect(asks()).toEqual([]);
+  });
+
+  it("an_answer_to_a_line_that_has_changed_is_dropped", async () => {
+    on();
+    let answer: (a: api.ShellCompletions) => void = () => {};
+    vi.spyOn(api, "shellComplete").mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await typedAtPrompt("npm r");
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    output("\b \bx");
+    await waitFor(() => expect(currentLine(PANE)).toBe("npm x"));
+    answer(completions(["run"]));
+    // The line that stands now is asked about when the shell is free, and only then.
+    await waitFor(() => expect(asks().map((c) => c[0])).toEqual(["npm r", "npm x"]));
+    expect(ghost()).toBeNull();
+  });
+
+  it("nothing_is_asked_on_another_machine_while_a_command_runs_or_with_the_switch_off", async () => {
+    await typedAtPrompt("npm ");
+    output("r");
+    await waitFor(() => expect(currentLine(PANE)).toBe("npm r"));
+    await pauseOver();
+    expect(asks()).toEqual([]);
+
+    // Marked once the pane is up: opening a plain shell takes the mark off.
+    on({ remote: true });
+    output("\b \br");
+    await pauseOver();
+    expect(asks()).toEqual([]);
+
+    on({ remote: false });
+    output("u");
+    await waitFor(() => expect(currentLine(PANE)).toBe("npm ru"));
+    // Run before the pause is over, as `ssh host` or a second shell would be.
+    output(COMMAND_START);
+    await pauseOver();
+    expect(asks()).toEqual([]);
+  });
+
+  it("a_file_name_the_shell_would_read_as_more_than_a_word_is_not_offered", async () => {
+    on();
+    vi.spyOn(api, "shellComplete").mockResolvedValue(completions(["notes;reboot", "notes two", "notes.md"]));
+    await typedAtPrompt("cat not");
+    await waitFor(() => expect(ghost()?.textContent).toBe("es.md"));
   });
 });

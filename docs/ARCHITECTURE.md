@@ -2541,6 +2541,19 @@ prints `--help` for ever. `nothing_is_executed_while_the_setting_is_off`,
 `a_command_the_shell_answered_is_never_executed` and
 `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` are the three claims.
 
+**An inline suggestion may ask the same question, and it does so without a key press** (#972).
+`ui/src/lib/shellsuggest.ts` asks where no recorded command extends the line: behind a switch of its
+own that is off, 300ms after the last change, one question at a time, and never in a pane that reaches
+another machine. A shell inside this one is a command still running, so its prompt is not read at all.
+The request says `while_typing`, and then Tervin runs no program for its `--help` whatever the setting
+says, and starts the shell under `sandbox-exec` with every socket refused: zsh's own completion of
+`scp build:/reports/` runs `ssh build`, and no list says which other completion functions connect.
+`a_shell_asked_while_somebody_types_can_reach_no_network` drives that one. The functions can still run
+local programs, which is why the switch says so. Without `sandbox-exec` the shell is not asked. A
+candidate the shell would read as more than one plain word is not offered, because a file's name
+belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
+`suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
+
 ## Configuration a person edits by hand is watched, and keeps the last good value
 
 Three files are read at startup and are meant to be opened in an editor: `agents.toml`,

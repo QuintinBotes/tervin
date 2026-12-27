@@ -12298,11 +12298,16 @@ pub async fn path_complete(
 /// `help_program` naming what was run. The setting is read here, on every request,
 /// rather than cached in memory: it decides whether Tervin starts processes, so turning
 /// it off has to take effect on the next keystroke rather than on the next launch.
+///
+/// **Never while somebody is only typing.** `while_typing` is the inline suggestion asking at
+/// a pause (#972): that setting was turned on for a menu opened by a key, so it is not read, and
+/// the shell itself is started where it can reach no network.
 #[tauri::command]
 pub async fn shell_complete(
     state: State<'_, Arc<AppState>>,
     line: String,
     cwd: Option<String>,
+    while_typing: bool,
 ) -> Result<shell_integration::ShellCompletions> {
     let app = state.inner().clone();
     let project = state.project_root();
@@ -12318,7 +12323,7 @@ pub async fn shell_complete(
         // failure mode of guessing the other way is that a database error starts
         // running the user's binaries.
         let stored = app.store.kv_get(HELP_PARSING_KEY).ok().flatten();
-        let help = HelpParsing::from_setting(stored.as_deref());
+        let help = help_parsing_for(while_typing, stored.as_deref());
         app.shell_completions(
             // The user's own shell, read here rather than inside the state so the value
             // that decided the answer is the one this request was made under. Everything
@@ -12332,6 +12337,16 @@ pub async fn shell_complete(
         .map_err(completion_error)
     })
     .await
+}
+
+/// What this request may start: the setting's answer about `--help`, and for a question no key
+/// was pressed to ask, no program of Tervin's and a shell kept off the network.
+fn help_parsing_for(while_typing: bool, stored: Option<&str>) -> HelpParsing {
+    if while_typing {
+        HelpParsing::WhileTyping
+    } else {
+        HelpParsing::from_setting(stored)
+    }
 }
 
 /// Where the user's answer about `--help` parsing is kept.
@@ -21482,6 +21497,17 @@ mod tests {
                 .expect("the trigger's request was not recorded");
             assert_eq!(asked.action, "sudo rm -rf /srv");
         }
+    }
+
+    #[test]
+    fn a_question_asked_while_typing_runs_no_program_whatever_the_setting_says() {
+        // #972: the setting is an answer about a menu a key opens.
+        assert_eq!(
+            help_parsing_for(true, Some("true")),
+            HelpParsing::WhileTyping
+        );
+        assert_eq!(help_parsing_for(false, Some("true")), HelpParsing::On);
+        assert_eq!(help_parsing_for(false, None), HelpParsing::Off);
     }
 
     #[test]

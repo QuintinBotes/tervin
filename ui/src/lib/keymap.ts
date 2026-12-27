@@ -427,6 +427,17 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
   { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
 
+  // An inline suggestion's other two answers (#972). Command chords, which never reach the tty,
+  // so nothing of the shell's, vim's or emacs's is taken; each is answered only while a
+  // suggestion is drawn and is the program's otherwise.
+  { id: "suggestion.word", label: "Take suggested word", keys: "mod+right", when: "terminal" },
+  {
+    id: "suggestion.ignore",
+    label: "Ignore this suggestion",
+    keys: "mod+shift+backspace",
+    when: "terminal",
+  },
+
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
   { id: "block.next", label: "Next block", keys: "mod+down", when: "terminal" },
@@ -620,6 +631,9 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // exactly the panes where the reason is worth hearing, which `docs/DESIGN.md` rejects
   // by name. Declined only where there is no pane at all.
   "completion.open": { where: "window" },
+  // Declined while no suggestion is drawn, so the key goes to the program.
+  "suggestion.word": { where: "window" },
+  "suggestion.ignore": { where: "window" },
   "block.prev": { where: "window" },
   "block.next": { where: "window" },
   // Parameterized: no default row binds it, and it is dispatched with the argument a

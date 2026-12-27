@@ -93,6 +93,8 @@ import {
   paneObservability,
   scrollbackKey,
   hintKey,
+  ignoreSuggested,
+  takeSuggestedWord,
   toggleHints,
   selectAllInPane,
   serialisePane,
@@ -4336,6 +4338,10 @@ export function dispatchAction(
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
       return "done";
     }
+    case "suggestion.word":
+      return pane && takeSuggestedWord(pane) ? "done" : "unhandled";
+    case "suggestion.ignore":
+      return pane && ignoreSuggested(pane) ? "done" : "unhandled";
     case "scrollback.vi": {
       if (!pane) return "unhandled";
       const outcome = toggleScrollback(pane);

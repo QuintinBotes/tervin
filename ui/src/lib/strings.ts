@@ -2865,6 +2865,7 @@ export const STRINGS = {
   "settings.changes.empty": "empty",
   "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
+  "settings.changes.name.shellSuggestions": "Suggestions from the shell's completions",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
   "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
   "settings.changes.name.blocksEnabled": "Blocks",

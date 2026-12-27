@@ -70,6 +70,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("ligatures", Kind::Bool),
     ("gridLigatures", Kind::Bool),
     ("inlineSuggestions", Kind::Bool),
+    ("shellSuggestions", Kind::Bool),
     (
         "suggestionAcceptKey",
         Kind::OneOf(&["right", "end", "ctrl+f"]),

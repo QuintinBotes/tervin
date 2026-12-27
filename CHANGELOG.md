@@ -12,6 +12,18 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Suggestions at the prompt do more
+
+- ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;
+  Settings, Keyboard lists the ones you stopped, with a button to bring each back. Both keys go to the program
+  when no suggestion is drawn.
+- Settings, Keyboard, "Ask your shell when history has nothing" (off): when you stop typing, Tervin asks a shell on
+  this Mac what completes the word, and gives that shell no network. Your completion scripts then run without a key
+  press. Under zsh it does not finish a path below another folder, because zsh answers with the last part of the
+  path only.
+- ⌘E under zsh: a word with only one completion is offered whole. It was offered as its missing letters, `ut` for
+  `git checko`.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
