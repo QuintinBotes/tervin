@@ -355,13 +355,12 @@ mod menu_bar_extra {
             }
         }
 
+        let home = std::path::Path::new(&ws.cwd).file_name().unwrap();
+        let agent = format!("Fixture in {}", home.to_string_lossy());
         assert_eq!(
             tervin_app::quit::running(&ws.state),
             tervin_app::quit::Running {
-                ends: vec![
-                    "cargo build (tab 2)".into(),
-                    "Fixture: Fix the login".into()
-                ],
+                ends: vec!["cargo build (tab 2)".into(), agent],
                 goes_on: vec![],
                 unseen: 1,
             }

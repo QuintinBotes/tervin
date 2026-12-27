@@ -135,7 +135,7 @@ mod child {
                 returnID: -1i16,
                 transactionID: 0i32
             ];
-            let why: Retained<AnyObject> = msg_send![class, descriptorWithTypeCode: code(b"rsdn")];
+            let why: Retained<AnyObject> = msg_send![class, descriptorWithTypeCode: code(b"shut")];
             let _: () =
                 msg_send![&*event, setAttributeDescriptor: &*why, forKeyword: code(b"why?")];
             // `kAENoReply`.

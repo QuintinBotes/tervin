@@ -33,3 +33,5 @@ set a sound; nothing asked the Dock; ⌘Q went straight to `applicationWillTermi
    (log out, restart, shut down) is never asked about, also while the question is open. Builds with
    the `e2e` features do not ask.
 6. Closing the last window on macOS hides Tervin and ends nothing, so there is nothing to ask there.
+7. **More than one window.** With another Tervin window in front, macOS shows no banner, so the host tells that
+   window (`pane://password-elsewhere`), and it says so on its notice rail.

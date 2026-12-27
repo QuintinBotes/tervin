@@ -1084,7 +1084,9 @@ pub struct AppState {
     /// Not part of [`PaneState`] for one more reason worth stating: this outlives
     /// nothing. It is cleared when the pane exits, and a pane that has gone is reading
     /// nothing.
-    secure_input: RwLock<HashSet<PaneId>>,
+    ///
+    /// With when it began, which is what tells one question from the next in the same pane.
+    secure_input: RwLock<HashMap<PaneId, Instant>>,
     /// When each pane last had a program's notification raised as a banner.
     ///
     /// Read and written only by `commands::notify_program`, under one lock, so the
@@ -1601,7 +1603,7 @@ impl AppState {
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals,
             panes: RwLock::new(HashMap::new()),
-            secure_input: RwLock::new(HashSet::new()),
+            secure_input: RwLock::new(HashMap::new()),
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
@@ -1813,15 +1815,23 @@ impl AppState {
     /// holding one, and that arrival is not a new edge.
     pub fn set_secure_input(&self, pane_id: &PaneId, active: bool) -> bool {
         if active {
-            return self.secure_input.write().insert(pane_id.clone());
+            let mut held = self.secure_input.write();
+            let began = !held.contains_key(pane_id);
+            held.entry(pane_id.clone()).or_insert_with(Instant::now);
+            return began;
         }
-        let ended = self.secure_input.write().remove(pane_id);
+        let ended = self.secure_input.write().remove(pane_id).is_some();
         if ended {
             // Here, where every way of ending comes through: a banner about a question that
             // was answered would send the person to a pane that asks nothing (#976).
             crate::macos::notify::withdraw(&crate::notices::password_id(pane_id));
         }
         ended
+    }
+
+    /// When the question this pane asks now began.
+    pub fn secure_input_since(&self, pane_id: &PaneId) -> Option<Instant> {
+        self.secure_input.read().get(pane_id).copied()
     }
 
     /// The command running in a pane, as its shell reported it.
@@ -1842,7 +1852,7 @@ impl AppState {
     /// The question every gate in this crate asks before it persists a pane's screen or
     /// hands its keystrokes to anything else.
     pub fn is_secure_input(&self, pane_id: &PaneId) -> bool {
-        self.secure_input.read().contains(pane_id)
+        self.secure_input.read().contains_key(pane_id)
     }
 
     /// Close the recorder at quit, writing first what each approval still owes: nothing said its
@@ -2612,6 +2622,8 @@ impl AppState {
     pub fn forget_pane(&self, pane_id: &PaneId) {
         self.panes.write().remove(pane_id);
         crate::sidecar::target_gone(self, pane_id.as_str());
+        // A notice still held for quiet hours would open a pane that is not there.
+        crate::macos::notify::program::drop_held(pane_id);
     }
 
     /// Store a trigger set and put the compiled result in force.
@@ -5419,6 +5431,7 @@ impl TervinArbiter {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
                             rules.let_go(&id);
+                            withdraw_banner(&recorder, &id, crate::macos::notify::withdraw_held);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
                             match answer {
                                 Some(HeldAnswer::Denied { .. }) => {
@@ -5582,6 +5595,12 @@ impl TervinArbiter {
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.
                         self.holds.stop_waiting(&request.id);
+                        // Held for quiet hours, it would ask in the morning for nobody.
+                        withdraw_banner(
+                            &self.recorder,
+                            &request.id,
+                            crate::macos::notify::withdraw_held,
+                        );
                         if request.limit.is_some() {
                             (self.pause)(thread_id);
                         }

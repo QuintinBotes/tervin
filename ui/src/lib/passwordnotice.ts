@@ -51,6 +51,13 @@ useWorkspace.subscribe((state, previous) => {
       if (!waiting.has(id) && !said.has(id)) {
         waiting.set(id, setTimeout(() => say(id), ASKING_FOR_MS));
       }
+      // Its tab moved while it waits: the number said is the one to go to.
+      const before = said.get(id);
+      const now = before === undefined ? null : sentence(state, id);
+      if (before !== undefined && now && now !== before) {
+        said.set(id, now);
+        if (state.notices.includes(before)) state.replaceNotice(before, now);
+      }
       continue;
     }
     // Answered, looked at, or gone.

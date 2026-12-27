@@ -2275,6 +2275,14 @@ pub mod notify {
             pub ssh_profile: Option<String>,
         }
 
+        /// Take back what is still held about a pane that is gone.
+        pub fn drop_held(pane: &tervin_core::PaneId) {
+            let pane = pane.to_string();
+            super::platform::withdraw_held(move |held| {
+                pane_from_notification_id(held) == Some(pane.as_str())
+            })
+        }
+
         /// The first line of the body: where it came from, in Tervin's words.
         ///
         /// "A pane" where the window has not said, which is the quick terminal's and any
@@ -2415,6 +2423,8 @@ pub mod notify {
 
     #[cfg(target_os = "macos")]
     mod platform {
+        use std::ptr::NonNull;
+
         use super::approval::{Response, CATEGORY_GATE, CATEGORY_OBSERVED};
         use super::{Delivery, Installed, Notification, Responder, NO_BUNDLE};
         use block2::RcBlock;
@@ -2425,8 +2435,9 @@ pub mod notify {
         use objc2_user_notifications::{
             UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent,
             UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
-            UNNotificationCategoryOptions, UNNotificationRequest, UNNotificationResponse,
-            UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+            UNNotificationCategoryOptions, UNNotificationContent, UNNotificationRequest,
+            UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+            UNUserNotificationCenterDelegate,
         };
 
         /// Asked for once per process, not once per notification.
@@ -2557,7 +2568,30 @@ pub mod notify {
                 .id
                 .clone()
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            let trigger = how.until.map(|end| {
+            let request = request(&NSString::from_str(&identifier), &content, how.until);
+            // No completion handler. The only thing it reports is a request macOS
+            // rejected, which is not something Tervin can act on or the user can fix,
+            // and holding a block across an async callback to log it would outlive the
+            // command that caused it.
+            let closed = CLOSED.lock();
+            if *closed {
+                return Delivery::NotAttempted("Tervin is quitting.");
+            }
+            center.addNotificationRequest_withCompletionHandler(&request, None);
+
+            Delivery::Handed
+        }
+
+        /// Set as Tervin quits. The recorder still works through its queue then, and a banner
+        /// it held for quiet hours would come up with nothing behind its buttons.
+        static CLOSED: parking_lot::Mutex<bool> = parking_lot::Mutex::new(false);
+
+        fn request(
+            identifier: &NSString,
+            content: &UNNotificationContent,
+            until: Option<jiff::civil::Time>,
+        ) -> Retained<UNNotificationRequest> {
+            let trigger = until.map(|end| {
                 // The clock's reading and not a number of seconds, so macOS follows a changed
                 // clock while it holds it. Five seconds past the minute, because a trigger
                 // set just as the end comes would otherwise wait for tomorrow's.
@@ -2567,19 +2601,46 @@ pub mod notify {
                 at.setSecond(5);
                 UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&at, false)
             });
-            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-                &NSString::from_str(&identifier),
-                &content,
+            UNNotificationRequest::requestWithIdentifier_content_trigger(
+                identifier,
+                content,
                 // No trigger delivers now.
                 trigger.as_deref().map(|t| t.as_ref()),
-            );
-            // No completion handler. The only thing it reports is a request macOS
-            // rejected, which is not something Tervin can act on or the user can fix,
-            // and holding a block across an async callback to log it would outlive the
-            // command that caused it.
-            center.addNotificationRequest_withCompletionHandler(&request, None);
+            )
+        }
 
-            Delivery::Handed
+        /// Run `each` on every notification still held, on a thread of macOS's.
+        fn each_held(each: impl Fn(&UNUserNotificationCenter, &UNNotificationRequest) + 'static) {
+            if !is_bundled() {
+                return;
+            }
+            let found = RcBlock::new(move |held: NonNull<NSArray<UNNotificationRequest>>| {
+                let center = UNUserNotificationCenter::currentNotificationCenter();
+                for request in unsafe { held.as_ref() }.iter() {
+                    each(&center, &request);
+                }
+            });
+            UNUserNotificationCenter::currentNotificationCenter()
+                .getPendingNotificationRequestsWithCompletionHandler(&found);
+        }
+
+        pub fn hold_until(until: Option<jiff::civil::Time>) {
+            each_held(move |center, held| {
+                // The same identifier replaces it.
+                let again = request(&held.identifier(), &held.content(), until);
+                center.addNotificationRequest_withCompletionHandler(&again, None);
+            });
+        }
+
+        pub fn withdraw_held(is_it: impl Fn(&str) -> bool + 'static) {
+            each_held(move |center, held| {
+                let id = held.identifier();
+                if is_it(&id.to_string()) {
+                    center.removePendingNotificationRequestsWithIdentifiers(
+                        &NSArray::from_retained_slice(&[id]),
+                    );
+                }
+            });
         }
 
         pub fn withdraw(identifier: &str) {
@@ -2594,6 +2655,8 @@ pub mod notify {
         }
 
         pub fn drop_waiting() {
+            let mut closed = CLOSED.lock();
+            *closed = true;
             if is_bundled() {
                 UNUserNotificationCenter::currentNotificationCenter()
                     .removeAllPendingNotificationRequests();
@@ -2727,6 +2790,10 @@ pub mod notify {
 
         pub fn drop_waiting() {}
 
+        pub fn hold_until(_until: Option<jiff::civil::Time>) {}
+
+        pub fn withdraw_held(_is_it: impl Fn(&str) -> bool + 'static) {}
+
         pub fn install(_responder: Responder) -> Installed {
             Installed::NotAttempted(
                 "Notification Center is macOS only; this build registers no notification \
@@ -2754,6 +2821,17 @@ pub mod notify {
     /// [`crate::notices::deliver`] is the one caller outside a test: it decides `how`.
     pub fn post(notification: &Notification, how: crate::notices::How) -> Delivery {
         platform::post(notification, how)
+    }
+
+    /// Give everything still held a new time, or show it now.
+    pub fn hold_until(until: Option<jiff::civil::Time>) {
+        platform::hold_until(until)
+    }
+
+    /// Take back a notification still held for quiet hours, and leave one on screen.
+    pub fn withdraw_held(identifier: &str) {
+        let identifier = identifier.to_string();
+        platform::withdraw_held(move |held| held == identifier)
     }
 
     /// Take back every notification still waiting for quiet hours to end.

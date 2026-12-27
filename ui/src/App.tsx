@@ -1006,6 +1006,8 @@ export default function App() {
       // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
       api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      // #976: its pane is in another window, which marks its own tab.
+      api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.

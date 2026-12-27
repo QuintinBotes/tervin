@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use jiff::civil::Time;
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tervin_core::PaneId;
 
 use crate::macos::notify::{self, program, Notification, NotificationPrefs};
@@ -67,6 +67,11 @@ impl QuietHours {
                 self.from <= now || now < self.to
             }
     }
+
+    /// When a notice given at `now` may be shown, or `None` for at once.
+    pub fn until(&self, now: Time) -> Option<Time> {
+        self.hold(now).then_some(self.to)
+    }
 }
 
 /// How one notice is given to macOS.
@@ -82,9 +87,10 @@ pub struct How {
 ///
 /// A held notice arrives without its sound: several that waited all night come at one moment.
 pub fn how(kind: Kind, prefs: &NotificationPrefs, now: Time) -> How {
-    if prefs.quiet_hours.hold(now) {
+    let until = prefs.quiet_hours.until(now);
+    if until.is_some() {
         return How {
-            until: Some(prefs.quiet_hours.to),
+            until,
             ..How::default()
         };
     }
@@ -101,10 +107,22 @@ pub fn how(kind: Kind, prefs: &NotificationPrefs, now: Time) -> How {
     }
 }
 
+/// What the clock on the wall reads.
+fn now() -> Time {
+    // jiff keeps the zone it read for five minutes, and a traveller's quiet hours start before.
+    jiff::tz::reset_system_time_zone_cache();
+    jiff::ZonedDateTime::now().time()
+}
+
+/// Give what is already held the end that quiet hours have now: shown at once if they are over.
+pub fn quiet_hours_changed(hours: &QuietHours) {
+    notify::hold_until(hours.until(now()));
+}
+
 /// Give a notice that was decided on to macOS.
 pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notification) {
     // Read at each notice, so a changed clock or time zone is followed.
-    let how = how(kind, prefs, jiff::ZonedDateTime::now().time());
+    let how = how(kind, prefs, now());
     let _ = notify::post(notification, how);
     if !how.bounce {
         return;
@@ -122,6 +140,9 @@ pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notificatio
 /// Some programs switch the echo off for a moment as they start, and a password manager
 /// answers in one. A second is past both and short beside the time a person is away.
 const ASKING_FOR: Duration = Duration::from_secs(1);
+
+/// Tells the window in front that a pane in another one asks for a password.
+const PASSWORD_ELSEWHERE_EVENT: &str = "pane://password-elsewhere";
 
 /// The id of a pane's password banner: a click goes to the pane, as on a program's banner,
 /// and a second question replaces the first.
@@ -166,7 +187,7 @@ fn program_of(command: &str) -> Option<&str> {
     }
     let word = command
         .split_whitespace()
-        .find(|word| !word.contains('='))?;
+        .find(|word| !is_assignment(word))?;
     let name = word.rsplit('/').next()?;
     // Longer than any program's name a person would know it by.
     let plain = (1..=32).contains(&name.len())
@@ -176,21 +197,47 @@ fn program_of(command: &str) -> Option<&str> {
     plain.then_some(name)
 }
 
+/// Whether a shell reads `word` as an assignment before the program. `./login=v2` is a program.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.starts_with(|c: char| c.is_ascii_digit())
+            && !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
 /// A pane began to read input it does not echo. Tell the person, if they are not here.
 ///
 /// On a thread of its own: it waits, reads the database, and asks the main thread for focus.
 pub fn password_asked(state: &Arc<AppState>, app: &tauri::AppHandle, pane: &PaneId) {
     let (state, app, pane) = (Arc::clone(state), app.clone(), pane.clone());
+    let asked = state.secure_input_since(&pane);
     std::thread::spawn(move || {
         std::thread::sleep(ASKING_FOR);
+        // This question, and not a later one in the same pane, which has a thread of its own.
+        let answered = || asked.is_none() || state.secure_input_since(&pane) != asked;
+        if answered() {
+            return;
+        }
         let prefs = state.notification_prefs();
-        let in_front = crate::window::in_front(
-            app.webview_windows()
-                .values()
-                .map(|window| window.is_focused().ok()),
-        );
-        // In front, the window says it itself: the pane's strip, the tab's mark, the rail.
-        if !prefs.password || in_front || !state.is_secure_input(&pane) {
+        let windows = app.webview_windows();
+        // In front, the pane's own window says it: the pane's strip, the tab's mark, the rail.
+        // Another one is told, because macOS shows no banner of the app that is in front.
+        let owner = crate::window::owner_of(&state, &pane);
+        if let Some(label) = windows
+            .iter()
+            .find(|(_, window)| window.is_focused().unwrap_or(false))
+            .map(|(label, _)| label)
+        {
+            if *label != owner {
+                let said = "A command in another window asks for a password.";
+                let _ = app.emit_to(label.as_str(), PASSWORD_ELSEWHERE_EVENT, said);
+            }
+            return;
+        }
+        let in_front =
+            crate::window::in_front(windows.values().map(|window| window.is_focused().ok()));
+        if !prefs.password || in_front {
             return;
         }
         let command = state.running_command(&pane);
@@ -201,7 +248,7 @@ pub fn password_asked(state: &Arc<AppState>, app: &tauri::AppHandle, pane: &Pane
             &password_banner(&pane, place.as_ref(), command.as_deref()),
         );
         // Answered while it was on its way out, after the withdrawal that answer made.
-        if !state.is_secure_input(&pane) {
+        if answered() {
             notify::withdraw(&password_id(&pane));
         }
     });
@@ -245,6 +292,13 @@ mod tests {
         assert!(lunch.hold(at(12, 30)) && !lunch.hold(at(13, 0)) && !lunch.hold(at(0, 0)));
         assert!(!quiet(at(9, 0), at(9, 0)).quiet_hours.hold(at(9, 0)));
         assert!(!QuietHours { on: false, ..hours }.hold(at(23, 0)));
+        // Changed while a notice is held: it follows the new end, or goes out at once.
+        let later = QuietHours {
+            to: at(9, 0),
+            ..hours
+        };
+        assert_eq!(later.until(at(6, 30)), Some(at(9, 0)));
+        assert_eq!(QuietHours { on: false, ..later }.until(at(6, 30)), None);
     }
 
     #[test]
@@ -305,6 +359,8 @@ mod tests {
             Some("TOKEN='a b' login"),
             Some("TOKEN=secret"),
             Some("echo hunter2 | sudo -S true"),
+            // A program's own name can hold a `=`; what follows it is still an argument.
+            Some("./login=v2 hunter2"),
         ] {
             let said = body(unnamed);
             assert!(said.starts_with("A command is waiting"), "{said}");

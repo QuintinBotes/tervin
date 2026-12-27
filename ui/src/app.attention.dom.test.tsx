@@ -689,6 +689,13 @@ describe("a password asked for out of sight", () => {
     await aSecond();
     expect(useWorkspace.getState().notices).toContain(NOTICE);
 
+    // A tab before it goes away or comes: the sentence follows the pane.
+    await act(async () => useWorkspace.setState((s) => ({ tabs: [...s.tabs].reverse() })));
+    expect(useWorkspace.getState().notices).toContain(NOTICE.replace("tab 1", "tab 2"));
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
+    await act(async () => useWorkspace.setState((s) => ({ tabs: [...s.tabs].reverse() })));
+    expect(useWorkspace.getState().notices).toContain(NOTICE);
+
     // The chord for a waiting pane goes there, and being there answers both.
     pressKey(document.body, "u", { meta: true, alt: true });
     await settle();

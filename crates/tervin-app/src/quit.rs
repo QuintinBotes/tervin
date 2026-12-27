@@ -113,19 +113,22 @@ pub fn running(state: &AppState) -> Running {
         .read()
         .iter()
         .filter(|(_, thread)| thread.session.is_running())
-        .map(|(id, thread)| (id.clone(), thread.identity.display_name.clone()))
+        .map(|(id, thread)| {
+            // By its folder and not its title, which is in the database: a long write there
+            // would hold the main thread, and with it a shutdown.
+            let folder = thread.placement.cwd().file_name();
+            let folder = folder.map(|name| line(&name.to_string_lossy()));
+            let agent = &thread.identity.display_name;
+            let name = folder.map_or_else(|| agent.clone(), |f| format!("{agent} in {f}"));
+            (id.clone(), name)
+        })
         .collect();
-    for (id, agent) in agents {
-        let title = state
-            .store
-            .get_thread(&id)
-            .ok()
-            .flatten()
-            .map(|thread| line(&thread.task_title))
-            .filter(|title| !title.is_empty());
-        let name = title.map_or_else(|| agent.clone(), |title| format!("{agent}: {title}"));
+    for (id, name) in agents {
         if state.held.has(&id) {
-            found.goes_on.push(name);
+            // Handed over only once everything it did is stored, so not a promise.
+            found
+                .goes_on
+                .push(format!("{name} (ends if Tervin cannot hand it over)"));
         } else {
             found.ends.push(name);
         }
@@ -308,7 +311,7 @@ mod tests {
     #[test]
     fn the_question_names_what_ends_and_says_what_goes_on() {
         let (title, text) = question(&Running {
-            ends: vec!["cargo build (tab 1)".into(), "Codex: Fix the login".into()],
+            ends: vec!["cargo build (tab 1)".into(), "Codex in shop".into()],
             goes_on: vec!["npm run dev (tab 2)".into()],
             unseen: 1,
         })
@@ -316,7 +319,7 @@ mod tests {
         assert_eq!(title, "Quit Tervin?");
         assert_eq!(
             text,
-            "Quitting ends:\n• cargo build (tab 1)\n• Codex: Fix the login\n\n\
+            "Quitting ends:\n• cargo build (tab 1)\n• Codex in shop\n\n\
              Quitting ends 1 pane without shell integration. Tervin cannot see whether \
              anything runs in it.\n\n\
              Going on without Tervin:\n• npm run dev (tab 2)"

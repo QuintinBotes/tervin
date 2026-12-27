@@ -531,10 +531,11 @@ pub async fn pty_spawn(
         Arc::new(AtomicBool::new(true)),
     );
 
-    state
-        .terminals
-        .spawn(config, sink)
-        .map_err(|e| CommandError::new("pty_spawn", e))?;
+    state.terminals.spawn(config, sink).map_err(|e| {
+        // Nothing runs in it, and quitting would ask about it (#976).
+        state.forget_pane(&pane_id);
+        CommandError::new("pty_spawn", e)
+    })?;
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -11789,8 +11790,12 @@ pub async fn notification_settings_save(
         let _guard = crate::settings_file::lock();
         let key = crate::state::NOTIFICATIONS_KEY;
         let before = held.store.kv_get(key).ok().flatten();
+        let hours = held.notification_prefs().quiet_hours;
         held.set_notification_prefs(prefs)
             .map_err(CommandError::from)?;
+        if hours != prefs.quiet_hours {
+            crate::notices::quiet_hours_changed(&prefs.quiet_hours);
+        }
         if let Some(after) = held.store.kv_get(key).map_err(CommandError::from)? {
             let path = crate::settings_file::path();
             crate::settings_file::write_back(&held.store, &path, key, before.as_deref(), &after);
