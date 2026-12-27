@@ -387,6 +387,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
   // No chord for either: each is a palette row and a row of the pane's own menu.
   { id: "terminal.copyJoined", label: "Copy with lines joined", keys: "", when: "terminal" },
+  { id: "terminal.showCovered", label: "Show a covered value", keys: "", when: "terminal" },
   { id: "terminal.mouse", label: "Toggle mouse reporting", keys: "", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
@@ -636,6 +637,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.copyJoined": { where: "window" },
+  "terminal.showCovered": { where: "window" },
   "terminal.mouse": { where: "window" },
   "terminal.zoomIn": { where: "window" },
   "terminal.zoomOut": { where: "window" },

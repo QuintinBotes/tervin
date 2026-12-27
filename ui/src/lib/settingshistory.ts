@@ -46,9 +46,10 @@ export const ONE_ADJUSTMENT_MS = 2_000;
 
 /**
  * Appearance fields with no history. The first three are `settings.toml`'s own refusals. The
- * explorer is opened and closed by a chord all day, and would push out every real change.
+ * explorer is opened and closed by a chord all day, and would push out every real change. The
+ * patterns are a list, and a pattern can hold the value it is there to cover.
  */
-type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorerVisible";
+type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorerVisible" | "hideSecretPatterns";
 
 /** Every other field and its name. A field added to the record does not compile until it is placed. */
 export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
@@ -70,6 +71,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   gridLigatures: "settings.changes.name.gridLigatures",
   inlineSuggestions: "settings.changes.name.inlineSuggestions",
   commandColours: "settings.changes.name.commandColours",
+  hideSecrets: "settings.changes.name.hideSecrets",
   shellSuggestions: "settings.changes.name.shellSuggestions",
   suggestionAcceptKey: "settings.changes.name.suggestionAcceptKey",
   graphemes: "settings.changes.name.graphemes",

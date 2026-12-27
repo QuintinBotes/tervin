@@ -48,6 +48,7 @@ import {
 } from "./controls";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
+import { HideSecrets } from "./hidesecrets";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -528,6 +529,8 @@ export function AppearanceSection() {
           testId="command-colours"
         />
       </Group>
+
+      <HideSecrets />
 
       <Group
         label={t("settings.label.ligaturesInTheInterface")}

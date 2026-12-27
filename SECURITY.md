@@ -294,6 +294,12 @@ well and reads here as an ordinary full-screen program, so the claim is that *th
 echoed* and nothing about passwords in general; and it is a gate on what Tervin persists, not on
 what the program does.
 
+**Covering a key on screen changes the drawing and nothing above** (#981). Settings, Appearance can draw
+dots over what has the shape of a key, a token or a password. It is for somebody looking at the screen:
+the value is still in the terminal's memory and the store, `ctl` and an agent read it as before, a copy
+is asked about and can be allowed, and a value with none of the known shapes is not found. It is off by
+default. Nothing in this file rests on it.
+
 ## Protected folders
 
 Tervin's file index **never descends into the folders macOS guards**, `~/Desktop`, `~/Documents`,

@@ -11,9 +11,10 @@ import { describeError } from "../lib/store";
 import { cn } from "../lib/utils";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Line, type CardLink } from "../design/tervin/CommandCard";
+import { Line, useCardCovers, type CardLink } from "../design/tervin/CommandCard";
+import { useMasked } from "../lib/cover";
 import { patternOf } from "./historyfind";
-import type { CellRun } from "./wellc";
+import type { CardRow, CellRun } from "./wellc";
 import {
   DRAWN_LINES,
   inverted,
@@ -27,6 +28,8 @@ import {
 
 /** More context than this is the whole output for most commands, and the box holds two digits. */
 const MAX_CONTEXT = 99;
+
+const NO_ROWS: CardRow[] = [];
 
 const FIELD = "h-7 border-terminal-border bg-transparent font-mono text-xs text-terminal-foreground dark:bg-transparent";
 
@@ -53,6 +56,7 @@ export function OutputFilter({
   /** The card's own body, drawn while nothing is asked. */
   children: ReactNode;
 }) {
+  const masked = useMasked();
   const [output, setOutput] = useState<LoadedOutput | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -121,6 +125,8 @@ export function OutputFilter({
     const { from, to } = windowAround(current ?? total, total);
     drawn = Array.from({ length: to - from }, (_, i) => from + i);
   }
+  // Over every line and not the drawn ones: the inside of a key says nothing without its first.
+  const covers = useCardCovers(output?.rows ?? NO_ROWS);
   const marks = new Set(only && context === 0 ? [] : matches);
 
   const step = (by: number) => {
@@ -158,7 +164,7 @@ export function OutputFilter({
     <>
       <div
         role="search"
-        aria-label={t("card.filter.name", { command })}
+        aria-label={t("card.filter.name", { command: masked(command) })}
         className="mb-2 flex flex-wrap items-center gap-2 font-sans text-xs"
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -226,7 +232,7 @@ export function OutputFilter({
               )}
               {/* A bar at the edge says which lines matched, where others are drawn beside them. */}
               <div data-hit={marks.has(i) || undefined} className={marks.size > 0 ? "border-l-2 border-transparent pl-1.5 data-[hit]:border-terminal-foreground" : undefined}>
-                <Line row={output!.rows[i]!} current={i === current} linkify={linkify} ink={ink} />
+                <Line row={output!.rows[i]!} current={i === current} linkify={linkify} ink={ink} covers={covers[i]?.length ? covers[i] : undefined} />
               </div>
             </div>
           ))}

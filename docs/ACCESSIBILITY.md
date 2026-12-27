@@ -84,6 +84,16 @@ line along its top.
 window is found, and four panes in the landmark rotor would bury the four the workspace
 has.
 
+### A covered value is not in what a screen reader is given
+
+With keys and passwords covered (Settings, Appearance, #981), xterm's rows and its live region say
+"covered" in the value's place, a value that arrives in two halves included, and so does what was on
+screen when the mode was switched on (`neither_the_rows_nor_the_live_region_holds_a_covered_key`,
+`switching_it_on_later_does_not_read_out_what_was_there`). On a card and in History the cover is a
+button named "Covered value. Press to show it for 10 seconds.", reached with Tab, and the value is in no
+text, title or name until it is pressed. In a pane Tab is the shell's, so the action "Show a covered
+value" shows one, and then the rows give it. The live region does not read a shown value out by itself.
+
 ### Unverified, and it is the biggest unknown on this page
 
 Whether any of that is *usable*. Twenty rows of a live grid with buffer-relative line

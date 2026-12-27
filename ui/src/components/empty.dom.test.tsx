@@ -1470,6 +1470,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
   },
+  "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,
     because:

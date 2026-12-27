@@ -22,10 +22,12 @@ import { t, type StringKey } from "../lib/strings";
 import { terminalIsDark, useWorkspace } from "../lib/store";
 import { Button } from "../components/ui/button";
 import { CommandCard, type CommandCardProps } from "../design/tervin/CommandCard";
+import { coveredValue } from "../design/tervin/Covered";
+import { holdsCopy } from "../lib/cover";
 import { OutputFilter } from "./OutputFilter";
 import { loadOutput } from "./filterlines";
 import { CardMenu, type CardMenuHandle } from "./CardMenu";
-import { copyBlocks } from "./cardactions";
+import { copyBlocks, copySelection } from "./cardactions";
 import {
   agentBlocks,
   bodyOf,
@@ -79,24 +81,43 @@ export function followBottom(el: HTMLElement | null): void {
  * The text of a selection inside the column, as the output had it: one line per logical
  * line, a command header as `$ command`, and nothing else the cards draw (the fold control,
  * its screen-reader sentence, the notes). Null when the selection is not in the column.
+ * A covered value (#981) is given whole wherever the selection touches its cover, and `covered`
+ * says there is one, shown or not: the copy is asked about first.
  *
  * Built here rather than left to the browser, whose plain text of a selection across block
  * elements is its own and includes every text node in the range.
  */
-export function selectedText(column: HTMLElement, selection: Selection | null): string | null {
+export function selectedText(column: HTMLElement, selection: Selection | null): { text: string; covered: boolean } | null {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!column.contains(range.commonAncestorContainer)) return null;
   const out: string[] = [];
+  let covered = false;
   for (const el of column.querySelectorAll<HTMLElement>("[data-line], [data-command]")) {
     if (!range.intersectsNode(el)) continue;
     const part = document.createRange();
     part.selectNodeContents(el);
     if (el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
     if (el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
-    out.push((el.dataset.command === undefined ? "" : "$ ") + part.toString());
+    let text = part.toString();
+    if (el.querySelector("[data-cover]")) {
+      text = "";
+      const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode as Text;
+        if (!part.intersectsNode(node)) continue;
+        const piece = node.data.slice(
+          node === part.startContainer ? part.startOffset : 0,
+          node === part.endContainer ? part.endOffset : undefined,
+        );
+        const cover = piece === "" ? null : node.parentElement!.closest("[data-cover]");
+        covered ||= cover !== null;
+        text += cover?.getAttribute("data-cover") === "" ? coveredValue(cover) : piece;
+      }
+    }
+    out.push((el.dataset.command === undefined ? "" : "$ ") + text);
   }
-  return out.join("\n");
+  return { text: out.join("\n"), covered };
 }
 
 export function HistoryColumn({
@@ -245,10 +266,11 @@ export function HistoryColumn({
       data-compact={compact || undefined}
       onMouseDown={() => onSelectStart?.()}
       onCopy={(event) => {
-        const text = selectedText(event.currentTarget, window.getSelection());
-        if (text === null) return;
-        event.clipboardData.setData("text/plain", text);
+        const selected = selectedText(event.currentTarget, window.getSelection());
+        if (selected === null) return;
         event.preventDefault();
+        if (holdsCopy(selected.text, selected.covered)) void copySelection(selected.text, selected.covered);
+        else event.clipboardData.setData("text/plain", selected.text);
       }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;

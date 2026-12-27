@@ -1853,6 +1853,15 @@ startup file saved since the answer. Its evidence is one login zsh, started at t
 asked for every name it knows; no question after that starts anything. The window stops asking for a
 pane once a line ran in it that could change what its shell knows.
 
+### A covered key is an element over the grid, and its text is untouched
+
+`ui/src/lib/secrets.ts` (#981) finds keys and passwords by shape, `ui/src/lib/cover.ts` adds the person's
+patterns, run in a worker that is ended after two seconds, and asks before a covered value is copied.
+`ui/src/terminal/gridcover.ts` draws buttons over the grid in xterm's `onRender`, because xterm draws no
+decoration on the alternate screen, and replaces the value in what xterm gives a screen reader. That last
+part reads two private objects of xterm's; `terminal-cover.dom.test.tsx` fails if an upgrade moves them.
+Every copy goes through `copyText`, so a new one that calls `writeClipboard` itself would not ask.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a

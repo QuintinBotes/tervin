@@ -108,6 +108,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
@@ -1423,6 +1424,7 @@ function Group({
   onHover: (index: number) => void;
   onActivate: (row: Row) => void;
 }) {
+  const masked = useMasked();
   return (
     <div data-testid={`universal-search-group-${section.source}`}>
       {/*
@@ -1492,9 +1494,9 @@ function Group({
                 "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm",
                 row.mono && "font-mono",
               )}
-              title={row.label}
+              title={masked(row.label)}
             >
-              {row.label}
+              {masked(row.label)}
             </span>
             {row.place && (
               <span className="flex max-w-[45%] flex-none" title={row.place}>
@@ -1503,7 +1505,7 @@ function Group({
             )}
             {row.hint && (
               <span className="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">
-                {row.hint}
+                {masked(row.hint)}
               </span>
             )}
           </CommandItem>

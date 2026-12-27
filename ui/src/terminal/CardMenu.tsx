@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type Ref, useImperativeHandle } from "react";
 import type { BlockSummary } from "../lib/api";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { DropdownMenu } from "../components/ui/dropdown-menu";
 import { RowMenuContent } from "../design/tervin/RowMenu";
@@ -37,6 +38,7 @@ export function CardMenu({
 }) {
   const [on, setOn] = useState<{ block: BlockSummary; anchor: HTMLElement } | null>(null);
   const [open, setOpen] = useState(false);
+  const masked = useMasked();
   const [sudo, setSudo] = useState<string | null>(null);
   /** Where the keyboard goes when the menu closes, or null for back to the button. */
   const next = useRef<(() => void) | null>(null);
@@ -74,7 +76,7 @@ export function CardMenu({
     >
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <RowMenuContent
-          aria-label={t("card.menu", { command: on.block.command })}
+          aria-label={t("card.menu", { command: masked(on.block.command) })}
           anchor={on.anchor}
           // The menu holds the keyboard until it has closed, so it moves on here.
           finalFocus={() => {

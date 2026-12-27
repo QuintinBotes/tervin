@@ -85,6 +85,7 @@ import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import {
   defaultPaneFields,
@@ -389,6 +390,7 @@ export const CATEGORY_COLUMN = 96;
 export const CONTEXT_BOOST = 50;
 
 export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -2087,7 +2089,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           fontFamily: entry.mono ? "var(--font-mono)" : undefined,
                         }}
                       >
-                        {typed ? entry.label : (entry.menuLabel ?? entry.label)}
+                        {masked(typed ? entry.label : (entry.menuLabel ?? entry.label))}
                       </span>
                       {/*
                         One right-hand column, filled by whichever of the two the row
@@ -2101,7 +2103,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           {entry.reason}
                         </span>
                       ) : entry.hint ? (
-                        <span style={{ ...HINT, maxWidth: 200 }}>{entry.hint}</span>
+                        <span style={{ ...HINT, maxWidth: 200 }}>{masked(entry.hint)}</span>
                       ) : i === index ? (
                         // What Return does here, on the row it would do it to.
                         <CornerDownLeft aria-hidden className="size-3.5 flex-none text-muted-foreground" />

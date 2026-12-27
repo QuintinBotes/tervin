@@ -8,8 +8,8 @@
 
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
-import { writeClipboard } from "../lib/clipboard";
-import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
+import { copyText, covering, masked, mayCopy } from "../lib/cover";
+import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import type { RowMenuItem } from "../design/tervin/RowMenu";
 import { commandRunning, noteBookmark } from "./history";
@@ -35,12 +35,18 @@ export async function copyBlocks(blocks: readonly api.BlockSummary[], part: Copy
   }
   const text = parts.length === 1 ? parts[0]! : parts.map((p) => p.replace(/\n$/, "")).join("\n");
   if (text === "") return say(t("card.copyEmpty"));
-  noteClipboardText(text);
-  if (!(await writeClipboard(text))) return say(t("card.copyRefused"));
+  const wrote = await copyText(text);
+  if (wrote === undefined) return;
+  if (!wrote) return say(t("card.copyRefused"));
   const n = blocks.length;
   if (part === "command") say(t("card.copiedCommands", { n }));
   else if (part === "both") say(t("card.copiedBoth", { n }));
   else say(n === 1 ? t("card.copied", { command: blocks[0]!.command }) : t("card.copiedOutputs", { n }));
+}
+
+/** Copy what is selected, having asked where a covered value is in it, and say so only on refusal. */
+export async function copySelection(text: string, covered: boolean): Promise<void> {
+  if ((await copyText(text, covered)) === false) say(t("card.copyRefused"));
 }
 
 /** Set or remove a bookmark, and have every card and list that draws the Block say so. */
@@ -57,11 +63,13 @@ export async function setBookmark(blockId: string, bookmarked: boolean): Promise
 /** Write the command and its whole output to a file the person names. */
 async function saveBlock(block: api.BlockSummary): Promise<void> {
   // Sixty characters names a command in a file list and is far inside any filesystem's limit.
-  const name = block.command.replace(/[^\w.]+/g, "-").slice(0, 60).replace(/^[-.]+|[-.]+$/g, "") || "command";
+  const name = masked(block.command).replace(/[^\w.]+/g, "-").slice(0, 60).replace(/^[-.]+|[-.]+$/g, "") || "command";
   try {
     const destination = await chooseDestination({ defaultPath: `${name}.txt` });
     // Null is the dialog dismissed, which is not an error and gets no message.
     if (typeof destination !== "string") return;
+    // Read here only to ask about it; the host writes the file from the store.
+    if (covering() && !(await mayCopy(`${block.command}\n${await api.blockOutput(block.id)}`))) return;
     const { bytes, path } = await api.blockExport(block.id, destination);
     say(t("card.saved", { bytes: bytes.toLocaleString(), path }));
   } catch (e) {

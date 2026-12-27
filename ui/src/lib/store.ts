@@ -1238,6 +1238,13 @@ export interface Appearance {
    */
   commandColours: boolean;
   /**
+   * Cover keys, tokens and passwords where they are drawn (#981); see `lib/cover`. Off by
+   * default: it changes nothing a program printed and nothing that is recorded.
+   */
+  hideSecrets: boolean;
+  /** The person's own patterns, each a regular expression, beside the shapes Tervin knows. */
+  hideSecretPatterns: string[];
+  /**
    * Where no recorded command extends the line, suggest what the shell itself completes it
    * with (#972); see `lib/shellsuggest`. A switch of its own, and off: it starts a shell at a
    * pause in typing, and a completion script can run programs in the pane's folder.
@@ -1641,6 +1648,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   gridLigatures: false,
   inlineSuggestions: false,
   commandColours: false,
+  hideSecrets: false,
+  hideSecretPatterns: [],
   shellSuggestions: false,
   suggestionAcceptKey: "right",
   graphemes: false,
@@ -1736,6 +1745,9 @@ export function appearanceFromStored(stored: unknown): Appearance {
       ...(rest as Partial<Appearance>),
       terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
       tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      hideSecretPatterns: Array.isArray(rest.hideSecretPatterns)
+        ? rest.hideSecretPatterns.filter((p): p is string => typeof p === "string")
+        : [],
       readouts,
       theme,
     },
@@ -2186,6 +2198,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.welcomeOpen ||
     state.profileMenuOpen ||
     state.pendingClose !== null ||
+    state.pendingCopy !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
@@ -2632,6 +2645,9 @@ interface WorkspaceState {
    * calls with nothing but the store.
    */
   pendingClose: PendingClose | null;
+  /** Answers whether a copy that holds a covered value is made (#981), while that is asked. */
+  pendingCopy: ((yes: boolean) => void) | null;
+  setPendingCopy: (answer: ((yes: boolean) => void) | null) => void;
   /** Tabs and panes closed in the last `REOPEN_WINDOW_MS`, newest first (#563). */
   recentlyClosed: ClosedArrangement[];
   /**
@@ -5924,6 +5940,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   panes: {},
   activeTabId: null,
   pendingClose: null,
+  pendingCopy: null,
   recentlyClosed: [],
   broadcast: null,
 
@@ -6994,6 +7011,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
+  setPendingCopy: (pendingCopy) => set({ pendingCopy }),
 
   setActiveTab: (activeTabId) =>
     set((s) => {

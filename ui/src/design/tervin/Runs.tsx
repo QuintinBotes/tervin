@@ -11,7 +11,9 @@ import { CircleAlert, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useMasked } from "@/lib/cover";
 import { t } from "@/lib/strings";
+import { CoveredText } from "./Covered";
 import { GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
@@ -161,6 +163,7 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
 
 /** The design's Checkpoints panel (D:1338-1342, spec 017 US2): one row per command that has one. */
 function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoints"]> }) {
+  const masked = useMasked();
   return (
     <section
       data-testid="run-checkpoints"
@@ -178,7 +181,7 @@ function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoin
           {checkpoints.rows.map((row) => (
             <li key={row.id} data-testid="run-checkpoint" className="flex flex-wrap items-baseline gap-x-2.5 text-xs">
               {row.tag && <span className="rounded border px-1.5 font-mono">{row.tag}</span>}
-              <span className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={row.command}>after {row.command}</span>
+              <span className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={masked(row.command)}>after {masked(row.command)}</span>
               {row.at && <span className="text-muted-foreground tabular-nums">{row.at}</span>}
               {row.sub && <span className="w-full text-muted-foreground">{row.sub}</span>}
             </li>
@@ -345,10 +348,10 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <h3 className="m-0 text-sm font-semibold">Named Block</h3>
       {block ? (
         <>
-          <p className={PRE}>{block.command}</p>
+          <p className={PRE}><CoveredText text={block.command} /></p>
           <p className={MUTED}>Block {block.id} · {block.status} · exit {block.exit_code ?? "not recorded"} · {block.duration_ms !== null ? `${block.duration_ms} ms` : "duration not recorded"}</p>
           <p className={MUTED}>Stored inline output only; spill files are not read. {block.output.total_bytes} total bytes recorded.{block.output.truncated ? " Output was truncated." : ""}</p>
-          <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}>{inlineText(block.output.inline)}</pre>
+          <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}><CoveredText text={inlineText(block.output.inline)} /></pre>
           <Recorded summary="Recorded Block fields" value={block} />
         </>
       ) : <p className={MUTED}>{run.block_id === null ? "This Run names no Block." : `The named Block is not available: ${run.block_id}.`}</p>}

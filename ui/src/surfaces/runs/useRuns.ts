@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GATE_LABEL, gateWasEnforceable, ledgerVerify, outcomeLabel, runList, runTrace, runTraceMarkdown,
   runTraceStatement,
   type LedgerVerification, type RunFilter, type SealedRun, type Trace } from "../../lib/api";
-import { writeClipboard } from "../../lib/clipboard";
-import { describeError, noteClipboardText, useWorkspace } from "../../lib/store";
+import { copyText } from "../../lib/cover";
+import { describeError, useWorkspace } from "../../lib/store";
 import { formatDuration } from "../../lib/time";
 import { useRunCheckpoints } from "./useRunCheckpoints";
 
@@ -144,10 +144,9 @@ export function useRuns() {
     try {
       const text = await render(trace.run.id);
       if (!mounted.current || generation !== traceGeneration.current) return;
-      noteClipboardText(text);
-      const copied = await writeClipboard(text);
+      const copied = await copyText(text);
       if (!mounted.current || generation !== traceGeneration.current) return;
-      setCopyResult(copied ? copiedLine : refusedLine);
+      if (copied !== undefined) setCopyResult(copied ? copiedLine : refusedLine);
     } catch (error) {
       if (!mounted.current || generation !== traceGeneration.current) return;
       setCopyResult(`The trace could not be copied: ${describeError(error)}`);
