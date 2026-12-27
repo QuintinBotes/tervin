@@ -603,6 +603,23 @@ such a profile for the same reason. A `Grant` holds the session weakly: a Thread
 after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
 one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
 
+`tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
+values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
+is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
+names the set it began from and is refused where that is no longer the one kept. A pane, the session and a saved layout hold the
+set's id alone; Settings is told the plain values and the secrets' names. `pty_spawn` asks `for_a_pane` for the values as the
+last thing before the pane opens, so no answer over IPC carries a secret. `Typed`, the values on their way in, has no `Debug`
+and no `Serialize`. The Keychain is behind the `Secrets` trait, whose test double is in memory: no test reaches the
+real one. A set or a secret that cannot be read refuses the spawn.
+
+`tervin-app/src/saved_prompts.rs` (#984) keeps prompts for agents in `prompts.toml`, with a workflow's `arguments:` and its
+parser's rules. Filling one answers with text, and the window puts it in the composer.
+
+`tervin-app/src/argument_choices.rs` (#984) runs the command that lists an argument's choices, for a workflow or a saved prompt.
+`argument_choices_offer` reads the file again and says the command, the folder and the verdict; `argument_choices_run` is
+handed the first two back and refuses where they are no longer what it would offer. Only `allow` runs. An `ask` is refused
+rather than put on the approval sheet, since a list is never worth a second place to approve in.
+
 `tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
 leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
 the run that was shown, and only where SCF's board task for it names one repository that a remote of the
@@ -2913,7 +2930,7 @@ any one surface that reads it.
 `block-engine/src/workspace_dir.rs` walks `.tervin/{workflows/*.yaml, notebooks/*.md, commands.toml,
 layouts/*.json}` from a root passed in and returns plain values; `workflow.rs` parses Warp's
 published format field for field, plus Tervin's own `steps:` for the multi-step case Warp's format
-cannot express; `notebook.rs` parses a markdown document in which a fence is a cell only when its
+cannot express, and `choices:` or `choices_command:` on an argument, of which it runs neither; `notebook.rs` parses a markdown document in which a fence is a cell only when its
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if

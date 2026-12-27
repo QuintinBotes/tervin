@@ -461,11 +461,13 @@ fn dock_rows() -> Vec<MacosRow> {
 
 fn security_rows() -> Vec<MacosRow> {
     vec![
-        MacosRow::absent(
+        MacosRow::caveated(
             "keychain",
             "Keychain",
             "Secrets in the system Keychain, with only a reference on disk.",
-            "Tervin holds no secret of its own and writes nothing to the Keychain: each agent \
+            "Only the secrets of a variable set are kept there, and Tervin has not checked \
+             that this Mac's Keychain takes one: saving one is what shows it. After a \
+             rebuild macOS may ask before it gives one back. Each agent still \
              authenticates through its own CLI or environment. SSH passphrases stay refused \
              on purpose: `ssh-agent` with `--apple-use-keychain` already owns them.",
         ),

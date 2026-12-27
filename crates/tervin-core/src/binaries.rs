@@ -808,7 +808,7 @@ pub fn run_bounded(
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, max_bytes, None, false)
+    run_bounded_with(command, limit, max_bytes, None, false, false)
         .map(|(status, stdout, _)| (status, stdout))
 }
 
@@ -823,7 +823,7 @@ pub fn run_bounded_keeping_stderr(
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), false)
+    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), false, false)
 }
 
 /// The program's whole answer within `limit`, or none. For a caller that acts on what is *not* in
@@ -833,17 +833,18 @@ pub fn run_bounded_whole(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, u64::MAX, Some(u64::MAX), true)
+    run_bounded_with(command, limit, u64::MAX, Some(u64::MAX), true, false)
 }
 
 /// [`run_bounded_whole`], holding at most `max_bytes` of the answer and the first
-/// [`STDERR_KEPT`] of standard error: for a program somebody else decides the output of.
+/// [`STDERR_KEPT`] of standard error: for a program somebody else decides the output of. What it
+/// left running in its session ends with it, whichever way it ended.
 pub fn run_bounded_whole_within(
     command: &mut std::process::Command,
     limit: std::time::Duration,
     max_bytes: u64,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
-    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), true)
+    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), true, true)
 }
 
 fn run_bounded_with(
@@ -852,6 +853,7 @@ fn run_bounded_with(
     max_bytes: u64,
     keep_stderr: Option<u64>,
     whole: bool,
+    end_rest: bool,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
     let stderr = if keep_stderr.is_some() {
         std::process::Stdio::piped()
@@ -891,23 +893,29 @@ fn run_bounded_with(
     let (read, ended) = drain(pipe, max_bytes);
     let past = || lock(&read).len() as u64 > max_bytes;
 
-    let status = loop {
+    loop {
         // Read while it runs, so a child still printing past the bound is stopped now
         // rather than at the deadline.
         if past() {
             return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
         }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => {
+        // Not reaped yet where its group is still to be ended, so that its id stays its own.
+        let gone = if end_rest {
+            exited(&mut child)
+        } else {
+            child.try_wait().map(|status| status.is_some())
+        };
+        match gone {
+            Ok(true) => break,
+            Ok(false) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             // Out of time: whatever it is still doing, nobody is waiting for it now.
-            Ok(None) => return stop(&mut child, RunFailure::TimedOut),
+            Ok(false) => return stop(&mut child, RunFailure::TimedOut),
             // It cannot be waited on, so its id may no longer be its own: nothing is signalled.
             Err(_) => return Err(RunFailure::TimedOut),
         }
-    };
+    }
 
     // A second `limit`, so the worst case here is twice it. The exit is not the end of the
     // output: a grandchild that inherited the pipe holds it open past its parent, which is
@@ -921,7 +929,13 @@ fn run_bounded_with(
         std::time::Instant::now() + limit
     };
     let left = || after_exit.saturating_duration_since(std::time::Instant::now());
-    if ended.recv_timeout(left()) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) && whole {
+    let late =
+        ended.recv_timeout(left()) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) && whole;
+    // Before anything returns: what still holds the pipe is what there is to end.
+    if end_rest {
+        end_whole(&mut child);
+    }
+    if late {
         return Err(RunFailure::TimedOut);
     }
     if past() {
@@ -937,7 +951,28 @@ fn run_bounded_with(
         })
         .unwrap_or_else(|| Some(Vec::new()))
         .ok_or(RunFailure::TimedOut)?;
+    // Reaped above, on either path, so this is the status it kept.
+    let status = child.wait().map_err(|_| RunFailure::TimedOut)?;
     Ok((status, stdout, stderr))
+}
+
+/// Whether `child` has exited, leaving it unreaped so that [`end_whole`] may still signal its group.
+#[cfg(unix)]
+fn exited(child: &mut std::process::Child) -> std::io::Result<bool> {
+    // SAFETY: all zeroes is a `siginfo_t`, which `waitid` fills in.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+    // SAFETY: `info` outlives the call, and the id is of a child nobody has reaped.
+    match unsafe { libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut info, how) } {
+        // Zero with nothing filled in is "still running".
+        0 => Ok(info.si_signo != 0),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+#[cfg(not(unix))]
+fn exited(child: &mut std::process::Child) -> std::io::Result<bool> {
+    child.try_wait().map(|status| status.is_some())
 }
 
 /// Start `command` in a session of its own, so [`end_whole`] can end what it starts with it.

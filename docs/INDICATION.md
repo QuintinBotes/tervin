@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 133 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 137 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 133 expressions and 132 controls, all of them accounted for in
+the tree, and it is current: 137 expressions and 136 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-133 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 133 are below: 132 controls and, as in §1's `.catch` count, one comment
+137 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 137 are below: 136 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -402,6 +402,8 @@ settles it, and nobody has done that hover.
 | `DescribeCommand.tsx` · Fill the prompt | there is no answered line on screen | a `title` saying there is no line to fill yet, beside the footer sentence that says ⌘Enter fills only an answered line | added by Describe a command (#566) |
 | `shell/MoreMenu.tsx` · the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn under the three rows, "This build has no opener, so a link cannot be handed to your browser." One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster and the More menu's with spec 048 phase 2, which removed the top bar the identity menu hung from. `shell/Identity.tsx` still decides them, in `useAbout`. Two things changed with the move. The sentence is no longer joined to a row by `aria-describedby`. And the refusal is a `disabled={…}` attribute on a menu item now rather than a `disabled` field on a `KebabItem`, so grep 3 sees it: it is the fifty-third expression, one site for the three rows, where the count used to leave these rows out |
 | `SavedCommands` · Save | name or template is empty | as above | present |
+| `SavedPrompts` · Save | name or text is empty | a `title` naming both, beside the empty field itself. One expression | added by #984 |
+| `ArgumentField` · List the choices, Run it, Cancel | the offer is being read, or the command is running | Run it reads "Running…", for at most the ten seconds the command has; the other two only dim. Three expressions | added by #984 |
 | `ProofmeshFresh` · Keep it fresh | no watch can start here (the host gave no command), or a start or stop is in flight | the note beside the button is the host's sentence saying why no watch can start; in flight, only the dim, for one request. One expression | added by `feat-proofmesh-fresh` (#343) |
 | `LaunchModal` · Code graph (Proofmesh) | Proofmesh is not offered for this launch: a container, `proofmesh` missing or not knowing the project, an agent that takes no server, or `mcp.json` already naming one `proofmesh` | the row's own note, drawn beneath the switch, says which. One expression | added by `feat-proofmesh-views` (#339) |
 | `VerificationRecipe` · Read the recipe | the recipe is being read | the label reads "Reading the recipe from your Proofmesh…" for as long as it is. One expression | added by `feat-proofmesh-agents` (#344) |

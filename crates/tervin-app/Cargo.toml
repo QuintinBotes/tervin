@@ -161,6 +161,9 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSWindow"] }
+# `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }
 # `UNNotification`, `UNNotificationAction`, `UNNotificationCategory` and
 # `UNNotificationResponse` are slice 18.1c's: the buttons on an approval banner are a
 # category of actions registered up front, and the answer arrives on a delegate as a

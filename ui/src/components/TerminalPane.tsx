@@ -4991,6 +4991,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           program: launched,
           args: startArgs,
           env: startEnv,
+          ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
         },
         (bytes, signedMarks) => {
@@ -5013,7 +5014,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
-        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0);
+        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0 && !pane?.variableSet);
         // Anything but `ssh` is running on this machine, whatever the pane was saved as.
         if (!launched || !hostCommand({ program: launched })) {
           useWorkspace.getState().markPaneLocal(paneId);

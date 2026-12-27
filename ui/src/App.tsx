@@ -171,6 +171,7 @@ import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
+import { SavedPrompts } from "./components/SavedPrompts";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
@@ -1505,6 +1506,7 @@ export default function App() {
       {s.universalSearchOpen && <UniversalSearch />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
+      {s.savedPromptsOpen && <SavedPrompts />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
@@ -3682,6 +3684,7 @@ function duplicateOf(source: Pane): Pane {
     program: source.program,
     args: source.args,
     env: source.env,
+    variableSet: source.variableSet,
     profileId: source.profileId,
     themeId: source.themeId,
     fontFamily: source.fontFamily,
@@ -3706,6 +3709,7 @@ function paneFromSaved(saved: SavedPane): Pane {
     program: saved.program,
     args: saved.args,
     env: saved.env,
+    variableSet: saved.variableSet,
     profileId: saved.profileId,
     // How it is drawn, decided again by the profile if it is still there. The
     // appearance follows the current configuration everywhere else — a theme
@@ -4303,6 +4307,7 @@ export function dispatchAction(
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
+      s.setSavedPrompts(false);
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably

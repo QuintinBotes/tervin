@@ -422,6 +422,8 @@ export interface Pane {
   program?: string;
   args?: string[];
   env?: [string, string][];
+  /** The set of variables its shell is started with, by id. The host reads the values (#984). */
+  variableSet?: string;
   /**
    * The terminal profile this pane was opened from, when it was opened from one.
    *
@@ -2168,6 +2170,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
+    state.savedPromptsOpen ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2491,6 +2494,7 @@ interface WorkspaceState {
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
+  savedPromptsOpen: boolean;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -3658,6 +3662,7 @@ interface WorkspaceActions {
   setUniversalSearch: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
+  setSavedPrompts: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -5156,6 +5161,7 @@ function paneFromSaved(
     // `pty_spawn` is asked for the user's login shell.
     ...(saved.program ? { program: saved.program, args: saved.args ?? [] } : {}),
     ...(saved.env?.length ? { env: saved.env } : {}),
+    ...(saved.variableSet ? { variableSet: saved.variableSet } : {}),
     ...(saved.profileId ? { profileId: saved.profileId } : {}),
     ...profileAppearance(profiles, saved.profileId),
     ...(saved.remote ? { remote: true } : {}),
@@ -5905,6 +5911,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
+  savedPromptsOpen: false,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,
@@ -6217,6 +6224,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
+  setSavedPrompts: (savedPromptsOpen) => set({ savedPromptsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named

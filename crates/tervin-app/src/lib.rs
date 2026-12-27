@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod argument_choices;
 pub mod block_watch;
 pub mod checkpoints;
 pub mod circuit_breaker;
@@ -94,6 +95,7 @@ pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
+pub mod saved_prompts;
 pub mod scf;
 pub mod scf_runner;
 pub mod secret_address;
@@ -113,6 +115,7 @@ pub mod toolchain;
 pub mod trigger_capture;
 pub mod unknot;
 pub mod usage_by_work;
+pub mod variable_sets;
 pub mod verification;
 pub mod warden;
 pub mod window;
@@ -1837,6 +1840,15 @@ pub fn run() -> anyhow::Result<()> {
             commands::saved_command_upsert,
             commands::saved_command_delete,
             commands::saved_command_render,
+            saved_prompts::saved_prompts,
+            saved_prompts::saved_prompt_save,
+            saved_prompts::saved_prompt_delete,
+            saved_prompts::saved_prompt_render,
+            argument_choices::argument_choices_offer,
+            argument_choices::argument_choices_run,
+            variable_sets::variable_sets,
+            variable_sets::variable_set_save,
+            variable_sets::variable_set_delete,
             commands::command_history,
             commands::propose_command_line,
             commands::recent_directories,

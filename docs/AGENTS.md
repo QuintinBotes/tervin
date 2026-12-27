@@ -530,7 +530,7 @@ be that key copied into a config file nobody decided to write. So the name is ke
 value is dropped, and it is read from Tervin's own environment when the agent launches —
 the offer says which variable it did that to, because a profile that stayed quiet about it
 would look complete and then fail to authenticate. There is no vault and no Keychain
-behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
+behind a profile: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
 ### A secret the agent uses and is not given

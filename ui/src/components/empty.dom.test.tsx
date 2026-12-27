@@ -121,6 +121,7 @@ import { PasteHistory } from "./PasteHistory";
 import { SpecsSurface } from "../surfaces/specs/SpecsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
+import { SavedPrompts } from "./SavedPrompts";
 import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { BoardSurface } from "../surfaces/board/BoardSurface";
@@ -955,6 +956,13 @@ const SITES: Site[] = [
     routes: [{ control: "Save a command" }],
   },
 
+  {
+    file: "components/SavedPrompts.tsx",
+    says: "No prompt is kept yet.",
+    kind: "list",
+    routes: [{ control: "Keep a prompt" }],
+  },
+
   // Settings' three, in the Policy section of the surface composed from the Glow library
   // in phase 2c. `components/SettingsPanel.tsx` drew the same three and was deleted with
   // the rest of the v2 vocabulary in 2c's retirement task; these are the entries that
@@ -1486,6 +1494,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
+  "surfaces/settings/variables.tsx": {
+    sites: false,
+    because: "With no set the list is absent, and New set stands under the sentence saying what one is.",
+  },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
@@ -1592,6 +1604,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",
   },
   "components/SavedCommands.tsx": { sites: true },
+  "components/SavedPrompts.tsx": { sites: true },
+  "components/ArgumentField.tsx": {
+    sites: false,
+    because: "One field. With no choices it is a field that takes any text, and a command that printed nothing says 0 lines.",
+  },
   "components/SearchOverlay.tsx": {
     sites: false,
     because:
@@ -2355,6 +2372,15 @@ describe("a surface with no chord names a control that is on screen", () => {
     await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     expect(routeOf(container).text).toContain("Save a command");
     expect(buttons(container)).toContain("Save a command");
+  });
+
+  it("the_saved_prompts_picker_names_the_button_that_keeps_one", async () => {
+    vi.spyOn(api, "savedPrompts").mockResolvedValue([]);
+    render(<SavedPrompts />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
+    expect(routeOf(container).text).toContain("Keep a prompt");
+    expect(buttons(container)).toContain("Keep a prompt");
   });
 
   it("the_notebooks_panel_names_the_button_that_writes_one", async () => {
