@@ -203,6 +203,7 @@ import {
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { PaneDrawing } from "../terminal/drawing";
+import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
@@ -598,6 +599,8 @@ interface Handles {
    * is attached once with the terminal and outlives the effect when the pane moves tabs.
    */
   suggestion: string | null;
+  /** The typed command's colours and the underline of a missing program (#971). */
+  colours: PromptColours;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -3641,6 +3644,24 @@ function suggestionFor(paneId: string, handles: Handles, term: Terminal): string
   return inlineSuggestion(line, suggestionHistory.get(project) ?? []);
 }
 
+/** What `terminal/promptcolours` asks about this pane before it draws on the typed line (#971). */
+function promptContext(paneId: string): PromptContext {
+  const { appearance, environment, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  const handles = handlesByPane.get(paneId);
+  return {
+    open:
+      appearance.commandColours &&
+      handles !== undefined &&
+      !handles.markedCommandOpen &&
+      !handles.takingBack &&
+      !pane?.secureInput,
+    prompt: handles?.prompt ?? null,
+    cwd: pane?.cwd ?? null,
+    aliases: environment?.aliases ?? null,
+  };
+}
+
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
 }
@@ -4274,6 +4295,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         pairingReported: false,
         markedCommandOpen: false,
         suggestion: null,
+        colours: new PromptColours(term, () => promptContext(paneId)),
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -4804,6 +4826,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           return { panes: { ...s.panes, [paneId]: held } };
         });
         markPaneRunning(paneId);
+        // What ran while another window or none held it was not seen here.
+        handles.colours.started(undefined, false);
         taking.settle();
         return true;
       } catch (e) {
@@ -4909,6 +4933,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         sayStarted = null;
       };
       const reported = (earlyCwds = new Map<string, string>());
+      const startArgs = held?.args ?? pane?.args ?? paneArgs ?? [];
+      const startEnv = pane?.env ?? paneEnv ?? [];
       const fallbackCwd = pane?.fallbackCwd ?? null;
       void api
       .ptySpawn(
@@ -4919,8 +4945,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
           program: launched,
-          args: held?.args ?? pane?.args ?? paneArgs ?? [],
-          env: pane?.env ?? paneEnv ?? [],
+          args: startArgs,
+          env: startEnv,
           thread_id: threadId,
         },
         (bytes, signedMarks) => {
@@ -4943,6 +4969,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
+        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0);
         // Anything but `ssh` is running on this machine, whatever the pane was saved as.
         if (!launched || !hostCommand({ program: launched })) {
           useWorkspace.getState().markPaneLocal(paneId);
@@ -5607,6 +5634,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (handles.disposed) return;
       refreshPaths(term);
       refreshSuggestion();
+      handles.colours.refresh();
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -6104,6 +6132,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         if (handles.markedCommandOpen) recordBlockEndRow();
         // The ordinal the start channel is about to give this command, which is what the
         // card is matched to its record by when `block://started` pairs.
+        handles.colours.ran();
         handles.history.commandStart(handles.startPairing.marked);
         recordBlockStartRow();
         handles.markedCommandOpen = true;
@@ -6495,6 +6524,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      handles.colours.dispose();
       unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that

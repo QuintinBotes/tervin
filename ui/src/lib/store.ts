@@ -1193,6 +1193,11 @@ export interface Appearance {
    * starts guessing at every keystroke is one the person did not ask for.
    */
   inlineSuggestions: boolean;
+  /**
+   * Colour the command at the prompt as it is typed, and underline a program that does not
+   * exist (#971). Off by default: the prompt is the shell's own until the person asks.
+   */
+  commandColours: boolean;
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
   /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
@@ -1567,6 +1572,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   ligatures: false,
   gridLigatures: false,
   inlineSuggestions: false,
+  commandColours: false,
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",

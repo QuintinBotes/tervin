@@ -52,6 +52,7 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+mod known_programs;
 pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
@@ -1749,6 +1750,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_integration_uninstall,
             commands::aliases_reload,
             commands::alias_expand,
+            commands::program_missing,
             commands::settings_get,
             commands::settings_set,
             commands::ctl_status,

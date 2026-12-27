@@ -26,6 +26,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 
+### The command is coloured as you type it
+
+- Off until you turn it on in Settings, Appearance, Command colours. Programs, options, strings, paths and operators
+  get colours from the terminal palette, in zsh and bash. Where your shell already colours the line, nothing is added.
+- In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
+  or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

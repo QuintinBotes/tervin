@@ -4805,6 +4805,14 @@ export const shellIntegrationUninstall = (shell: string) =>
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
 
+/**
+ * Whether `name`, typed in a pane's `shell` in `cwd`, is proven to be no program, alias, function
+ * or builtin (#971). False is every other answer, "Tervin cannot tell" included. The first call
+ * starts one login zsh to ask it its names; no later one starts anything.
+ */
+export const programMissing = (name: string, shell: string, cwd: string) =>
+  invoke<boolean>("program_missing", { name, shell, cwd });
+
 /** One thing the shell offered, and whatever it said about it. */
 export interface ShellCompletion {
   value: string;

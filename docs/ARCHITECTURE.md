@@ -1838,6 +1838,16 @@ arrives after the switch went off is dropped. What is stored is the release's nu
 comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
 `v` and three numbers and a check that never finished are each "could not check", with the reason.
 
+### The typed command is coloured by the window, and "does not exist" has to be proven
+
+`ui/src/terminal/promptcolours.ts` (#971) reads the typed line off the screen and draws xterm
+decorations over it: no byte goes to the shell and the hooks are not part of it. It stays out where
+a typed cell already has a colour. `tervin-app/src/known_programs.rs` answers whether a name is
+proven absent, and its `false` includes "cannot tell": a bash, a tool that changes PATH by folder, a
+startup file saved since the answer. Its evidence is one login zsh, started at the first question and
+asked for every name it knows; no question after that starts anything. The window stops asking for a
+pane once a line ran in it that could change what its shell knows.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a

@@ -12245,6 +12245,33 @@ pub fn alias_expand(command: String) -> shell_integration::Expansion {
     crate::aliases_snapshot().expand_command_line(&command)
 }
 
+/// Whether a name typed at a pane's prompt is proven to be nothing the shell knows (#971).
+/// `false` is also "cannot tell"; see `known_programs`.
+#[tauri::command]
+pub async fn program_missing(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    shell: String,
+    cwd: String,
+) -> Result<bool> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || {
+        // The folders the explorer may list, and home, where a new pane often starts.
+        let reachable = move |cwd: &Path| {
+            std::env::var_os("HOME").is_some_and(|home| cwd == Path::new(&home))
+                || confined_to_project(Some(cwd.display().to_string()), &root, &worktrees).is_ok()
+        };
+        Ok(crate::known_programs::missing(
+            name,
+            &shell,
+            PathBuf::from(cwd),
+            reachable,
+        ))
+    })
+    .await
+}
+
 // ========================================================== path completion
 
 /// Complete a path against the project index.
