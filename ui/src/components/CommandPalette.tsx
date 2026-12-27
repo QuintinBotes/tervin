@@ -96,7 +96,21 @@ import {
   useWorkspace,
   waitingItems,
 } from "../lib/store";
-import { chooseProject, formatTokens, formatUsd, railCost, requestReplaceTab, runAction, SURFACES } from "../App";
+import {
+  chooseProject,
+  closeOtherTabs,
+  colourFolder,
+  folderOf,
+  formatTokens,
+  formatUsd,
+  railCost,
+  requestCloseTabs,
+  requestReplaceTab,
+  runAction,
+  SURFACES,
+} from "../App";
+import { actingOn } from "../surfaces/terminal/pickedtabs";
+import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
@@ -1240,8 +1254,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Read from the group's first tab, as the strip draws it.
     const isCollapsed = (group: string) => !!s.tabs.find((tab) => tab.group === group)?.groupCollapsed;
     const groupRow = (id: string, label: string, act: () => void, ask?: Ask) =>
+      tabRow(`group.${id}`, label, act, ask);
+    const tabRow = (id: string, label: string, act: () => void, ask?: Ask) =>
       out.push({
-        id: `tab.group.${id}`,
+        id: `tab.${id}`,
         label,
         category: "Tab",
         typedOnly: true,
@@ -1264,6 +1280,36 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       for (const group of groups) {
         if (group === activeTab.group) continue;
         groupRow(`join.${group}`, t("palette.group.join", { group }), () => s.setTabGroup(activeTab.id, group));
+      }
+      // The tab menu's other rows (#975).
+      tabRow("pin", t(activeTab.pinned ? "palette.tab.unpin" : "palette.tab.pin"), () =>
+        s.setTabsPinned([activeTab.id], !activeTab.pinned),
+      );
+      const together = actingOn(activeTab.id);
+      if (together.length > 1) {
+        const n = together.length;
+        tabRow("closePicked", t("palette.tab.closePicked", { n }), () => requestCloseTabs(together));
+        tabRow("groupPicked", t("palette.tab.groupPicked", { n }), () => {}, {
+          prompt: t("palette.group.prompt"),
+          placeholder: t("palette.group.placeholder"),
+          answered: (name) => {
+            s.setSurface("terminal");
+            for (const id of together) s.setTabGroup(id, name);
+          },
+        });
+      }
+      if (s.tabs.some((tab) => !tab.pinned && tab.id !== activeTab.id)) {
+        tabRow("closeOthers", t("palette.tab.closeOthers"), () => closeOtherTabs([activeTab.id]));
+      }
+      const at = folderOf(activeTab);
+      if (at) {
+        const folder = folderName(at.folder);
+        for (const colour of FOLDER_COLOURS.filter((c) => c !== at.colour)) {
+          tabRow(`folder.${colour}`, t("palette.tab.folderColour", { folder, colour }), () =>
+            colourFolder(at.folder, colour),
+          );
+        }
+        if (at.colour) tabRow("folder.none", t("palette.tab.folderNone", { folder }), () => colourFolder(at.folder, null));
       }
       if (activeTab.group) groupRow("leave", t("palette.group.leave"), () => s.setTabGroup(activeTab.id, ""));
     }

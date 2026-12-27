@@ -1016,7 +1016,7 @@ describe("the bar that names the bindings in force", () => {
     // tab row in the table, which since spec 051's directional rows is near thirty of
     // them. At the 1400px this file otherwise runs at the bar stops long before it, and
     // every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(5000);
+    setWindowWidth(5600);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

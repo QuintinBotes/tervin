@@ -459,6 +459,10 @@ no timer. Create and Merge are each a person's press in Review: the press goes t
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+`tab_pull_request` (#974) reads the number and state for a side tab's folder, on the branch git reports
+there. The host refuses it unless the row `tabs.pullRequests` says `true`, which it reads again just before
+`gh` runs. It is a row of its own because a window writes the appearance record whole, and one with an old
+copy would put back a yes another had taken back; `settings.toml` does not hold it.
 
 `tervin-app/src/reviewers.rs` (spec 043 US2) runs an outside reviewer: a program the person names
 by absolute path in `reviewers.toml`, which Tervin reads on every call and never writes. `reviewer_run`

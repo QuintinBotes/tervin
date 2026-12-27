@@ -362,6 +362,8 @@ Keyboard first:
 | `⇧⌘N` | New window |
 | `⇧⌘]` | Next tab |
 | `⇧⌘[` | Previous tab |
+| `⌃⇥` | Cycle tabs |
+| `⌃⇧⇥` | Cycle tabs backwards |
 | `⌘D` | Split right |
 | `⌃⌘=` | Even out panes |
 | `⌘.` | Interrupt the current turn |

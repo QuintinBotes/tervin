@@ -148,11 +148,11 @@ describe("a choice among alternatives", () => {
         (g) => !["settings-theme", "settings-terminal-colours"].includes(g.getAttribute("data-testid") ?? ""),
       );
 
-    // Tab position, the `+` button, which click pastes, the composer's three modes and the renderers in
+    // Tab position, the `+` button, what Ctrl+Tab goes by, which click pastes, the composer's three modes and the renderers in
     // Appearance; the disclosure level and clipboard writes, inline in Approvals since
     // Settings became one page, and how a rule you add matches (spec 006). The explorer's
     // two sides appear only while it is shown.
-    expect(lists().length, "a choice row on the page lost its control").toBe(8);
+    expect(lists().length, "a choice row on the page lost its control").toBe(9);
     for (const list of lists()) {
       const options = [...list.querySelectorAll("[aria-pressed]")];
       expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);

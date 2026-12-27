@@ -7808,6 +7808,19 @@ export interface PullRequestView {
   finished: boolean;
 }
 
+/** Mirrors `TabPullRequest` in `crates/tervin-app/src/pull_request.rs`. */
+export interface TabPullRequest {
+  root: string | null;
+  branch: string | null;
+  pull_request: { number: number; state: PullRequestState; draft: boolean } | null;
+}
+
+/**
+ * The pull request of the branch checked out in one folder of the project, through `gh` (#974).
+ * The host refuses with `switched_off` unless the stored setting is on.
+ */
+export const tabPullRequest = (path: string) => invoke<TabPullRequest>("tab_pull_request", { path });
+
 /** Read a Task's pull request through `gh`. */
 export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
 /** Open the pull request the person read. One press, one `gh pr create`. */

@@ -17,7 +17,7 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { ChevronDown, ChevronRight, Pause, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pause, Pin, Plus } from "lucide-react";
 import {
   Fragment,
   Suspense,
@@ -63,9 +63,10 @@ import {
   type Tab,
   type ThreadView,
   heldIfAgent,
+  paneWantsYou,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
-import { TAB_COLOURS, type SavedPane, type TabColour } from "./lib/session";
+import type { SavedPane, TabColour } from "./lib/session";
 import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
@@ -120,6 +121,13 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
+import { rangeTo, toggled } from "./lib/taborder";
+import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
+import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
+import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
+import { cycleTab } from "./surfaces/terminal/tabcycle";
+import { TabMenu } from "./design/tervin/TabMenu";
 import { Shell } from "./shell/Shell";
 import { Button } from "./components/ui/button";
 import { ApprovalSheet } from "./components/ApprovalSheet";
@@ -436,10 +444,11 @@ const PINNED_PANEL_FIXED_CHROME = 340 + 32;
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
  *
- * The literal is `TabStrip`'s own, and the two have to move together: a strip that got
- * wider without this would take the extra out of the well.
+ * `TabStrip` draws it and the arithmetic below reads it: a strip that got wider without this
+ * would take the extra out of the well. Wide enough for a branch name of about 28 characters
+ * under a tab's name (#974); it was 168 while a side tab was its name alone.
  */
-const TAB_STRIP_W = 168;
+const TAB_STRIP_W = 224;
 
 /**
  * The sidebar's two widths, which stand between the window edge and every surface.
@@ -479,7 +488,7 @@ export function sidebarIsRail(windowWidth: number, railExpanded: boolean): boole
  *    open beside a 56-column well.
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
- *  - **A vertical tab strip**, 168px on the left or the right, likewise.
+ *  - **A vertical tab strip**, `TAB_STRIP_W` on the left or the right, likewise.
  *  - **The sidebar**, which is the only one of the four that is always drawn: 256 with its
  *    labels, 64 as the rail. The full width takes 192px more out of the well, so the
  *    inspector has to close 192px sooner beside it.
@@ -1107,6 +1116,7 @@ export default function App() {
         t.colour,
         t.group,
         t.groupCollapsed,
+        t.pinned,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -1614,7 +1624,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                     for" was this dialog guessing at the reason a beat before the reasons
                     themselves were listed — and it guessed one of them, while the list
                     below is written per pane by whatever actually found out. */}
-                Whether anything is still running in this tab was not observed.
+                {t("app.tabClose.unobserved", { n: pending.tabIds?.length ?? 1 })}
               </p>
               {pending.unobserved.map((reason) => (
                 <p
@@ -1653,11 +1663,13 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
-              s.rememberClosed("tab", pending.tabId, serialisePane);
-              s.closeTab(pending.tabId);
+              for (const id of pending.tabIds ?? [pending.tabId]) {
+                s.rememberClosed("tab", id, serialisePane);
+                s.closeTab(id);
+              }
             }}
           >
-            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
+            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
           </Button>
         </div>
       </div>
@@ -2213,6 +2225,21 @@ export function TabStrip({
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
   const abandoned = useRef(false);
+  const picked = usePickedTabs();
+  // A strip at the side says more of each tab, and can be searched (#974).
+  const vertical = s.appearance.tabBarPosition === "left" || s.appearance.tabBarPosition === "right";
+  useSideTabReads(vertical);
+  const facts = useSideTabFacts();
+  const [typed, setTyped] = useState("");
+  const query = vertical ? typed.trim() : "";
+  const folderColours = useFolderColours();
+  useEffect(() => {
+    void loadFolderColours();
+    // Another window may have changed one while this one was behind it.
+    const reread = () => void loadFolderColours();
+    window.addEventListener("focus", reread);
+    return () => window.removeEventListener("focus", reread);
+  }, []);
   /**
    * The tab to put the keyboard back on when a rename ends at the keyboard's own request.
    *
@@ -2237,7 +2264,9 @@ export function TabStrip({
     const group = useWorkspace.getState().tabs.find((tab) => tab.id === id)?.group;
     (
       document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`) ??
-      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null)
+      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null) ??
+      // Renamed to something the search does not match, so it is the search that hides it.
+      document.querySelector<HTMLElement>("[data-side-tab-search]")
     )?.focus();
   }, [renaming]);
 
@@ -2270,7 +2299,7 @@ export function TabStrip({
     const current = renaming;
     setRenaming(null);
     if (!current || !commit) return;
-    if (current.group) s.setTabGroup(current.tabId, current.value);
+    if (current.group) for (const id of actingOn(current.tabId)) s.setTabGroup(id, current.value);
     else s.renameTab(current.tabId, current.value);
   }
 
@@ -2293,14 +2322,24 @@ export function TabStrip({
   // thing it recorded.
   if (s.tabs.length === 0 && !trailing) return null;
 
-  const position = s.appearance.tabBarPosition;
-  const vertical = position === "left" || position === "right";
   const opens = NEW_TERMINAL[s.appearance.newButtonAction];
+  // Null when the tab closed, or a restore replaced the workspace, with the menu still up.
+  const menuTab = menu && s.tabs.find((t) => t.id === menu.tabId);
+  const acting = menuTab ? actingOn(menuTab.id) : [];
+  // The folder a colour is for: the one whose colour the tab wears, else the pane's own.
+  const menuFolder = menuTab ? folderOf(menuTab) : null;
 
-  return (
+  const rows = vertical ? new Map(s.tabs.map((tab) => [tab.id, sideTabRow(tab, s, facts)])) : null;
+  const matches = (tab: Tab) => !query || tabMatches(tab, rows!.get(tab.id)!, s, query);
+  const found = s.tabs.filter(matches);
+  const unseen = query
+    ? s.tabs.filter((t) => !found.includes(t) && t.root && listPanes(t.root).some((id) => paneWantsYou(s, id)))
+    : [];
+
+  const strip = (
     <div
       ref={stripRef}
-      className={vertical ? "flex min-w-0 flex-col" : "tv-tabs min-w-0"}
+      className={vertical ? "flex min-w-0 flex-1 flex-col" : "tv-tabs min-w-0"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
       // surface area: the Terminal surface's composer draws the route pair as a
@@ -2320,10 +2359,6 @@ export function TabStrip({
       style={
         vertical
           ? {
-              // Wide enough for a truncated title. A vertical strip is the only
-              // arrangement that stays readable with twenty tabs open.
-              width: 168,
-              flex: "none",
               minHeight: 0,
               overflow: "auto",
               padding: "6px 0",
@@ -2443,8 +2478,11 @@ export function TabStrip({
         // (#572). Collapsed, it never hides the tab on screen or one that wants you.
         const members = tab.group ? s.tabs.filter((t) => t.group === tab.group).length : 0;
         // Read from the group's first tab, so a file whose tabs disagree draws one state.
+        const inFront = panes.length > 0 ? s.panes[tab.activePaneId ?? ""] : undefined;
+        const folderColour = tab.colour || inFront?.remote ? null : folderColourAt(folderColours, inFront?.cwd ?? null);
         const collapsed = !!tab.group && !!s.tabs.find((t) => t.group === tab.group)!.groupCollapsed;
-        const chip = tab.group && s.tabs[index - 1]?.group !== tab.group && (
+        // A search is through every tab, so it takes no notice of a collapse and draws no heads.
+        const chip = !query && tab.group && s.tabs[index - 1]?.group !== tab.group && (
           <button
             className="tv-tab"
             data-tab-group={tab.group}
@@ -2464,7 +2502,7 @@ export function TabStrip({
             {collapsed && <span className="text-muted-foreground">· {members} tabs</span>}
           </button>
         );
-        const hidden =
+        const hidden = query ? !found.includes(tab) :
           collapsed &&
           tab.id !== s.activeTabId &&
           !anyBell &&
@@ -2574,11 +2612,17 @@ export function TabStrip({
             // not have worked; the tab has no id in the DOM to find it by, so it gets one.
             data-tab={tab.id}
             aria-selected={selected}
-            onClick={() => {
+            data-picked={picked.includes(tab.id) || undefined}
+            onClick={(e) => {
               // A drag that ended over another tab still produces a click, and acting on
               // it would move the user to whichever tab they dropped onto rather than
               // leaving them where the reorder put things.
               if (dragged.current) return;
+              // ⌘ adds one tab to the picked and ⇧ every tab up to it, as in a list in Finder;
+              // neither moves you. ⌃ is ⌘ elsewhere, and on macOS never gets here.
+              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, found.some((f) => f.id === s.activeTabId) ? s.activeTabId : null, tab.id));
+              if (e.shiftKey) return pickTabs(rangeTo(found.map((t) => t.id), s.activeTabId, tab.id));
+              pickTabs([]);
               if (onSelectTab) onSelectTab(tab.id);
               else s.setActiveTab(tab.id);
             }}
@@ -2612,6 +2656,12 @@ export function TabStrip({
                   dragging.current = null;
                   setDropAt(null);
                   if (from === -1) return;
+                  const together = actingOn(s.tabs[from]!.id);
+                  if (together.length > 1) {
+                    const target = s.tabs.findIndex((t) => t.id === point.id);
+                    s.moveTabs(together, point.before ? target : target + 1);
+                    return;
+                  }
                   s.moveTab(
                     s.tabs[from]!.id,
                     dropIndex(
@@ -2635,7 +2685,9 @@ export function TabStrip({
             //
             // Seeded with what the tab currently reads, so renaming a tab that is
             // wearing its pane's title starts from that title rather than from blank.
-            onDoubleClick={() => beginRename(tab.id, shown)}
+            onDoubleClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey) beginRename(tab.id, shown);
+            }}
             // The gesture nobody had to be told about, made findable. Renaming has
             // worked by double-click since tabs could be renamed at all and there was
             // no route to it anyone could see — a feature that ships and is never
@@ -2660,7 +2712,18 @@ export function TabStrip({
               // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
-              ...(vertical ? { justifyContent: "flex-start", margin: "0 6px" } : {}),
+              // The facts take a line of their own under the name, so the box wraps.
+              ...(vertical
+                ? {
+                    justifyContent: "flex-start",
+                    flexWrap: "wrap",
+                    rowGap: 2,
+                    height: "auto",
+                    minHeight: 28,
+                    padding: "5px 10px",
+                    margin: "0 6px",
+                  }
+                : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2717,6 +2780,21 @@ export function TabStrip({
               )}
             </span>
             )}
+            {picked.includes(tab.id) && <Check role="img" aria-label={t("app.tabPicked")} size={14} className="flex-none" />}
+            {tab.pinned && (
+              <Pin role="img" aria-label={t("app.tabPinned")} size={12} className="flex-none text-muted-foreground" />
+            )}
+            {/* The folder's, where the tab has none of its own (#975). */}
+            {folderColour && (
+              <span
+                data-folder-colour={folderColour.colour}
+                role="img"
+                aria-label={t("app.folderColour", { ...folderColour, folder: folderName(folderColour.folder) })}
+                title={t("app.folderColour", folderColour)}
+                className="size-2 flex-none rounded-[2px]"
+                style={{ background: findPalette(s.appearance.themeId).ansi[folderColour.colour] }}
+              />
+            )}
             {/* The colour someone gave the tab, drawn in the palette's own ANSI hue so it
                 follows the theme, and named for a screen reader and on hover (#572). */}
             {tab.colour && (
@@ -2735,7 +2813,8 @@ export function TabStrip({
               />
             )}
             <span
-              className="min-w-0 truncate"
+              // From nothing and growing beside a wrap, or a long name would take a line of its own.
+              className={vertical ? "min-w-0 flex-[1_1_0] truncate text-left" : "min-w-0 truncate"}
               // Named in full on hover, because the strip truncates and a pinned name is
               // one someone chose. `full` rather than `shown` is the other half of the
               // shortening: the tab reads `tervin` and the hover still says which
@@ -2754,9 +2833,9 @@ export function TabStrip({
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab
                 in the strip is wearing whatever its pane last called itself and will
-                change under you, and this one will not. `pinned` is the field's own word
-                and the redesign's; the sentence is in the tooltip, where there is room
-                for it. Deliberately not truncated: it is four characters that
+                change under you, and this one will not. `named` and not `pinned`, which is
+                what a tab kept at the front is (#975); the sentence is in the tooltip, where
+                there is room for it. Deliberately not truncated: it is five characters that
                 either fit or are not worth drawing, and the title beside it is the thing
                 that gives way. */}
             {tab.titlePinned && (
@@ -2765,7 +2844,7 @@ export function TabStrip({
                 title={t("app.tabTitle.typed")}
                 style={{ flex: "none", fontSize: "12px" }}
               >
-                pinned
+                named
               </span>
             )}
             {/* Only when split, and marked as a count: a bare number after the title
@@ -2812,6 +2891,7 @@ export function TabStrip({
                 // change width on hover and shuffle every tab after it sideways.
                 position: "absolute",
                 right: 2,
+                ...(vertical ? { top: 5 } : {}),
                 width: 16,
                 textAlign: "center",
                 borderRadius: 6,
@@ -2828,6 +2908,7 @@ export function TabStrip({
             >
               ✕
             </span>
+            {rows && <SideTabFacts row={rows.get(tab.id)!} />}
           </button>
         );
       })}
@@ -2867,144 +2948,86 @@ export function TabStrip({
 
       {!vertical && <RecordingNote />}
 
-      {menu && (
+      {menu && menuTab && (
         <TabMenu
           x={menu.x}
           y={menu.y}
+          count={acting.length}
+          pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
           onRename={() => {
-            const target = s.tabs.find((t) => t.id === menu.tabId);
-            // Gone between the right-click and the press: the tab it named closed, or a
-            // restore replaced the workspace. Nothing to rename and nothing to say.
-            if (target) beginRename(menu.tabId, tabDisplayTitle(target, s.panes));
+            beginRename(menuTab.id, tabDisplayTitle(menuTab, s.panes));
+            setMenu(null);
+          }}
+          onPin={() => {
+            s.setTabsPinned(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned));
             setMenu(null);
           }}
           onClose={() => {
-            requestCloseTab(menu.tabId);
+            requestCloseTabs(acting);
             setMenu(null);
           }}
-          colour={s.tabs.find((t) => t.id === menu.tabId)?.colour}
+          onCloseOthers={
+            otherTabs(acting).length > 0
+              ? () => {
+                  closeOtherTabs(acting);
+                  setMenu(null);
+                }
+              : null
+          }
+          colour={menuTab.colour}
           onColour={(colour) => {
-            s.setTabColour(menu.tabId, colour);
+            for (const id of acting) s.setTabColour(id, colour);
             setMenu(null);
           }}
-          group={s.tabs.find((t) => t.id === menu.tabId)?.group}
+          group={menuTab.group}
           groups={[...new Set(s.tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
           onGroup={(group) => {
-            if (group === null) {
-              const target = s.tabs.find((t) => t.id === menu.tabId);
-              if (target) beginRename(menu.tabId, target.group ?? "", true);
-            } else s.setTabGroup(menu.tabId, group);
+            if (group === null) beginRename(menuTab.id, menuTab.group ?? "", true);
+            else for (const id of acting) s.setTabGroup(id, group);
             setMenu(null);
           }}
+          folder={
+            menuFolder && acting.length === 1
+              ? {
+                  name: folderName(menuFolder.folder),
+                  colour: menuFolder.colour,
+                  onColour: (colour) => {
+                    colourFolder(menuFolder.folder, colour);
+                    setMenu(null);
+                  },
+                }
+              : null
+          }
         />
       )}
     </div>
   );
-}
-
-/**
- * The menu a right-click on a tab opens.
- *
- * It exists for one reason: **renaming a tab already worked and nothing said so.** The
- * gesture is a double-click, it has been there since tabs could be renamed at all, and a
- * capability nobody can find is worth what an absent one is. The double-click is
- * unchanged — this is a second door onto the same field, not a replacement for a gesture
- * people who know it are already using.
- *
- * Two rows, and the second is not filler. Closing is what the other pointer gesture on a
- * tab does, so a menu that offered a rename and not a close would be a menu that has to
- * be dismissed before the commoner action is reachable; and both go through the same
- * functions the strip's own controls do — `requestCloseTab`, so a tab with something
- * running still asks, and `beginRename`, so there is exactly one rename in the file.
- *
- * `overlayOpen()` is deliberately not involved. This does not take the keyboard: it is a
- * pointer gesture that ends in a press or a dismissal, unhandled keys go on reaching the
- * terminal throughout, and `ContextMenu` in `TerminalPane` is the same decision made for
- * the same reason one layer down. What *does* take the keyboard is the rename field this
- * opens, which is an `<input>` and holds it by being focused.
- */
-function TabMenu({
-  x,
-  y,
-  onRename,
-  onClose,
-  colour,
-  onColour,
-  group,
-  groups,
-  onGroup,
-}: {
-  x: number;
-  y: number;
-  onRename: () => void;
-  onClose: () => void;
-  colour: TabColour | undefined;
-  onColour: (colour: TabColour | null) => void;
-  group: string | undefined;
-  groups: string[];
-  /** A group to join, "" to leave one, or null to name one in the field. */
-  onGroup: (group: string | null) => void;
-}) {
-  // The colours sit between the two, and "No colour" only on a tab that has one (#572).
-  const items = [
-    { label: "Rename tab", run: onRename },
-    ...TAB_COLOURS.map((c) => ({
-      label: `Colour: ${c}`,
-      run: () => onColour(c),
-      checked: c === colour,
-    })),
-    ...(colour ? [{ label: "No colour", run: () => onColour(null) }] : []),
-    { label: "Group…", run: () => onGroup(null) },
-    ...groups
-      .filter((g) => g !== group)
-      .map((g) => ({ label: `Group: ${g}`, run: () => onGroup(g) })),
-    ...(group ? [{ label: "Leave group", run: () => onGroup("") }] : []),
-    { label: "Close tab", run: onClose },
-  ];
-
+  if (!vertical) return strip;
   return (
-    <div
-      className="overlay-surface"
-      role="menu"
-      data-testid="tab-menu"
-      // The `window` listener that dismisses this is what makes a click anywhere else
-      // close it; a click *inside* has already been answered by the row it landed on.
-      onClick={(e) => e.stopPropagation()}
-      style={{
-        position: "fixed",
-        // Nudged inside the viewport so a menu opened on the last tab in a full strip
-        // stays reachable. The same arithmetic as `ContextMenu`, against this menu's own
-        // width and its rows.
-        left: Math.min(x, window.innerWidth - 180),
-        // Rows are 32px; a long list of groups scrolls inside the window rather than off it.
-        top: Math.max(8, Math.min(y, window.innerHeight - items.length * 32 - 16)),
-        maxHeight: "calc(100vh - 16px)",
-        overflowY: "auto",
-        minWidth: 160,
-        padding: "4px 0",
-        zIndex: 300,
-      }}
-    >
-      {items.map((item) => (
-        <button
-          key={item.label}
-          role={"checked" in item ? "menuitemradio" : "menuitem"}
-          aria-checked={"checked" in item ? item.checked : undefined}
-          onClick={item.run}
-          className="flex min-w-0 items-center gap-2 truncate"
-          style={{
-            width: "100%",
-            // The default control height: a menu item is a control.
-            height: "32px",
-            padding: "0 13px",
-            fontSize: "12.5px",
-            color: "var(--foreground)",
-            textAlign: "left",
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
+    // A vertical strip is the only arrangement that stays readable with twenty tabs open.
+    <div className="flex min-h-0 flex-none flex-col" style={{ width: TAB_STRIP_W }}>
+      <SideTabSearch
+        value={typed}
+        onChange={(value) => {
+          // A picked tab the search hides would be closed or moved with the ones on screen.
+          pickTabs([]);
+          setTyped(value);
+        }}
+        onFirst={() => {
+          if (!found[0]) return;
+          pickTabs([]);
+          (onSelectTab ?? s.setActiveTab)(found[0].id);
+        }}
+        note={
+          query
+            ? [
+                t("sideTab.shown", { shown: found.length, n: s.tabs.length }),
+                ...(unseen.length > 0 ? [t("sideTab.hiddenWaiting", { n: unseen.length })] : []),
+              ].join(" · ")
+            : null
+        }
+      />
+      {strip}
     </div>
   );
 }
@@ -3695,27 +3718,67 @@ function paneFromSaved(saved: SavedPane): Pane {
  * is running".
  */
 function requestCloseTab(tabId: string): void {
-  const s = useWorkspace.getState();
-  const tab = s.tabs.find((t) => t.id === tabId);
-  if (!tab) return;
+  requestCloseTabs([tabId]);
+}
 
-  const { running, unobserved } = whatEndsWith(tab);
+/** Close several tabs with one question about all of them, or with none (#975). */
+export function requestCloseTabs(tabIds: string[]): void {
+  const s = useWorkspace.getState();
+  const tabs = s.tabs.filter((t) => tabIds.includes(t.id));
+  if (tabs.length === 0) return;
+
+  const ends = tabs.map(whatEndsWith);
+  const running = ends.flatMap((e) => e.running);
+  const unobserved = [...new Set(ends.flatMap((e) => e.unobserved))];
 
   if (running.length === 0 && unobserved.length === 0) {
-    s.rememberClosed("tab", tabId, serialisePane);
-    s.closeTab(tabId);
+    for (const tab of tabs) {
+      s.rememberClosed("tab", tab.id, serialisePane);
+      s.closeTab(tab.id);
+    }
     return;
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
+  const names = tabs.map((tab) => tabDisplayTitle(tab, s.panes));
   s.setPendingClose({
     scope: "tab",
-    tabId,
+    tabId: tabs[0]!.id,
+    ...(tabs.length > 1 ? { tabIds: tabs.map((tab) => tab.id) } : {}),
     paneId: null,
-    title: tabDisplayTitle(tab, s.panes),
+    title: names.join(", "),
     running,
     unobserved,
   });
+}
+
+/**
+ * The folder a colour given to this tab's folder is for: the one whose colour the tab wears, else
+ * its pane's own. Null on another machine, whose folders are not this one's, and before a shell
+ * has said where it is (#975).
+ */
+export function folderOf(tab: Tab): { folder: string; colour: TabColour | null } | null {
+  const pane = useWorkspace.getState().panes[tab.activePaneId ?? ""];
+  if (!pane?.cwd.startsWith("/") || pane.remote) return null;
+  return folderColourAt(useFolderColours.getState(), pane.cwd) ?? { folder: pane.cwd, colour: null };
+}
+
+export function colourFolder(folder: string, colour: TabColour | null): void {
+  void setFolderColour(folder, colour).catch((e) =>
+    useWorkspace.getState().pushNotice(t("app.notice.folderColour", { reason: describeError(e) })),
+  );
+}
+
+/** The tabs Close others closes: all but the ones named and the ones pinned (#975). */
+function otherTabs(kept: string[]): string[] {
+  return useWorkspace.getState().tabs.flatMap((t) => (t.pinned || kept.includes(t.id) ? [] : [t.id]));
+}
+
+export function closeOtherTabs(kept: string[]): void {
+  const s = useWorkspace.getState();
+  // First, or closing the tab in front would bring the strip's first one forward instead.
+  if (!kept.includes(s.activeTabId ?? "")) s.setActiveTab(kept[0]!);
+  requestCloseTabs(otherTabs(kept));
 }
 
 /** What closing a tab would end that Tervin saw running, and why it could not see the rest. */
@@ -3970,6 +4033,14 @@ export function dispatchAction(
     case "tab.move.prev":
     case "tab.move.next": {
       const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      // The tabs picked with it go as one block, one place past the end of it nearest the way they
+      // are going (#975).
+      const together = s.activeTabId ? actingOn(s.activeTabId) : [];
+      if (together.length > 1) {
+        const at = together.map((id) => s.tabs.findIndex((t) => t.id === id));
+        s.moveTabs(together, action === "tab.move.next" ? Math.max(...at) + 2 : Math.min(...at) - 1);
+        return "done";
+      }
       const target = index + (action === "tab.move.next" ? 1 : -1);
       if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
       s.moveTab(s.tabs[index]!.id, target);
@@ -3989,6 +4060,10 @@ export function dispatchAction(
       s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
       return "done";
     }
+    case "tab.cycle.next":
+    case "tab.cycle.prev":
+      cycleTab(action === "tab.cycle.next" ? 1 : -1);
+      return "done";
     // The tab at a position on the strip, counted from 1 in strip order — the argument
     // a user-authored binding carries, since no stock row could name one. The surfaces
     // own ⌘1–7, so without this no tab has a numbered chord at all.

@@ -88,6 +88,7 @@ import {
   type SavedPane,
   type TabColour,
 } from "./session";
+import { movedTogether, pinnedFirst } from "./taborder";
 import type { SuggestionAcceptKey } from "./suggest";
 import { withinLook } from "./terminallook";
 import {
@@ -625,6 +626,8 @@ export interface Tab {
   group?: string;
   /** Set on every tab of a collapsed group, so the strip shows the group's name in their place. */
   groupCollapsed?: boolean;
+  /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
+  pinned?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -1149,6 +1152,8 @@ export interface PendingClose {
    */
   scope: "tab" | "pane";
   tabId: string;
+  /** Every tab one question is about, `tabId` the first, where it is about several (#975). */
+  tabIds?: string[];
   /** The pane the question is about when `scope` is `pane`, and null when it is a tab. */
   paneId: string | null;
   /** The tab's or pane's title as it read when the question was asked. */
@@ -1339,6 +1344,13 @@ export interface Appearance {
    * tabs open.
    */
   tabBarPosition: "top" | "bottom" | "left" | "right";
+  /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
+  tabCycle: "recent" | "position";
+  /** What a tab in a strip at the side says under its name, each on its own switch (#974). */
+  sideTabFolder: boolean;
+  sideTabBranch: boolean;
+  sideTabChanges: boolean;
+  sideTabAgent: boolean;
   /** Whether the file explorer column is shown. */
   explorerVisible: boolean;
   explorerSide: "left" | "right";
@@ -1646,6 +1658,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   optionAsMeta: "both",
   composerMode: "native",
   tabBarPosition: "top",
+  tabCycle: "recent",
+  sideTabFolder: true,
+  sideTabBranch: true,
+  sideTabChanges: true,
+  sideTabAgent: true,
   explorerVisible: false,
   explorerSide: "left",
   explorerShowHidden: false,
@@ -1715,6 +1732,7 @@ export function appearanceFromStored(stored: unknown): Appearance {
       ...DEFAULT_APPEARANCE,
       ...(rest as Partial<Appearance>),
       terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+      tabCycle: rest.tabCycle === "position" ? "position" : "recent",
       readouts,
       theme,
     },
@@ -2749,6 +2767,8 @@ interface WorkspaceState {
    */
   workspaceDir: api.WorkspaceDirectory | null;
   gitStatus: api.RepoStatus | null;
+  /** How often git was read again. `gitStatus` stays null, and says nothing, outside a repository. */
+  gitReads: number;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
   /**
@@ -3786,6 +3806,10 @@ interface WorkspaceActions {
    * which would move a tab the length of the strip on one keystroke.
    */
   moveTab: (tabId: string, toIndex: number) => void;
+  /** Move several tabs together to a gap in the strip, 0 being in front of the first (#975). */
+  moveTabs: (tabIds: string[], gap: number) => void;
+  /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
+  setTabsPinned: (tabIds: string[], pinned: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -5916,6 +5940,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   rootMoveNotice: null,
   workspaceDir: null,
   gitStatus: null,
+  gitReads: 0,
   blocks: [],
   blockFilter: { limit: 200 },
   blockDiagnostics: {},
@@ -6637,6 +6662,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.colour ? { colour: tab.colour } : {}),
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
+      ...(tab.pinned ? { pinned: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -6941,10 +6967,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const tabs = [...s.tabs];
       const [moved] = tabs.splice(from, 1);
       tabs.splice(to, 0, moved!);
+      const ordered = pinnedFirst(tabs);
+      if (ordered.every((t, i) => t === s.tabs[i])) return {};
       // `activeTabId` is deliberately untouched: moving the tab you are working in must
       // not move you out of it, and moving a background tab must not pull you into it.
-      return { tabs };
+      return { tabs: ordered };
     }),
+
+  moveTabs: (tabIds, gap) => set((s) => ({ tabs: movedTogether(s.tabs, tabIds, gap) })),
+
+  setTabsPinned: (tabIds, pinned) =>
+    set((s) => ({
+      tabs: pinnedFirst(
+        s.tabs.map((tab) => {
+          if (!tabIds.includes(tab.id) || Boolean(tab.pinned) === pinned) return tab;
+          const { pinned: _was, ...rest } = tab;
+          if (!pinned) return rest;
+          // A group is one run in the strip, and a pin would leave a piece of it at the front.
+          const { group: _left, groupCollapsed: _with, ...alone } = rest;
+          return { ...alone, pinned: true };
+        }),
+      ),
+    })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
 
@@ -7300,7 +7344,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // set is filtered against the tree rather than against the pane records, which is
     // what makes a move look the same as a close here even though the shell lives on.
     set({
-      tabs,
+      // A pane out of a pinned tab opens a tab that is not one.
+      tabs: pinnedFirst(tabs),
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
@@ -7663,7 +7708,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const name = group.trim();
       // Its own group again: moving it or taking a lone tab's collapse away would be news.
       if (name === (tab.group ?? "")) return {};
-      const { group: left, groupCollapsed: _old, ...rest } = tab;
+      // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
+      const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
       const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
@@ -7673,7 +7719,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
-      return { tabs: [...others.slice(0, at), moved, ...others.slice(at)] };
+      return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
   setGroupCollapsed: (group, collapsed) =>
@@ -8406,6 +8452,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Not every project is a repository; that is not an error worth showing.
       set({ gitStatus: null });
     }
+    set((s) => ({ gitReads: s.gitReads + 1 }));
   },
 
   refreshBlocks: async (filter) => {

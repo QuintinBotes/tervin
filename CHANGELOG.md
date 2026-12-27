@@ -128,6 +128,24 @@ marked superseded. Each entry below says what a person who used one of them does
   and lines around a match. It says how many lines match and how many are hidden. Clear brings every line back, and
   the recorded output is never changed. It reads the last 50,000 lines and says when there were more.
 
+### Tabs you can pin, pick and colour by folder
+
+- Ctrl+Tab goes to the tab you used before this one, and Ctrl+Shift+Tab the other way. Keep Ctrl held to go further
+  back. Settings, Layout can make it go by position. A program in the pane no longer gets those two keys.
+- Pin a tab from its right-click menu or the palette. It stays first, comes back pinned, and Close other tabs leaves it.
+- ⌘-click or ⇧-click picks several tabs, to close, group, pin, colour or move together. One question covers all of them.
+- Give a folder a colour, and every tab open in it or below it shows that colour, unless the tab has its own.
+- The word beside a tab whose name you typed is now "named", since "pinned" is what a pinned tab is.
+
+### Side tabs that say what is in them
+
+- With Tabs at the left or right, each tab shows its folder, its branch, the lines added and removed, and what its
+  agent is doing. Each has a switch in Settings, Layout. The strip is wider for it.
+- The tab's pull request, its number and state, is a switch there too. It is off until you turn it on, because it asks
+  github.com through your own `gh`.
+- A box over the tabs filters them by name, folder, branch, pull request or agent, and says when a tab it hides wants you.
+- Git is read only in the open project and its worktrees. A tab elsewhere says it was not read, or that its answer is old.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

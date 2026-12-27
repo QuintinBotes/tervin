@@ -13,10 +13,11 @@
  */
 
 import { useEffect, useState } from "react";
-import { MAX_INACTIVE_PANE_DIM, terminalIsDark, useWorkspace } from "../../lib/store";
+import { MAX_INACTIVE_PANE_DIM, describeError, terminalIsDark, useWorkspace } from "../../lib/store";
 import { PASTE_HISTORY_CAP } from "../../lib/pasteboard";
 import { restoreClaim } from "../../lib/session";
 import { t } from "../../lib/strings";
+import { loadTabPulls, setTabPulls, useTabPulls } from "../terminal/tabpulls";
 import { attachedRenderers } from "../../components/TerminalPane";
 import {
   forceRenderer,
@@ -90,6 +91,8 @@ const RANGE = "w-full max-w-xs accent-primary";
 export function AppearanceSection() {
   const s = useWorkspace();
   const a = s.appearance;
+  const pulls = useTabPulls((p) => p.on);
+  useEffect(() => void loadTabPulls(), []);
   /** The palette the editor opened on, and whether it is one the user already saved. */
   const [editor, setEditor] = useState<{ base: TerminalPalette; editing: boolean } | null>(
     null,
@@ -661,6 +664,51 @@ export function AppearanceSection() {
             }))}
             value={a.tabBarPosition}
             onChange={(tabBarPosition) => s.setAppearance({ tabBarPosition })}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+            {t("settings.label.sideTabs")}
+          </span>
+          {(
+            [
+              ["sideTabFolder", "folder"],
+              ["sideTabBranch", "branch"],
+              ["sideTabChanges", "changes"],
+              ["sideTabAgent", "agent"],
+            ] as const
+          ).map(([field, name]) => (
+            <SwitchRow
+              key={field}
+              on={a[field]}
+              onChange={(on) => s.setAppearance({ [field]: on })}
+              label={t(`settings.sideTab.${name}`)}
+            />
+          ))}
+          <SwitchRow
+            on={pulls}
+            onChange={(on) =>
+              void setTabPulls(on).catch((e) => s.pushNotice(t("app.notice.tabPulls", { reason: describeError(e) })))
+            }
+            label={t("settings.sideTab.pull")}
+            hint={t("settings.sideTab.pull.hint")}
+            testId="side-tab-pull-requests"
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+            {t("settings.label.tabCycle")}
+          </span>
+          <ChoiceRow
+            options={[
+              { id: "recent" as const, label: t("settings.tabCycle.recent") },
+              { id: "position" as const, label: t("settings.tabCycle.position") },
+            ]}
+            value={a.tabCycle}
+            onChange={(tabCycle) => s.setAppearance({ tabCycle })}
+            why={t(`settings.tabCycle.${a.tabCycle}.why`)}
           />
         </div>
 

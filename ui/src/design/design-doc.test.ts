@@ -405,7 +405,7 @@ describe("the keyboard table docs/DESIGN.md publishes", () => {
         key = key.replace(glyph, "");
       }
     }
-    return [...parts, key.toLowerCase()].join("+");
+    return [...parts, key.replace("⇥", "tab").toLowerCase()].join("+");
   }
 
   /** The binding a printed chord resolves to, compared the way the product compares. */

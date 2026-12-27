@@ -1929,9 +1929,11 @@ describe("the terminal well at the narrowest window the config permits", () => {
       // window's edges, which returned the 28px of inset to the well.
       explorerAtItsFloor: 76,
       explorerAsItOpens: 59,
-      verticalTabs: 79,
-      bothAtTheFloor: 55,
-      bothAsTheyOpen: 38,
+      // Seven fewer with the tabs at the side since #974, whose strip is 224px and not 168:
+      // it says the folder, the branch and what changed under each name.
+      verticalTabs: 72,
+      bothAtTheFloor: 49,
+      bothAsTheyOpen: 31,
     });
   });
 
