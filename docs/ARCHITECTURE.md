@@ -2772,6 +2772,17 @@ nobody set in Tervin, so one that is in the record or in `settings.toml` is the 
 default. Its keys are laid under the person's own by `keymapInForce`, which is
 what every caller resolves against.
 
+**tmux's keys are a second set laid under in the same place** (#986). `ui/src/lib/tmuxkeys.ts` is a list of
+rows for the two-chord sequences the keymap already has, behind Ctrl-b, added by `keymapInForce` while
+`tmuxKeys` is on, and the keys of tmux's own table that no action answers, which Settings lists.
+
+**Undoing a layout change goes back to a tree, never to a process** (#986). `ui/src/lib/layoutundo.ts` wraps
+the store's own actions for a split, move, resize and close, keeps the tabs from before and after each,
+and steps between the two. A pane that would be drawn by neither is closed through the question a close
+asks, and a closed one is opened again by `tab.reopen`'s path, as a new shell. A step whose panes have
+since changed is dropped rather than fitted, and one in a tab that follows tmux is refused, because
+tmux owns that arrangement.
+
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
 `session-manager/src/terminal_profile.rs` names one *terminal*: a program, its arguments, a
@@ -4791,12 +4802,13 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
-constants and `tests/man_and_completions.rs` holds both directions.
+constants and `tests/man_and_completions.rs` holds both directions. tmux's words are not in it:
+`ctl/tmux_words.rs` turns each into the words of a verb that is, before the dispatch reads them.
 
 `tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files
 alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
@@ -4850,6 +4862,15 @@ with its number. What no event says, that a process has gone or that a request o
 again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
 adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
 `ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/splits.rs` is `split-pane` (#924). `serve_connection` already walks the caller's
+parent chain to admit it, and the pane that walk found (`CtlDeps::caller_pane`) is the only pane the
+verb can name: the request has no field for one, and any field it does not know refuses the whole.
+The most panes one caller may have is kept here and not in the window, by a token the window hands
+back in `SpawnRequest::split_token` once the shell has started; a pane it made counts for the pane
+that asked first, or four could each make four. The place is taken when the act is carried out, so a
+request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
+`splitFocusedPane`, which splits the pane you are in and takes the keyboard.
 
 `tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
 after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,
@@ -4914,7 +4935,8 @@ have no code path at all and report themselves as **not built** rather than as o
 CLAUDE.md refuses all three outright and a switch that appeared to enable one would claim a
 capability the product has declined. The seventh, a pane's screen, is **per attach**: no setting
 turns it on, and `read-screen` serves it only after the person attaches that pane from its menu, one
-read each time (spec 040 T028). It is the screen the person saw, never the scrollback, and unlike
+read each time (spec 040 T028); `wait-text` spends the same attach on a yes or no about the screens
+the window sends while it waits, in `ctl/screen_wait.rs` (#986). It is the screen the person saw, never the scrollback, and unlike
 the reads above it is rated and audited and a rule can deny it, because what leaves is contents.
 `tervin ctl disclosure` prints the whole table, which is what
 lets a script tell "there was none" from "you are not shown that".

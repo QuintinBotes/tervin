@@ -143,7 +143,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
-import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { endPaneMove, keyboardIsHeld, paneIsMoving } from "../lib/panemove";
 import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
@@ -207,7 +207,7 @@ import {
   type FindStop,
 } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
-import { captureScreen } from "../terminal/screen";
+import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
 import { HeldTab } from "../terminal/heldtab";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
@@ -2531,7 +2531,7 @@ export function selectAllInPane(paneId: string): void {
  * of its own, so `blockId` is always null and this always answers with the live one. See
  * `terminalUnder`, which is where the id would come from.
  */
-function terminalIn(paneId: string, blockId: string | null): Terminal | null {
+export function terminalIn(paneId: string, blockId: string | null): Terminal | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   return blockId ? null : handles.term;
@@ -5138,6 +5138,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       const startArgs = held?.args ?? pane?.args ?? paneArgs ?? [];
       const startEnv = pane?.env ?? paneEnv ?? [];
       const fallbackCwd = pane?.fallbackCwd ?? null;
+      // One shell takes the place `split-pane` held. Starting another here is the person's act.
+      const spentToken = () =>
+        useWorkspace.setState((s) => {
+          const now = s.panes[paneId];
+          return now?.splitToken ? { panes: { ...s.panes, [paneId]: { ...now, splitToken: undefined } } } : {};
+        });
       void api
       .ptySpawn(
         {
@@ -5151,6 +5157,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           env: startEnv,
           ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
+          ...(pane?.splitToken ? { split_token: pane.splitToken } : {}),
         },
         (bytes, signedMarks) => {
           if (handles.disposed) return;
@@ -5161,6 +5168,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         },
       )
       .then((response) => {
+        spentToken();
+        // Closed before its shell had an id to close it by: nothing else knows this one is there.
+        if (handles.disposed) {
+          void api.ptyClose(response.pane_id).catch(() => {});
+          return;
+        }
         started();
         handles.backendPaneId = response.pane_id;
         sendEarlyInput(response.pane_id);
@@ -5217,6 +5230,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       .catch((e) => {
         // The request has been answered, badly. Left as "Connecting" the pane would
         // wait for something that is not coming.
+        spentToken();
         earlyCwds = null;
         handles.earlyInput = null;
         setPaneConnecting(paneId, false);
@@ -6822,7 +6836,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const term = handlesByPane.get(paneId)?.term;
     if (!term) return;
     if (active && !blocked) {
-      term.focus();
+      if (!keyboardIsHeld()) term.focus();
     } else {
       // Explicitly given up rather than left to the browser. A pane now stays mounted
       // when its tab is hidden and when another surface is up, and `active` going false
@@ -8598,12 +8612,24 @@ function ContextMenu({
           return;
         }
         try {
-          await api.ctlAttachScreen(backendId, captureScreen(term));
+          await attachScreen(backendId, term);
           s.pushNotice(t("pane.attachScreen.done"));
         } catch (error) {
           s.pushNotice(describeError(error));
         }
       },
+    });
+  }
+  // Not behind the switch's answer above: what was given can always be taken back.
+  const shared = backendPaneId(paneId);
+  if (shared && screenIsShared(shared)) {
+    items.push({
+      label: t("pane.takeScreenBack"),
+      run: () =>
+        void takeScreenBack(shared).then(
+          (taken) => s.pushNotice(t(taken ? "pane.takeScreenBack.done" : "pane.takeScreenBack.late")),
+          (error) => s.pushNotice(describeError(error)),
+        ),
     });
   }
 

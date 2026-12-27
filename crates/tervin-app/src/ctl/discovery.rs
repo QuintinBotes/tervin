@@ -78,8 +78,16 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     (
         "read-screen",
-        "Only after the person attaches the pane from its menu: one attach serves one read, \
+        "Only after the person attaches the pane from its menu: one attach serves one read or \
+         one wait-text, \
          within five minutes, and never the scrollback. Refused in a pane reading a password.",
+    ),
+    (
+        "wait-text",
+        "Spends the same attach as read-screen and answers only whether a line matched. At most \
+         300 seconds and never past five minutes from the attach; ended by the person taking the \
+         screen back, by a password prompt, and with the pane. A pattern is at most 256 \
+         characters. It shares wait-block's sixteen places.",
     ),
     (
         "try-command",
@@ -92,6 +100,14 @@ const LIMITS: &[(&str, &str)] = &[
          disclosure says which are.",
     ),
     ("open-tab", "Only inside the open project or your home."),
+    (
+        "split-pane",
+        "Only beside the pane you were started in, which Tervin reads from your process and not \
+         from an id; refused from tmux, from a sidecar and in the quick terminal. The folder \
+         meets open-tab's rule. At most four such panes open at once, counting those a pane you \
+         made made. The window refuses it in a tab that follows a tmux session, and says so to \
+         the person: the reply says it was handed over, never that it opened.",
+    ),
     (
         "answer",
         "Only deny is taken: a grant from outside is off, by the owner's decision of \

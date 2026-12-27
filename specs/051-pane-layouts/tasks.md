@@ -153,7 +153,7 @@ plan and a reviewed spec of its own. T008 was built without it.
 
 ## Phase 13: User Story 11 - `tervin ctl split` (Priority: P3)
 
-- [x] T043 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] [REVIEW] [US11] Only if Q7 says yes, after T057: failing tests beside `ctl.rs`' existing ones (`a_split_from_the_socket_is_refused_while_the_bridge_is_off`, `a_split_directory_outside_the_project_and_home_is_refused_as_open_tab_refuses_it`, `a_split_directory_in_home_outside_the_project_is_accepted_as_open_tab_accepts_it`, `a_split_types_nothing`, `a_split_request_with_text_or_submit_is_refused`, `a_split_is_written_to_the_audit`), then the verb, the event and its window listener, as `open-tab` is built (`ctl.rs:1017`, `App.tsx:762-768`), reusing `open_tab`'s directory check (canonicalised, a directory, `contained_by` the project or home, `commands.rs:10599`) and its audit pair; the event carries a direction and the validated directory and nothing else. Round 1 corrected two sentences of the old brief: containment is project **or home**, not project alone, and `send-text` does submit when asked with `submit: true` and allowed by Rules (`ctl.rs:925-928`).
+- [x] T043 **Built 2026-12-27 as `split-pane` (#924): the owner answered yes that day, with limits.** Decided 2026-12-10: no. [was BLOCKED: owner] [REVIEW] [US11] Only if Q7 says yes, after T057: failing tests beside `ctl.rs`' existing ones (`a_split_from_the_socket_is_refused_while_the_bridge_is_off`, `a_split_directory_outside_the_project_and_home_is_refused_as_open_tab_refuses_it`, `a_split_directory_in_home_outside_the_project_is_accepted_as_open_tab_accepts_it`, `a_split_types_nothing`, `a_split_request_with_text_or_submit_is_refused`, `a_split_is_written_to_the_audit`), then the verb, the event and its window listener, as `open-tab` is built (`ctl.rs:1017`, `App.tsx:762-768`), reusing `open_tab`'s directory check (canonicalised, a directory, `contained_by` the project or home, `commands.rs:10599`) and its audit pair; the event carries a direction and the validated directory and nothing else. Round 1 corrected two sentences of the old brief: containment is project **or home**, not project alone, and `send-text` does submit when asked with `submit: true` and allowed by Rules (`ctl.rs:925-928`).
 
 ---
 
@@ -172,7 +172,7 @@ plan and a reviewed spec of its own. T008 was built without it.
 - [x] T049 Q4: opening a layout beside the tabs or into the current one. **Decided by the owner on 2026-11-15**: beside, with "Replace this tab" asking first (T031).
 - [x] T050 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
 - [x] T051 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
-- [x] T052 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
+- [x] T052 **Built 2026-12-27 as `split-pane` (#924): the owner answered yes that day, with limits.** Decided 2026-12-10: no. [was BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
 - [x] T053 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q8: a zoom restored after a relaunch. Default: restored (T019).
 
 ---
@@ -195,7 +195,7 @@ Built and held by a test is not the same as seen working, and this list is the d
   or a tool posting operating-system key events, over a `cat -v` pane.
 - **A split into a directory that has gone, in the real window** (T008). Held by the DOM tests and
   a real PTY; nobody has deleted a directory under a pane and split it.
-- **`tervin ctl split`** (T043). Blocked on Q7.
+- **`tervin ctl split`** (T043). Built on 2026-12-27 as `split-pane` (#924).
 - **A remote pane split in the real window.** The sshd fixture is a Rust test fixture the e2e
   harness does not start; jsdom holds the rule.
 - **A committed directory changed after Open's check.** Not closed, by design: `pty_spawn`
@@ -217,7 +217,7 @@ Built and held by a test is not the same as seen working, and this list is the d
   a waiting agent hidden (US4), a project layout reopened from a second clone (US7), a Task's tab
   (US8, T034) and a broadcast with an agent pane in the tab (US9). spec.md's parity matrix is not
   updated with the test behind each cell (SC-006).
-- **Owner decisions.** Q2, Q3, Q5, Q6, Q7 and Q8 (T047, T048, T050 to T053) are unanswered; each
+- **Owner decisions.** Q2, Q3, Q5, Q6 and Q8 (T047, T048, T050, T051 and T053) are unanswered; each
   default is what is built.
 
 ---

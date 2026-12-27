@@ -608,6 +608,9 @@ mod scripting_dictionary {
                     Arc::new(|_: &tervin_app::drive::Record| Ok(())),
                 )),
                 origin: None,
+                caller_pane: None,
+                splits: Arc::default(),
+                stopped: Arc::default(),
             };
             // These calls carry no Apple event and so no sender; the wide mode answers them.
             // The narrow mode is held by `the_apple_verbs_answer_no_untraced_sender_in_the_default_mode`.

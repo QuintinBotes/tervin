@@ -123,6 +123,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 import { hostLost } from "./hostpane";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
+import { recordLayout } from "./layoutundo";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -513,6 +514,8 @@ export interface Pane {
    * tab or a committed layout's pane has none, because the project is not what it asked for.
    */
   fallbackCwd?: string;
+  /** Set on a pane `tervin ctl split-pane` made; the host counts it for its caller by this. */
+  splitToken?: string;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -1174,6 +1177,13 @@ export interface PendingClose {
    * once the tab has gone, and every shell in the tab by name, since all of them end.
    */
   replaceWith?: { config: LaunchConfiguration; shells: string[] };
+  /**
+   * The panes the question was about. A program can add one while it stands, and a yes to closing
+   * these is not a yes to closing that, so the question is then asked again.
+   */
+  panes?: string[];
+  /** What the close was a step of (undoing a split), run once it is confirmed and done. */
+  after?: () => void;
 }
 
 /**
@@ -1275,6 +1285,8 @@ export interface Appearance {
   copyOnSelect: boolean;
   /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
   focusFollowsMouse: boolean;
+  /** tmux's default keys behind Ctrl-b, in a pane. Off by default; see `lib/tmuxkeys`. */
+  tmuxKeys: boolean;
   /**
    * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
    * and never while the program in the pane has the mouse.
@@ -1688,6 +1700,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   cursorBlink: true,
   copyOnSelect: false,
   focusFollowsMouse: false,
+  tmuxKeys: false,
   pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
@@ -10174,6 +10187,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 }));
 
 routeToTmux(useWorkspace);
+recordLayout(useWorkspace);
 
 /**
  * The pane with focus, or null when the window has no tab or the tab has no pane.
@@ -10822,5 +10836,6 @@ export function useKeymap(): Keymap {
     keybindings: useWorkspace((s) => s.keybindings),
     customKeybindings: useWorkspace((s) => s.customKeybindings),
     ghostty: useWorkspace((s) => s.ghostty),
+    appearance: { tmuxKeys: useWorkspace((s) => s.appearance.tmuxKeys) },
   });
 }
