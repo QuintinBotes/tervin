@@ -8,10 +8,12 @@ import { HostNote } from "../../components/HostNote";
 import { Button } from "../../components/ui/button";
 import { LaunchpadRows } from "../../design/tervin/Launchpad";
 import { PageHeader } from "../../design/tervin/PageHeader";
+import { CommitRows, CompareRows } from "../../design/tervin/ReviewCommit";
 import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory";
 import { CheckpointRows, RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
 import { useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { useCommit, useCompare } from "./useCommit";
 import { useBlame, useGraph } from "./useGitHistory";
 import { useLaunchpad } from "./useLaunchpad";
 import { useCheckpoints, useRebase, useStashes } from "./useRewrite";
@@ -56,6 +58,21 @@ export function LaunchpadView() {
 export function RebaseView() {
   const rebase = useRebase();
   return <View title="Rebase" onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
+}
+
+/** One per project: a message typed in one, and what a press there came to, are not another's. */
+export function CommitView() {
+  return <CommitPage key={useWorkspace((s) => s.environment?.project_root ?? "")} />;
+}
+
+function CommitPage() {
+  const view = useCommit();
+  return <View title="Commit and push" onRefresh={view.again}><CommitRows view={view} /></View>;
+}
+
+export function CompareView() {
+  const compare = useCompare();
+  return <View title="Compare" onRefresh={compare.again}><CompareRows compare={compare} /></View>;
 }
 
 export function CheckpointsView() {

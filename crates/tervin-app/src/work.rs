@@ -1782,7 +1782,11 @@ fn as_user(ground: rules_engine::Ground) -> rules_engine::ActionContext {
 }
 
 /// [`permit`] for a line that runs somewhere other than the open project.
-fn permit_at(state: &Arc<AppState>, command: &str, ground: rules_engine::Ground) -> Result<Gate> {
+pub(crate) fn permit_at(
+    state: &Arc<AppState>,
+    command: &str,
+    ground: rules_engine::Ground,
+) -> Result<Gate> {
     let context = as_user(ground);
     let refused =
         |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));

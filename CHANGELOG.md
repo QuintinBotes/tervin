@@ -78,6 +78,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Vim keys** in the file panel's editor, off until you turn them on in Settings. `:w` saves. Every key of the app
   still works, and Escape closes the panel only when Vim has nothing to leave.
 
+### Commit, push, compare and edit a line in Review
+
+- Commit and push in Review commits what is staged, with your message, and shows every file it takes first. Your
+  hooks and signing run, and what they print is shown. If the staged files changed since you read them, nothing is
+  committed; if a hook changed the commit, it says which files.
+- Push is a button of its own. It shows the remote, the branch and the commits that go, passes Tervin Rules, and
+  never forces: a push the remote rejects is reported as rejected. No agent, trigger or script can press it.
+- Compare shows what a copy of the repo committed since it left any branch, tag or commit.
+- A line in an uncommitted diff can be edited where it is drawn. It is saved to the file, unless the file changed.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

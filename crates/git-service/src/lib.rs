@@ -45,6 +45,7 @@ pub mod diff;
 pub mod history;
 pub mod identity;
 pub mod model;
+pub mod publish;
 pub mod rewrite;
 
 pub use checkpoint::{BlockCheckpoint, Checkpoint, STORE_BYTES};
@@ -57,6 +58,7 @@ pub use model::{
     RepoStatus, StageState, Worktree,
 };
 
+pub use publish::{Committed, Compared, PushOffer, Pushed, Staged, StagedId};
 pub use rewrite::{RebasePlan, RebaseRow, RebaseStep, RebaseVerb, Rebased, Stash};
 
 use model::{change_kind_from_code, is_null_oid};
@@ -388,7 +390,7 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 10] = [
+const RUNS_PROGRAMS: [&str; 11] = [
     "status",
     "diff",
     "add",
@@ -399,6 +401,8 @@ const RUNS_PROGRAMS: [&str; 10] = [
     "checkout-index",
     "hash-object",
     "update-index",
+    // It writes the trees it made back into the index.
+    "write-tree",
 ];
 
 /// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
@@ -582,6 +586,30 @@ fn path_arg(path: &Path) -> Result<&str> {
 
 type Result<T> = std::result::Result<T, GitError>;
 
+/// A file that is no longer what Review drew.
+fn changed_since() -> GitError {
+    GitError::Refused("The file changed after Review read it, so nothing was applied.".to_string())
+}
+
+/// Refuse `path` where a directory above it is a link, which every read and write follows.
+fn refuse_linked(root: &Path, path: &str) -> Result<()> {
+    let mut above = root.to_path_buf();
+    let parts: Vec<_> = Path::new(path).components().collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        above.push(part);
+        if above
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(GitError::Refused(format!(
+                "{path} is reached through a link, {}, so Review does not read it.",
+                above.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A remote-free repository is an ordinary launch, with nothing to fetch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fetched {
@@ -708,6 +736,13 @@ impl GitService {
         contained.command.envs(AS_STORED);
         contained.command.env("GIT_LITERAL_PATHSPECS", "1");
         self.answer(cwd, args, contained, input, GIT_LIMIT)
+    }
+
+    /// A contained command that reads and writes `index` in place of the checkout's own.
+    fn run_on_index(&self, root: &Path, args: &[&str], index: &Path) -> Result<Vec<u8>> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        contained.command.env("GIT_INDEX_FILE", index);
+        self.answer(root, args, contained, None, GIT_LIMIT)
     }
 
     /// A contained command's stdout, or why it failed.
@@ -1019,22 +1054,10 @@ impl GitService {
         // A link among the directories above it is followed by every read, so a path that
         // names only project directories can still reach a file anywhere (#672). `ls-files`
         // never lists one, so only a path asked for by name meets this.
-        let mut above = root.to_path_buf();
-        let parts: Vec<_> = Path::new(path).components().collect();
-        for part in &parts[..parts.len().saturating_sub(1)] {
-            above.push(part);
-            if above
-                .symlink_metadata()
-                .is_ok_and(|m| m.file_type().is_symlink())
-            {
-                return Err(GitError::Refused(format!(
-                    "{path} is reached through a link, {}, so Review does not read it.",
-                    above.display()
-                )));
-            }
-        }
+        refuse_linked(root, path)?;
         let mut args = DIFF.to_vec();
-        args.extend(["--no-index", "--", "/dev/null", path]);
+        // The whole blob id, which is what [`Self::edit_line`] is held to.
+        args.extend(["--full-index", "--no-index", "--", "/dev/null", path]);
         let Contained { command, emptied } = contained(root, &args, &[root], GIT_LIMIT)?;
         let output = output_within(root, command, None, GIT_LIMIT)?;
         // `--no-index` exits 1 when the files differ, which is the normal case here. Past
@@ -2090,8 +2113,6 @@ impl GitService {
         selected: &[usize],
         patch: &[u8],
     ) -> Result<()> {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-
         let at = root.join(&diff.path);
         let regular = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file());
         // A mode change between two regular files is parsed as a type change; its lines are
@@ -2106,11 +2127,25 @@ impl GitService {
         let Some(postimage) = diff.postimage_id().filter(|_| regular && lines_only) else {
             return self.apply_patch(root, patch, true, false);
         };
-        let changed = || {
-            GitError::Refused(
-                "The file changed after Review read it, so nothing was applied.".to_string(),
-            )
-        };
+        let hunks: Vec<&Hunk> = selected.iter().filter_map(|&i| diff.hunks.get(i)).collect();
+        self.replace_drawn(root, &diff.path, postimage, |bytes| {
+            crate::model::reverse_hunks(bytes, &hunks).ok_or_else(changed_since)
+        })
+    }
+
+    /// Replace the regular file `path` with what `change` makes of its bytes, where those are
+    /// exactly the blob `drawn` that Review drew: by rename, with its mode, and only while it is
+    /// the file that was read.
+    fn replace_drawn(
+        &self,
+        root: &Path,
+        path: &str,
+        drawn: &str,
+        change: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+    ) -> Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+        let at = root.join(path);
         let mut file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
@@ -2119,7 +2154,7 @@ impl GitService {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut bytes)?;
         let hashed = self.run_input(root, &["hash-object", "--no-filters", "--stdin"], &bytes)?;
-        if String::from_utf8_lossy(&hashed).trim() != postimage {
+        if String::from_utf8_lossy(&hashed).trim() != drawn {
             return Err(GitError::Refused(
                 "The file on disk is not byte for byte what Review shows: it changed since, or \
                  git converts it (a filter or a line-ending setting). Nothing was applied; \
@@ -2127,12 +2162,11 @@ impl GitService {
                     .to_string(),
             ));
         }
-        let hunks: Vec<&Hunk> = selected.iter().filter_map(|&i| diff.hunks.get(i)).collect();
-        let reverted = crate::model::reverse_hunks(&bytes, &hunks).ok_or_else(changed)?;
+        let replacement = change(&bytes)?;
 
         let name = at
             .file_name()
-            .ok_or_else(changed)?
+            .ok_or_else(changed_since)?
             .to_string_lossy()
             .into_owned();
         let scratch = at.with_file_name(format!(
@@ -2150,37 +2184,38 @@ impl GitService {
                 .mode(0o600)
                 .open(&scratch)?;
             created = true;
-            std::io::Write::write_all(&mut out, &reverted)?;
+            std::io::Write::write_all(&mut out, &replacement)?;
             // After the write, which clears a set-user-ID bit on macOS.
             out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
             out.sync_all()
         })();
-        // The same file, unwritten since it was read, or nothing is replaced.
-        let same = std::fs::symlink_metadata(&at).is_ok_and(|now| {
-            (
-                now.dev(),
-                now.ino(),
-                now.len(),
-                now.mtime(),
-                now.mtime_nsec(),
-                // A chmod moves only this.
-                now.ctime(),
-                now.ctime_nsec(),
-            ) == (
-                before.dev(),
-                before.ino(),
-                before.len(),
-                before.mtime(),
-                before.mtime_nsec(),
-                before.ctime(),
-                before.ctime_nsec(),
-            )
-        });
+        // The same file, unwritten since it was read and still under no link, or nothing is replaced.
+        let same = refuse_linked(root, path).is_ok()
+            && std::fs::symlink_metadata(&at).is_ok_and(|now| {
+                (
+                    now.dev(),
+                    now.ino(),
+                    now.len(),
+                    now.mtime(),
+                    now.mtime_nsec(),
+                    // A chmod moves only this.
+                    now.ctime(),
+                    now.ctime_nsec(),
+                ) == (
+                    before.dev(),
+                    before.ino(),
+                    before.len(),
+                    before.mtime(),
+                    before.mtime_nsec(),
+                    before.ctime(),
+                    before.ctime_nsec(),
+                )
+            });
         // shortcut: a write landing between this check and the rename is still lost; no
         // filesystem call compares and swaps a path's contents.
         let renamed = match written {
             Ok(()) if same => std::fs::rename(&scratch, &at).map_err(GitError::from),
-            Ok(()) => Err(changed()),
+            Ok(()) => Err(changed_since()),
             Err(e) => Err(e.into()),
         };
         if renamed.is_err() && created {

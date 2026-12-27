@@ -285,7 +285,7 @@ export function ChangeSetDetail({
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} onLine={file.onLine} hunkNotes={(hunk) => (
+            <DiffView hunks={file.hunks} onLine={file.onLine} edit={file.edit} hunkNotes={(hunk) => (
               <>
                 {deletions?.(hunk)}
                 <HunkFindings findings={file.findings(hunk)} />

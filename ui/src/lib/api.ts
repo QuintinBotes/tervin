@@ -3611,6 +3611,82 @@ export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
 export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
   invoke<Rebased>("git_rebase_run", { root, steps, shown });
 
+/** What a commit is held to. Mirrors `StagedId` in `crates/git-service/src/publish.rs`. */
+export interface StagedId {
+  branch: string | null;
+  head: string | null;
+  tree: string;
+}
+
+export interface CommitView extends StagedId {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  files: FileDiff[];
+  identity: GitIdentity;
+}
+
+export interface Committed {
+  /** Null where git ran and what it made could not be read back. */
+  commit: string | null;
+  output: string;
+  note: string | null;
+}
+
+/** Mirrors `PushOffer`. `known` is null for a branch this clone has not seen on the remote. */
+export interface PushOffer {
+  branch: string;
+  head: string;
+  remote: string;
+  urls: string[];
+  address: string;
+  /** Fetched from another address than it is pushed to: `known` is not about where this goes. */
+  apart: boolean;
+  known: string | null;
+  upstream: string | null;
+  count: number;
+  commits: string[];
+  refused: string | null;
+}
+
+export interface PushView {
+  at: string;
+  offer: PushOffer;
+  command: string;
+}
+
+/** `landed` is false where the remote rejected it, and null where nobody saw which. */
+export interface Pushed {
+  landed: boolean | null;
+  output: string;
+  note: string | null;
+}
+
+export interface Compared {
+  with: string;
+  base: string;
+  head: string;
+  files: FileDiff[];
+}
+
+export const gitCommitOffer = (root: string | null) => invoke<CommitView>("git_commit_offer", { root });
+
+/** Commit what is staged, refused unless it is still what was `shown`. */
+export const gitCommit = (root: string | null, at: string, shown: StagedId, message: string) =>
+  invoke<Committed>("git_commit", { root, at, shown, message });
+
+/** Where the branch would be pushed. Asks no remote anything. */
+export const gitPushOffer = (root: string | null) => invoke<PushView>("git_push_offer", { root });
+
+/** Push what was `shown`, refused where it would be another push now. Never forces. */
+export const gitPush = (root: string | null, at: string, shown: PushOffer) => invoke<Pushed>("git_push", { root, at, shown });
+
+export const gitCompare = (root: string | null, name: string) =>
+  invoke<Compared>("git_compare", { root, with: name });
+
+/** Write one line of a file, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`. */
+export const gitEditLine = (path: string, shown: string, line: number, text: string, drawnIn: string, root?: string) =>
+  invoke<void>("git_edit_line", { path, shown, line, text, drawnIn, root: root ?? null });
+
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */

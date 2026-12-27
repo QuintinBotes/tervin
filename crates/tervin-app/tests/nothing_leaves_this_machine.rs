@@ -724,6 +724,19 @@ const OUTBOUND: &[Site] = &[
                   ssh needs.",
     },
     Site {
+        path: "crates/git-service/src/publish.rs",
+        constructs: &["\"push\""],
+        reaches: "the one remote Review showed, at the addresses it showed, with one `git push` \
+                  when a person presses Push in Review (#988). Tervin Rules reads the command \
+                  first, it never forces, and \
+                  `a_commit_and_a_push_are_reached_only_from_the_window` holds that nothing \
+                  else reaches it. Drawing what a push would do asks no remote anything.",
+        carries: "the one commit shown and those behind it that the remote has not got, to a \
+                  branch of the same name, by git's own protocol and with whatever credentials \
+                  its helpers supply. No tag, no submodule and no other branch. The person's \
+                  own pre-push hook runs, and what it reaches is the hook's.",
+    },
+    Site {
         path: "crates/rules-engine/src/classify.rs",
         constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
         reaches: "nowhere. The classifier reads a command somebody else is about to run \
@@ -1147,7 +1160,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 32] = [
+    const NUMERAL: [&str; 33] = [
         "Zero",
         "One",
         "Two",
@@ -1180,6 +1193,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-nine",
         "Thirty",
         "Thirty-one",
+        "Thirty-two",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

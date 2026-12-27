@@ -454,7 +454,7 @@ each record a connection.
 `tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
 own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
 the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
-Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+Tervin holds no token, pushes nothing here and reads on a Task being chosen, on focus and on Refresh, with
 no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
@@ -2417,6 +2417,18 @@ Continue and an Abort, because git does not. The target is the commit the projec
 finds; only a worktree Tervin holds is rebased, never with uncommitted changes, and never while its
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.
+
+**Commit, push, compare and one edited line** (#988) are `git-service/src/publish.rs` and
+`tervin-app/src/review_commit.rs`. A commit takes the index and no path, held to the branch, the HEAD
+and the tree of the index that were drawn; the message goes on standard input. A push sends one commit
+by its full id to a branch of its own name on the remote that was drawn, with no `+` and no force in any
+form, so a branch that moved or a `remote.<name>.push` in the configuration sends nothing else. Both run
+with the person's hooks and signing in force, unlike every read around them, for ten minutes at most;
+both go past publish-guard and Rules as the person's own command, both are one Run, and only a workspace
+window reaches them. A hook may change what a commit holds, so the commit is read back and what differs
+from the drawing is named rather than undone. A push that ended with neither a success nor a rejection is
+`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited line
+is written by Reject's own replacement, only over the blob the drawn diff ended at.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 

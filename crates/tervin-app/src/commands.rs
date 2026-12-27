@@ -3004,7 +3004,10 @@ pub fn review_read_root(
 }
 
 /// Review names files from the repository top even when the project starts below it.
-fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
+pub(crate) fn review_scope(
+    git: &git_service::GitService,
+    dir: &Path,
+) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
         return Ok(None);
     };
@@ -3024,7 +3027,7 @@ fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(Pat
     Ok(Some((repo, within)))
 }
 
-fn within_scope(within: &str, path: &str) -> Result<()> {
+pub(crate) fn within_scope(within: &str, path: &str) -> Result<()> {
     let file = Path::new(path);
     // `components` skips an interior `.`, so check the spelling git will receive too.
     if path
@@ -4140,7 +4143,7 @@ pub async fn proofmesh_watch_stop(
 /// Tervin's own runs in the middle of it. These are Tauri commands and nothing else: the
 /// control socket and the agents' tools have no way to them, so only a press in the window
 /// settles a conflict.
-async fn in_checkout<T: Send + 'static>(
+pub(crate) async fn in_checkout<T: Send + 'static>(
     state: &AppState,
     root: Option<String>,
     work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
@@ -4148,6 +4151,17 @@ async fn in_checkout<T: Send + 'static>(
         + 'static,
 ) -> Result<T> {
     let _held = state.verdicts.lock().await;
+    at_checkout(state, root, work).await
+}
+
+/// [`in_checkout`] without the verdict lock, for what writes to no checkout.
+pub(crate) async fn at_checkout<T: Send + 'static>(
+    state: &AppState,
+    root: Option<String>,
+    work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
+        + Send
+        + 'static,
+) -> Result<T> {
     let seen = crate::review_git::Seen::of(state);
     let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
     blocking(move || {

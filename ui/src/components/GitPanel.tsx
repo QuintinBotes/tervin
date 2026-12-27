@@ -143,8 +143,8 @@ export function GitPanel() {
       )}
 
       <div className="px-4 py-3 text-xs text-muted-foreground">
-        Tervin never commits on your behalf. Use the terminal to commit, and the
-        Review tab to inspect exactly what changed first.
+        Tervin never commits on your behalf. Review shows exactly what changed, and
+        commits and pushes it when you press.
       </div>
     </div>
   );
