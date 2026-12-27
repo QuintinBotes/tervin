@@ -51,6 +51,8 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
         render={
           <SidebarMenuButton
             className={rowClass}
+            // What the sidebar draws as the mark; `aria-current` alone is seen by nobody.
+            isActive={here !== undefined && !open}
             // Carried here only while the menu is closed; open, the row carries it.
             aria-current={here && !open ? "true" : undefined}
             aria-label={
@@ -71,6 +73,7 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
             <DropdownMenuItem
               key={surface.id}
               data-testid="more-place"
+              className="aria-[current=page]:font-medium aria-[current=page]:[&_svg]:text-primary"
               aria-current={surface.id === s.surface ? "page" : undefined}
               onClick={() => s.setSurface(surface.id)}
             >
