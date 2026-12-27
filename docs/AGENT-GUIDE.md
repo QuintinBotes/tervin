@@ -101,8 +101,19 @@ ones this agent does not ordinarily report; do not wait for those. Asked straigh
 sent, it can still answer for the turn before.
 
 To see a pane's screen, ask the person to attach it: right-click the pane and choose "Let an agent
-read this screen once". Then `read-screen --pane <id>` gives you that screen as lines, once, within
+read or watch this screen once". Then `read-screen --pane <id>` gives you that screen as lines, once, within
 five minutes. Without an attach it is refused and says so. It is never the scrollback.
+
+The same attach can be spent on waiting instead:
+
+```sh
+"$TERVIN_BIN" ctl wait-text --pane <id> --timeout 120 '^test result: '
+```
+
+It answers when a line on that pane's screen matches the regular expression, `"matched":true`, or
+`"matched":false` with `ended`: `timed_out`, `withdrawn` (the person took the screen back),
+`secure_input`, `pane_closed` or `no_screen`. You are never given the text. A program that says when
+it is done needs none of this: `wait-block` does not ask the person for anything.
 
 To follow several things at once, keep one connection open:
 
@@ -147,6 +158,21 @@ ten minutes, or withdrawn. `"sent": false` on an allowed one means it has not ru
 why: its pane was busy or had moved when the person approved it, for example. `watch` also prints an `approval-answered` line when the person
 answers. `answer <request-id> deny` refuses a held request; it is the only answer taken from
 outside.
+
+## Open a pane beside yours
+
+```sh
+"$TERVIN_BIN" ctl split-pane right            # in the directory you run it from
+"$TERVIN_BIN" ctl split-pane down <directory>
+```
+
+It asks the window for a shell beside **your own** pane. Tervin reads which pane that is from your
+process, so there is no id to give, and a program running inside tmux, a sidecar or a script outside
+Tervin is refused. The directory has to be inside the project or the person's home. Nothing is typed
+in the new pane and the keyboard stays where the person had it. You may have four such panes open
+at once, and a pane you made counts for you when it asks for more: close one with `close-pane`. The
+answer says the request was handed to the window. Find the new pane with `list-panes` before you
+send to it: in a tab that follows a tmux session the window opens none, and tells the person why.
 
 ## Press a key, focus or close a pane, raise a notice
 
@@ -246,13 +272,14 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
 | Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10. |
 | Read the screen | `tervin ctl read-screen (once the person attaches the pane)` |
+| See some text come on the screen | `tervin ctl wait-text (once the person attaches the pane)` |
 | Search the scrollback | refused: The scrollback is not served to an agent. read-screen gives the screen once the person attaches the pane; list-blocks and read-block give each command's facts. |
 | Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on. |
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
-| Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
-| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
+| Split a pane, or open one beside another | `tervin ctl split-pane (only beside its own pane)` |
+| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |
 | Focus a pane | `tervin ctl focus-pane` |
 | Focus a tab | `tervin ctl focus-tab` |
 | Close a pane | `tervin ctl close-pane` |
@@ -271,6 +298,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Show an agent a preview it does not drive | `tervin ctl browser-read` |
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
 | Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
+| Undo or redo a split, a move, a resize or a close | refused: The history is of what the person did to their panes, and stepping it moves what they are reading. An agent asks to close a pane it made with close-pane. |
 | Reopen a closed tab or pane | refused: Reopening brings back what the person closed, in their window. open-tab gives an agent a new shell of its own. |
 | Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane. list-blocks and read-block give each command's facts. |
 | Change the font size | refused: The font size is the person's display setting. |

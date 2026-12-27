@@ -791,6 +791,11 @@
     "done": "boolean",
     "ok": "boolean"
   },
+  "ctl split-pane": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
   "ctl try-command": {
     "alias": "boolean",
     "command": "string",
@@ -834,6 +839,18 @@
     "ok": "boolean",
     "status": "string",
     "timed_out_after_s": "number"
+  },
+  "ctl wait-text": {
+    "matched": "boolean",
+    "ok": "boolean",
+    "pane_id": "string"
+  },
+  "ctl wait-text, ended": {
+    "ended": "string",
+    "matched": "boolean",
+    "ok": "boolean",
+    "pane_id": "string",
+    "why": "string"
   },
   "ctl wait-thread": {
     "not_reported": "array",

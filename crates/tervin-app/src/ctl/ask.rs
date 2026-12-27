@@ -75,6 +75,13 @@ pub enum News<'a> {
     Asked(&'a ApprovalRequest),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
+    /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
+    /// `wait` tells one from the next on the same pane, whose messages can cross.
+    Watching {
+        pane_id: &'a str,
+        wait: u64,
+        watching: bool,
+    },
 }
 
 pub type Notify = Arc<dyn Fn(News<'_>) + Send + Sync>;
@@ -622,6 +629,9 @@ fn expire(deps: &CtlDeps, id: &str, action: &str) {
 /// Why a line decided for `cwd` on `host` cannot be written to `pane_id` now, as the end of a
 /// sentence, or `None` when it can.
 pub(super) fn line_unfit(deps: &CtlDeps, pane_id: &str, cwd: &str, host: &str) -> Option<String> {
+    if let Some(why) = deps.off() {
+        return Some(why);
+    }
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return Some(format!("pane {pane_id} is no longer open"));
     };
@@ -905,6 +915,9 @@ mod tests {
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
+            splits: Arc::default(),
+            stopped: Arc::default(),
         };
         (deps, writes)
     }
