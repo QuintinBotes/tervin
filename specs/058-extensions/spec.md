@@ -96,6 +96,7 @@ releases that were noticed soon after.
 | 8 | An author's kit: new, check, pack, the numbered contract, one real example | 4 |
 | 9 | Find out whether macOS can confine a program | 4 |
 | 10 | The first catalogue's repository and its checks | 6, 8 |
+| 11 | Start a program confined by macOS, as `confinement.md` measured (#964) | 4 |
 
 Slices 4 to 7 touch IPC, audit or outbound network: each needs its own `plan.md` and the Codex
 review CLAUDE.md asks for.
@@ -124,7 +125,8 @@ review CLAUDE.md asks for.
   artifact is secure" (https://docs.github.com/en/actions/concepts/security/artifact-attestations).
 
 **WASM is not in the plan.** Inside Tervin it breaks the in-process rule; outside it needs a runner,
-an interface to version and an engine that moves monthly. Slice 9 decides whether it is wanted.
+an interface to version and an engine that moves monthly. Slice 9 found it is not wanted: macOS can
+confine an ordinary program today, unsupported by Apple, and `confinement.md` says how far.
 
 ## The owner's to decide
 
