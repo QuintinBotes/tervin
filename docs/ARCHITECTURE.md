@@ -161,7 +161,8 @@ marked enforceable where Tervin was asked, and a Thread that waits for permissio
 with the same status as for a command that runs, so the start is said at once only where the item
 names a `processId`, and else by its first output or a result that shows it ran, dated when it was
 announced or, after a yes, when Tervin gave it. A transcript is read after the fact and only its
-results say what ran, so a pane's commands start and finish there.
+results say what ran, so a pane's commands start and finish there. Either reader of Claude Code takes
+an error for a command that ran only where it has output streams or begins with `Exit code N` (#950).
 
 ## Tier is not a ranking
 

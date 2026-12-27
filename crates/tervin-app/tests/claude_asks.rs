@@ -18,12 +18,17 @@ use std::time::Duration;
 
 use agent_runtime::claude::ClaudeCodeRuntime;
 use agent_runtime::runtime::{AgentRuntime, LaunchConfig, LaunchedSession};
-use block_engine::run::Gate;
+use block_engine::run::{Gate, Outcome, Run};
 use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Pattern, PolicyRule};
 use serde_json::{json, Value};
+use tervin_app::agent_blocks::{persist, AgentBlocks};
 use tervin_app::commands::resolve_request;
 use tervin_app::state::AppState;
-use tervin_core::{CapabilityLevel, EventPayload, TervinEvent, ThreadId, ThreadState};
+use tervin_core::events::DecisionAuthority;
+use tervin_core::thread::Thread;
+use tervin_core::{
+    AgentIdentity, CapabilityLevel, EventPayload, TervinEvent, ThreadId, ThreadState, Tier,
+};
 
 const LINE: &str = "touch probe-b.txt";
 const RECORDED: &str =
@@ -102,9 +107,41 @@ impl Fixture {
 
     /// The stand-in the window tests use, told to run `command`: the call, the hook, the result.
     async fn launch_running(&self, command: &str) -> LaunchedSession {
+        self.launch_told(command, json!({})).await
+    }
+
+    /// The same, with what the stand-in is to do with the call besides.
+    async fn launch_told(&self, command: &str, told: Value) -> LaunchedSession {
         let peer = include_str!("../../../tests/e2e/fixtures/claude-code.py");
-        self.launch_as(peer, &format!("run: {command}"), json!({}), "")
+        self.launch_as(peer, &format!("run: {command}"), told, "")
             .await
+    }
+
+    /// Every event of a turn, each kept as the application keeps it, and the Runs that made.
+    async fn turn(&self, command: &str, told: Value) -> (Vec<TervinEvent>, Vec<Run>) {
+        let runtime = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
+        let mut thread = Thread::new(runtime, self.dir.path().to_string_lossy(), "a task");
+        thread.id = self.thread.clone();
+        self.state.store.upsert_thread(&thread).unwrap();
+        let mut launched = self.launch_told(command, told).await;
+        let mut events = Vec::new();
+        until("the turn's end", || {
+            read(&mut launched, &mut events);
+            kinds(&events).contains(&"thread.completed")
+        })
+        .await;
+        launched.session.shutdown_and_wait().await.unwrap();
+        read(&mut launched, &mut events);
+        assert!(self.state.recorder.settle(Duration::from_secs(10)));
+        let blocks = AgentBlocks::new();
+        for event in &events {
+            persist(
+                self.state.recorder.rows(),
+                &blocks.observe(&self.thread, event),
+            );
+        }
+        let runs = self.state.store.recent_runs(10).unwrap();
+        (events, runs.into_iter().map(|r| r.run).collect())
     }
 
     async fn launch_as(&self, peer: &str, prompt: &str, ask: Value, mode: &str) -> LaunchedSession {
@@ -536,11 +573,84 @@ fn a_refused_call_is_never_said_to_have_started_or_run() {
         for said in ["command.proposed", "tool.completed", "permission.denied"] {
             assert!(told.contains(&said), "no {said} in {told:?}");
         }
+        // By Tervin, once: the refusal its own hook gave is not the runtime's as well (#950).
+        assert_eq!(refusers(&events), [DecisionAuthority::Tervin]);
         assert!(f.state.recorder.settle(Duration::from_secs(10)));
         let runs = f.state.store.recent_runs(10).unwrap();
         assert_eq!(runs.len(), 1, "{runs:?}");
         assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
     });
+}
+
+/// Who each refusal on the timeline is said to be by.
+fn refusers(events: &[TervinEvent]) -> Vec<DecisionAuthority> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionDenied { authority, .. } => Some(*authority),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_command_that_ran_and_failed_is_in_the_ledger_as_failed_with_the_status_claude_gave() {
+    // #950: its result is an error with no streams, as a refusal's is.
+    for (command, code) in [
+        ("echo '2 failed'; exit 101", 101),
+        // What it failed for is not a refusal of the call.
+        ("echo 'x: Permission denied' >&2; exit 1", 1),
+    ] {
+        case(|f| async move {
+            let (events, runs) = f.turn(command, json!({})).await;
+            let ends: Vec<_> = events
+                .iter()
+                .filter_map(|e| match &e.payload {
+                    EventPayload::CommandCompleted {
+                        exit_code,
+                        exit_code_reported,
+                        exit_observed,
+                        refused,
+                        ..
+                    } => Some((*exit_code, *exit_code_reported, *exit_observed, *refused)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ends, [(code, true, false, false)]);
+            assert!(refusers(&events).is_empty(), "{:?}", kinds(&events));
+            assert_eq!(runs.len(), 1, "{runs:?}");
+            assert_eq!(runs[0].intent, command);
+            assert_eq!(runs[0].outcome, Outcome::Failed);
+        });
+    }
+}
+
+#[test]
+fn a_call_claude_stopped_itself_is_never_said_to_have_run() {
+    // Tervin's hook let each go on. The marks are those of `subagent-with-hooks.jsonl`.
+    let hook = json!({ "non_execution_kind": "permission-rule",
+        "permission_decision": { "decision": "reject", "source": "hook", "reason_type": "hook" } });
+    let rule = json!({ "non_execution_kind": "permission-rule",
+        "permission_decision": { "decision": "reject", "source": "config" } });
+    for refused in [
+        json!({ "content": "recorder refused probe-a", "meta": hook }),
+        json!({ "content": "touch in 'probe-b.txt' needs approval.", "meta": rule }),
+        // A hook's words are its own, and can be a status.
+        json!({ "content": "Exit code 2 is what this one gives", "meta": hook }),
+        // From a version that does not mark it.
+        json!({ "content": "recorder refused probe-a" }),
+    ] {
+        case(|f| async move {
+            let (events, runs) = f.turn(LINE, json!({ "refuses": refused })).await;
+            let told = kinds(&events);
+            for ran in ["command.started", "command.output", "command.completed"] {
+                assert!(!told.contains(&ran), "{ran} for {refused} in {told:?}");
+            }
+            assert!(told.contains(&"tool.completed"), "{told:?}");
+            assert!(runs.is_empty(), "{refused}: {runs:?}");
+            assert!(!f.ran());
+        });
+    }
 }
 
 #[test]

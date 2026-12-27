@@ -24,6 +24,7 @@
 //! types it does not recognise are counted and skipped — the same discipline the
 //! live adapters follow with `runtime.unclassified`.
 
+use crate::claude::normalize::{exit_of, ran};
 use serde::Deserialize;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -234,7 +235,7 @@ struct Line {
     /// writes a bare string ("Error: ..."), and declaring it a struct failed the whole line.
     #[serde(rename = "toolUseResult")]
     tool_use_result: Option<serde_json::Value>,
-    /// The host's own word that a call did not run (#303), read by `normalize::not_run`.
+    /// The host's own word that a call did not run (#303), read by `normalize::ran`.
     #[serde(rename = "toolDenialKind")]
     tool_denial_kind: Option<serde_json::Value>,
     #[serde(rename = "permissionDecision")]
@@ -444,9 +445,10 @@ impl Line {
                                 "permissionDecision": self.permission_decision,
                                 "tool_result_meta": self.tool_result_meta,
                             });
+                            let text = flatten_text(&content);
                             if let Some((command, call_id)) = shell_calls
                                 .finish(&id)
-                                .filter(|_| ran(&evidence, &id, is_error, &content))
+                                .filter(|_| ran(&evidence, &id, is_error, &text))
                             {
                                 // Nothing in the file says when it began: only that it was
                                 // called before this line, and may have waited since.
@@ -467,7 +469,7 @@ impl Line {
                                         r.stderr.clone().unwrap_or_default(),
                                         r.interrupted,
                                     ),
-                                    None => (flatten_text(&content), String::new(), false),
+                                    None => (text.clone(), String::new(), false),
                                 };
 
                                 for (stream, text) in [
@@ -484,21 +486,13 @@ impl Line {
                                     }
                                 }
 
+                                let (exit_code, exit_code_reported) =
+                                    exit_of(is_error, interrupted, &text);
                                 push(EventPayload::CommandCompleted {
                                     command,
-                                    // Derived, not measured. The transcript records
-                                    // whether the call failed, never a status — which is
-                                    // why the flag below is false and the Block shows no
-                                    // number.
-                                    exit_code: if interrupted {
-                                        130
-                                    } else if is_error {
-                                        1
-                                    } else {
-                                        0
-                                    },
+                                    exit_code,
                                     duration_ms: 0,
-                                    exit_code_reported: false,
+                                    exit_code_reported,
                                     exit_observed: false,
                                     block_id: None,
                                     call_id,
@@ -512,7 +506,7 @@ impl Line {
                                 // result, and guessing it from the id would be a lie.
                                 tool_name: String::new(),
                                 is_error,
-                                output_summary: clamp(&flatten_text(&content)),
+                                output_summary: clamp(&text),
                                 duration_ms: None,
                             });
                         }
@@ -537,21 +531,6 @@ impl Line {
 
         understood
     }
-}
-
-/// Whether a shell call's result says the command ran.
-///
-/// A command that ran and failed has an error for its result and no streams, as a refusal has
-/// (2.1.355). What tells it apart is the status it ended with, which its text begins with: that
-/// the call was accepted says only that it might run.
-fn ran(line: &serde_json::Value, id: &str, is_error: bool, content: &serde_json::Value) -> bool {
-    use crate::claude::normalize::{marked_not_run, not_run};
-    let text = flatten_text(content);
-    let status = text
-        .strip_prefix("Exit code ")
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|code| code.parse::<i32>().is_ok());
-    !marked_not_run(line, id) && (status || !not_run(line, id, is_error))
 }
 
 /// The command a shell tool call ran, if this is one.
@@ -1035,8 +1014,8 @@ mod tests {
                 exit_code_reported,
                 ..
             }) => {
-                // The transcript records whether the call failed, never a status. Marking
-                // the code as unreported is what keeps it off the Block.
+                // No status is stated for a command that succeeded. Marking the code as
+                // unreported is what keeps it off the Block.
                 assert!(
                     !exit_code_reported,
                     "a derived exit code was marked as reported"
@@ -1137,7 +1116,19 @@ mod tests {
                 "s.jsonl",
                 &format!("{}\n{}\n", call("t9"), result("t9", text, marks)),
             );
-            let said = kinds(reader.read_new().unwrap());
+            let entries = reader.read_new().unwrap();
+            // The status is Claude's own word, so its Block has the number (#950).
+            for entry in &entries {
+                if let EventPayload::CommandCompleted {
+                    exit_code,
+                    exit_code_reported,
+                    ..
+                } = &entry.payload
+                {
+                    assert_eq!((*exit_code, *exit_code_reported), (1, true));
+                }
+            }
+            let said = kinds(entries);
             let want: &[&str] = if ran {
                 &[
                     "command.started",

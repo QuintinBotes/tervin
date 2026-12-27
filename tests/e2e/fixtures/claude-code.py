@@ -6,6 +6,10 @@ call goes to the PreToolUse hook Tervin's `--settings` names before it happens, 
 own does, so a refusal there is one the agent hears and the call never runs. What it was started
 with, what it heard and what every call came to is in `$HOME/stand-in.log`, for a spec to read.
 
+A command that fails has an error for its result that begins with its status and no streams, as
+2.1.355 writes it. `FAKE_ASK` with a `refuses` is the result of a call that the runtime stops itself,
+by a hook of the person's own or a permission rule, once Tervin's hook has let it go on.
+
 It copies the parts of the protocol Tervin reads. That the real program behaves so is not what it
 shows. Nothing is printed on stderr, for `acp-agent.py`'s reason.
 """
@@ -68,20 +72,32 @@ def act(tool, given):
     call = "toolu_" + uuid.uuid4().hex[:20]
     assistant({"type": "tool_use", "id": call, "name": tool, "input": given})
     why = refusal(tool, given, call)
+    own = json.loads(os.environ.get("FAKE_ASK") or "{}").get("refuses")
     if why is not None:
         out, failed = why, True
+        log("REFUSED", tool, why)
+    elif own:
+        why = out = own["content"]
+        failed = True
         log("REFUSED", tool, why)
     elif tool == "Bash":
         ran = subprocess.run(given["command"], shell=True, text=True, capture_output=True)
         out, failed = ran.stdout + ran.stderr, ran.returncode != 0
+        if failed:
+            out = f"Exit code {ran.returncode}\n{out}"
         log("RAN", ran.returncode, out)
     else:
         with open(given["file_path"], "a") as f:
             f.write(given["new_string"])
         out, failed = "edited", False
         log("EDITED", given["file_path"])
-    say({"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": call, "content": out, "is_error": failed}]}})
+    line = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call, "content": out, "is_error": failed}]}}
+    if failed:
+        line["tool_use_result"] = "Error: " + out
+    if own and own.get("meta"):
+        line["tool_result_meta"] = [{**own["meta"], "id": call}]
+    say(line)
     assistant({"type": "text", "text": ("Refused: " if why else "Done: ") + out.strip()})
 
 
