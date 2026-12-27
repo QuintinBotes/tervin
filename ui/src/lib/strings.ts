@@ -113,8 +113,10 @@ export const STRINGS = {
     "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
   // Spaces, and docked and floating panes (#930).
   "place.tab": "tab {tab}, pane {pane}",
-  "place.float": "a pane floating over tab {tab}",
-  "place.dock": "a docked pane",
+  "place.float": "floating pane {pane} over tab {tab}",
+  "place.dock.left": "pane {pane} docked at the left",
+  "place.dock.right": "pane {pane} docked at the right",
+  "place.dock.bottom": "pane {pane} docked at the bottom",
   "place.inSpace": "{place}, in the space “{space}”",
   "space.strip": "Spaces",
   "space.named": "Space {n}",

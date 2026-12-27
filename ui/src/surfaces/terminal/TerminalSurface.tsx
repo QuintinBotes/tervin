@@ -48,7 +48,7 @@ import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
 import { BackgroundTasks, InspectorToggle, Readouts, ReturnLink } from "./Readouts";
 import { useKeymap, useWorkspace, type Tab } from "../../lib/store";
-import { dockSize, FIRST_DOCK, shownTabs, type Aside } from "../../lib/spaces";
+import { BETWEEN_DOCKS, dockSize, FIRST_DOCK, shownTabs, stacked, type Aside } from "../../lib/spaces";
 import { putBack, setAside } from "../../lib/asides";
 import { listPanes } from "../../lib/panes";
 import { AsideBar } from "../../design/tervin/AsideBar";
@@ -88,7 +88,7 @@ function docked(asides: Aside[]): CSSProperties | undefined {
   const bottom = size("bottom")?.size;
   if (left === undefined && right === undefined && bottom === undefined) return undefined;
   // Docks on both sides can ask for more than there is; the tab between them keeps something.
-  const middle = Math.max(0.15, 1 - (left ?? 0) - (right ?? 0));
+  const middle = Math.max(BETWEEN_DOCKS, 1 - (left ?? 0) - (right ?? 0));
   const columns: [string, number | undefined][] = [["left", left], ["tab", middle], ["right", right]];
   const drawn = columns.filter((one): one is [string, number] => one[1] !== undefined);
   const share = (n: number) => `minmax(0, ${n}fr)`;
@@ -105,8 +105,11 @@ function docked(asides: Aside[]): CSSProperties | undefined {
 
 const percent = (n: number) => `${n * 100}%`;
 
-/** The box one tab record is drawn in: the tab's own, a dock's, or a floating one. */
-function frame({ aside }: Tab, shown: boolean, active: boolean): { className: string; style?: CSSProperties } {
+/**
+ * The box one tab record is drawn in: the tab's own, a dock's, or a floating one. `over` is how many
+ * floating ones it lies on, and -1 where it would cover the pane with the keyboard and is not drawn.
+ */
+function frame({ aside }: Tab, shown: boolean, active: boolean, over: number): { className: string; style?: CSSProperties } {
   const flow = shown ? "flex" : "hidden";
   if (!aside) return { className: `min-h-0 min-w-0 flex-1 ${flow}`, style: { gridArea: "tab" } };
   if (aside.kind === "dock") {
@@ -115,10 +118,12 @@ function frame({ aside }: Tab, shown: boolean, active: boolean): { className: st
   }
   const { x, y, w, h } = aside.box;
   return {
+    // Hidden and not removed: it keeps its size, so its shell is told nothing.
     className: `absolute flex-col overflow-hidden rounded-md border shadow-lg ${
-      active ? "z-20 border-primary" : "z-10 border-border"
-    } ${flow}`,
-    style: { left: percent(x), top: percent(y), width: percent(w), height: percent(h) },
+      active ? "border-primary" : "border-border"
+    } ${over < 0 ? "invisible" : ""} ${flow}`,
+    // Over every layer a pane has (5 to 8) and under Find in terminal (60).
+    style: { left: percent(x), top: percent(y), width: percent(w), height: percent(h), zIndex: 10 + Math.min(over, 40) },
   };
 }
 
@@ -173,6 +178,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   // What floats over the tab in front and what is docked beside it are drawn with it (#930).
   const drawn = front ? shownTabs({ tabs, activeTabId, fronts }) : [];
   for (const tab of drawn) everShown.current.add(tab.id);
+  const { floats } = stacked({ tabs, activeTabId, fronts });
   // A pane drawn before stays drawn when it goes to a tab nobody has looked at, in a space out of
   // sight: what listens to its shell is the component.
   const everDrawn = useRef(new Set<string>());
@@ -229,7 +235,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         return (
           <div
             key={tab.id}
-            {...frame(tab, shown, active)}
+            {...frame(tab, shown, active, floats.indexOf(tab.id))}
             {...(aside && {
               role: "group",
               "aria-label": t(aside.kind === "float" ? "aside.float" : "aside.dock"),

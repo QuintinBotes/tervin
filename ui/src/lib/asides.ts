@@ -172,7 +172,11 @@ export function toggleFloat(store: Store, paneId: string): void {
   const tab = holding(s, paneId);
   if (tab?.aside?.kind === "float") return void putBack(store, paneId);
   const over = tab?.aside ? frontTab({ ...s, activeTabId: tab.id }) : tab;
-  if (over) standAt(store, paneId, { kind: "float", over: over.id, box: FIRST_BOX });
+  if (!over) return;
+  // Each a little up and to the left of the one before, so its bar can be reached.
+  const by = s.tabs.filter((one) => one.aside?.kind === "float" && one.aside.over === over.id).length * STEP * 2;
+  const box = fitted({ ...FIRST_BOX, x: FIRST_BOX.x - by, y: FIRST_BOX.y - by });
+  standAt(store, paneId, { kind: "float", over: over.id, box });
 }
 
 /** Dock the pane at a side, or put it back where it is docked there already. */
@@ -363,15 +367,19 @@ export function movePaneToSpace(store: Store, paneId: string, space: string, who
   if (!taken) return;
   mark(from.root);
   const { remaining } = taken;
-  const tab: Tab = {
-    id: `aside-${++made}-${paneId}`,
-    title: s.panes[paneId]?.title ?? "Shell",
-    titlePinned: false,
-    root: taken.detached,
-    activePaneId: paneId,
-    zoomedPaneId: null,
-    space,
-  };
+  const { aside: _stood, ...same } = from;
+  // All of it keeps its record, and with that its name and its place in the document.
+  const tab: Tab = !remaining
+    ? { ...same, space }
+    : {
+        id: `aside-${++made}-${paneId}`,
+        title: s.panes[paneId]?.title ?? "Shell",
+        titlePinned: false,
+        root: taken.detached,
+        activePaneId: paneId,
+        zoomedPaneId: null,
+        space,
+      };
   const tabs = s.tabs.flatMap((one) =>
     one.id !== from.id ? [one] : remaining ? [without(one, paneId, remaining)] : [],
   );

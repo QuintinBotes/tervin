@@ -23,6 +23,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - Dock pane at the left, right or bottom keeps one beside every tab of its space. Drag a pane's header to the outer
   edge of the terminal, or use the command palette. ⌥⌘O goes between the tab and what floats or is docked.
 - None of it restarts a shell. ⌘Z undoes a float, a dock and a move, and a restart brings the arrangement back.
+- A floating pane that covers the pane you type in steps out of sight until you go back to it with ⌥⌘O.
 - Closing a tab leaves its floating pane open, as a tab. tmux's own panes cannot float or dock.
 - Tools using `tervin ctl` cannot make a space, move a pane to one or change the one you are looking at.
 

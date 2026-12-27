@@ -5,7 +5,7 @@
  * the drags find by `data-space`.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pause } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,14 @@ export function SpaceTabs({
   onRename: (id: string, name: string) => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Return and Escape give the keyboard back to the name the field stood in place of, as the
+  // rename of a tab does. A blur does not: it went where the person pressed.
+  const back = useRef<string | null>(null);
+  useEffect(() => {
+    if (renaming !== null || back.current === null) return;
+    document.querySelector<HTMLElement>(`[data-space="${CSS.escape(back.current)}"]`)?.focus();
+    back.current = null;
+  }, [renaming]);
   return (
     <div
       role="group"
@@ -49,6 +57,7 @@ export function SpaceTabs({
               event.stopPropagation();
               if (event.key === "Enter" && !event.nativeEvent.isComposing) onRename(id, event.currentTarget.value);
               else if (event.key !== "Escape") return;
+              back.current = id;
               setRenaming(null);
             }}
             onBlur={() => setRenaming(null)}

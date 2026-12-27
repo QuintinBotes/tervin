@@ -127,6 +127,8 @@ import {
   placeWords,
   settled,
   shownTabs,
+  spaceHere,
+  stacked,
   type Aside,
   type Space,
 } from "./spaces";
@@ -1868,7 +1870,11 @@ function visiblePanes(state: WorkspaceState): string[] {
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  return shownTabs(state).flatMap((tab) => (tab.root ? listPanes(tab.root) : []));
+  // One that a floating pane covers has not been looked at.
+  const { under } = stacked(state);
+  return shownTabs(state)
+    .flatMap((tab) => (tab.root ? listPanes(tab.root) : []))
+    .filter((id) => !under.has(id));
 }
 
 /**
@@ -4107,7 +4113,7 @@ interface WorkspaceActions {
    */
   setTabGroup: (tabId: string, group: string) => void;
   /** Collapse or expand every tab of one group (#572). */
-  setGroupCollapsed: (group: string, collapsed: boolean) => void;
+  setGroupCollapsed: (group: string, collapsed: boolean, space?: string) => void;
   /**
    * Name a pane, or give it back its ordinal.
    *
@@ -7809,21 +7815,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
       const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
-      const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
+      const collapsed = others.some((t) => t.group === name && t.space === tab.space && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
       // After the last tab of the group it joins, or of the one it left, so a group stays one
       // run in the strip; where there is none it stays where it was.
-      const groups = others.map((t) => t.group);
+      const groups = others.map((t) => (t.space === tab.space ? t.group : undefined));
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
       return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
-  setGroupCollapsed: (group, collapsed) =>
+  // A group is one space's (#930): the one named, else the one on screen.
+  setGroupCollapsed: (group, collapsed, space = spaceHere(get())) =>
     set((s) => ({
       tabs: s.tabs.map((tab) => {
-        if (tab.group !== group) return tab;
+        if (tab.group !== group || tab.space !== space) return tab;
         const { groupCollapsed: _old, ...rest } = tab;
         return collapsed ? { ...rest, groupCollapsed: true } : rest;
       }),

@@ -36,6 +36,13 @@ waiting slot) brings its space with it. A space lasts as long as it holds a tab,
 4. When what had the keyboard goes, the keyboard stays in the same space, and goes from a floating pane to its tab.
 5. The last tab in front of each space is remembered.
 
+One dock stands at a side of a space. Docking a second pane there joins it; one that a layout or a damaged file
+brings opens as a tab. A tab group belongs to its space, so two spaces can each have a "build".
+
+**Nobody types into a terminal they cannot see.** A floating pane that would cover the pane with the keyboard, with
+less than a tenth of it showing, is not drawn until the keyboard goes back to it. A pane covered that much by
+another has not been looked at, so what it asks is announced and counted as in a tab behind (`stacked`).
+
 ## Moving never restarts
 
 A pane that changes trees is marked first (`beginPaneMove`), as a split or a detach marks it, so its PTY and its
@@ -43,6 +50,8 @@ xterm stay. A pane alone in its tab or its floating box keeps its tab record and
 is not mounted again at all. A tab in a space out of sight is `display: none`, as a tab behind another is.
 
 ## Actions
+
+⇧⌘W closes the strip's selected tab also with the keyboard in a pane floating over it; ⌘W closes the pane.
 
 | Action | Default chord | What |
 |---|---|---|

@@ -79,9 +79,10 @@ export function KeptTerminals() {
           {terminals.map((one) => {
             const name = one.program ?? t("settings.keepTerminals.unnamed");
             const where =
-              one.tab === null
+              one.at ??
+              (one.tab === null
                 ? t("settings.keepTerminals.notShown")
-                : t("settings.keepTerminals.tab", { n: one.tab });
+                : t("settings.keepTerminals.tab", { n: one.tab }));
             return (
               <div key={one.pane_id} data-testid="kept-terminal" className={`${ITEM} flex-wrap`}>
                 <div className="flex min-w-0 flex-1 flex-col">

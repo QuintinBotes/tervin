@@ -228,6 +228,13 @@ describe("the terminals that keep running", () => {
     expect(view.queryAllByTestId("kept-terminal")).toEqual([]);
   });
 
+  it("a_kept_terminal_in_a_space_is_said_to_be_there", async () => {
+    vi.spyOn(api, "keptTerminals").mockResolvedValue([{ ...build, tab: 5, at: "tab 1, pane 1, in the space “api”" }]);
+    const row = (await shellSection()).getByTestId("kept-terminal");
+    expect(row.textContent).toContain("tab 1, pane 1, in the space “api”");
+    expect(row.textContent).not.toContain("tab 5");
+  });
+
   it("an_unread_list_is_said_and_is_not_an_empty_one", async () => {
     vi.spyOn(api, "keptTerminals").mockRejectedValue("it did not answer");
     const copy = (await shellSection()).container.textContent;

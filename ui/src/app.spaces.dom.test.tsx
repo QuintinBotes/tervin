@@ -421,6 +421,173 @@ describe("spaces", () => {
   });
 });
 
+describe("what the review of the built change found", () => {
+  const invisible = (paneId: string) => !!paneEl(paneId).closest(".invisible");
+
+  it("close_tab_with_the_keyboard_in_a_floating_pane_closes_the_tab_under_it_and_not_that_pane", async () => {
+    const { a, b } = await two();
+    await run("pane.float");
+    await key("w", { meta: true, shift: true });
+    expect(s().panes[a]).toBeUndefined();
+    expect(s().panes[b]).toBeDefined();
+    expect(holding(b).aside).toBeUndefined();
+  });
+
+  it("a_floating_pane_that_would_cover_the_pane_with_the_keyboard_is_not_drawn_until_it_has_it_again", async () => {
+    const { a, b } = await two();
+    await run("pane.float");
+    const tab = holding(b);
+    await act(async () =>
+      setAside(useWorkspace, tab.id, { ...(tab.aside as Extract<Aside, { kind: "float" }>), box: { x: 0, y: 0, w: 1, h: 1 } }),
+    );
+    expect(invisible(b)).toBe(false);
+    // Under it, nobody has seen what it asks.
+    await act(async () => s().markPaneBell(a));
+    expect(s().panes[a]!.bell).toBe(true);
+    await key("o", { meta: true, alt: true });
+    expect(focused()).toBe(a);
+    expect(invisible(b)).toBe(true);
+    await key("o", { meta: true, alt: true });
+    expect(focused()).toBe(b);
+    expect(invisible(b)).toBe(false);
+  });
+
+  it("a_second_floating_pane_stands_clear_of_the_first_and_one_it_covers_still_counts_as_waiting", async () => {
+    const { a, b } = await two();
+    await key("d", { meta: true });
+    const c = focused();
+    await started(c);
+    await run("pane.float");
+    await act(async () => s().setActivePane(b));
+    await run("pane.float");
+    const at = (paneId: string) => holding(paneId).aside as Extract<Aside, { kind: "float" }>;
+    expect(at(b).box.x).toBeLessThan(at(c).box.x);
+    await act(async () => setAside(useWorkspace, holding(b).id, { ...at(b), box: at(c).box }));
+    await act(async () =>
+      useWorkspace.setState((st) => ({ panes: { ...st.panes, [c]: { ...st.panes[c]!, secureInput: true } as never } })),
+    );
+    await key("u", { meta: true, alt: true });
+    expect(focused()).toBe(c);
+    expect(focused()).not.toBe(a);
+  });
+
+  it("two_panes_are_never_placed_by_one_sentence", async () => {
+    const { b } = await two();
+    await key("d", { meta: true });
+    await started(focused());
+    await run("pane.float");
+    await act(async () => s().setActivePane(b));
+    await run("pane.float");
+    await key("d", { meta: true });
+    await started(focused());
+    const places = panePlaces(s()).map((place) => place.at ?? `${place.tab}.${place.pane}`);
+    expect(new Set(places).size).toBe(4);
+    await run("pane.dock.left");
+    await key("d", { meta: true });
+    await started(focused());
+    const now = panePlaces(s()).map((place) => place.at ?? `${place.tab}.${place.pane}`);
+    expect(new Set(now).size).toBe(5);
+  });
+
+  it("undo_and_redo_of_a_dock_stay_in_the_space_it_was_in_when_that_had_no_name_yet", async () => {
+    const { a, b } = await two();
+    await run("pane.float");
+    await run("pane.dock.left");
+    await space();
+    await run("pane.undo");
+    expect(holding(b).aside?.kind).toBe("float");
+    await run("pane.undo");
+    expect(holding(b)).toBe(holding(a));
+    await space();
+    await run("pane.redo");
+    await run("pane.redo");
+    expect(holding(b).aside?.kind).toBe("dock");
+    expect(holding(b).space).toBe(holding(a).space);
+  });
+
+  it("undoing_the_close_of_the_only_tab_docks_what_was_docked_beside_it_again", async () => {
+    const { a, b } = await two();
+    await run("pane.dock.left");
+    await act(async () => s().setActivePane(a));
+    await key("w", { meta: true, shift: true });
+    expect(holding(b).aside).toBeUndefined();
+    await run("pane.undo");
+    await waitFor(() => expect(holding(b).aside?.kind).toBe("dock"));
+    await run("pane.redo");
+    expect(holding(b).aside).toBeUndefined();
+    expect(s().tabs).toHaveLength(1);
+  });
+
+  it("undoing_a_move_to_a_space_puts_the_tab_back_between_its_neighbours", async () => {
+    await two();
+    for (let i = 0; i < 2; i++) await key("t", { meta: true });
+    const order = stripTabs(s()).map((tab) => tab.id);
+    const first = active().id;
+    const other = await space();
+    await act(async () => s().setActiveTab(first));
+    await act(async () => moveTabsToSpace(useWorkspace, [order[1]!], holding(other).space!));
+    expect(stripTabs(s())).toHaveLength(2);
+    await run("pane.undo");
+    expect(stripTabs(s()).map((tab) => tab.id)).toEqual(order);
+  });
+
+  it("renaming_a_space_gives_the_keyboard_back_to_its_name", async () => {
+    await two();
+    await space();
+    const name = () => document.querySelector<HTMLElement>('[data-space][aria-pressed="true"]')!;
+    for (const end of ["Enter", "Escape"]) {
+      await act(async () => void fireEvent.doubleClick(name()));
+      await act(async () =>
+        void fireEvent.keyDown(document.querySelector('[aria-label="Name of this space"]')!, { key: end }),
+      );
+      expect(document.activeElement).toBe(name());
+    }
+  });
+
+  it("a_group_is_its_spaces_own_also_from_outside", async () => {
+    const { a } = await two();
+    await act(async () => s().setTabGroup(holding(a).id, "build"));
+    const c = await space();
+    await act(async () => s().setTabGroup(holding(c).id, "build"));
+    await act(async () =>
+      handlers.get(api.CTL_WINDOW_EVENT)!({
+        verb: "collapse-group",
+        paneId: s().panes[a]!.backendId,
+        name: null,
+        actor: "agent-x",
+      }),
+    );
+    expect(holding(a).groupCollapsed).toBe(true);
+    expect(holding(c).groupCollapsed).toBeUndefined();
+  });
+
+  it("a_docked_tab_moved_to_a_space_keeps_its_name_and_its_place_in_the_document", async () => {
+    const { a, b } = await two();
+    await run("pane.dock.left");
+    await act(async () => s().renameTab(holding(b).id, "server"));
+    await space();
+    const to = spaceHere(s())!;
+    const mounted = paneEl(b);
+    await act(async () => movePaneToSpace(useWorkspace, b, to));
+    expect(holding(b)).toMatchObject({ title: "server", space: to });
+    expect(paneEl(b)).toBe(mounted);
+    expect(holding(a).space).not.toBe(to);
+  });
+
+  it("a_space_made_with_the_keyboard_in_a_floating_pane_remembers_the_tab_under_it", async () => {
+    await two();
+    await key("t", { meta: true });
+    await started(focused());
+    await key("d", { meta: true });
+    await started(focused());
+    const under = active().id;
+    await run("pane.float");
+    await space();
+    await key("[", { meta: true, ctrl: true });
+    expect(s().activeTabId).toBe(under);
+  });
+});
+
 // ------------------------------------------------------------------------------ the pointer
 
 const box = (left: number, top: number, width: number, height: number) =>

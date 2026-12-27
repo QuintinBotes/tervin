@@ -62,6 +62,20 @@ describe("settle", () => {
     expect(now.tabs).toEqual([alone]);
   });
 
+  it("a_second_dock_at_a_side_opens_as_a_tab_so_neither_is_drawn_over_the_other", () => {
+    const before = state([tab("a"), tab("d", { aside: dock })], "a");
+    const now = settle(before, { ...before, tabs: [...before.tabs, tab("b"), tab("e", { aside: dock })] });
+    expect(now.tabs.filter((one) => one.aside).map((one) => one.id)).toEqual(["d"]);
+    expect(now.tabs).toHaveLength(4);
+  });
+
+  it("a_window_tmux_opens_stands_in_the_space_of_the_tab_of_its_session_the_person_is_in", () => {
+    const tmuxCc = { connectionId: "c", window: "@1" };
+    const before = state([tab("a", { space: "x", tmuxCc }), tab("b", { space: "y", tmuxCc })], "b", { spaces: SPACES });
+    const now = settle(before, { ...before, tabs: [...before.tabs, tab("n", { tmuxCc })] });
+    expect(now.tabs.find((one) => one.id === "n")!.space).toBe("y");
+  });
+
   it("closing_the_tab_in_front_stays_in_its_space", () => {
     const before = state([tab("a", { space: "x" }), tab("b", { space: "y" }), tab("c", { space: "y" })], "c", {
       spaces: SPACES,

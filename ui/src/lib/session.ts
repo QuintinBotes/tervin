@@ -411,7 +411,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
 
   const activeTabIndex = Math.max(
     0,
-    state.tabs.filter((t) => t.root).findIndex((t) => t.id === state.activeTabId),
+    keptTabs.findIndex((t) => t.id === state.activeTabId),
   );
 
   return {

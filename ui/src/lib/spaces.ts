@@ -11,7 +11,7 @@
  */
 
 import type { StateCreator, StoreApi } from "zustand";
-import { listPanes } from "./panes";
+import { listPanes, paneRects } from "./panes";
 import type { SavedAside, SavedSpace, SavedTab } from "./session";
 import type { Tab } from "./store";
 import { t } from "./strings";
@@ -102,6 +102,87 @@ export function shownTabs(s: Pick<Placed, "tabs" | "activeTabId" | "fronts">): T
   );
 }
 
+/** What the tab between two docks keeps, however wide those are. */
+export const BETWEEN_DOCKS = 0.15;
+
+/** Where a drawn tab record stands over the well: what `TerminalSurface`'s grid makes of it. */
+function region(tab: Tab, shown: Tab[]): Box {
+  if (tab.aside?.kind === "float") return tab.aside.box;
+  const size = (side: DockSide) => {
+    const aside = shown.find((one) => one.aside?.kind === "dock" && one.aside.side === side)?.aside;
+    return aside?.kind === "dock" ? aside.size : 0;
+  };
+  const [left, right] = [size("left"), size("right")];
+  const middle = Math.max(BETWEEN_DOCKS, 1 - left - right);
+  const all = left + middle + right;
+  const h = 1 - size("bottom");
+  if (tab.aside?.side === "bottom") return { x: 0, y: h, w: 1, h: 1 - h };
+  if (tab.aside?.side === "left") return { x: 0, y: 0, w: left / all, h };
+  if (tab.aside?.side === "right") return { x: 1 - right / all, y: 0, w: right / all, h };
+  return { x: left / all, y: 0, w: middle / all, h };
+}
+
+/** How much of `box` shows with `over` drawn on it, as an area. */
+function showing(box: Box, over: Box[]): number {
+  if (box.w <= 0 || box.h <= 0) return 0;
+  const [first, ...rest] = over;
+  if (!first) return box.w * box.h;
+  const [left, right] = [Math.max(box.x, first.x), Math.min(box.x + box.w, first.x + first.w)];
+  const [top, bottom] = [Math.max(box.y, first.y), Math.min(box.y + box.h, first.y + first.h)];
+  if (left >= right || top >= bottom) return showing(box, rest);
+  return (
+    showing({ ...box, h: top - box.y }, rest) +
+    showing({ ...box, y: bottom, h: box.y + box.h - bottom }, rest) +
+    showing({ x: box.x, y: top, w: left - box.x, h: bottom - top }, rest) +
+    showing({ x: right, y: top, w: box.x + box.w - right, h: bottom - top }, rest)
+  );
+}
+
+/**
+ * How what floats lies over the rest. `floats` are the boxes drawn, the lowest first and the one
+ * with the keyboard last. `away` are the ones not drawn, because they would cover the pane with the
+ * keyboard: nobody types into a terminal they cannot see. `under` are the panes that are covered or
+ * not drawn, which nobody has looked at. Covered is less than a tenth showing.
+ */
+export function stacked(s: Pick<Placed, "tabs" | "activeTabId" | "fronts">): {
+  floats: string[];
+  away: string[];
+  under: Set<string>;
+} {
+  const shown = shownTabs(s);
+  const all = shown
+    .flatMap((tab) => (tab.aside?.kind === "float" ? [{ id: tab.id, box: tab.aside.box }] : []))
+    .sort((a, b) => Number(a.id === s.activeTabId) - Number(b.id === s.activeTabId));
+  const under = new Set<string>();
+  if (all.length === 0) return { floats: [], away: [], under };
+  const boxes = (tab: Tab): { paneId: string; box: Box }[] => {
+    const at = region(tab, shown);
+    const rects = tab.root ? paneRects(tab.root) : [];
+    const zoomed = rects.find((one) => one.paneId === tab.zoomedPaneId);
+    if (zoomed) return [{ paneId: zoomed.paneId, box: at }];
+    return rects.map(({ paneId, x, y, w, h }) => ({
+      paneId,
+      box: { x: at.x + x * at.w, y: at.y + y * at.h, w: w * at.w, h: h * at.h },
+    }));
+  };
+  const covered = (box: Box, over: Box[]) => showing(box, over) < box.w * box.h * LEAST;
+  const active = shown.find((tab) => tab.id === s.activeTabId);
+  const typed =
+    active && active.aside?.kind !== "float" && boxes(active).find((one) => one.paneId === active.activePaneId)?.box;
+  const away =
+    typed && covered(typed, all.map((one) => one.box))
+      ? all.filter((one) => showing(typed, [one.box]) < typed.w * typed.h).map((one) => one.id)
+      : [];
+  const floats = all.filter((one) => !away.includes(one.id));
+  for (const tab of shown) {
+    const over = floats.slice(floats.findIndex((one) => one.id === tab.id) + 1).map((one) => one.box);
+    for (const { paneId, box } of boxes(tab)) {
+      if (away.includes(tab.id) || covered(box, over)) under.add(paneId);
+    }
+  }
+  return { floats: floats.map((one) => one.id), away, under };
+}
+
 /** A strip tab's panes and those floating over it: the ones that go out of sight with it. */
 export function panesWith(s: Pick<Placed, "tabs">, tab: Tab): string[] {
   return s.tabs
@@ -133,7 +214,17 @@ export function placeWords(s: Pick<Placed, "tabs" | "spaces">, tab: Tab, pane: n
   const { aside } = tab;
   const on = aside?.kind === "float" ? aside.over : tab.id;
   const n = strip.findIndex((one) => one.id === on) + 1;
-  const place = t(aside ? `place.${aside.kind}` : "place.tab", { tab: n, pane });
+  // Two panes never share one sentence, so what floats over a tab is counted across its boxes.
+  let floating = pane;
+  for (const one of s.tabs) {
+    if (one.id === tab.id) break;
+    if (one.root && one.aside?.kind === "float" && one.aside.over === on) floating += listPanes(one.root).length;
+  }
+  const place = !aside
+    ? t("place.tab", { tab: n, pane })
+    : aside.kind === "float"
+      ? t("place.float", { tab: n, pane: floating })
+      : t(`place.dock.${aside.side}`, { pane });
   const used = spacesInUse(s);
   const space = used.length > 1 && used.find((one) => one.id === tab.space);
   return space ? t("place.inSpace", { place, space: space.name }) : place;
@@ -144,7 +235,7 @@ const without = <K extends "aside" | "space">(tab: Tab, key: K): Tab => {
   return rest as Tab;
 };
 
-/** Drop what a tab cannot be: floating over nothing, or docked beside nothing. */
+/** Drop what a tab cannot be: floating over nothing, docked beside nothing, or docked over a dock. */
 function grounded(tabs: Tab[]): Tab[] {
   const landed = tabs.map((tab): Tab => {
     const { aside } = tab;
@@ -156,7 +247,14 @@ function grounded(tabs: Tab[]): Tab[] {
     return over.space ? { ...tab, space: over.space } : without(tab, "space");
   });
   const standing = new Set(landed.filter(inStrip).map(spaceKey));
+  const sides = new Set<string>();
   return landed.map((tab) => {
+    if (tab.aside?.kind === "dock") {
+      // A layout or a damaged file can bring a second one to a side. It opens as a tab.
+      const side = `${tab.aside.side} ${spaceKey(tab)}`;
+      if (sides.has(side)) return without(tab, "aside");
+      sides.add(side);
+    }
     if (inStrip(tab) || standing.has(spaceKey(tab))) return tab;
     standing.add(spaceKey(tab));
     return without(tab, "aside");
@@ -179,9 +277,10 @@ export function settle<S extends Placed>(prev: S, next: S): S {
   let tabs = next.tabs.map((tab): Tab => {
     if (!here) return tab.space ? without(tab, "space") : tab;
     if (tab.space && known.has(tab.space)) return tab;
-    // A window tmux opened stands with the rest of its session, wherever the person is.
+    // A window tmux opened stands with the rest of its session: the part the person is in, if any.
     const session = tab.tmuxCc?.connectionId;
-    const beside = session && next.tabs.find((one) => one.space && one.tmuxCc?.connectionId === session);
+    const beside =
+      session && [was, ...next.tabs].find((one) => one?.space && one.tmuxCc?.connectionId === session);
     return { ...tab, space: (beside && beside.space) || here };
   });
   tabs = grounded(tabs);
@@ -208,6 +307,9 @@ export function settle<S extends Placed>(prev: S, next: S): S {
 
   const active = tabs.find((tab) => tab.id === activeTabId);
   let fronts = next.fronts;
+  // The first space made is the one everything was in, and keeps what was in front there.
+  const first = next.spaces[0]?.id;
+  if (prev.spaces.length === 0 && first && fronts[""]) fronts = { ...fronts, [first]: fronts[""] };
   // Nothing is remembered until there is a space or a docked pane, so what was in front as the
   // first one came is remembered here.
   const left = tabs.find((tab) => tab.id === prev.activeTabId);

@@ -997,7 +997,7 @@ export default function App() {
         // A tab in no group has no group to collapse; nothing changed, so nothing is said.
         if (p.verb === "collapse-group" || p.verb === "expand-group") {
           if (!tab.group) return;
-          s.setGroupCollapsed(tab.group, p.verb === "collapse-group");
+          s.setGroupCollapsed(tab.group, p.verb === "collapse-group", tab.space);
         }
         s.pushNotice(t("app.notice.ctlActed", { actor: p.actor, verb: p.verb }));
       }),
@@ -4179,13 +4179,16 @@ export function dispatchAction(
       if (s.reopenClosed(paneFromSaved)) return "done";
       s.pushNotice(t("app.notice.nothingToReopen"));
       return "held";
-    case "tab.close":
-      if (s.activeTabId) {
-        requestCloseTab(s.activeTabId);
+    case "tab.close": {
+      // The strip's selected tab, whatever floats over it or is docked beside it has the keyboard.
+      const front = frontTab(s);
+      if (front) {
+        requestCloseTab(front.id);
         return "done";
       }
       if (!performable) s.pushNotice(t("app.notice.noTabToClose"));
       return "held";
+    }
     // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
     // tab three places. Acting on the tab at the new index instead would move a different
     // tab on every press, which looks like a shuffle rather than a move.
