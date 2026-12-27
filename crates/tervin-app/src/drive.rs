@@ -603,16 +603,11 @@ impl Previews {
             command.pre_exec(move || {
                 // The child's end is the one descriptor it inherits on purpose. Any other a
                 // library left inheritable is closed, so the preview holds nothing of the
-                // app's; std's own are close-on-exec and are left for exec to close.
+                // app's.
                 if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
-                for other in 3..libc::getdtablesize() {
-                    let flags = libc::fcntl(other, libc::F_GETFD);
-                    if other != fd && flags != -1 && flags & libc::FD_CLOEXEC == 0 {
-                        libc::close(other);
-                    }
-                }
+                crate::confine::close_inheritable(Some(fd));
                 Ok(())
             });
         }

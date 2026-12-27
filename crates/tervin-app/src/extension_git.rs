@@ -1,8 +1,12 @@
 //! An extension's files from a Git address, pinned to a commit (spec 058, slice 3).
 //!
-//! [`fetch`] is the one thing here that connects, and it runs only on the person's press. It
+//! [`fetch`] connects, and it runs only on the person's press. It
 //! answers with the files in memory and leaves nothing on disk; `extensions.rs` draws them on its
-//! sheet and installs them as it does a folder's.
+//! sheet and installs them as it does a folder's. For a github.com address it also asks GitHub for
+//! the repository's number, which a name taken over by somebody else does not keep (#958).
+//!
+//! [`fetch_index`] is the other: a catalogue's list and its signature, by the same way, on the
+//! person's press to read it.
 //!
 //! **Nothing in the repository gets to run.** The person's own `git` fetches one commit into a
 //! bare repository and prints its files. There is never a checkout, so a hook, a filter, LFS and
@@ -15,8 +19,9 @@ use crate::commands::{CommandError, Result};
 use crate::preview::{on_the_internet, Site};
 use crate::preview_guard::{public_addresses, Internet};
 use block_engine::extension::{self, Extension, MAX_FILES, MAX_TOTAL_BYTES};
+use git_service::Hunk;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -48,12 +53,27 @@ const OLDEST_GIT: (u32, u32) = (2, 37);
 const MAX_ADDRESS: usize = 2048;
 const MAX_REVISION: usize = 255;
 
+/// A catalogue's two files, and the most Tervin reads of each. A thousand entries of about a
+/// kilobyte are a megabyte; an OpenSSH signature with an ED25519 key is about 300 bytes.
+pub(crate) const INDEX: &str = "index.json";
+pub(crate) const SIGNATURE: &str = "index.json.sig";
+const MAX_INDEX: u64 = 1024 * 1024;
+const MAX_SIGNATURE: u64 = 4096;
+
 /// Where files came from: what the sheet shows, and what an install keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
     pub address: String,
     /// All forty characters, whatever the person wrote.
     pub commit: String,
+    /// What the person wrote, which a check for an update reads again. `None` in a record from
+    /// before there was one.
+    #[serde(default)]
+    pub revision: Option<String>,
+    /// GitHub's own number for the repository, or `None` where it is not known: another host, no
+    /// usable answer, or a record from before Tervin asked.
+    #[serde(default)]
+    pub repository: Option<u64>,
 }
 
 /// What a press read.
@@ -95,6 +115,8 @@ pub struct Way {
     internet: Internet,
     limit: Duration,
     temp: PathBuf,
+    /// The host whose repositories have a number, and where that is asked for.
+    github: (String, String),
     /// A test's own server: the port on this machine to use in place of 443, and the certificate
     /// it is signed by. No built Tervin has this field, so nothing outside a test can fill it.
     #[cfg(test)]
@@ -107,8 +129,20 @@ impl Default for Way {
             internet: Internet::default(),
             limit: LIMIT,
             temp: std::env::temp_dir(),
+            github: ("github.com".into(), "https://api.github.com".into()),
             #[cfg(test)]
             pretend: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Way {
+    /// One with no temporary folder, where Git cannot be given anything.
+    pub(crate) fn nowhere() -> Self {
+        Self {
+            temp: "/nowhere".into(),
+            ..Self::default()
         }
     }
 }
@@ -118,7 +152,7 @@ fn refused(why: impl std::fmt::Display) -> CommandError {
 }
 
 /// The address to fetch from, as Tervin will use and show it.
-fn address(typed: &str) -> Result<Url> {
+pub(crate) fn address(typed: &str) -> Result<Url> {
     let url = Url::parse(typed.trim()).ok().filter(|url| {
         on_the_internet(url)
             && url.port().is_none()
@@ -136,7 +170,7 @@ fn address(typed: &str) -> Result<Url> {
     })
 }
 
-fn is_commit(text: &str) -> bool {
+pub(crate) fn is_commit(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -155,7 +189,6 @@ fn is_name(text: &str) -> bool {
 /// Read the extension at `typed`, at `revision`: a full commit, or a branch or tag, which is
 /// turned into the commit it names now.
 pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
-    let deadline = Instant::now() + way.limit;
     let url = address(typed)?;
     let revision = revision.trim();
     if !is_commit(revision) && !is_name(revision) {
@@ -163,43 +196,13 @@ pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
             "Write a commit's full 40 characters, or the name of a branch or a tag.",
         ));
     }
-    let site = Site {
-        host: url.host_str().unwrap_or_default().to_string(),
-        port: 443,
-    };
-    let found = public_addresses(&site, &way.internet).ok_or_else(|| {
-        refused(format!(
-            "{} was not found, or one of its addresses is on this machine or a private network. \
-             Tervin installs from public sites only.",
-            site.host
-        ))
-    })?;
-
-    let git = Git::new(&url, &found, way, deadline)?;
-    git.run(&["init", "--quiet", "--bare", "--template=", "."], 0)?;
+    let git = reach(&url, way)?;
     let commit = if is_commit(revision) {
         revision.to_ascii_lowercase()
     } else {
         git.commit_of(revision)?
     };
-    git.run(
-        &[
-            "fetch",
-            "--quiet",
-            "--no-progress",
-            "--depth=1",
-            "--no-tags",
-            "--no-recurse-submodules",
-            "--no-write-fetch-head",
-            "--",
-            &git.url,
-            &commit,
-        ],
-        0,
-    )?;
-    if git.run(&["cat-file", "-t", &commit], 64)?.trim_ascii() != b"commit" {
-        return Err(refused(format!("{commit} is not a commit.")));
-    }
+    git.take(&commit)?;
     let files = git.scratch.0.join("files");
     std::fs::create_dir(&files).map_err(unwritten)?;
     let listed = git.write_files(&commit, &files)?;
@@ -213,13 +216,192 @@ pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
              or accents. Nothing was installed.",
         ));
     }
+    let left = git.deadline.saturating_duration_since(Instant::now());
     Ok(Fetched {
         extension,
         origin: Origin {
             address: url.to_string(),
             commit,
+            revision: Some(revision.to_string()),
+            repository: repository_of(&url, &way.github, left.min(NUMBER_LIMIT)),
         },
     })
+}
+
+/// A catalogue's list and its signature as they are in one commit, not looked at yet.
+#[derive(Debug, Clone)]
+pub struct Signed {
+    pub origin: Origin,
+    pub index: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+/// Read the catalogue at `typed`, as its default branch has it now.
+pub fn fetch_index(typed: &str, way: &Way) -> Result<Signed> {
+    let url = address(typed)?;
+    let git = reach(&url, way)?;
+    let commit = git.head()?;
+    git.take(&commit)?;
+    Ok(Signed {
+        index: git.file(&commit, INDEX, MAX_INDEX)?,
+        signature: git.file(&commit, SIGNATURE, MAX_SIGNATURE)?,
+        origin: Origin {
+            address: url.to_string(),
+            commit,
+            revision: None,
+            repository: None,
+        },
+    })
+}
+
+/// The person's `git` in an empty repository, held to the public addresses `url` has now.
+fn reach(url: &Url, way: &Way) -> Result<Git> {
+    let deadline = Instant::now() + way.limit;
+    let site = Site {
+        host: url.host_str().unwrap_or_default().to_string(),
+        port: 443,
+    };
+    let found = public_addresses(&site, &way.internet).ok_or_else(|| {
+        refused(format!(
+            "{} was not found, or one of its addresses is on this machine or a private network. \
+             Tervin installs from public sites only.",
+            site.host
+        ))
+    })?;
+
+    let git = Git::new(url, &found, way, deadline)?;
+    git.run(&["init", "--quiet", "--bare", "--template=", "."], 0)?;
+    Ok(git)
+}
+
+#[cfg(test)]
+impl Way {
+    pub(crate) fn look_up_nothing(&mut self) {
+        self.internet.look_up = Box::new(|_| Ok(Vec::new()));
+    }
+}
+
+/// How long GitHub has to answer with a repository's number: a few kilobytes, and the files are
+/// already here.
+const NUMBER_LIMIT: Duration = Duration::from_secs(10);
+
+/// What the request for a repository's number calls itself. GitHub refuses one with no name, and
+/// this one says nothing of Tervin or of this Mac.
+const CLIENT_NAME: &str = "repository-check";
+
+/// GitHub's number for the repository at `url`. `None` is "not known", whatever the reason: every
+/// caller has to treat a limit on requests, another host and an unreadable answer alike.
+fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> Option<u64> {
+    if url.host_str() != Some(host) {
+        return None;
+    }
+    let mut parts = url.path_segments()?;
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let rest: Vec<&str> = parts.collect();
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    // Only a name GitHub gives out, so nothing else in an address becomes a path of the request.
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    if !plain(owner) || !plain(name) || !matches!(rest[..], [] | [""]) {
+        return None;
+    }
+    let ask = format!("{api}/repos/{owner}/{name}");
+    let body = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(limit, crate::newer_version::body_of(&ask, CLIENT_NAME)).await
+    });
+    let body = match body {
+        Ok(Ok(body)) => body,
+        Ok(Err(why)) => {
+            tracing::info!("the repository's number is not known: {why}");
+            return None;
+        }
+        Err(_) => return None,
+    };
+    let answer: serde_json::Value = serde_json::from_slice(&body).ok()?;
+    // Past this the window would round it, and a rounded number is another repository's.
+    answer.get("id")?.as_u64().filter(|id| *id < 1 << 53)
+}
+
+/// One thing before and after; `None` is a side it is not on.
+pub(crate) type Sides<'a, T> = (Option<&'a T>, Option<&'a T>);
+
+/// The differences between each pair of texts, by its place in `pairs`; one with none is absent.
+///
+/// By the same scrubbed `git` as a fetch, without its network: a line ending or an attribute that
+/// the person's own configuration would hide is a difference here.
+pub(crate) fn diffs(pairs: &[Sides<'_, [u8]>], way: &Way) -> Result<HashMap<usize, Vec<Hunk>>> {
+    if pairs.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let git = Git::start(String::new(), Vec::new(), way, Instant::now() + way.limit)?;
+    // Numbered, so no name of the extension's is one Git reads for itself, as `.gitattributes` is.
+    for side in ["old", "new"] {
+        std::fs::create_dir(git.scratch.0.join(side)).map_err(unwritten)?;
+    }
+    for (at, (old, new)) in pairs.iter().enumerate() {
+        for (side, bytes) in [("old", old), ("new", new)] {
+            if let Some(bytes) = bytes {
+                let to = git.scratch.0.join(side).join(at.to_string());
+                write_new(&to, bytes, false).map_err(unwritten)?;
+            }
+        }
+    }
+    let mut command = git.command(&[
+        "diff",
+        "--no-index",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--text",
+        "--unified=3",
+        "--",
+        "old",
+        "new",
+    ]);
+    command
+        .current_dir(&git.scratch.0)
+        .env_remove("GIT_DIR")
+        // A repository somebody made above the temporary folder has settings of its own.
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            git.scratch.0.parent().unwrap_or(&git.scratch.0),
+        );
+    let left = git.deadline.saturating_duration_since(Instant::now());
+    let ran = binaries::run_bounded_whole_within(&mut command, left, MAX_FETCHED);
+    let printed = match ran {
+        // 1 is "they differ".
+        Ok((status, printed, _)) if matches!(status.code(), Some(0 | 1)) => printed,
+        Ok((_, _, said)) => return Err(refused(why(&String::from_utf8_lossy(&said)))),
+        Err(e) => return Err(refused(format!("Git did not compare the files: {e:?}."))),
+    };
+    let parsed = git_service::parse_unified_diff(&printed).map_err(refused)?;
+    let mut found = HashMap::new();
+    for file in parsed {
+        let at = file.path.rsplit('/').next().and_then(|n| n.parse().ok());
+        let Some(at) = at.filter(|at| *at < pairs.len()) else {
+            return Err(refused(
+                "Git's comparison names a file Tervin did not give it.",
+            ));
+        };
+        let mut hunks = file.hunks;
+        for hunk in &mut hunks {
+            // The parser leaves out a line's `\r`, for which `raw` is kept. Without it a changed
+            // line ending is the same line twice, and `/bin/sh\r` is another program.
+            let raw = hunk.raw.split_inclusive(|b| *b == b'\n').skip(1);
+            for (line, raw) in hunk.lines.iter_mut().zip(raw) {
+                if raw.strip_suffix(b"\n").unwrap_or(raw).ends_with(b"\r") {
+                    line.content.push('\r');
+                }
+            }
+        }
+        found.insert(at, hunks);
+    }
+    Ok(found)
 }
 
 fn unwritten(e: std::io::Error) -> CommandError {
@@ -227,10 +409,10 @@ fn unwritten(e: std::io::Error) -> CommandError {
 }
 
 /// A folder only this person can enter, deleted with everything in it however the fetch ends.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new(under: &Path) -> std::io::Result<Self> {
+    pub(crate) fn new(under: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
         // Resolved, because on a Mac the temporary folder is reached through a link.
         let at = under.canonicalize()?.join(format!(
@@ -270,11 +452,8 @@ struct Git {
 }
 
 impl Git {
+    /// One that is held to `found` for the name in `url`.
     fn new(url: &Url, found: &[IpAddr], way: &Way, deadline: Instant) -> Result<Self> {
-        let located = binaries::locate("git");
-        let Some(program) = located.path() else {
-            return Err(refused(located.note("git").unwrap_or_default()));
-        };
         let host = url.host_str().unwrap_or_default();
         let at: Vec<String> = found
             .iter()
@@ -315,16 +494,7 @@ impl Git {
         }
         config.push(format!("http.curloptResolve={pin}"));
 
-        let git = Self {
-            program: program.to_path_buf(),
-            scratch: Scratch::new(&way.temp).map_err(unwritten)?,
-            url: remote,
-            config,
-            deadline,
-        };
-        for folder in ["home", "repository"] {
-            std::fs::create_dir(git.scratch.0.join(folder)).map_err(unwritten)?;
-        }
+        let git = Self::start(remote, config, way, deadline)?;
         let said = git.run(&["version"], 1024)?;
         match version(&said) {
             Some(version) if version >= OLDEST_GIT => Ok(git),
@@ -337,6 +507,24 @@ impl Git {
                 String::from_utf8_lossy(&said).trim()
             ))),
         }
+    }
+
+    fn start(url: String, config: Vec<String>, way: &Way, deadline: Instant) -> Result<Self> {
+        let located = binaries::locate("git");
+        let Some(program) = located.path() else {
+            return Err(refused(located.note("git").unwrap_or_default()));
+        };
+        let git = Self {
+            program: program.to_path_buf(),
+            scratch: Scratch::new(&way.temp).map_err(unwritten)?,
+            url,
+            config,
+            deadline,
+        };
+        for folder in ["home", "repository"] {
+            std::fs::create_dir(git.scratch.0.join(folder)).map_err(unwritten)?;
+        }
+        Ok(git)
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -415,6 +603,65 @@ impl Git {
                 .flatten()
                 .any(|pack| pack.metadata().is_ok_and(|m| m.len() >= MAX_FETCHED))
         })
+    }
+
+    /// Fetch `commit` alone, and see that it is one.
+    fn take(&self, commit: &str) -> Result<()> {
+        self.run(
+            &[
+                "fetch",
+                "--quiet",
+                "--no-progress",
+                "--depth=1",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-write-fetch-head",
+                "--",
+                &self.url,
+                commit,
+            ],
+            0,
+        )?;
+        if self.run(&["cat-file", "-t", commit], 64)?.trim_ascii() != b"commit" {
+            return Err(refused(format!("{commit} is not a commit.")));
+        }
+        Ok(())
+    }
+
+    /// The commit the default branch is at now.
+    fn head(&self) -> Result<String> {
+        let printed = self.run(&["ls-remote", "--", &self.url, "HEAD"], MAX_LISTING)?;
+        String::from_utf8_lossy(&printed)
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(id, name)| *name == "HEAD" && is_commit(id))
+            .map(|(id, _)| id.to_string())
+            .ok_or_else(|| refused("That repository has no default branch to read."))
+    }
+
+    /// The bytes of the file `name` at the top of `commit`, at most `most` of them.
+    fn file(&self, commit: &str, name: &str, most: u64) -> Result<Vec<u8>> {
+        let at = format!("{commit}:{name}");
+        let size = self.run(&["cat-file", "-s", &at], 64).map_err(|why| {
+            refused(format!(
+                "Tervin could not read {name} at the top of that repository, and a catalogue has \
+                 {INDEX} and {SIGNATURE} there. {}",
+                why.message
+            ))
+        })?;
+        let size = String::from_utf8_lossy(&size);
+        if size
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .is_none_or(|size| size > most)
+        {
+            return Err(refused(format!(
+                "{name} is {} bytes, and Tervin reads at most {most}.",
+                size.trim()
+            )));
+        }
+        self.run(&["cat-file", "blob", &at], most)
     }
 
     /// The commit the branch or the tag called `name` is at now.
@@ -613,9 +860,10 @@ fn why(said: &str) -> String {
 /// and then points `git` at this file's port, where the rule would have pinned that address. Both
 /// fields are private and the second exists under `cfg(test)` alone. Nothing leaves this machine.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::extensions;
+    use crate::extension_update::Publisher;
+    use crate::extensions::{self, Source};
     use block_engine::Store;
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -623,12 +871,12 @@ mod tests {
     use std::net::{Ipv4Addr, TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
 
-    const HOST: &str = "code.example.com";
+    pub(crate) const HOST: &str = "code.example.com";
     const MANIFEST: &str =
         "[extension]\nid = \"example-dev.release\"\nversion = \"1.0.0\"\napi = 0\n";
     const COMMANDS: &str = "[[command]]\nname = \"Logs\"\ncommand = \"tail -f a.log\"\n";
 
-    struct Bench {
+    pub(crate) struct Bench {
         held: tempfile::TempDir,
         port: u16,
         /// The first line of each request.
@@ -637,7 +885,7 @@ mod tests {
 
     impl Bench {
         /// One served repository holding a good extension on `main`.
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let held = tempfile::tempdir().unwrap();
             let at = held.path();
             for folder in ["served", "work", "temp"] {
@@ -691,11 +939,11 @@ mod tests {
             bench
         }
 
-        fn at(&self, path: &str) -> PathBuf {
+        pub(crate) fn at(&self, path: &str) -> PathBuf {
             self.held.path().join(path)
         }
 
-        fn git(&self, args: &[&str], input: Option<&[u8]>) -> String {
+        pub(crate) fn git(&self, args: &[&str], input: Option<&[u8]>) -> String {
             let stdin = self.at("stdin");
             std::fs::write(&stdin, input.unwrap_or_default()).unwrap();
             let out = Command::new("git")
@@ -712,14 +960,14 @@ mod tests {
             String::from_utf8(out.stdout).unwrap().trim().to_string()
         }
 
-        fn put(&self, path: &str, text: impl AsRef<[u8]>) {
+        pub(crate) fn put(&self, path: &str, text: impl AsRef<[u8]>) {
             let to = self.at("work").join(path);
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
             std::fs::write(to, text).unwrap();
         }
 
         /// Commit what is in the work folder and serve it.
-        fn commit(&self, message: &str) -> String {
+        pub(crate) fn commit(&self, message: &str) -> String {
             self.git(&["add", "-A"], None);
             self.git(&["commit", "-q", "-m", message], None);
             let commit = self.git(&["rev-parse", "HEAD"], None);
@@ -764,7 +1012,7 @@ mod tests {
             self.git(&["hash-object", "-w", "--stdin"], Some(text.as_bytes()))
         }
 
-        fn way(&self) -> Way {
+        pub(crate) fn way(&self) -> Way {
             self.way_where("93.184.216.34")
         }
 
@@ -782,11 +1030,12 @@ mod tests {
                 },
                 limit: LIMIT,
                 temp: self.at("temp"),
+                github: ("github.com".into(), "http://127.0.0.1:1".into()),
                 pretend: Some((self.port, self.at("root.pem"))),
             }
         }
 
-        fn asked(&self) -> Vec<String> {
+        pub(crate) fn asked(&self) -> Vec<String> {
             self.asked.lock().unwrap().clone()
         }
 
@@ -951,12 +1200,12 @@ mod tests {
         let root = bench.at("extensions");
         let fetched = bench.fetch("main").unwrap();
         let connections = bench.asked().len();
-        let sheet = extensions::sheet_of_fetched(&root, &fetched).unwrap();
+        let sheet = extensions::sheet_of_fetched(&store, &root, &fetched, &bench.way()).unwrap();
         let origin = sheet.origin.clone().unwrap();
         assert_eq!(origin.commit, commit);
         // The digest a folder with the same files has.
         std::fs::remove_dir_all(bench.at("work/.git")).unwrap();
-        let folder = extensions::inspect(&root, &bench.at("work")).unwrap();
+        let folder = extensions::inspect(&store, &root, &bench.at("work"), &bench.way()).unwrap();
         assert_eq!(
             (folder.digest.as_str(), folder.origin),
             (sheet.digest.as_str(), None)
@@ -969,7 +1218,7 @@ mod tests {
         };
         let held = Held::default();
         let install = |from: &Origin, digest: &str| {
-            extensions::install_fetched(&store, &root, &held, from, digest, false, |_| Ok(()))
+            extensions::install_fetched(&store, &root, &held, from, digest, None, |_| Ok(()))
         };
         assert!(install(&origin, &sheet.digest).is_err());
         held.keep(fetched.clone());
@@ -992,7 +1241,7 @@ mod tests {
         assert_eq!(bench.asked().len(), connections, "installing connected");
         let row = |store: &Store| extensions::list(store, &root).unwrap().remove(0);
         let kept = row(&store).origin.unwrap();
-        assert_eq!(kept.from, origin);
+        assert_eq!(kept.from, Source::Git(origin));
         assert!(!kept.at.is_empty());
 
         // A copy that changed is not that commit any more.
@@ -1003,8 +1252,12 @@ mod tests {
         assert!(row(&store).origin.is_some());
 
         // The same files from a folder say so, and the window cannot write the record.
-        extensions::install(&store, &root, &bench.at("work"), &sheet.digest, true).unwrap();
-        assert_eq!((row(&store).problem, row(&store).origin), (None, None));
+        let again = extensions::inspect(&store, &root, &bench.at("work"), &bench.way()).unwrap();
+        let over = again.replaces.as_deref();
+        extensions::install(&store, &root, &bench.at("work"), &sheet.digest, over).unwrap();
+        assert_eq!(row(&store).problem, None);
+        let from = row(&store).origin.unwrap().from;
+        assert!(matches!(from, Source::Folder { .. }), "{from:?}");
         let key = format!("{}example-dev.release", extensions::ORIGIN_PREFIX);
         let refused = crate::commands::write_setting(&store, &key, "{}").unwrap_err();
         assert_eq!(refused.code, "reserved_setting");
@@ -1348,5 +1601,255 @@ mod tests {
         assert_eq!(version(b"git version 2.37\n"), Some((2, 37)));
         assert!(version(b"git version 2.36.6\n").unwrap() < OLDEST_GIT);
         assert_eq!(version(b"xcrun: error"), None);
+    }
+
+    /// GitHub's API, written by hand: one answer for each request, and what each one sent.
+    struct Api {
+        at: String,
+        answers: Arc<Mutex<Vec<String>>>,
+        sent: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Api {
+        fn new() -> Self {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let api = Self {
+                at: format!("http://{}", listener.local_addr().unwrap()),
+                answers: Default::default(),
+                sent: Default::default(),
+            };
+            let (answers, sent) = (api.answers.clone(), api.sent.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut stream = BufReader::new(stream);
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") {
+                        if stream.read_line(&mut head).unwrap_or(0) == 0 {
+                            break;
+                        }
+                    }
+                    sent.lock().unwrap().push(head);
+                    let answer = answers.lock().unwrap().remove(0);
+                    let _ = stream.get_mut().write_all(answer.as_bytes());
+                }
+            });
+            api
+        }
+
+        fn next(&self, status: &str, body: &str) {
+            let length = body.len();
+            self.answers.lock().unwrap().push(format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            ));
+        }
+
+        fn sent(&self) -> Vec<String> {
+            self.sent.lock().unwrap().clone()
+        }
+    }
+
+    /// An installed extension from `https://code.example.com/dev/ext.git`, with that host standing
+    /// for github.com.
+    struct Installed {
+        bench: Bench,
+        api: Api,
+        store: Store,
+        held: Held,
+        root: PathBuf,
+    }
+
+    impl Installed {
+        fn new() -> Self {
+            let bench = Bench::new();
+            std::fs::create_dir(bench.at("served/dev")).unwrap();
+            std::os::unix::fs::symlink("../ext.git", bench.at("served/dev/ext.git")).unwrap();
+            let root = bench.at("extensions");
+            let it = Self {
+                bench,
+                api: Api::new(),
+                store: Store::open_in_memory().unwrap(),
+                held: Held::default(),
+                root,
+            };
+            it.api.next("200 OK", r#"{"id":7,"name":"ext"}"#);
+            let way = it.way();
+            let fetched = it.bench.fetch_from("dev/ext.git", "main", &way).unwrap();
+            let sheet = extensions::sheet_of_fetched(&it.store, &it.root, &fetched, &way).unwrap();
+            assert!(sheet.update.is_none());
+            it.held.keep(fetched);
+            it.take(&sheet).unwrap();
+            it
+        }
+
+        fn way(&self) -> Way {
+            Way {
+                github: (HOST.into(), self.api.at.clone()),
+                ..self.bench.way()
+            }
+        }
+
+        fn check(&self) -> extensions::Sheet {
+            let id = "example-dev.release";
+            let source =
+                extensions::source_of(&self.store, &self.root, id, &self.at(), None).unwrap();
+            extensions::check(
+                &self.store,
+                &self.root,
+                &self.held,
+                id,
+                &source,
+                &self.way(),
+            )
+            .unwrap()
+        }
+
+        fn take(&self, sheet: &extensions::Sheet) -> Result<()> {
+            let origin = sheet.origin.as_ref().unwrap();
+            let over = sheet.replaces.as_deref();
+            let (held, digest) = (&self.held, &sheet.digest);
+            extensions::install_fetched(&self.store, &self.root, held, origin, digest, over, |_| {
+                Ok(())
+            })
+        }
+
+        /// When its row says it was installed.
+        fn at(&self) -> String {
+            let row = extensions::list(&self.store, &self.root).unwrap().remove(0);
+            row.origin.unwrap().at
+        }
+
+        fn origin(&self) -> Origin {
+            let row = extensions::list(&self.store, &self.root).unwrap().remove(0);
+            match row.origin.unwrap().from {
+                Source::Git(origin) => origin,
+                folder => panic!("{folder:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_repository_that_moved_after_the_update_was_shown_changes_nothing_about_what_is_taken() {
+        let it = Installed::new();
+        it.bench.put("NOTES", "shown\n");
+        let shown = it.bench.commit("shown");
+        it.api.next("200 OK", r#"{"id":7}"#);
+        let sheet = it.check();
+        let update = sheet.update.as_ref().unwrap();
+        assert_eq!(update.publisher, Publisher::SameRepository);
+        assert_eq!(update.files.len(), 1);
+        assert_eq!(update.files[0].hunks[0].lines[0].content, "shown");
+
+        it.bench.put("NOTES", "moved\n");
+        it.bench.commit("moved");
+        let connections = it.bench.asked().len();
+        it.take(&sheet).unwrap();
+        assert_eq!(it.bench.asked().len(), connections, "taking it connected");
+        assert_eq!(it.api.sent().len(), 2, "taking it asked GitHub");
+        assert_eq!(it.origin().commit, shown);
+        assert_eq!(it.origin().revision.as_deref(), Some("main"));
+        let notes = it.root.join("example-dev.release/NOTES");
+        assert_eq!(std::fs::read_to_string(notes).unwrap(), "shown\n");
+        // Taken once: what it held is gone, so the same sheet installs nothing again.
+        assert_eq!(it.take(&sheet).unwrap_err().code, "extension_changed");
+    }
+
+    #[test]
+    fn a_changed_number_is_another_publisher_and_a_missing_one_is_not_known() {
+        let it = Installed::new();
+        assert_eq!(it.origin().repository, Some(7));
+        let publisher = |it: &Installed| it.check().update.unwrap().publisher;
+        for (status, body) in [
+            ("403 Forbidden", r#"{"message":"API rate limit exceeded"}"#),
+            ("301 Moved Permanently", r#"{"id":7}"#),
+            ("404 Not Found", "{}"),
+            ("200 OK", r#"{"id":"7"}"#),
+            ("200 OK", r#"{"id":-7}"#),
+            ("200 OK", r#"{"id":9007199254740993}"#),
+            ("200 OK", "not json"),
+        ] {
+            it.api.next(status, body);
+            assert_eq!(publisher(&it), Publisher::NotKnown, "{status} {body}");
+        }
+        // Taken while it was not known: the number known before is kept, so this is still seen.
+        it.bench.put("NOTES", "2");
+        it.bench.commit("two");
+        it.api.next("429 Too Many Requests", "{}");
+        let sheet = it.check();
+        assert_eq!(sheet.origin.as_ref().unwrap().repository, None);
+        it.take(&sheet).unwrap();
+        assert_eq!(it.origin().repository, Some(7));
+        it.api.next("200 OK", r#"{"id":8}"#);
+        assert_eq!(publisher(&it), Publisher::AnotherRepository);
+
+        // Every request was the same few bytes, and says nothing of who sent it.
+        let sent = it.api.sent();
+        assert_eq!(sent.len(), 10);
+        for request in &sent {
+            let mut lines: Vec<_> = request.trim_end().split("\r\n").collect();
+            lines.retain(|line| !line.starts_with("host: "));
+            assert_eq!(
+                lines,
+                [
+                    "GET /repos/dev/ext HTTP/1.1",
+                    "accept: */*",
+                    "user-agent: repository-check"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn only_an_owner_and_a_name_at_github_are_asked_about() {
+        let api = Api::new();
+        let github = ("github.com".to_string(), api.at.clone());
+        let ask = |url: &str| repository_of(&Url::parse(url).unwrap(), &github, NUMBER_LIMIT);
+        for url in [
+            "https://example.com/dev/ext",
+            "https://github.com.example.com/dev/ext",
+            "https://github.com/dev",
+            "https://github.com/dev/ext/tree/main",
+            "https://github.com/dev/.git",
+            "https://github.com/dev/ext//extra",
+            "https://github.com/dev/a%2Fb",
+            "https://github.com/",
+        ] {
+            assert_eq!(ask(url), None, "{url}");
+        }
+        assert!(api.sent().is_empty());
+        api.next("200 OK", r#"{"id":9007199254740991}"#);
+        assert_eq!(
+            ask("https://github.com/dev/ext.git/"),
+            Some(9007199254740991)
+        );
+        // One that never answers ends at its limit.
+        let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let there = format!("http://{}", silent.local_addr().unwrap());
+        let url = Url::parse("https://github.com/dev/ext").unwrap();
+        let started = Instant::now();
+        let limit = Duration::from_millis(300);
+        assert_eq!(repository_of(&url, &(github.0, there), limit), None);
+        assert!(started.elapsed() < NUMBER_LIMIT / 2);
+    }
+
+    #[test]
+    fn a_record_from_before_the_number_was_asked_for_is_not_known_and_is_asked_which_branch() {
+        let it = Installed::new();
+        let key = format!("{}example-dev.release", extensions::ORIGIN_PREFIX);
+        let mut old: serde_json::Value =
+            serde_json::from_str(&it.store.kv_get(&key).unwrap().unwrap()).unwrap();
+        for name in ["revision", "repository"] {
+            old.as_object_mut().unwrap().remove(name).unwrap();
+        }
+        it.store.kv_set(&key, &old.to_string()).unwrap();
+        let id = "example-dev.release";
+        let check = |revision: Option<String>| {
+            let source =
+                extensions::source_of(&it.store, &it.root, id, &it.at(), revision).unwrap();
+            extensions::check(&it.store, &it.root, &it.held, id, &source, &it.way())
+        };
+        assert!(check(None).unwrap_err().message.contains("Write a commit"));
+        it.api.next("200 OK", r#"{"id":8}"#);
+        let update = check(Some("main".into())).unwrap().update.unwrap();
+        assert_eq!(update.publisher, Publisher::NotKnown);
     }
 }

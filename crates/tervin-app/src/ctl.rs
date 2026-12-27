@@ -167,7 +167,7 @@ pub const OPEN_TAB_EVENT: &str = "ctl://open-tab";
 /// running as this user can reach the socket, and an unterminated write must not be
 /// able to grow the buffer without limit — the same reason the hook socket bounds its
 /// reads.
-const MAX_LINE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 /// What clears whatever is already at the prompt, written before an allowed command.
 ///

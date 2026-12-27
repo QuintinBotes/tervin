@@ -50,7 +50,7 @@ pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
     check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
-use block_engine::extension::Ask;
+use block_engine::extension::{Ask, Confinement};
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
@@ -81,6 +81,9 @@ const GRACE: Duration = Duration::from_secs(3);
 /// How often a running sidecar's consent, the switch and the open project are read again. A pull
 /// that rewrites `.tervin/` stops it within this.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How long the spawn of a confined program may take, with a Stop waiting for it. It has a `pre_exec`,
+/// and such a spawn can wait for as long as an unrelated child lives (`binaries::spawn_whole`).
+const SPAWN_FOR: Duration = Duration::from_secs(10);
 /// How long a held launch waits for the person: the socket's own wait for a held command.
 const HOLD_FOR: Duration = Duration::from_secs(10 * 60);
 /// The most of one printed line read at once.
@@ -231,11 +234,13 @@ enum Life {
 pub(crate) struct Shared {
     owner: Owner,
     pub(crate) name: String,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     pub(crate) declared: Sidecar,
     /// What the manifest that was started asks for. A project's sidecar has none, and is not
     /// checked against any.
     pub(crate) asks: Vec<Ask>,
+    /// What macOS is to keep it from. `None` for a project's sidecar, which nothing confines.
+    pub(crate) confinement: Option<Confinement>,
     /// The `.tervin/` digest and the repository files this run was allowed for: a check compares
     /// against these, never only against whether some consent stands now.
     digest: String,
@@ -262,6 +267,7 @@ impl Shared {
         Arc::new(Self {
             owner: read.owner,
             asks: read.asks.clone(),
+            confinement: read.confinement.clone(),
             consent_at,
             name: declared.name.clone(),
             root: read.root.clone(),
@@ -499,6 +505,8 @@ pub(crate) struct Listing {
     pub(crate) consent: Consent,
     pub(crate) declared: Result<Vec<Sidecar>, String>,
     pub(crate) asks: Vec<Ask>,
+    /// As in [`Shared`].
+    pub(crate) confinement: Option<Confinement>,
     /// Those asks with the author's reasons, for the page.
     pub(crate) views: Vec<crate::extension_program::AskView>,
 }
@@ -535,6 +543,7 @@ fn read_project(state: &AppState) -> Listing {
         digest: found.digest,
         declared,
         asks: Vec::new(),
+        confinement: None,
         views: Vec::new(),
     }
 }
@@ -551,6 +560,9 @@ pub(crate) fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
     if !crate::ctl::is_enabled(&state.store) {
         out.push(read.owner.control_off().to_string());
     }
+    out.extend(crate::extension_program::unconfinable(
+        read.confinement.as_ref(),
+    ));
     out
 }
 
@@ -1008,6 +1020,10 @@ pub(crate) fn start_for(
             _ => return Ok(Started::Running),
         }
     }
+    // Before Tervin Rules and the person are asked about a program that cannot start.
+    if let Err(why) = crate::extension_program::confinable(read.confinement.as_ref()) {
+        return refuse(why);
+    }
     let line = declared.command_line();
     let ctx = context(state, owner, name, &launch.cwd);
     let mut held = None;
@@ -1264,7 +1280,7 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
     match &read.consent {
         Consent::Given { at } if Some(at) == shared.consent_at.as_ref() => {}
         _ if person => {
-            return Err("Stopped because the extension was installed again or removed since Start was pressed.".into())
+            return Err("Stopped because the extension was installed again, turned on again or removed since Start was pressed.".into())
         }
         Consent::Given { .. } => {
             return Err("Stopped because consent to .tervin/ was withdrawn and given again since Start was pressed. Start it again.".into())
@@ -1273,6 +1289,10 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
             return Err("Stopped because .tervin/ changed since you consented to it. Read it again to start it.".into())
         }
         Consent::Unasked => return Err("Stopped because consent to .tervin/ was withdrawn.".into()),
+    }
+    // These are the bytes it was started from, which declared it then: what is new is a revocation.
+    if person && read.declared.is_err() {
+        return Err(crate::extension_catalogue::STOPPED.into());
     }
     if !crate::ctl::is_enabled(&state.store) {
         return Err(format!(
@@ -1512,22 +1532,26 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         }
     };
     let all = shared.owner.table(state);
-    let mut command = std::process::Command::new(&launch.program);
-    match shared.owner {
+    let command = match shared.owner {
         Owner::Project => {
-            command.env("TERVIN_SIDECAR_TOKEN", &token);
-        }
-        Owner::Person => {
+            let mut command = std::process::Command::new(&launch.program);
             command
-                .env_clear()
-                .envs(crate::extension_program::environment())
-                .env(crate::extension_program::TOKEN, &token);
+                .env("TERVIN_SIDECAR_TOKEN", &token)
+                .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path());
+            Ok(command)
         }
-    }
+        Owner::Person => crate::extension_program::command(shared, &launch.program, &token),
+    };
+    let mut command = match command {
+        Ok(command) => command,
+        Err(why) => {
+            end(shared, &why);
+            return Ended::NotStarted;
+        }
+    };
     command
         .args(&shared.declared.args)
         .current_dir(&launch.cwd)
-        .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1545,13 +1569,20 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         }
         // The commit point: everything a start depends on, read again with nothing left between
         // it and the spawn. A switch turned off a moment ago is seen here, not two seconds later.
-        if let Err(why) = still(state, shared, launch) {
+        let may = still(state, shared, launch);
+        if let Err(why) = may.and_then(|()| crate::extension_program::make_home(shared)) {
             shared.stop.store(true, Ordering::SeqCst);
             set(shared, Life::Stopped(why));
             return Ended::NotStarted;
         }
         all.spawned.store(true, Ordering::SeqCst);
-        match command.spawn() {
+        let spawned = if crate::extension_program::is_confined(shared.confinement.as_ref()) {
+            tervin_core::binaries::spawn_whole(&mut command, SPAWN_FOR)
+                .unwrap_or_else(|| Err(std::io::ErrorKind::TimedOut.into()))
+        } else {
+            command.spawn()
+        };
+        match spawned {
             Ok(child) => {
                 *group = child.id() as i32;
                 *shared.session.lock() = Session {
@@ -1712,23 +1743,23 @@ fn no_claim(text: &str) -> Result<(), String> {
 }
 
 /// One status segment, including the word that goes with a count (FR-007).
-const STATUS_CHARS: usize = 80;
+pub(crate) const STATUS_CHARS: usize = 80;
 /// A badge fits beside a pane title.
-const BADGE_CHARS: usize = 12;
+pub(crate) const BADGE_CHARS: usize = 12;
 /// One line in the panel, also bounding the keys and tag kept with it.
-const ROW_CHARS: usize = 200;
+pub(crate) const ROW_CHARS: usize = 200;
 /// A sheet heading or a label above one control.
-const LABEL_CHARS: usize = 80;
+pub(crate) const LABEL_CHARS: usize = 80;
 /// Enough badges for a screen of targets without scrolling twice.
-const MOST_BADGES: usize = 50;
+pub(crate) const MOST_BADGES: usize = 50;
 /// The panel keeps two screens of short rows per writer at most.
-const MOST_ROWS: usize = 200;
+pub(crate) const MOST_ROWS: usize = 200;
 /// A single sheet should fit without paging through questions.
-const MOST_FIELDS: usize = 12;
+pub(crate) const MOST_FIELDS: usize = 12;
 /// A sidecar can ask one question at a time, so sheets never queue behind one another.
-const OPEN_FORMS: usize = 1;
+pub(crate) const OPEN_FORMS: usize = 1;
 /// Leave time to poll an earlier answer without keeping a history of what the person typed.
-const KEPT_ANSWERS: usize = 16;
+pub(crate) const KEPT_ANSWERS: usize = 16;
 /// A path longer than macOS will open names no file.
 const PATH_CHARS: usize = 1024;
 /// Leave at least half the log for other lines even if a quoted key is all four-byte characters.
@@ -1741,6 +1772,15 @@ pub struct Snapshot {
     seq: u64,
     groups: Value,
 }
+
+/// Every field of each request, which `docs/EXTENSION-API.md` is held to.
+pub(crate) const STATUS_FIELDS: &[&str] = &["kind", "text", "done", "unit"];
+pub(crate) const BADGE_FIELDS: &[&str] = &["kind", "target", "text", "tone"];
+pub(crate) const ROW_FIELDS: &[&str] = &["kind", "list", "id", "target", "main", "sub", "tag"];
+pub(crate) const FORM_FIELDS: &[&str] = &["kind", "title", "fields"];
+/// One entry of a form's `fields`. `options`, last, is for `one-of` alone.
+pub(crate) const FORM_ENTRY_FIELDS: &[&str] = &["name", "label", "type", "required", "options"];
+pub(crate) const READ_FORM_FIELDS: &[&str] = &["form_id"];
 
 /// Only the data Tervin draws leaves for the window. A submitted answer never appears here.
 #[derive(Clone, Default, Serialize)]
@@ -1941,10 +1981,10 @@ impl Form {
         let kind = field
             .word("type")
             .map_err(|_| format!("The field “{name}” needs a type."))?;
-        let allowed: &[&str] = if kind == "one-of" {
-            &["name", "label", "type", "options", "required"]
+        let allowed = if kind == "one-of" {
+            FORM_ENTRY_FIELDS
         } else {
-            &["name", "label", "type", "required"]
+            &FORM_ENTRY_FIELDS[..FORM_ENTRY_FIELDS.len() - 1]
         };
         let required = match field.0.get("required") {
             None => false,
@@ -1988,7 +2028,7 @@ impl Form {
     }
 
     fn read(input: &Fields<'_>) -> Result<Self, String> {
-        input.only(&["kind", "title", "fields"])?;
+        input.only(FORM_FIELDS)?;
         let title = input.text("title", LABEL_CHARS)?;
         let entries = input.array("fields")?;
         if entries.len() > MOST_FIELDS {
@@ -2025,7 +2065,7 @@ impl ContributionKind {
     ) -> Result<Self, String> {
         match input.word("kind")? {
             "status" => {
-                input.only(&["kind", "text", "done", "unit"])?;
+                input.only(STATUS_FIELDS)?;
                 let done = input
                     .0
                     .get("done")
@@ -2041,7 +2081,7 @@ impl ContributionKind {
                 }))
             }
             "badge" => {
-                input.only(&["kind", "target", "text", "tone"])?;
+                input.only(BADGE_FIELDS)?;
                 let target = input.text("target", ROW_CHARS)?;
                 let text = input.text("text", BADGE_CHARS)?;
                 let tone = input.word("tone")?;
@@ -2058,7 +2098,7 @@ impl ContributionKind {
                 }))
             }
             "row" => {
-                input.only(&["kind", "list", "id", "target", "main", "sub", "tag"])?;
+                input.only(ROW_FIELDS)?;
                 let target = input.optional("target", ROW_CHARS)?;
                 let row = Row {
                     list: input.text("list", ROW_CHARS)?,
@@ -2454,7 +2494,7 @@ pub(crate) fn serve(
     };
     let handle = || {
         if verb == crate::cli::VERB_READ_FORM {
-            fields.only(&["form_id"])?;
+            fields.only(READ_FORM_FIELDS)?;
             let id = fields.word("form_id")?;
             let session = live()?;
             let reply = session.read_form(id)?;
@@ -2656,6 +2696,7 @@ mod tests {
             consent: Consent::Unasked,
             declared: Err(String::new()),
             asks: Vec::new(),
+            confinement: None,
             views: Vec::new(),
         };
         let declared = Sidecar {

@@ -63,7 +63,7 @@ notice before it goes, and not a promise.
 
 ## What was measured
 
-[`confinement/extension.sb`](confinement/extension.sb) is the profile and
+[`extension.sb`](../../crates/tervin-app/src/extension.sb) is the profile and
 [`confinement/measure.py`](confinement/measure.py) runs everything here again. Files, sockets, servers,
 the app and the launchd job are decoys of its own. Every act is done outside the sandbox first, and counts only
 if it worked there and the program had started inside.
@@ -186,7 +186,7 @@ With `network`: "It can use the network, including servers on this Mac. macOS ke
 - That a stop reaches everything. A child that leaves the process group outlives it, still confined.
 - Anything about an unconfined program, for which today's sentence stays.
 
-Until it is built, the page's text stays as it is.
+Built by #964: `specs/extensions-964/plan.md`.
 
 ## Not known
 

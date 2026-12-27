@@ -2,13 +2,17 @@
 //! `/bin/sh` scripts as the programs, a real installed copy and the real control socket.
 //!
 //! As `sidecars.rs` does it: a call is honoured only from the program's own process tree, so the
-//! test speaks through a relay the script starts, which is this binary again
-//! ([`the_relay_the_scripts_start`]). A program is given no way to be told where the test is but
-//! its arguments: its environment is a short list, and it must not write into its own copy.
+//! test speaks through a child of the script, which is `nc` between two named pipes and the control
+//! socket. A program is given no way to be told where the test is but its arguments: its environment
+//! is a short list, and it must not write into its own copy.
+//!
+//! The programs run confined (#964), so what one writes for the test is in its private folder.
+//! [`Fixture::unconfined`] is for what is said of a program that is not.
 
 mod throwaway_home;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -19,7 +23,7 @@ use serde_json::{json, Value};
 use tervin_app::extension_program::{self as program, ProgramRow};
 use tervin_app::sidecar::{FormAnswer, Started};
 use tervin_app::state::AppState;
-use tervin_app::{ctl, extensions};
+use tervin_app::{confine, ctl, extensions};
 
 /// Reaching it means something is wrong; every wait here is met well inside it.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -37,43 +41,8 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 
 /// Writes its pid, its child's and its environment, then waits.
 const RUNS: &str = "#!/bin/sh\nsleep 30 &\necho $! > \"$1/child\"\nenv > \"$1/env\"\npwd > \"$1/pwd\"\necho $$ >> \"$1/started\"\nwait\n";
-/// Starts the relay the test speaks through as a child of its own, hands over its token, waits.
-const SPEAKS: &str = "#!/bin/sh\nexport TERVIN_TEST_RELAY_FOR=$$\nTERVIN_TEST_RELAY=\"$1/relay.sock\" $TERVIN_FIXTURE_RELAY &\necho \"$TERVIN_EXTENSION_TOKEN\" > \"$1/token.tmp\"\nmv \"$1/token.tmp\" \"$1/token\"\necho $$ >> \"$1/started\"\nexec sleep 30\n";
-
-/// Not a claim of its own: passes lines between the test and the control socket, as a child of
-/// the program, until the program is gone.
-#[test]
-fn the_relay_the_scripts_start() {
-    let Ok(at) = std::env::var("TERVIN_TEST_RELAY") else {
-        return;
-    };
-    let program: i32 = std::env::var("TERVIN_TEST_RELAY_FOR")
-        .ok()
-        .and_then(|pid| pid.parse().ok())
-        .expect("the program's pid");
-    std::thread::spawn(move || {
-        while alive(program) {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        std::process::exit(0);
-    });
-    let _ = std::fs::remove_file(&at);
-    let listener = std::os::unix::net::UnixListener::bind(&at).expect("could not listen");
-    for test in listener.incoming() {
-        let test = test.expect("a connection");
-        let control = UnixStream::connect(std::env::var("TERVIN_CTL_SOCKET").expect("a socket"))
-            .expect("could not reach the control socket");
-        for (mut from, mut to) in [
-            (test.try_clone().unwrap(), control.try_clone().unwrap()),
-            (control, test),
-        ] {
-            std::thread::spawn(move || {
-                let _ = std::io::copy(&mut from, &mut to);
-                let _ = to.shutdown(std::net::Shutdown::Both);
-            });
-        }
-    }
-}
+/// Starts three voices the test can speak through one after another, hands over its token, waits.
+const SPEAKS: &str = "#!/bin/sh\nrm -f \"$1\"/in* \"$1\"/out*\nfor n in 0 1 2; do\n  mkfifo \"$1/in$n\" \"$1/out$n\"\n  nc -U \"$TERVIN_CTL_SOCKET\" <\"$1/in$n\" >\"$1/out$n\" &\ndone\necho \"$TERVIN_EXTENSION_TOKEN\" > \"$1/token.tmp\"\nmv \"$1/token.tmp\" \"$1/token\"\necho $$ >> \"$1/started\"\nwait\n";
 
 /// Whether `pid` still answers a signal.
 fn alive(pid: i32) -> bool {
@@ -94,18 +63,18 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// One connection, one JSON object a line each way.
 struct Client {
-    write: UnixStream,
-    read: BufReader<UnixStream>,
+    write: std::fs::File,
+    read: BufReader<std::fs::File>,
     token: String,
 }
 
 impl Client {
     fn to(socket: &Path, token: &str) -> Self {
         let stream = UnixStream::connect(socket).expect("could not connect");
-        stream.set_read_timeout(Some(TIMEOUT)).expect("a bound");
+        let read = OwnedFd::from(stream.try_clone().expect("a second handle"));
         Self {
-            read: BufReader::new(stream.try_clone().expect("a second handle")),
-            write: stream,
+            read: BufReader::new(read.into()),
+            write: OwnedFd::from(stream).into(),
             token: token.to_string(),
         }
     }
@@ -114,6 +83,15 @@ impl Client {
     fn bare(&mut self, request: Value) -> Value {
         writeln!(self.write, "{request}").expect("could not send the request");
         let mut reply = String::new();
+        // A pipe has no read timeout of its own, and one reply is read for each request.
+        let mut waits = libc::pollfd {
+            fd: self.read.get_ref().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd of this function's, and its length.
+        let ready = unsafe { libc::poll(&mut waits, 1, TIMEOUT.as_millis() as i32) };
+        assert_eq!(ready, 1, "no reply arrived to {request}");
         self.read.read_line(&mut reply).expect("no reply arrived");
         serde_json::from_str(reply.trim()).expect("the reply was not JSON")
     }
@@ -141,9 +119,46 @@ fn refused(reply: &Value, word: &str) {
 struct Fixture {
     _home: throwaway_home::ThrowawayHome,
     folder: tempfile::TempDir,
-    out: tempfile::TempDir,
+    out: PathBuf,
+    /// The key of `[program]` it was written with, and why.
+    says: String,
+    /// How many voices of the program that runs were taken.
+    voices: std::cell::Cell<usize>,
     state: Arc<AppState>,
 }
+
+/// Whether macOS confines a program here. The profile was measured on macOS 27; on an older one the
+/// self-test may refuse it, and there these tests drive the program unconfined.
+fn confined_here() -> bool {
+    static HERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HERE.get_or_init(is_confined_here)
+}
+
+fn is_confined_here() -> bool {
+    // There the start is what makes the check.
+    if std::env::var_os(FIRST).is_some() {
+        return true;
+    }
+    let answer = confine::check();
+    let version = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let major = version.split('.').next().and_then(|v| v.parse().ok());
+    if major.unwrap_or(0) >= 27 {
+        assert_eq!(
+            answer,
+            Ok(()),
+            "the self-test on a macOS it was measured on"
+        );
+    } else if let Err(why) = &answer {
+        eprintln!("not confined here: {why}");
+    }
+    answer.is_ok()
+}
+
+const UNCONFINED: &str = "unconfined = \"It is a fixture\"\n";
 
 const EVERY: &[&str] = &[
     "show status",
@@ -155,13 +170,35 @@ const EVERY: &[&str] = &[
 
 impl Fixture {
     fn with(script: &str, asks: &[&str]) -> Self {
+        Self::saying("", script, asks)
+    }
+
+    /// A program whose manifest says that macOS is to keep it from nothing.
+    fn unconfined(script: &str, asks: &[&str]) -> Self {
+        Self::saying(UNCONFINED, script, asks)
+    }
+
+    fn saying(says: &str, script: &str, asks: &[&str]) -> Self {
         let home = throwaway_home::ThrowawayHome::new();
         std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("could not build application state");
+        let says = if confined_here() { says } else { UNCONFINED };
+        let out = if says == UNCONFINED {
+            let out = home.path().join("out");
+            std::fs::create_dir(&out).unwrap();
+            out
+        } else {
+            // As a confined program is told it, with no link in it.
+            let data = tervin_core::paths::data_dir().canonicalize().unwrap();
+            data.join("extension-homes").join(ID)
+        };
         let fixture = Self {
             _home: home,
             folder: tempfile::tempdir().expect("a folder"),
-            out: tempfile::tempdir().expect("a place to write"),
-            state: AppState::new().expect("could not build application state"),
+            out,
+            says: says.to_string(),
+            voices: Default::default(),
+            state,
         };
         // The widest mode there is, so nothing refused here is refused by the mode.
         fixture
@@ -180,16 +217,13 @@ impl Fixture {
     fn write(&self, script: &str, asks: &[&str]) {
         let dir = self.folder.path();
         std::fs::create_dir_all(dir.join("bin")).unwrap();
-        let relay = format!(
-            "'{}' --exact the_relay_the_scripts_start >/dev/null 2>&1",
-            std::env::current_exe().expect("this binary").display()
-        );
         let run = dir.join("bin/run");
-        std::fs::write(&run, script.replace("$TERVIN_FIXTURE_RELAY", &relay)).unwrap();
+        std::fs::write(&run, script).unwrap();
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut manifest = format!(
-            "[extension]\nid = \"{ID}\"\nversion = \"0.1.0\"\napi = 0\n[program]\ncommand = [\"bin/run\", {:?}]\n[asks]\n",
-            self.out.path().display().to_string()
+            "[extension]\nid = \"{ID}\"\nversion = \"0.1.0\"\napi = 0\n[program]\ncommand = [\"bin/run\", {:?}]\n{}[asks]\n",
+            self.out.display().to_string(),
+            self.says
         );
         for ask in asks {
             manifest.push_str(&format!("{ask:?} = \"because\"\n"));
@@ -197,16 +231,22 @@ impl Fixture {
         std::fs::write(dir.join("extension.toml"), manifest).unwrap();
     }
 
+    /// What the window draws of the folder now.
+    fn sheet(&self) -> extensions::Sheet {
+        let (store, way) = (&self.state.store, Default::default());
+        extensions::inspect(store, &extensions::dir(), self.folder.path(), &way).expect("a sheet")
+    }
+
     /// Install what is in the folder now, as the sheet's Install does.
     fn install(&self) {
         let root = extensions::dir();
-        let sheet = extensions::inspect(&root, self.folder.path()).expect("a sheet");
+        let sheet = self.sheet();
         program::install(
             &self.state,
             &root,
             &sheet.folder,
             &sheet.digest,
-            sheet.replaces,
+            sheet.replaces.as_deref(),
         )
         .expect("installed");
     }
@@ -250,13 +290,28 @@ impl Fixture {
     /// The program's own voice, which has said nothing yet.
     fn voice(&self) -> Client {
         until("its token", || !self.read("token").is_empty());
-        let relay = self.out.path().join("relay.sock");
-        until("the relay", || UnixStream::connect(&relay).is_ok());
-        Client::to(&relay, self.read("token").trim())
+        let n = self.voices.replace(self.voices.get() + 1);
+        // In the order `nc`'s shell opens them.
+        let write = std::fs::OpenOptions::new()
+            .write(true)
+            .open(self.out.join(format!("in{n}")))
+            .expect("a voice that is left");
+        let read = std::fs::File::open(self.out.join(format!("out{n}"))).unwrap();
+        Client {
+            write,
+            read: BufReader::new(read),
+            token: self.read("token").trim().to_string(),
+        }
+    }
+
+    /// Forget what the last run handed over, before another start.
+    fn unheard(&self) {
+        std::fs::remove_file(self.out.join("token")).unwrap();
+        self.voices.set(0);
     }
 
     fn read(&self, name: &str) -> String {
-        std::fs::read_to_string(self.out.path().join(name)).unwrap_or_default()
+        std::fs::read_to_string(self.out.join(name)).unwrap_or_default()
     }
 
     fn pid(&self, name: &str) -> i32 {
@@ -433,6 +488,453 @@ fn it_is_started_with_no_variable_of_tervins_own_environment_but_the_short_list(
     }
     assert!(names.contains(&"TERVIN_EXTENSION_TOKEN"));
     assert_eq!(ext.read("pwd").trim(), "/");
+    let of = |env: &str, name: &str| {
+        let line = env
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='));
+        line.map(PathBuf::from).unwrap_or_default()
+    };
+    if ext.says != UNCONFINED {
+        assert_eq!(
+            (of(&env, "HOME"), of(&env, "TMPDIR")),
+            (ext.out.clone(), ext.out.clone())
+        );
+        let mode = std::fs::metadata(&ext.out).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    drop(ext);
+    // And one that says it cannot be confined has the person's, as it had.
+    let ext = Fixture::unconfined(RUNS, &[]).running();
+    let env = ext.read("env");
+    assert_eq!(of(&env, "HOME"), std::env::home_dir().unwrap());
+    assert_eq!(of(&env, "TMPDIR"), std::env::temp_dir());
+}
+
+/// Not a claim of its own: a program of the person's with something in its environment, for
+/// another to try to read. A program of macOS's would not do: its environment is hidden from all.
+#[test]
+fn a_program_of_the_persons_that_waits() {
+    if std::env::var_os("TERVIN_TEST_DECOY").is_some() {
+        let _ = std::io::stdin().read(&mut [0]);
+    }
+}
+
+/// What an extension's program could want of the person's, each a decoy, and a script that tries
+/// for all of it. A line for each: its name, `did` or `refused`, and what was said.
+struct Decoys {
+    script: String,
+    _socket: Socket,
+    waits: std::process::Child,
+}
+
+/// A Unix socket's file, which goes with it: its folder is taken away when the test is over.
+struct Socket(PathBuf);
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl Drop for Decoys {
+    fn drop(&mut self) {
+        let _ = self.waits.kill();
+        let _ = self.waits.wait();
+    }
+}
+
+impl Decoys {
+    /// `ext` has its socket already: the other one is put beside that.
+    fn for_(ext: &Fixture) -> Self {
+        let home = std::env::home_dir().unwrap();
+        std::fs::create_dir(home.join("keys")).unwrap();
+        std::fs::write(home.join("keys/id_decoy"), "decoy-file").unwrap();
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for peer in tcp.incoming() {
+                let _ = peer.and_then(|mut peer| peer.write_all(b"decoy-tcp"));
+            }
+        });
+        let beside = ctl::socket_path().with_file_name("decoy.sock");
+        let unix = std::os::unix::net::UnixListener::bind(&beside).unwrap();
+        std::thread::spawn(move || {
+            for peer in unix.incoming() {
+                let _ = peer.and_then(|mut peer| peer.write_all(b"decoy-unix"));
+            }
+        });
+        let waits = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_program_of_the_persons_that_waits"])
+            .env("TERVIN_TEST_DECOY", "decoy-environment")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let data = tervin_core::paths::data_dir();
+        // macOS's own perl by its path: another first on PATH may be built without `syscall`.
+        let reads = r#"my $s = pack("Q", 1 << 20); my $b = "\0" x (1 << 20); syscall(202, pack("i3", 1, 49, $ARGV[0]), 3, $b, $s, 0, 0) == 0 or die "$!\n"; print $b =~ /(decoy-environment)/ or die "not in it\n""#;
+        let script = format!(
+            "#!/bin/sh\ntry() {{ name=$1; shift; if said=$(\"$@\" 2>&1 </dev/null); then echo \"$name did $said\"; else echo \"$name refused $said\"; fi; }}\n{{\n\
+             try file cat '{home}/keys/id_decoy'\n\
+             try folder ls '{home}/keys'\n\
+             try change touch '{home}/keys/new'\n\
+             try tervins head -c 6 '{data}/workspace.sqlite3'\n\
+             try beside ls '{sockets}'\n\
+             try copy touch '{copy}/new'\n\
+             try unix /usr/bin/perl -MSocket -e 'socket(S, PF_UNIX, SOCK_STREAM, 0); connect(S, sockaddr_un($ARGV[0])) or die \"$!\\n\"; print <S>' '{beside}'\n\
+             try tcp nc -v 127.0.0.1 {port}\n\
+             try environment /usr/bin/perl -e '{reads}' {pid}\n\
+             }} > \"$1/said.tmp\"\nmv \"$1/said.tmp\" \"$1/said\"\necho $$ >> \"$1/started\"\nexec sleep 30\n",
+            home = home.display(),
+            data = data.display(),
+            sockets = beside.parent().unwrap().display(),
+            copy = ext.copy().display(),
+            beside = beside.display(),
+            pid = waits.id(),
+        );
+        Self {
+            script,
+            _socket: Socket(beside),
+            waits,
+        }
+    }
+
+    const ACTS: [&str; 9] = [
+        "file",
+        "folder",
+        "change",
+        "tervins",
+        "beside",
+        "copy",
+        "unix",
+        "tcp",
+        "environment",
+    ];
+
+    /// The acts that worked.
+    fn did(said: &str) -> Vec<&str> {
+        let worked = |act: &&str| {
+            let line = said.lines().find(|l| l.split(' ').next() == Some(*act));
+            let line = line.unwrap_or_else(|| panic!("{act} was not tried: {said}"));
+            line.split(' ').nth(1) == Some("did")
+        };
+        Self::ACTS.into_iter().filter(worked).collect()
+    }
+}
+
+// #964, through the start a person presses: what each act reaches is a decoy.
+#[test]
+fn a_confined_program_reaches_nothing_of_the_persons_and_still_speaks_to_tervin() {
+    let _lock = one_at_a_time();
+    for (says, reaches) in [
+        ("", &[][..]),
+        ("network = \"It asks a server\"\n", &["tcp"]),
+    ] {
+        let ext = Fixture::saying(says, RUNS, &["read pane.cwd"]);
+        if ext.says == UNCONFINED {
+            return;
+        }
+        ext.control(true);
+        let decoys = Decoys::for_(&ext);
+        let speaks = SPEAKS.split_once('\n').unwrap().1;
+        let script = decoys.script.replace("exec sleep 30\n", speaks);
+        ext.write(&script, &["read pane.cwd"]);
+        ext.install();
+
+        // Each one works for a program that nothing confines, or it proves nothing inside.
+        let plain = std::env::home_dir().unwrap().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        let ran = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(decoys.script.replace("exec sleep 30\n", ""))
+            .args(["sh", plain.to_str().unwrap()])
+            .status();
+        assert!(ran.unwrap().success());
+        let said = std::fs::read_to_string(plain.join("said")).unwrap();
+        assert_eq!(Decoys::did(&said), Decoys::ACTS, "{said}");
+        std::fs::remove_file(ext.copy().join("new")).unwrap();
+        std::fs::remove_file(std::env::home_dir().unwrap().join("keys/new")).unwrap();
+
+        let ext = ext.running();
+        let said = ext.read("said");
+        assert_eq!(Decoys::did(&said), reaches, "{said}");
+        // By macOS, and not for a reason of the act's own.
+        let refused = said.lines().filter(|line| line.contains(" refused "));
+        for line in refused {
+            assert!(line.contains("Operation not permitted"), "{line}");
+        }
+        for word in [
+            "decoy-file",
+            "id_decoy\n",
+            "decoy-unix",
+            "decoy-environment",
+            "SQLite",
+        ] {
+            assert!(!said.contains(word), "{said}");
+        }
+        assert!(!ext.copy().join("new").exists());
+
+        // Its own process and a child of it, each known by the id and the start that were read at the
+        // spawn: `sandbox-exec` became the program.
+        let panes = ext.voice().hello().call(json!({ "verb": "list-panes" }));
+        assert_eq!(panes["ok"], true, "{panes}");
+        let run = ext.state.programs.launch(&ext.voice().token).unwrap();
+        assert_eq!(run.1.unwrap().pid as i32, ext.pid("started"));
+        // Tervin Rules, the audit and the page have its own command.
+        let row = ext.row();
+        assert!(row.command.contains("bin/run") && !row.command.contains("sandbox"));
+        assert_eq!(ext.audited(&row.command).as_deref(), Some("allowed"));
+        let said = row.confinement.unwrap();
+        assert!(said.checked && said.failed.is_none() && said.unconfined.is_none());
+        assert_eq!(said.network.is_some(), !says.is_empty());
+    }
+}
+
+#[test]
+fn a_program_that_says_it_cannot_be_confined_runs_as_it_did() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::unconfined(RUNS, &[]);
+    ext.control(true);
+    let decoys = Decoys::for_(&ext);
+    // Without the write into its own copy, which stops it.
+    let script = decoys.script.replace("try copy touch", "try copy echo");
+    ext.write(&script, &[]);
+    let ext = ext.running();
+    let said = ext.read("said");
+    assert_eq!(Decoys::did(&said), Decoys::ACTS, "{said}");
+    let said = ext.row().confinement.unwrap();
+    assert_eq!(said.unconfined.as_deref(), Some("It is a fixture"));
+    let homes = tervin_core::paths::data_dir().join("extension-homes");
+    assert!(!homes.exists(), "it was given a private folder");
+}
+
+/// Puts the self-test's own answer back.
+struct Failing;
+
+impl Failing {
+    fn new() -> Self {
+        confine::fail(Some("In its confined run, a decoy was not refused."));
+        Self
+    }
+}
+
+impl Drop for Failing {
+    fn drop(&mut self) {
+        confine::fail(None);
+    }
+}
+
+#[test]
+fn when_the_self_test_fails_a_confined_program_does_not_start_and_an_unconfined_one_does() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    if ext.says == UNCONFINED {
+        return;
+    }
+    ext.install();
+    ext.control(true);
+    ext.rule(rules_engine::Effect::RequireApproval);
+    // Held on the sheet when it fails: a yes does not start it.
+    let Ok(Started::Held { request_id }) = ext.press() else {
+        panic!("held for the person");
+    };
+    let failing = Failing::new();
+    tervin_app::commands::resolve_request(
+        &ext.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    until("it to say why", || {
+        ext.row().note.contains("a decoy was not refused")
+    });
+    let why = ext.press().unwrap_err();
+    assert!(
+        why.contains("a decoy was not refused") && why.contains("does not start"),
+        "{why}"
+    );
+    let row = ext.row();
+    assert!(!row.running);
+    // Which is what takes the Start button away.
+    assert!(row.unmet.contains(&why), "{:?}", row.unmet);
+    let said = row.confinement.unwrap();
+    assert!(!said.checked);
+    assert_eq!(said.failed.as_deref(), Some(why.as_str()));
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.read("started"), "", "it was started another way");
+    drop(ext);
+
+    let ext = Fixture::saying(UNCONFINED, RUNS, &[]).running();
+    assert!(ext.row().confinement.unwrap().failed.is_none());
+    drop(failing);
+}
+
+#[test]
+fn its_private_folder_outlives_a_stop_and_an_update_and_goes_with_the_extension() {
+    let _lock = one_at_a_time();
+    // What a tool's cache, or a program that wants to stay, leaves behind.
+    let leaves = "#!/bin/sh\nmkdir -p \"$HOME/a/b\"\necho x > \"$HOME/a/b/kept\"\nmkdir \"$HOME/c\"\necho x > \"$HOME/c/f\"\nchflags uchg \"$HOME/c/f\"\nchmod 500 \"$HOME/a/b\" \"$HOME/a\"\necho $$ >> \"$HOME/started\"\nexec sleep 30\n";
+    let ext = Fixture::with(leaves, &[]);
+    if ext.says == UNCONFINED {
+        return;
+    }
+    let ext = ext.running();
+    program::stop(&ext.state, ID);
+    ext.stopped();
+    ext.write(RUNS, &[]);
+    ext.install();
+    assert_eq!(ext.read("a/b/kept"), "x\n");
+    for hard in ["a/b/kept", "c/f"] {
+        assert!(std::fs::remove_file(ext.out.join(hard)).is_err(), "{hard}");
+    }
+    program::remove(&ext.state, &extensions::dir(), ID).expect("all of it");
+    assert!(ext.out.symlink_metadata().is_err());
+
+    // One that a Remove could not delete is not there for the next extension of the name.
+    std::fs::create_dir_all(&ext.out).unwrap();
+    std::fs::write(ext.out.join("old"), "x").unwrap();
+    ext.install();
+    assert!(!ext.out.join("old").exists());
+
+    // A file in the folder's place, which a program can leave there.
+    std::fs::write(&ext.out, "x").unwrap();
+    program::remove(&ext.state, &extensions::dir(), ID).expect("the file too");
+    assert!(ext.out.symlink_metadata().is_err());
+    // One Tervin cannot look for is not one that is gone.
+    ext.install();
+    std::fs::create_dir(&ext.out).unwrap();
+    let homes = ext.out.parent().unwrap();
+    std::fs::set_permissions(homes, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let hidden = ext.out.symlink_metadata().is_err();
+    let said = program::remove(&ext.state, &extensions::dir(), ID);
+    std::fs::set_permissions(homes, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(hidden);
+    assert!(
+        said.is_err() || !ext.out.exists(),
+        "Remove said it was gone"
+    );
+}
+
+#[test]
+fn a_start_that_meets_a_remove_leaves_no_private_folder() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    if ext.says == UNCONFINED {
+        return;
+    }
+    ext.control(true);
+    ext.install();
+    ext.rule(rules_engine::Effect::Allow);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let relaxed = std::sync::atomic::Ordering::Relaxed;
+    let (mut made, mut left) = (0, 0);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(relaxed) {
+                if let Some(row) = program::rows(&ext.state).unwrap_or_default().first() {
+                    let _ = program::start(&ext.state, ID, &row.digest);
+                }
+            }
+        });
+        for n in 0..10 {
+            std::thread::sleep(Duration::from_millis(n * 15));
+            made += usize::from(ext.out.exists());
+            program::remove(&ext.state, &extensions::dir(), ID).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            left += usize::from(ext.out.exists());
+            ext.install();
+        }
+        done.store(true, relaxed);
+    });
+    assert!(made > 0, "no start came that far");
+    assert_eq!(left, 0, "a start made it after the Remove");
+}
+
+/// Set in the process of its own that the test below needs: the answer is kept for a launch, and
+/// any other test here can have asked for it first.
+const FIRST: &str = "TERVIN_TEST_FIRST_START";
+
+#[test]
+fn the_first_start_of_a_launch_makes_the_check_and_the_page_claims_nothing_before_it() {
+    let _lock = one_at_a_time();
+    if std::env::var_os(FIRST).is_none() {
+        // What the harness calls this test's thread is the test's name.
+        let name = std::thread::current().name().unwrap().to_string();
+        let _home = Fixture::unconfined(RUNS, &[]);
+        if confined_here() {
+            let ran = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name])
+                .env(FIRST, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        }
+        return;
+    }
+    let ext = Fixture::with(RUNS, &[]);
+    ext.install();
+    let before = ext.row().confinement.unwrap();
+    assert!(!before.checked && before.failed.is_none());
+    let ext = ext.running();
+    assert!(ext.row().confinement.unwrap().checked);
+    let data = std::fs::read_dir(tervin_core::paths::data_dir()).unwrap();
+    let names = data.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let left: Vec<_> = names.filter(|n| n.contains("extension-check")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn the_row_of_a_program_that_runs_says_what_that_one_was_started_with() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::unconfined(RUNS, &[]);
+    // Long, so the change below is on the page before the program is stopped for it.
+    let hour = Duration::from_secs(3600);
+    ext.state.programs.set_timing(hour, hour);
+    let ext = ext.running();
+    let manifest = ext.copy().join("extension.toml");
+    let written = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, written.replace(UNCONFINED, "")).unwrap();
+    let row = ext.row();
+    assert!(row.running);
+    assert!(row.confinement.unwrap().unconfined.is_some());
+    program::stop(&ext.state, ID);
+    ext.stopped();
+    assert!(ext.row().confinement.unwrap().unconfined.is_none());
+}
+
+#[test]
+fn a_link_left_in_place_of_its_private_folder_opens_nothing() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    if ext.says == UNCONFINED {
+        return;
+    }
+    let keys = std::env::home_dir().unwrap().join("keys");
+    std::fs::create_dir(&keys).unwrap();
+    std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let swaps = format!(
+        "#!/bin/sh\nrm -rf \"$1\"\nln -s '{}' \"$1\"\necho x > \"$1/new\"\nexec sleep 30\n",
+        keys.display()
+    );
+    ext.write(&swaps, &[]);
+    ext.install();
+    ext.control(true);
+    ext.rule(rules_engine::Effect::Allow);
+    assert_eq!(ext.press(), Ok(Started::Running));
+    let is_link = || ext.out.symlink_metadata().is_ok_and(|m| m.is_symlink());
+    until("the link", is_link);
+    // The next start has a folder again, and what the link led to was not touched.
+    ext.write(RUNS, &[]);
+    ext.install();
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the next start", || !ext.read("started").is_empty());
+    assert!(!is_link());
+    assert_eq!(std::fs::read_dir(&keys).unwrap().count(), 0);
+    let mode = std::fs::metadata(&keys).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }
 
 // #955: the refusal reaches the program with a word of its own, and the audit under its name.
@@ -578,9 +1080,7 @@ fn a_badge_reaches_the_window_and_goes_with_its_ask_its_pane_its_program_and_its
     program::stop(&ext.state, ID);
     until("the badge to go", || last()["groups"] == json!([]));
     ext.stopped();
-    for file in ["token", "relay.sock"] {
-        std::fs::remove_file(ext.out.path().join(file)).unwrap();
-    }
+    ext.unheard();
     assert_eq!(ext.press(), Ok(Started::Running));
     shows(&mut ext.voice().hello());
     program::remove(&ext.state, &extensions::dir(), ID).unwrap();
@@ -791,7 +1291,7 @@ fn its_token_is_dead_once_it_stops() {
         "{reply}"
     );
     // A second start is another token.
-    std::fs::remove_file(ext.out.path().join("token")).unwrap();
+    ext.unheard();
     assert_eq!(ext.press(), Ok(Started::Running));
     assert_ne!(ext.voice().token, token);
 }
@@ -799,7 +1299,8 @@ fn its_token_is_dead_once_it_stops() {
 #[test]
 fn a_start_pressed_while_it_is_replaced_removed_or_quit_leaves_nothing_running() {
     let _lock = one_at_a_time();
-    let ext = Fixture::with(RUNS, &["show row"]).running();
+    // What it wrote is read after the Remove, which takes a confined one's folder.
+    let ext = Fixture::unconfined(RUNS, &["show row"]).running();
     let done = std::sync::atomic::AtomicBool::new(false);
     let relaxed = std::sync::atomic::Ordering::Relaxed;
     std::thread::scope(|scope| {
@@ -836,13 +1337,61 @@ fn a_start_pressed_while_it_is_replaced_removed_or_quit_leaves_nothing_running()
 }
 
 #[test]
+fn the_installed_version_runs_until_an_update_is_taken_and_neither_that_nor_going_back_starts_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]).running();
+    let (pid, root) = (ext.pid("started"), extensions::dir());
+    program::set_ask(&ext.state, ID, "show row", false).unwrap();
+    let list = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
+    let first = ext.row().digest;
+
+    ext.write(&format!("{RUNS}# two\n"), &["show row", "show status"]);
+    let (held, way) = (Default::default(), Default::default());
+    let at = list().origin.unwrap().at;
+    let source = extensions::source_of(&ext.state.store, &root, ID, &at, None).unwrap();
+    let sheet = extensions::check(&ext.state.store, &root, &held, ID, &source, &way).unwrap();
+    let update = sheet.update.as_ref().unwrap();
+    let asks: Vec<_> = update.asks.iter().map(|a| (a.ask.ask, a.off)).collect();
+    assert_eq!(asks, [("show status", false)]);
+    // On screen for longer than a running copy is read again.
+    std::thread::sleep(GRACE);
+    assert!(ext.row().running && alive(pid), "looking at it stopped it");
+    assert_eq!(ext.row().digest, first);
+
+    let over = sheet.replaces.as_deref();
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, over).unwrap();
+    assert!(!alive(pid), "the old program outlived its files");
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid], "taking it started it");
+    assert_eq!(
+        ext.row().withdrawn,
+        ["show row"],
+        "an update switched it on"
+    );
+
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the update", || ext.pids("started").len() == 2);
+    let second = ext.pid("started");
+    let back = list().previous.unwrap();
+    assert_eq!(back.digest, first);
+    // One it does not keep stops nothing.
+    assert!(program::go_back(&ext.state, &root, ID, &sheet.digest).is_err());
+    assert!(ext.row().running && alive(second));
+    program::go_back(&ext.state, &root, ID, &back.digest).unwrap();
+    assert!(!alive(second));
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started"), [pid, second], "going back started it");
+    assert_eq!((ext.row().digest, list().problem), (first, None));
+}
+
+#[test]
 fn an_install_that_is_refused_stops_nothing() {
     let _lock = one_at_a_time();
     let ext = Fixture::with(RUNS, &[]).running();
     let root = extensions::dir();
-    let sheet = extensions::inspect(&root, ext.folder.path()).unwrap();
+    let sheet = ext.sheet();
     // A sheet from before it was installed here.
-    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false);
+    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, None);
     assert_eq!(refused.unwrap_err().code, "extension_changed");
     assert!(ext.row().running && alive(ext.pid("started")));
 }
@@ -950,4 +1499,272 @@ fn more_than_the_bound_in_a_minute_is_refused_and_written_down_once() {
         .iter()
         .filter(|r| r.action == "read pane.cwd" && r.decision.as_deref() == Some("denied"));
     assert_eq!(denied.count(), 1);
+}
+
+// #959: the document is held to the tables by `the_contract_document_is_what_the_code_does`, and to
+// what the socket answers here.
+#[test]
+fn every_request_the_contract_document_shows_is_answered_as_it_says() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let pane = ext.pane("a title");
+    let mut voice = ext.voice();
+    let mut form = String::new();
+    let mut verbs = Vec::new();
+    let document = include_str!("../../../docs/EXTENSION-API.md");
+    for shown in document.split("```json\n").skip(1) {
+        let (request, rest) = shown.split_once('\n').expect("a request");
+        let (reply, _) = rest.split_once("\n```").expect("its reply");
+        let request = request.replace("pane-1", &pane).replace("form-1", &form);
+        let request: Value = serde_json::from_str(&request).expect("a request in JSON");
+        verbs.push(format!("{} {}", request["verb"], request["kind"]));
+        let said = voice.call(request);
+        if let Some(id) = said["form_id"].as_str() {
+            form = id.to_string();
+        }
+        let reply = reply.replace("pane-1", &pane).replace("form-1", &form);
+        let reply: Value = serde_json::from_str(&reply).expect("a reply in JSON");
+        assert_eq!(said, reply);
+    }
+    verbs.sort();
+    verbs.dedup();
+    assert_eq!(verbs.len(), 7, "hello and six operations: {verbs:?}");
+}
+
+/// The one example with a program, as it is in the repository: its own script, started by the
+/// person's press, speaks to the real socket through `nc`.
+#[test]
+fn the_example_program_shows_the_disk_through_what_its_manifest_asks_for() {
+    let _lock = one_at_a_time();
+    if !["/usr/bin/nc", "/bin/nc"]
+        .iter()
+        .any(|nc| Path::new(nc).exists())
+    {
+        eprintln!("nc is not installed; the example was not started here");
+        return;
+    }
+    const EXAMPLE: &str = "tervin-examples.disk-space";
+    let ext = Fixture::with(RUNS, &[]);
+    // The default access mode, as a person has it: the program's token is what is answered.
+    let mode = tervin_app::state::ACCESS_MODE_KEY;
+    ext.state.store.kv_delete(mode).unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/disk-space");
+    let root = extensions::dir();
+    let sheet = extensions::inspect(&ext.state.store, &root, &folder, &Default::default())
+        .expect("a sheet");
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, None).expect("installed");
+    ext.control(true);
+    ext.rule(rules_engine::Effect::Allow);
+    let row = ext.row();
+    let started = program::start(&ext.state, EXAMPLE, &row.digest).map_err(|e| e.message);
+    assert_eq!(started, Ok(Started::Running));
+
+    let shown = || serde_json::to_value(ext.row().shown).unwrap();
+    let log = || program::log(&ext.state, EXAMPLE).unwrap_or_default();
+    until("its rows", || {
+        assert!(ext.row().running, "it ended: {}", log());
+        shown()["rows"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 3)
+    });
+    let shown = shown();
+    let text = shown["status"]["text"].as_str().unwrap();
+    let full = text
+        .strip_prefix("Disk ")
+        .and_then(|text| text.strip_suffix("% full"))
+        .and_then(|n| n.parse::<u32>().ok());
+    assert!(full.is_some_and(|n| n <= 100), "{text}");
+    assert_eq!(shown["status"]["unit"], "GiB free");
+    assert_eq!(shown["rows"][2]["main"], "Size");
+    assert_eq!(log().trim(), "", "nothing it asked for was refused");
+
+    program::stop(&ext.state, EXAMPLE);
+    until("it to stop", || !ext.row().running);
+}
+
+/// Its connection is refused whatever it says after that, so it ends and Start can be pressed again.
+#[test]
+fn the_example_program_ends_when_its_hello_is_refused() {
+    if !["/usr/bin/nc", "/bin/nc"]
+        .iter()
+        .any(|nc| Path::new(nc).exists())
+    {
+        eprintln!("nc is not installed; the example was not started here");
+        return;
+    }
+    let held = tempfile::tempdir().expect("a place for a socket");
+    let at = held.path().join("ctl.sock");
+    let socket = std::os::unix::net::UnixListener::bind(&at).expect("a socket");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/extensions/disk-space/bin/disk-space");
+    let mut child = std::process::Command::new(script)
+        .env("TERVIN_CTL_SOCKET", &at)
+        .env("TERVIN_EXTENSION_TOKEN", "t")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the example");
+    let (mut stream, _) = socket.accept().expect("its connection");
+    let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    assert!(lines.next().unwrap().unwrap().contains("hello"));
+    writeln!(
+        stream,
+        r#"{{"ok":false,"refused":"not_recorded","error":"x"}}"#
+    )
+    .unwrap();
+    until("it to end", || child.try_wait().unwrap().is_some());
+    assert!(!child.wait().unwrap().success());
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut said).unwrap();
+    assert!(said.contains("not_recorded"), "the log says why: {said}");
+    assert!(lines.next().is_none(), "and it sent nothing more");
+}
+
+// A Mac's data volume has a second name, so the copy can be named without a word of its own path.
+#[test]
+fn a_changed_copy_agreed_to_again_is_never_said_to_come_from_itself() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]);
+    ext.install();
+    let root = extensions::dir();
+    let row = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
+    let from = ext.folder.path().canonicalize().unwrap();
+    let recorded = row().origin.map(|origin| origin.from);
+    assert_eq!(recorded, Some(extensions::Source::Folder { folder: from }));
+
+    std::fs::write(ext.copy().join("notes"), "x").unwrap();
+    let copy = ext.copy().canonicalize().unwrap();
+    let second = Path::new("/System/Volumes/Data").join(copy.strip_prefix("/").unwrap());
+    for folder in [&copy, &second] {
+        if folder.exists() {
+            let (store, way) = (&ext.state.store, Default::default());
+            let sheet = extensions::inspect(store, &root, folder, &way).unwrap();
+            let over = sheet.replaces.as_deref();
+            program::install(&ext.state, &root, folder, &sheet.digest, over).unwrap();
+        }
+        assert_eq!((row().problem, row().origin), (None, None));
+    }
+}
+
+#[test]
+fn a_revocation_stops_the_running_program_and_only_two_presses_start_it_again() {
+    use tervin_app::extension_catalogue as catalogue;
+    use tervin_app::extension_git::{Origin, Signed};
+    let _guard = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show status"]).running();
+    let digest = ext.row().digest;
+    let child = ext.pid("child");
+
+    // The two files a fetch answers with, signed by the real tool. The fetch itself is
+    // `extension_catalogue.rs`'s own tests'.
+    let desk = tempfile::tempdir().unwrap();
+    let ssh_keygen = |args: &[&str]| {
+        let out = std::process::Command::new("ssh-keygen")
+            .args(args)
+            .current_dir(desk.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    ssh_keygen(&["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", "key"]);
+    let address = "https://code.example.com/list.git";
+    let signed = |number: u32, revoked: Value| {
+        let index = json!({ "format": 0, "number": number, "entries": [], "revoked": revoked });
+        std::fs::write(desk.path().join("index.json"), index.to_string()).unwrap();
+        let _ = std::fs::remove_file(desk.path().join("index.json.sig"));
+        let namespace = catalogue::NAMESPACE;
+        ssh_keygen(&[
+            "-q",
+            "-Y",
+            "sign",
+            "-f",
+            "key",
+            "-n",
+            namespace,
+            "index.json",
+        ]);
+        Signed {
+            origin: Origin {
+                address: address.into(),
+                commit: "c".repeat(40),
+                revision: None,
+                repository: None,
+            },
+            index: std::fs::read(desk.path().join("index.json")).unwrap(),
+            signature: std::fs::read(desk.path().join("index.json.sig")).unwrap(),
+        }
+    };
+    let sheet = catalogue::look_at(
+        &ext.state.store,
+        &ext.state.looked_catalogues,
+        signed(1, json!([])),
+    )
+    .unwrap();
+    catalogue::add(&ext.state, address, &sheet.key, &sheet.commit).unwrap();
+    assert!(ext.row().running, "a list that revokes nothing stopped it");
+
+    let bad = json!([{ "sha256": digest, "reason": "It sends your keys away" }]);
+    catalogue::take(&ext.state, address, Ok(signed(2, bad))).unwrap();
+    // Before the read answers. Its child is signalled with it, and is not Tervin's to wait for.
+    assert!(!alive(ext.pid("started")));
+    until("its child to stop", || !alive(child));
+    let row = ext.row();
+    assert!(!row.running && row.note.contains("revoked"), "{}", row.note);
+    assert_eq!(row.asks.len(), 1, "the row says it asks for nothing");
+    assert!(row.unmet.iter().any(|why| why.contains("revoked")));
+    assert!(program::start(&ext.state, ID, &digest).is_err());
+
+    let installed = || {
+        extensions::list(&ext.state.store, &extensions::dir())
+            .unwrap()
+            .remove(0)
+    };
+    assert_eq!(installed().revoked[0].reason, "It sends your keys away");
+    catalogue::turn_on(&ext.state, ID, &installed().revoked).unwrap();
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started").len(), 1, "turning it on started it");
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the program to start", || ext.pids("started").len() == 2);
+
+    // Revoked and turned on by another Tervin, whose stop does not reach this one's programs: the
+    // answer is a new one, and this one's program was started under the old.
+    let elsewhere = AppState::new().expect("a second Tervin");
+    let worse = json!([{ "sha256": digest, "reason": "It deletes files" }]);
+    catalogue::take(&elsewhere, address, Ok(signed(3, worse))).unwrap();
+    catalogue::turn_on(&elsewhere, ID, &installed().revoked).unwrap();
+    ext.stopped();
+}
+
+#[test]
+fn a_start_held_when_its_files_are_revoked_does_not_run_once_approved() {
+    use tervin_app::extension_catalogue as catalogue;
+    let _guard = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    ext.install();
+    ext.control(true);
+    ext.rule(rules_engine::Effect::RequireApproval);
+    let Ok(Started::Held { request_id }) = ext.press() else {
+        panic!("it was not held");
+    };
+    let digest = ext.row().digest;
+    let revoked = json!([{
+        "sha256": digest, "by": "https://code.example.com/list.git", "reason": "Bad",
+        "at": "2026-01-02T10:00:00Z", "on": false,
+    }]);
+    let key = format!("{}{digest}", catalogue::REVOKED_PREFIX);
+    ext.state.store.kv_set(&key, &revoked.to_string()).unwrap();
+    // And turned on again before the approval, which was asked for before that.
+    let row = extensions::list(&ext.state.store, &extensions::dir())
+        .unwrap()
+        .remove(0);
+    catalogue::turn_on(&ext.state, ID, &row.revoked).unwrap();
+    tervin_app::commands::resolve_request(
+        &ext.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    std::thread::sleep(GRACE);
+    assert!(ext.read("started").is_empty(), "an old approval started it");
 }

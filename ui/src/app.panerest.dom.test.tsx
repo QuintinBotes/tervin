@@ -76,6 +76,9 @@ beforeEach(() => {
   spawned = 0;
   setWindowWidth(1400);
   resetWorkspace();
+  // `twoTabs` changes the clock after the first pane is up, so that pane's blink is a real timer
+  // that the test's clock cannot cancel, and it fires into a window that has gone.
+  useWorkspace.setState((s) => ({ appearance: { ...s.appearance, cursorBlink: false } }));
   localStorage.removeItem("tervin.renderer.force");
   removeGpu = installGpu();
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));

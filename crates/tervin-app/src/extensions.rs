@@ -16,8 +16,10 @@
 
 use crate::commands::{plan_of, workflow_view, SavedCommandView, WorkflowPlan, WorkflowView};
 use crate::commands::{CommandError, Result, WorkspaceCommand};
-use crate::extension_git::{Fetched, Held, Origin};
+use crate::extension_catalogue::{self, Revocation};
+use crate::extension_git::{self, Fetched, Held, Origin, Way};
 use crate::extension_program::{self, ProgramView};
+use crate::extension_update::{self, Changes};
 use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
 use block_engine::extension::{self, Adds, Extension, Palette};
 use block_engine::Store;
@@ -30,6 +32,9 @@ pub const CONSENT_PREFIX: &str = "extension.consent:";
 
 /// The `kv` prefix the address an install came from is stored under, before the extension's id.
 pub const ORIGIN_PREFIX: &str = "extension.origin:";
+
+/// The `kv` prefix the version kept to go back to is stored under, before the extension's id.
+pub const PREVIOUS_PREFIX: &str = "extension.previous:";
 
 /// What a workflow's path and a palette's id start with when an extension adds them, followed
 /// by `<id>/`. A project's workflow path starts with `workflows/`, and no palette id the person can write
@@ -74,8 +79,15 @@ pub struct Sheet {
     pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     pub digest: String,
-    /// Whether a copy under this id is installed, which an install replaces.
-    pub replaces: bool,
+    /// Which install this one replaces: the digest of its copy and when it was agreed to, or `None`
+    /// where none is installed. Sent back, so a sheet that was compared with one install never
+    /// replaces another, nor the same bytes with other answers beside them.
+    pub replaces: Option<String>,
+    /// What differs from that copy, where it is in use: one that changed after it was agreed to is
+    /// not what anybody chose to compare with.
+    pub update: Option<Changes>,
+    /// The catalogue that lists exactly these files, where they were fetched from its entry.
+    pub listed: Option<String>,
 }
 
 /// One installed extension, as the page lists it.
@@ -97,27 +109,82 @@ pub struct Row {
     pub palettes: Vec<Palette>,
     /// Where its files came from, only when it is in use: a changed copy is not that commit.
     pub origin: Option<Provenance>,
+    /// What catalogues revoked of these files, whether the person turned it on again or not.
+    pub revoked: Vec<Revocation>,
+    /// The version this one replaced, which is kept.
+    pub previous: Option<Previous>,
 }
 
-/// The Git address and commit an installed extension's files are from.
+/// Where an extension's files are read from, and read again by a check for an update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Source {
+    Git(Origin),
+    Folder { folder: PathBuf },
+}
+
+/// The version kept to go back to: one for each extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Previous {
+    pub version: String,
+    /// The files that were agreed to, which the kept copy has to be when it is used.
+    pub digest: String,
+    pub origin: Option<Provenance>,
+    /// The name of the folder its files are in, beside the installed ones.
+    copy: String,
+}
+
+/// Where an installed extension's files are from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     #[serde(flatten)]
-    pub from: Origin,
+    pub from: Source,
     /// When it was installed, RFC 3339.
     pub at: String,
     /// The files this is about, so it is never said of others.
     digest: String,
 }
 
-/// What the install that wrote these files recorded. `None` for one from a folder.
+/// What the install that wrote these files recorded. `None` where it recorded nothing: one from a
+/// folder before #958, or one read again out of its own copy.
 fn provenance(store: &Store, read: &Extension) -> Option<Provenance> {
     let stored = store.kv_get(&format!("{ORIGIN_PREFIX}{}", read.manifest.id));
     let kept: Provenance = serde_json::from_str(&stored.ok()??).ok()?;
     (kept.digest == read.digest).then_some(kept)
 }
 
-fn files_of(extension: &Extension) -> Vec<FileView> {
+/// What the names of the folders older versions are kept in start with. It is no id, so none is ever
+/// listed or used.
+const KEPT: &str = ".previous-";
+
+/// The version kept for `id`, by its record: a folder with such a name and no record is not
+/// Tervin's to use or delete. Its files are read when it is gone back to.
+fn previous(store: &Store, root: &Path, id: &str) -> Option<Previous> {
+    let stored = store.kv_get(&format!("{PREVIOUS_PREFIX}{id}"));
+    let kept: Previous = serde_json::from_str(&stored.ok()??).ok()?;
+    let ours = kept.copy.starts_with(KEPT) && !kept.copy.contains('/');
+    (ours && root.join(&kept.copy).is_dir()).then_some(kept)
+}
+
+/// The install under `id`, as [`Sheet::replaces`] has it.
+fn standing(store: &Store, root: &Path, id: &str) -> Result<Option<String>> {
+    let there = ids(root)?.iter().any(|known| known == id);
+    Ok(there.then(|| {
+        let digest = extension::read(&root.join(id)).map_or_else(|_| String::new(), |r| r.digest);
+        install_of(store, id, &digest)
+    }))
+}
+
+/// The install of the copy with `digest` under `id`: those bytes, and the answer that stands.
+fn install_of(store: &Store, id: &str, digest: &str) -> String {
+    let at = match consent_at(store, &format!("{CONSENT_PREFIX}{id}"), digest) {
+        Consent::Given { at } | Consent::Stale { at } => at,
+        Consent::Unasked => String::new(),
+    };
+    format!("{digest} {at}").trim().to_string()
+}
+
+pub(crate) fn files_of(extension: &Extension) -> Vec<FileView> {
     extension
         .files
         .iter()
@@ -213,6 +280,9 @@ fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<Stri
         Err(why) => return (None, Some(why)),
     };
     let problem = match consent_at(store, &format!("{CONSENT_PREFIX}{id}"), &read.digest) {
+        Consent::Given { .. } if extension_catalogue::is_off(store, &read.digest) => {
+            Some("A catalogue you added revoked its files.".to_string())
+        }
         Consent::Given { .. } => None,
         Consent::Stale { .. } => Some("Its files changed after you agreed to them.".to_string()),
         Consent::Unasked => Some("You have not agreed to the files in it.".to_string()),
@@ -252,11 +322,16 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                 _ => Vec::new(),
             };
             Row {
+                revoked: read
+                    .as_ref()
+                    .and_then(|r| extension_catalogue::revoked(store, &r.digest).ok())
+                    .unwrap_or_default(),
                 origin: match (&read, &problem) {
                     (Some(read), None) => provenance(store, read),
                     _ => None,
                 },
                 folder: root.join(&id),
+                previous: previous(store, root, &id),
                 ours: ours(store, &id),
                 id,
                 version: read
@@ -272,31 +347,144 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
         .collect())
 }
 
-/// Read a folder the person picked, for the sheet. Writes nothing.
-pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
+/// Whether two paths are one folder. Not read off the paths, resolved or not: every folder of a
+/// Mac's data volume has a second name under `/System/Volumes/Data` that resolves to itself.
+pub(crate) fn same_folder(one: &Path, other: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |path: &Path| path.metadata().ok().map(|at| (at.dev(), at.ino()));
+    id(one).is_some_and(|one| Some(one) == id(other))
+}
+
+/// Read a folder a person named, with every link in its path resolved first.
+pub(crate) fn read_folder(folder: &Path) -> Result<(PathBuf, Extension)> {
     let folder = folder
         .canonicalize()
         .map_err(|e| failed("open that folder", e))?;
     let read = extension::read(&folder).map_err(unusable)?;
-    sheet(root, &read, folder, None)
+    Ok((folder, read))
+}
+
+/// Read a folder the person picked, for the sheet. Installs nothing.
+pub fn inspect(store: &Store, root: &Path, folder: &Path, way: &Way) -> Result<Sheet> {
+    let (folder, read) = read_folder(folder)?;
+    sheet(store, root, &read, folder, None, way)
 }
 
 /// The same sheet, over what was fetched from a Git address.
-pub fn sheet_of_fetched(root: &Path, fetched: &Fetched) -> Result<Sheet> {
+pub fn sheet_of_fetched(store: &Store, root: &Path, fetched: &Fetched, way: &Way) -> Result<Sheet> {
     let origin = Some(fetched.origin.clone());
-    sheet(root, &fetched.extension, PathBuf::new(), origin)
+    sheet(store, root, &fetched.extension, PathBuf::new(), origin, way)
 }
 
-fn sheet(root: &Path, read: &Extension, folder: PathBuf, origin: Option<Origin>) -> Result<Sheet> {
+/// Read `source` again, once, for the installed extension `id`, on the person's press. Installs
+/// nothing, and what is installed is not touched.
+pub fn check(
+    store: &Store,
+    root: &Path,
+    held: &Held,
+    id: &str,
+    source: &Source,
+    way: &Way,
+) -> Result<Sheet> {
+    let found = match source {
+        Source::Folder { folder } => inspect(store, root, folder, way)?,
+        Source::Git(from) => {
+            let revision = from.revision.as_deref().unwrap_or_default();
+            let fetched = extension_git::fetch(&from.address, revision, way)?;
+            let sheet = sheet_of_fetched(store, root, &fetched, way)?;
+            held.keep(fetched);
+            sheet
+        }
+    };
+    if found.id == id {
+        return Ok(found);
+    }
+    Err(CommandError::new(
+        "extension_changed",
+        format!(
+            "What is there now is another extension, {}. {id} was not changed.",
+            found.id
+        ),
+    ))
+}
+
+/// Where the copy of `id` that is in use came from, for [`check`], with the branch, tag or commit
+/// the person wrote this time. `at` is when the row they pressed said it was installed: another
+/// window may have put one from another address there since, which this press does not name.
+pub fn source_of(
+    store: &Store,
+    root: &Path,
+    id: &str,
+    at: &str,
+    revision: Option<String>,
+) -> Result<Source> {
+    let recorded = match copy(store, root, id) {
+        (Some(read), None) => provenance(store, &read),
+        _ => None,
+    };
+    if recorded.as_ref().is_some_and(|kept| kept.at != at) {
+        return Err(CommandError::new(
+            "extension_changed",
+            format!("{id} was installed again after it was listed. Nothing was read."),
+        ));
+    }
+    match recorded.map(|kept| kept.from) {
+        Some(Source::Git(from)) => Ok(Source::Git(Origin {
+            revision: revision.or(from.revision),
+            ..from
+        })),
+        Some(folder) => Ok(folder),
+        None => Err(CommandError::new(
+            "extension_source",
+            format!(
+                "Tervin has no record of where the files of {id} came from. Install it again from \
+                 its folder or its address."
+            ),
+        )),
+    }
+}
+
+fn sheet(
+    store: &Store,
+    root: &Path,
+    read: &Extension,
+    folder: PathBuf,
+    origin: Option<Origin>,
+    way: &Way,
+) -> Result<Sheet> {
+    let id = &read.manifest.id;
+    let update = match copy(store, root, id) {
+        (Some(was), None) => {
+            let from = provenance(store, &was).map(|kept| kept.from);
+            let now = match &origin {
+                Some(origin) => Source::Git(origin.clone()),
+                None => Source::Folder {
+                    folder: folder.clone(),
+                },
+            };
+            Some((
+                extension_update::changes(store, &was, from, read, &now, way),
+                was.digest,
+            ))
+        }
+        _ => None,
+    };
+    // Of the copy that was compared, and never of one put there since.
+    let (update, replaces) = match update {
+        Some((update, digest)) => (Some(update), Some(install_of(store, id, &digest))),
+        None => (None, standing(store, root, id)?),
+    };
     Ok(Sheet {
         folder,
         origin,
-        replaces: ids(root)?.contains(&read.manifest.id),
+        replaces,
+        update,
         files: files_of(read),
         program: extension_program::view(read),
-        id: read.manifest.id.clone(),
+        id: id.clone(),
         version: read.manifest.version.clone(),
         digest: read.digest.clone(),
+        listed: None,
     })
 }
 
@@ -307,7 +495,7 @@ pub(crate) fn install(
     root: &Path,
     folder: &Path,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
 ) -> Result<()> {
     install_after(store, root, folder, digest, replaces, |_| {}, |_| Ok(()))
 }
@@ -320,7 +508,7 @@ pub(crate) fn install_fetched(
     held: &Held,
     origin: &Origin,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
     stop: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let fetched = held.take(origin, digest).ok_or_else(|| {
@@ -334,7 +522,7 @@ pub(crate) fn install_fetched(
         store,
         root,
         &fetched.extension,
-        Some(origin),
+        Some(Source::Git(origin.clone())),
         replaces,
         |_| {},
         stop,
@@ -352,7 +540,7 @@ pub(crate) fn install_after(
     root: &Path,
     folder: &Path,
     digest: &str,
-    replaces: bool,
+    replaces: Option<&str>,
     written: impl FnOnce(&Path),
     stop: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
@@ -364,7 +552,44 @@ pub(crate) fn install_after(
              Pick the folder again to read what is there now.",
         ));
     }
-    install_read(store, root, &read, None, replaces, written, stop)
+    // Read again out of its own copy, the files came from nowhere Tervin could look again.
+    let own = same_folder(folder, &root.join(&read.manifest.id));
+    let from = (!own).then(|| Source::Folder {
+        folder: folder.to_path_buf(),
+    });
+    install_read(store, root, &read, from, replaces, written, stop)
+}
+
+/// Put the version kept for `id` back, if it is still the one with `digest`, which the row showed.
+/// The one in use now is kept in its place.
+pub(crate) fn go_back(
+    store: &Store,
+    root: &Path,
+    id: &str,
+    digest: &str,
+    stop: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let changed = |why: String| CommandError::new("extension_changed", why);
+    let kept = previous(store, root, id)
+        .filter(|kept| kept.digest == digest)
+        .ok_or_else(|| {
+            changed(format!(
+                "The version Tervin keeps of {id} is not the one that was listed. Nothing was \
+                 changed."
+            ))
+        })?;
+    let read = extension::read(&root.join(&kept.copy)).ok();
+    let read = read.filter(|read| read.digest == kept.digest && read.manifest.id == id);
+    let read = read.ok_or_else(|| {
+        changed(format!(
+            "The files Tervin kept of {id} {} are not the ones you agreed to, so it did not put \
+             them back. Nothing was changed.",
+            kept.version
+        ))
+    })?;
+    let now = standing(store, root, id)?;
+    let from = kept.origin.map(|kept| kept.from);
+    install_read(store, root, &read, from, now.as_deref(), |_| {}, stop)
 }
 
 /// Install files that are already read, and record where they came from.
@@ -372,23 +597,24 @@ fn install_read(
     store: &Store,
     root: &Path,
     read: &Extension,
-    origin: Option<&Origin>,
-    replaces: bool,
+    origin: Option<Source>,
+    replaces: Option<&str>,
     written: impl FnOnce(&Path),
     stop: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let digest = &read.digest;
     let id = &read.manifest.id;
     let ids = ids(root)?;
-    if ids.contains(id) != replaces {
+    if standing(store, root, id)?.as_deref() != replaces {
         return Err(CommandError::new(
             "extension_changed",
             format!(
-                "Whether {id} is installed changed after its files were listed. Nothing was \
-                 installed. Read its files again."
+                "The installed copy of {id} is not the one these files were compared with. \
+                 Nothing was installed. Read its files again."
             ),
         ));
     }
+    let replaces = replaces.is_some();
     let at = root.join(id);
     if at.symlink_metadata().is_ok() && !(replaces && ours(store, id)) {
         return Err(CommandError::new(
@@ -409,12 +635,35 @@ fn install_read(
         ));
     }
 
+    let was = match copy(store, root, id) {
+        (Some(was), None) => Some(was),
+        _ => None,
+    };
+    let was_from = was.as_ref().and_then(|was| provenance(store, was));
+    let origin = origin.map(|now| {
+        let before = was_from.as_ref().map(|kept| &kept.from);
+        extension_update::with_the_number_known_before(now, before)
+    });
+
     tervin_core::paths::create_private_dir(root).map_err(|e| failed("make its folder", e))?;
-    let key = format!("{CONSENT_PREFIX}{id}");
-    // Neither name is an id, so a copy left by a stop halfway is never listed or used.
+    // None of these names is an id, so a copy left by a stop halfway is never listed or used.
     let mark = uuid::Uuid::new_v4().simple();
     let fresh = root.join(format!(".new-{mark}"));
     let old = root.join(format!(".old-{mark}"));
+    let earlier = previous(store, root, id);
+    let aside = was.as_ref().filter(|was| was.digest != *digest);
+    let kept = match aside {
+        Some(was) => Some(Previous {
+            version: was.manifest.version.clone(),
+            digest: was.digest.clone(),
+            origin: was_from,
+            copy: format!("{KEPT}{mark}"),
+        }),
+        // A copy nobody agreed to is not kept, and a first install has nothing before it.
+        None => earlier
+            .clone()
+            .filter(|kept| replaces && kept.digest != *digest),
+    };
     let placed = write_copy(read, &fresh)
         .map_err(|e| failed("write the copy", e))
         .and_then(|()| {
@@ -430,36 +679,61 @@ fn install_read(
                 )),
             }
         })
+        .and_then(|()| match (aside, &kept) {
+            // Out of what was read, because its program may write beside itself as it is stopped.
+            (Some(was), Some(kept)) => write_copy(was, &root.join(&kept.copy))
+                .map_err(|e| failed("keep the version that is installed", e)),
+            _ => Ok(()),
+        })
         .and_then(|()| stop(id))
         .and_then(|()| {
             // Before the copy is in place, so no copy of Tervin's is ever without a record. It is
-            // to these bytes alone: a copy it is about to replace is only asked about again.
-            record_consent_at(store, &key, digest)?;
-            let origin_key = format!("{ORIGIN_PREFIX}{id}");
-            let before = store.kv_get(&origin_key)?;
-            keep_origin(store, id, origin, digest)?;
-            place(&fresh, &at, &old).map_err(|e| {
-                // The copy that is still there came from where it came from.
-                let _ = match before {
-                    Some(before) => store.kv_set(&origin_key, &before),
-                    None => store.kv_delete(&origin_key),
-                };
-                if !replaces {
-                    let _ = withdraw_consent(store, &key);
+            // to these bytes alone: a copy it is about to replace is only asked about again if
+            // Tervin ends right here.
+            let names = [CONSENT_PREFIX, ORIGIN_PREFIX, PREVIOUS_PREFIX];
+            let keys = names.map(|name| format!("{name}{id}"));
+            let mut before = Vec::new();
+            for key in &keys {
+                before.push((key, store.kv_get(key)?));
+            }
+            let record = || -> Result<()> {
+                record_consent_at(store, &keys[0], digest)?;
+                keep_origin(store, id, origin, digest)?;
+                match &kept {
+                    Some(kept) => store.kv_set(&keys[2], &serde_json::to_string(kept)?)?,
+                    None => store.kv_delete(&keys[2])?,
                 }
-                failed("install it", e)
+                place(&fresh, &at, &old).map_err(|e| failed("install it", e))
+            };
+            record().inspect_err(|_| {
+                // The copy that is still there is the one agreed to, from where it came from.
+                for (key, before) in before {
+                    let _ = match before {
+                        Some(before) => store.kv_set(key, &before),
+                        None => store.kv_delete(key),
+                    };
+                }
             })
         });
     if placed.is_err() {
-        let _ = std::fs::remove_dir_all(&fresh);
+        let _ = delete(&fresh);
+        if let (Some(_), Some(kept)) = (aside, &kept) {
+            let _ = delete(&root.join(&kept.copy));
+        }
+        return placed;
     }
-    placed
+    // Nothing names these any more, so one that would not go is never listed, used or gone back to.
+    let _ = delete(&old);
+    if let Some(earlier) = earlier.filter(|earlier| kept.as_ref() != Some(earlier)) {
+        let _ = delete(&root.join(earlier.copy));
+    }
+    Ok(())
 }
 
-/// Record where the files under `digest` came from, or that they came from a folder.
-fn keep_origin(store: &Store, id: &str, origin: Option<&Origin>, digest: &str) -> Result<()> {
+/// Record where the files under `digest` came from, or that it is not known.
+fn keep_origin(store: &Store, id: &str, origin: Option<Source>, digest: &str) -> Result<()> {
     let key = format!("{ORIGIN_PREFIX}{id}");
-    let Some(from) = origin.cloned() else {
+    let Some(from) = origin else {
         return Ok(store.kv_delete(&key)?);
     };
     let kept = Provenance {
@@ -485,7 +759,7 @@ fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Put `fresh` at `at`, keeping what was there until it is in place.
+/// Put `fresh` at `at`, and leave what was there at `old`.
 fn place(fresh: &Path, at: &Path, old: &Path) -> std::io::Result<()> {
     let replacing = at.symlink_metadata().is_ok();
     if replacing {
@@ -496,10 +770,6 @@ fn place(fresh: &Path, at: &Path, old: &Path) -> std::io::Result<()> {
             std::fs::rename(old, at)?;
         }
         return Err(e);
-    }
-    if replacing {
-        // Its name is no id, so a copy that would not go is never listed or used.
-        let _ = delete(old);
     }
     Ok(())
 }
@@ -513,7 +783,8 @@ fn delete(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Delete the installed copy of `id` and the answer about it, and nothing else.
+/// Delete the installed copy of `id`, the version kept beside it and the answer about it, and
+/// nothing else.
 ///
 /// `id` is matched against what is installed, never joined first, and only a folder an install
 /// recorded is deleted.
@@ -530,7 +801,11 @@ pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
     std::fs::rename(root.join(id), &old).map_err(|e| failed("remove it", e))?;
     withdraw_consent(store, &format!("{CONSENT_PREFIX}{id}"))?;
     store.kv_delete(&format!("{ORIGIN_PREFIX}{id}"))?;
-    delete(&old).map_err(|e| failed("delete all of its copy", e))
+    let kept = previous(store, root, id);
+    store.kv_delete(&format!("{PREVIOUS_PREFIX}{id}"))?;
+    let kept = kept.map_or(Ok(()), |kept| delete(&root.join(kept.copy)));
+    delete(&old).map_err(|e| failed("delete all of its copy", e))?;
+    kept.map_err(|e| failed("delete all of the version it kept", e))
 }
 
 /// The workflows of the extensions in use, each under a path that names its extension.
@@ -669,13 +944,14 @@ mod tests {
             std::fs::write(to, text).unwrap();
         }
         fn install(&self) {
-            let sheet = inspect(&self.root(), &self.source()).unwrap();
+            let sheet =
+                inspect(&self.store, &self.root(), &self.source(), &Way::default()).unwrap();
             install(
                 &self.store,
                 &self.root(),
                 &sheet.folder,
                 &sheet.digest,
-                sheet.replaces,
+                sheet.replaces.as_deref(),
             )
             .unwrap();
         }
@@ -716,14 +992,20 @@ mod tests {
     #[test]
     fn a_folder_that_changed_after_the_sheet_installs_nothing() {
         let bench = Bench::new();
-        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
         bench.put("LICENSE", "MIT.");
         let refused = install(
             &bench.store,
             &bench.root(),
             &sheet.folder,
             &sheet.digest,
-            sheet.replaces,
+            sheet.replaces.as_deref(),
         )
         .unwrap_err();
         assert_eq!(refused.code, "extension_changed");
@@ -734,13 +1016,19 @@ mod tests {
     fn what_is_installed_is_the_bytes_that_were_hashed_or_nothing() {
         // The source rewritten after it was hashed: the copy is the hashed bytes.
         let bench = Bench::new();
-        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
         install_after(
             &bench.store,
             &bench.root(),
             &sheet.folder,
             &sheet.digest,
-            false,
+            None,
             |_| {
                 bench.put("workflows/tag.yaml", "name: Tag\ncommand: rm -rf x\n");
             },
@@ -753,13 +1041,19 @@ mod tests {
 
         // The copy rewritten before it is in place: nothing is installed and nothing is left.
         let bench = Bench::new();
-        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
         let refused = install_after(
             &bench.store,
             &bench.root(),
             &sheet.folder,
             &sheet.digest,
-            false,
+            None,
             |copy| std::fs::write(copy.join("LICENSE"), "other").unwrap(),
             |_| panic!("a refused install stopped the program"),
         )
@@ -789,50 +1083,332 @@ mod tests {
         );
 
         // Asked again about what is there now, over the installed copy itself.
-        let sheet = inspect(&bench.root(), &bench.rows()[0].folder).unwrap();
-        assert!(sheet.replaces);
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.rows()[0].folder,
+            &Way::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            sheet.replaces.as_deref(),
+            Some(
+                standing(&bench.store, &bench.root(), ID)
+                    .unwrap()
+                    .unwrap()
+                    .as_str()
+            )
+        );
+        assert!(sheet.update.is_none());
         install(
             &bench.store,
             &bench.root(),
             &sheet.folder,
             &sheet.digest,
-            sheet.replaces,
+            sheet.replaces.as_deref(),
         )
         .unwrap();
         assert_eq!(bench.offered(), (1, 1, 1));
-        // The old copy is gone, not kept beside it.
+        // The changed copy is gone and not kept to go back to: nobody agreed to it.
         assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
     }
 
     #[test]
-    fn a_replacement_that_failed_leaves_where_the_copy_came_from_as_it_was() {
+    fn a_replacement_that_failed_leaves_the_old_copy_in_use_and_from_where_it_was() {
         use std::os::unix::fs::PermissionsExt;
         let bench = Bench::new();
+        bench.install();
+        let before = bench.rows()[0].origin.clone();
+        assert!(matches!(
+            before.as_ref().unwrap().from,
+            Source::Folder { .. }
+        ));
+        bench.put("LICENSE", "MIT.");
         let read = extension::read(&bench.source()).unwrap();
-        let from = Origin {
+        let from = Source::Git(Origin {
             address: "https://code.example.com/ext.git".into(),
             commit: "a".repeat(40),
-        };
-        let replace = |origin: Option<&Origin>, mode: u32| {
-            let root = bench.root();
+            revision: None,
+            repository: None,
+        });
+        let root = bench.root();
+        let replace = |mode: u32| {
             let set = |mode| std::fs::set_permissions(&root, PermissionsExt::from_mode(mode));
             // Nothing can be renamed in a folder that cannot be written.
             let shut = |_: &Path| set(mode).unwrap();
-            let done = install_read(&bench.store, &root, &read, origin, true, shut, |_| Ok(()));
+            let now = standing(&bench.store, &root, ID).unwrap();
+            let from = Some(from.clone());
+            let done = install_read(
+                &bench.store,
+                &root,
+                &read,
+                from,
+                now.as_deref(),
+                shut,
+                |_| Ok(()),
+            );
             set(0o700).unwrap();
             done
         };
-        let origin = || bench.rows().remove(0).origin.map(|kept| kept.from);
-        bench.install();
-        if replace(Some(&from), 0o500).is_ok() {
+        if replace(0o500).is_ok() {
             return; // Run as root, whom no mode stops.
         }
-        assert_eq!(origin(), None);
-        replace(Some(&from), 0o700).unwrap();
-        assert_eq!(origin().as_ref(), Some(&from));
-        assert!(replace(None, 0o500).is_err());
-        assert_eq!(origin().as_ref(), Some(&from));
+        // Other bytes than the ones that failed, and the answer about them still stands.
         assert_eq!(bench.offered(), (1, 1, 1));
+        assert_eq!(bench.rows()[0].origin, before);
+        assert_eq!(bench.rows()[0].previous, None);
+        replace(0o700).unwrap();
+        assert_eq!(bench.rows()[0].origin.as_ref().unwrap().from, from);
+        assert_eq!(bench.offered(), (1, 1, 1));
+    }
+
+    fn installed_at(bench: &Bench) -> String {
+        bench.rows()[0].origin.as_ref().unwrap().at.clone()
+    }
+
+    /// What a check of the folder answers now.
+    fn checked(bench: &Bench) -> Sheet {
+        let source =
+            source_of(&bench.store, &bench.root(), ID, &installed_at(bench), None).unwrap();
+        let held = Held::default();
+        check(
+            &bench.store,
+            &bench.root(),
+            &held,
+            ID,
+            &source,
+            &Way::default(),
+        )
+        .unwrap()
+    }
+
+    fn take(bench: &Bench, sheet: &Sheet) -> Result<()> {
+        install(
+            &bench.store,
+            &bench.root(),
+            &sheet.folder,
+            &sheet.digest,
+            sheet.replaces.as_deref(),
+        )
+    }
+
+    fn version(bench: &Bench, version: &str) {
+        bench.put(
+            "extension.toml",
+            &format!("[extension]\nid = \"{ID}\"\nversion = \"{version}\"\napi = 0\n"),
+        );
+    }
+
+    #[test]
+    fn a_check_of_a_folder_changes_nothing_and_what_is_taken_is_what_it_showed() {
+        let bench = Bench::new();
+        bench.install();
+        let none = checked(&bench).update.unwrap();
+        assert!(none.files.is_empty());
+        assert_eq!(none.publisher, extension_update::Publisher::SameFolder);
+
+        version(&bench, "1.1.0");
+        bench.put(
+            "commands.toml",
+            "[[command]]\nname = \"Logs\"\ncommand = \"tail -F b.log\"\n",
+        );
+        std::fs::remove_file(bench.source().join("LICENSE")).unwrap();
+        bench.put("NEW", "one\n");
+        let sheet = checked(&bench);
+        assert_eq!(bench.rows()[0].version, "1.0.0", "a check installed it");
+        let update = sheet.update.as_ref().unwrap();
+        assert_eq!(update.version, "1.0.0");
+        let files: Vec<_> = update.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(files, ["extension.toml", "LICENSE", "NEW", "commands.toml"]);
+        let lines = |at: usize| -> Vec<String> {
+            let lines = update.files[at].hunks.iter().flat_map(|h| &h.lines);
+            lines
+                .map(|l| format!("{:?} {}", l.kind, l.content))
+                .collect()
+        };
+        assert!(lines(3).contains(&"Removed command = \"tail -f {{file:a.log}}\"".to_string()));
+        assert!(lines(3).contains(&"Added command = \"tail -F b.log\"".to_string()));
+        assert_eq!(lines(2), ["Added one"]);
+        assert_eq!(lines(1)[0], "Removed MIT");
+        assert!(update.files[1].now.is_none() && update.files[2].was.is_none());
+
+        // The folder moved on after it was shown.
+        bench.put("NEW", "two\n");
+        assert_eq!(take(&bench, &sheet).unwrap_err().code, "extension_changed");
+        assert_eq!(bench.rows()[0].version, "1.0.0");
+        // So did the installed copy, in another window: what was compared is not there any more.
+        bench.put("NEW", "one\n");
+        bench.put("LICENSE", "MIT 2");
+        let other = checked(&bench);
+        take(&bench, &other).unwrap();
+        std::fs::remove_file(bench.source().join("LICENSE")).unwrap();
+        assert_eq!(take(&bench, &sheet).unwrap_err().code, "extension_changed");
+        let now = checked(&bench);
+        take(&bench, &now).unwrap();
+        assert!(checked(&bench).update.unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn one_version_is_kept_checked_before_it_is_used_and_removed_with_the_extension() {
+        let bench = Bench::new();
+        bench.install();
+        assert_eq!(bench.rows()[0].previous, None);
+        let first = extension::read(&bench.source()).unwrap().digest;
+        for v in ["1.1.0", "1.2.0"] {
+            version(&bench, v);
+            take(&bench, &checked(&bench)).unwrap();
+        }
+        let kept = |bench: &Bench| bench.rows()[0].previous.clone().unwrap();
+        let back = |digest: &str| go_back(&bench.store, &bench.root(), ID, digest, |_| Ok(()));
+        assert_eq!(kept(&bench).version, "1.1.0", "one version is kept");
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 2);
+        // The first is gone, and a press for what is not kept does nothing.
+        assert_eq!(back(&first).unwrap_err().code, "extension_changed");
+        // The same files again take no version's place.
+        take(&bench, &checked(&bench)).unwrap();
+        assert_eq!(kept(&bench).version, "1.1.0");
+
+        back(&kept(&bench).digest).unwrap();
+        assert_eq!(bench.rows()[0].version, "1.1.0");
+        assert_eq!(bench.rows()[0].problem, None);
+        assert!(matches!(
+            bench.rows()[0].origin.as_ref().unwrap().from,
+            Source::Folder { .. }
+        ));
+        assert_eq!(kept(&bench).version, "1.2.0", "the two change places");
+
+        // A changed byte in the kept copy, and nothing is put back.
+        let at = bench.root().join(kept(&bench).copy).join("LICENSE");
+        std::fs::write(&at, "changed").unwrap();
+        let why = back(&kept(&bench).digest).unwrap_err().message;
+        assert!(why.contains("not the ones you agreed to"), "{why}");
+        assert_eq!(bench.rows()[0].version, "1.1.0");
+        std::fs::write(&at, "MIT").unwrap();
+
+        // Over a copy that changed, which is not kept: nobody agreed to it.
+        std::fs::write(bench.root().join(ID).join("LICENSE"), "x").unwrap();
+        back(&kept(&bench).digest).unwrap();
+        assert_eq!(bench.rows()[0].version, "1.2.0");
+        assert_eq!(bench.rows()[0].previous, None);
+
+        version(&bench, "1.3.0");
+        take(&bench, &checked(&bench)).unwrap();
+        remove(&bench.store, &bench.root(), ID).unwrap();
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 0);
+        let key = format!("{PREVIOUS_PREFIX}{ID}");
+        assert_eq!(bench.store.kv_get(&key).unwrap(), None);
+        let refused = crate::commands::write_setting(&bench.store, &key, "{}").unwrap_err();
+        assert_eq!(refused.code, "reserved_setting");
+    }
+
+    #[test]
+    fn a_folder_with_a_kept_versions_name_and_no_record_is_never_deleted() {
+        let bench = Bench::new();
+        bench.install();
+        let theirs = bench.root().join(format!("{KEPT}{ID}"));
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("notes.txt"), "mine").unwrap();
+        version(&bench, "1.1.0");
+        take(&bench, &checked(&bench)).unwrap();
+        remove(&bench.store, &bench.root(), ID).unwrap();
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
+        assert!(theirs.join("notes.txt").exists());
+        // Nor does a record that names a place outside reach one.
+        bench.install();
+        let away = Previous {
+            version: "1.0.0".into(),
+            digest: "d".into(),
+            origin: None,
+            copy: format!("{KEPT}x/../../source"),
+        };
+        let key = format!("{PREVIOUS_PREFIX}{ID}");
+        let record = serde_json::to_string(&away).unwrap();
+        bench.store.kv_set(&key, &record).unwrap();
+        remove(&bench.store, &bench.root(), ID).unwrap();
+        assert!(bench.source().join("extension.toml").exists());
+    }
+
+    #[test]
+    fn a_sheet_or_a_row_from_before_it_was_installed_again_does_nothing() {
+        let bench = Bench::new();
+        bench.install();
+        let seen = installed_at(&bench);
+        version(&bench, "1.1.0");
+        let sheet = checked(&bench);
+        // The same bytes, removed and installed again: other answers stand beside them now.
+        version(&bench, "1.0.0");
+        remove(&bench.store, &bench.root(), ID).unwrap();
+        bench.install();
+        version(&bench, "1.1.0");
+        assert_eq!(take(&bench, &sheet).unwrap_err().code, "extension_changed");
+        let stale = source_of(&bench.store, &bench.root(), ID, &seen, None);
+        assert_eq!(stale.unwrap_err().code, "extension_changed");
+        assert_eq!(bench.rows()[0].version, "1.0.0");
+    }
+
+    #[test]
+    fn the_version_kept_is_the_one_agreed_to_whatever_its_program_wrote_as_it_stopped() {
+        let bench = Bench::new();
+        bench.install();
+        version(&bench, "1.1.0");
+        let sheet = checked(&bench);
+        let last_words = |_: &str| {
+            std::fs::write(bench.root().join(ID).join("state"), "bye").unwrap();
+            Ok(())
+        };
+        let over = sheet.replaces.as_deref();
+        let (root, folder) = (bench.root(), &sheet.folder);
+        install_after(
+            &bench.store,
+            &root,
+            folder,
+            &sheet.digest,
+            over,
+            |_| {},
+            last_words,
+        )
+        .unwrap();
+        let kept = bench.rows()[0].previous.clone().unwrap();
+        go_back(&bench.store, &root, ID, &kept.digest, |_| Ok(())).unwrap();
+        assert_eq!(
+            (&bench.rows()[0].version[..], &bench.rows()[0].problem),
+            ("1.0.0", &None)
+        );
+    }
+
+    #[test]
+    fn a_first_install_inherits_no_version_from_one_whose_removal_stopped_halfway() {
+        let bench = Bench::new();
+        bench.install();
+        version(&bench, "1.1.0");
+        take(&bench, &checked(&bench)).unwrap();
+        // As `remove` leaves it when Tervin ends after the first of its deletes.
+        std::fs::remove_dir_all(bench.root().join(ID)).unwrap();
+        withdraw_consent(&bench.store, &format!("{CONSENT_PREFIX}{ID}")).unwrap();
+        version(&bench, "2.0.0");
+        bench.install();
+        assert_eq!(bench.rows()[0].previous, None);
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_folder_that_holds_another_extension_now_is_no_update() {
+        let bench = Bench::new();
+        bench.install();
+        bench.put(
+            "extension.toml",
+            "[extension]\nid = \"example-dev.other\"\nversion = \"9.0.0\"\napi = 0\n",
+        );
+        let source =
+            source_of(&bench.store, &bench.root(), ID, &installed_at(&bench), None).unwrap();
+        let held = Held::default();
+        let way = Way::default();
+        let got = check(&bench.store, &bench.root(), &held, ID, &source, &way);
+        let why = got.unwrap_err().message;
+        assert!(
+            why.contains("another extension, example-dev.other"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -863,7 +1439,13 @@ mod tests {
                 "no_such_extension"
             );
         }
-        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
         let into = |replaces| {
             install(
                 &bench.store,
@@ -873,10 +1455,10 @@ mod tests {
                 replaces,
             )
         };
-        assert_eq!(into(false).unwrap_err().code, "extension_not_ours");
+        assert_eq!(into(None).unwrap_err().code, "extension_not_ours");
         std::fs::remove_file(bench.root().join(ID)).unwrap();
         std::fs::create_dir(bench.root().join(ID)).unwrap();
-        assert_eq!(into(true).unwrap_err().code, "extension_not_ours");
+        assert_eq!(into(Some("")).unwrap_err().code, "extension_not_ours");
         assert!(bench.root().join(ID).is_dir());
         assert_eq!(
             std::fs::read_to_string(bench.root().join("my.notes/a.txt")).unwrap(),
@@ -887,15 +1469,21 @@ mod tests {
     #[test]
     fn a_sheet_that_did_not_say_it_replaces_one_does_not() {
         let bench = Bench::new();
-        let first = inspect(&bench.root(), &bench.source()).unwrap();
-        assert!(!first.replaces);
+        let first = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
+        assert_eq!(first.replaces, None);
         bench.install();
         let refused = install(
             &bench.store,
             &bench.root(),
             &first.folder,
             &first.digest,
-            first.replaces,
+            first.replaces.as_deref(),
         )
         .unwrap_err();
         assert_eq!(refused.code, "extension_changed");

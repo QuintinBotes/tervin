@@ -245,7 +245,7 @@ async fn ask(
 
 /// The last published release's number, or why there is none to give.
 async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, String> {
-    let body = tokio::time::timeout(deadline, body_of(url))
+    let body = tokio::time::timeout(deadline, body_of(url, CLIENT_NAME))
         .await
         .map_err(|_| {
             format!(
@@ -268,17 +268,18 @@ async fn latest(url: &str, deadline: Duration) -> std::result::Result<Version, S
         })
 }
 
-/// The reply's body, for exactly a `200` within the cap.
-async fn body_of(url: &str) -> std::result::Result<Vec<u8>, String> {
+/// GitHub's reply to one `GET`, for exactly a `200` within the cap. `client` is the whole of what the
+/// request calls itself. `extension_git.rs` asks for a repository's number with it, on a press.
+pub(crate) async fn body_of(url: &str, client: &str) -> std::result::Result<Vec<u8>, String> {
     // No redirect: it would name an address the switch did not. No retry: one check is one request.
-    let client = reqwest::Client::builder()
+    let http = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .user_agent(CLIENT_NAME)
+        .user_agent(client)
         .build()
         .map_err(|_| "Tervin could not start an HTTP client.")?;
-    let mut response = client.get(url).send().await.map_err(|e| {
+    let mut response = http.get(url).send().await.map_err(|e| {
         if e.is_connect() {
             "Tervin could not connect to api.github.com. It asks directly, without a proxy."
         } else {

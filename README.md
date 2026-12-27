@@ -150,6 +150,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.
 - [PERFORMANCE.md](docs/PERFORMANCE.md): where a launch goes.
 - [EXTENSIBILITY.md](docs/EXTENSIBILITY.md): why there is no plugin API.
+- [EXTENSION-API.md](docs/EXTENSION-API.md): writing an extension: the manifest, what its program may ask for, every limit and refusal.
 - [UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md): why one composer addresses two destinations.
 - [TESTING.md](docs/TESTING.md): what the Warden pipeline feeds Warden, and what is absent.
 - [SECURITY.md](SECURITY.md): the threat model, and how to report something.
