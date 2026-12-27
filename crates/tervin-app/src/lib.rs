@@ -67,6 +67,7 @@ pub mod kept;
 pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
+pub mod language_server;
 pub mod ledger;
 pub mod login_item;
 pub mod macos;
@@ -1412,6 +1413,7 @@ pub fn run() -> anyhow::Result<()> {
                     let _ = tell.emit(event, payload);
                 });
                 ctl_state.sidecars.set_tell(Arc::clone(&tell));
+                ctl_state.language_servers.set_tell(Arc::clone(&tell));
                 ctl_state.programs.set_tell(tell);
             }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
@@ -1834,6 +1836,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,
+            commands::lsp_state,
+            commands::lsp_switch,
+            commands::lsp_sync,
+            commands::lsp_ask,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
@@ -1986,6 +1992,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             link_state.programs.stop_all("Stopped because Tervin quit.");
+            link_state.language_servers.stop_all();
             gates::stop_all();
             // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
             review_voice_run::stop_all(std::time::Duration::from_secs(8));

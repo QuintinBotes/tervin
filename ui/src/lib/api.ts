@@ -3289,6 +3289,70 @@ export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
 
+/** A place in a text, counted from zero, in UTF-16 units. */
+export interface LanguagePosition {
+  line: number;
+  character: number;
+}
+export interface LanguageProblem {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  severity: "error" | "warning" | "information" | "hint";
+  message: string;
+  source: string | null;
+}
+export interface LanguageReport {
+  problems: LanguageProblem[];
+  more: number;
+  /** The server did not say which text this is about. */
+  unnumbered: boolean;
+}
+/** Exactly what a start would run. */
+export interface LanguageOffer {
+  program: string;
+  real: string | null;
+  args: string[];
+  folder: string;
+  does: string;
+}
+/** Mirrors `language_server::Row`: the bar under the file panel's editor (#989). */
+export interface LanguageRow {
+  server: string | null;
+  state: "none" | "absent" | "unproven" | "off" | "idle" | "starting" | "running" | "stopped";
+  why: string | null;
+  offer: LanguageOffer | null;
+  on: boolean;
+  version: number | null;
+  report: LanguageReport | null;
+  busy: string | null;
+  said: string | null;
+  refused: string | null;
+  hover: boolean;
+  definition: boolean;
+}
+export interface LanguagePart {
+  markdown: boolean;
+  text: string;
+}
+export interface LanguagePlace {
+  path: string;
+  at: LanguagePosition;
+  /** Why the panel does not open it. */
+  closed: string | null;
+}
+/** Starts no server. `look` is a press, and may start the login shell to find one. */
+export const lspState = (path: string, look: boolean) => invoke<LanguageRow>("lsp_state", { path, look });
+/** The person's yes to exactly what they were shown, or with null their no. */
+export const lspSwitch = (path: string, shown: Pick<LanguageOffer, "program" | "args" | "folder"> | null) =>
+  invoke<LanguageRow>("lsp_switch", { path, shown });
+/** Hand over the text on screen, or with null say the panel left the file. */
+export const lspSync = (path: string, text: string | null, saved: boolean) =>
+  invoke<LanguageRow>("lsp_sync", { path, text, saved });
+export const lspAsk = (path: string, version: number, what: "hover" | "definition", at: LanguagePosition) =>
+  invoke<{ parts: LanguagePart[]; places: LanguagePlace[] }>("lsp_ask", { path, version, what, at });
+export const onLanguageServerChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("lsp://changed", () => handler());
+
 /** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
 export interface SidecarFile {
   path: string;

@@ -1352,6 +1352,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "The explorer's bar for one entry: a name to type or a question to answer, and no list.",
   },
   "components/FileExplorer.tsx": { sites: true },
+  "components/LanguageServer.tsx": {
+    sites: false,
+    because: "The bar under the editor. Its lists are drawn only with something in them, and its one sentence says why there is nothing.",
+  },
   "components/HostNote.tsx": {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
