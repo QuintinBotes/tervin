@@ -49,6 +49,13 @@ closes after the parcel was sent, its close waits for the answer, so a pane that
 `pane_move_listening`, `pane_move_parcel`, `pane_move_take` (target). `pane-move://arriving` is
 sent to the target window alone.
 
+## With what batch-3 added
+
+- A move is not a layout change that can be undone (#986): it leaves no undo step, since undoing it
+  would say the process ended.
+- An agent's `wait-text` on the pane (#986) ends with `moved`, because the window it was shown by has
+  none of the screen any more.
+
 ## Not moved, with a reason said
 
 tmux tabs, a pane whose session has not answered yet, a pane that lost its supervisor, and the quick

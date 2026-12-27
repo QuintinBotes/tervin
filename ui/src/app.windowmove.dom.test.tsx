@@ -244,6 +244,9 @@ describe("moving one pane of several", () => {
     expect(store().tabs).toHaveLength(1);
     expect(listPanes(store().tabs[0]!.root!)).toEqual([paneOf("backend_1")]);
     expect(api.ptyClose).not.toHaveBeenCalled();
+    // The split that made it is a change to panes that are not here any more, and no process ended.
+    await act(async () => void runAction("pane.undo", null));
+    expect(notices()).toContain("The panes have changed since");
   });
 });
 

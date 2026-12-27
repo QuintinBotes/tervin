@@ -490,6 +490,11 @@ pub fn take(
         places.retain(|place| entry.panes.iter().all(|p| p.as_str() != place.pane_id));
     }
     for pane in &entry.panes {
+        // The window that was showing an agent this screen has none of it to show any more.
+        state
+            .screens
+            .watches
+            .end(pane.as_str(), crate::ctl::screen_wait::End::Moved);
         if let Some(route) = state.moves.route_of(pane) {
             route.release(state, pane, channels.remove(pane.as_str()));
         }

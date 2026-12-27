@@ -12,6 +12,7 @@
  */
 
 import * as api from "./api";
+import { withoutRecord } from "./layoutundo";
 import { listPanes, leaf } from "./panes";
 import { describeError, useWorkspace, type Pane, type RunningBlock, type Tab } from "./store";
 import { t } from "./strings";
@@ -145,8 +146,7 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
     holding.delete(id);
   }
   const store = useWorkspace.getState();
-  if (whole) store.closeTab(from.id);
-  else store.removePane(ids[0]!);
+  withoutRecord(() => (whole ? store.closeTab(from.id) : store.removePane(ids[0]!)));
   for (const id of ids) waiting.delete(id);
   if (useWorkspace.getState().tabs.length === 0) void api.paneMoveEmptied().catch(() => {});
   return move.window;
@@ -316,7 +316,7 @@ async function arrive(move: number): Promise<void> {
     void api.paneMoveGiveUp(move, describeError(e)).catch(() => {});
     // After the panes have heard, so none of them still holds a session that is not its own.
     await new Promise((resolve) => setTimeout(resolve));
-    if (tabId) useWorkspace.getState().closeTab(tabId);
+    if (tabId) withoutRecord(() => useWorkspace.getState().closeTab(tabId!));
   } finally {
     for (const id of ids) arrivals.delete(id);
   }

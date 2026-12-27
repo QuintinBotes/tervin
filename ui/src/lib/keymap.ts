@@ -167,6 +167,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.resize.right", label: "Move divider right", keys: "mod+ctrl+right", when: "global" },
   { id: "pane.resize.up", label: "Move divider up", keys: "mod+ctrl+up", when: "global" },
   { id: "pane.resize.down", label: "Move divider down", keys: "mod+ctrl+down", when: "global" },
+  // ⌘Z in a pane only: a field keeps its own undo, and Terminal.app and iTerm2 send no program ⌘Z either.
+  { id: "pane.undo", label: "Undo layout change", keys: "mod+z", when: "terminal" },
+  { id: "pane.redo", label: "Redo layout change", keys: "mod+shift+z", when: "terminal" },
   // Ghostty's `equalize_splits` chord. ⌘= alone is Increase font size below.
   { id: "pane.equalize", label: "Even out panes", keys: "mod+ctrl+=", when: "global" },
   // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
@@ -557,6 +560,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.resize.up": { where: "window" },
   "pane.resize.down": { where: "window" },
   "pane.equalize": { where: "window" },
+  "pane.undo": { where: "window" },
+  "pane.redo": { where: "window" },
   "pane.swap": { where: "window" },
   "pane.move.left": { where: "window" },
   "pane.move.right": { where: "window" },
@@ -873,6 +878,12 @@ export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
 
 /** How the id of a binding from the Ghostty config starts (`lib/ghostty`). */
 export const GHOSTTY_ROW = "ghostty:";
+
+/** How the id of one of tmux's keys starts (`lib/tmuxkeys`). */
+export const TMUX_ROW = "tmux:";
+
+/** Whether a row came with a set of keys rather than from this table or the person. */
+export const isLaidUnder = (id: string): boolean => id.startsWith(GHOSTTY_ROW) || id.startsWith(TMUX_ROW);
 
 /** A user-authored binding's label, from the catalog or the stock table. */
 export function customBindingLabel(binding: CustomBinding): string {
@@ -1632,14 +1643,14 @@ export class Keymap {
 
   /**
    * The first binding that matches, scoped tables nearest first and then the global one. A key from
-   * the Ghostty config is asked last: on some layouts one press is two chords, by its character and
+   * the Ghostty config, or from tmux's set, is asked last: on some layouts one press is two chords, by its character and
    * by its place, and the person's own binding for either wins.
    */
   private first(context: KeyContext, matches: (c: Compiled) => boolean): Compiled | undefined {
-    for (const ghostty of [false, true]) {
+    for (const laidUnder of [false, true]) {
       for (const scope of [...scopesOf(context), "global"]) {
         const hit = this.compiled.find(
-          (c) => c.binding.when === scope && c.binding.id.startsWith(GHOSTTY_ROW) === ghostty && matches(c),
+          (c) => c.binding.when === scope && isLaidUnder(c.binding.id) === laidUnder && matches(c),
         );
         if (hit) return hit;
       }
@@ -1682,6 +1693,24 @@ export class Keymap {
       for (const c of here) taken.add(sequenceIdentity(c.chords));
     }
     return out;
+  }
+
+  /**
+   * Whether a key laid under the person's own can be reached: not where they bound the same keys,
+   * or the first of them alone, which is answered before a sequence is considered.
+   */
+  reaches(id: string): boolean {
+    const row = this.compiled.find((c) => c.binding.id === id);
+    return (
+      !!row &&
+      !this.compiled.some(
+        (c) =>
+          !isLaidUnder(c.binding.id) &&
+          (c.binding.when === row.binding.when || c.binding.when === "global") &&
+          c.chords.length <= row.chords.length &&
+          c.chords.every((chord, i) => sameChord(chord, row.chords[i]!)),
+      )
+    );
   }
 
   /** The chord for an action, for displaying a hint next to a menu item. */
