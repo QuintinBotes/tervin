@@ -2276,28 +2276,7 @@ export function TabStrip({
 
   const position = s.appearance.tabBarPosition;
   const vertical = position === "left" || position === "right";
-
-  /** What `+` does, which is a preference rather than a decision. */
-  function addNew() {
-    const store = useWorkspace.getState();
-    // To the panes first, and this is not decoration. The strip is drawn on the Debug
-    // surface too, and the terminal canvas is `display: none` on every surface but its
-    // own — so `+` pressed from Debug starts a real shell on a region the user cannot
-    // see, and the control reads as having done nothing. `runAction("pane.new")` and
-    // `runAction("tab.new")` both move the surface for exactly this reason, and so does
-    // `DebugSurface`'s `onSelectTab`: a tab activated from Debug and left behind would be
-    // a selection nobody can see. Creation is the same argument. Idempotent where the
-    // panes are already showing, which is every press from the Terminal surface.
-    store.setSurface("terminal");
-    if (store.appearance.newButtonAction === "pane") {
-      store.addPane(makePane());
-      return;
-    }
-    // A tab, and a pane inside it — a tab with no pane is not a usable thing.
-    const fresh = makePane();
-    store.addTab();
-    store.addPane(fresh);
-  }
+  const opens = NEW_TERMINAL[s.appearance.newButtonAction];
 
   return (
     <div
@@ -2857,13 +2836,9 @@ export function TabStrip({
 
       <button
         className="tv-tab"
-        onClick={addNew}
-        title={
-          s.appearance.newButtonAction === "pane"
-            ? withChord(keymap, "New pane", "pane.new")
-            : withChord(keymap, "New tab", "tab.new")
-        }
-        aria-label={s.appearance.newButtonAction === "pane" ? "New pane" : "New tab"}
+        onClick={() => runAction("terminal.new", null)}
+        title={withChord(keymap, opens.label, opens.action)}
+        aria-label={opens.label}
         style={{ padding: "0 6px" }}
       >
         <Plus aria-hidden size={16} />
@@ -3816,6 +3791,13 @@ function requestClosePane(paneId: string): void {
   });
 }
 
+/** What a new terminal opens in, by the setting that `+` and `terminal.new` share (#951). */
+const NEW_TERMINAL = {
+  tab: { action: "tab.new", label: "New tab" },
+  pane: { action: "pane.new", label: "New pane" },
+  window: { action: "window.new", label: "New window" },
+} as const;
+
 /**
  * What dispatching an action did.
  *
@@ -3889,6 +3871,8 @@ export function dispatchAction(
   }
 
   switch (action) {
+    case "terminal.new":
+      return dispatchAction(NEW_TERMINAL[s.appearance.newButtonAction].action, pane, arg, performable);
     case "window.new":
       void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
       return "done";
@@ -3907,9 +3891,8 @@ export function dispatchAction(
       // a second pane beside yours and ⌘⇧W closed both. ⌘T since spec 051, where it was
       // New pane's.
       //
-      // The `+` button already branched correctly on `newButtonAction`, and does not
-      // branch here: this is the binding named "New tab" rather than a preference about
-      // what a button means, so it makes a tab whatever that preference says.
+      // `newButtonAction` is not read here: this is the binding named "New tab", so it
+      // makes a tab whatever `terminal.new` above is set to open.
       {
         const fresh = makePane();
         s.addTab();

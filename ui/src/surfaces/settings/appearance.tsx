@@ -638,7 +638,7 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>The + button</span>
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>New terminal</span>
           {/* The two sentences that were per-option tooltips are the one under the row
               now, for the option in force: a `title` is unreadable by touch, by keyboard,
               and by anyone who does not hover. */}
@@ -646,14 +646,11 @@ export function AppearanceSection() {
             options={[
               { id: "tab" as const, label: "New tab" },
               { id: "pane" as const, label: "New pane" },
+              { id: "window" as const, label: "New window" },
             ]}
             value={a.newButtonAction}
             onChange={(newButtonAction) => s.setAppearance({ newButtonAction })}
-            why={
-              a.newButtonAction === "tab"
-                ? t("settings.title.newTab")
-                : t("settings.title.newPane")
-            }
+            why={t(`settings.newTerminal.${a.newButtonAction}`)}
           />
         </div>
 

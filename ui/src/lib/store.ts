@@ -1302,13 +1302,13 @@ export interface Appearance {
    */
   explorerShowIgnored: boolean;
   /**
-   * What the tab strip's `+` does.
+   * Where a new terminal opens, for the tab strip's `+` and ⌘N (`terminal.new`).
    *
    * It used to add a pane, which split the view and made the tab look renamed. Now it
    * makes a tab by default — but someone who mostly splits should be able to say so
    * rather than reaching for a different control every time.
    */
-  newButtonAction: "tab" | "pane";
+  newButtonAction: "tab" | "pane" | "window";
   /**
    * Name the bindings in force along the bottom of the window, above the status rail.
    *

@@ -63,7 +63,7 @@ const SECOND_PREFIX: &str = "main-";
 /// `ui/src/lib/session.ts` spells the same rule in `sessionIdFor`.
 pub const SESSION_ID: &str = "last-session";
 
-/// Whether `label` is a workspace window: `main`, or one ⌘N opened.
+/// Whether `label` is a workspace window: `main`, or one ⇧⌘N opened.
 pub fn is_workspace(label: &str) -> bool {
     label == MAIN_WINDOW
         || label

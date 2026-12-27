@@ -355,7 +355,9 @@ Keyboard first:
 | `⌘B` | Pin the Agents panel |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
+| `⌘N` | New terminal |
 | `⌘T` | New tab |
+| `⇧⌘N` | New window |
 | `⇧⌘]` | Next tab |
 | `⇧⌘[` | Previous tab |
 | `⌘D` | Split right |

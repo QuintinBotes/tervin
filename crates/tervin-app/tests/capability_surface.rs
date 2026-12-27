@@ -132,7 +132,7 @@ const QUICK_AUDITED: &[(&str, &str)] = &[
 type Audit = &'static [(&'static str, &'static str)];
 
 const CAPABILITY_FILES: &[(&str, &str, Audit)] = &[
-    // Every workspace window: `main`, and the `main-2`, `main-3` ⌘N opens (#330), with one
+    // Every workspace window: `main`, and the `main-2`, `main-3` ⇧⌘N opens (#330), with one
     // grant between them, so no window has a permission another lacks.
     ("default.json", "main,main-*", AUDITED),
     ("quick.json", "quick", QUICK_AUDITED),

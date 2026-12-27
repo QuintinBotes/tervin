@@ -98,7 +98,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("explorerSide", Kind::OneOf(&["left", "right"])),
     ("explorerShowHidden", Kind::Bool),
     ("explorerShowIgnored", Kind::Bool),
-    ("newButtonAction", Kind::OneOf(&["tab", "pane"])),
+    ("newButtonAction", Kind::OneOf(&["tab", "pane", "window"])),
     ("keyHints", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),

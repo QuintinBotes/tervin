@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### ⌘N opens a terminal
+
+- ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.
+- Settings, Layout, New terminal says where ⌘N and the + button open one: a new tab, a pane beside the one in
+  use, or a new window. New window is on ⇧⌘N. A key you set yourself for either stays as you set it.
+
 ### Review lists what a Task has changed while it is still working
 
 - What a Task started from Board has changed in its copy of the repo, and not committed, is now in Review's list
@@ -45,6 +51,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - A Claude Code session you started in a pane says a command ran once its result shows it, and not when it was
   called. One that ended with a status other than 0 is now in the Ledger, where it was left out as if it had been
   refused.
+- The same is true of a Claude Code Thread that Tervin launched: a failing test run is in the Ledger as failed, with
+  the status Claude gave. A call that Tervin's hook refused is no longer listed a second time as refused by Claude.
 - A call to one of Tervin's own MCP tools that Tervin refused is in the Ledger as refused, with its reason, and one
   that failed as failed, which includes a switch Tervin could not read. Both were recorded as succeeded, or not at all.
 

@@ -161,7 +161,8 @@ marked enforceable where Tervin was asked, and a Thread that waits for permissio
 with the same status as for a command that runs, so the start is said at once only where the item
 names a `processId`, and else by its first output or a result that shows it ran, dated when it was
 announced or, after a yes, when Tervin gave it. A transcript is read after the fact and only its
-results say what ran, so a pane's commands start and finish there.
+results say what ran, so a pane's commands start and finish there. Either reader of Claude Code takes
+an error for a command that ran only where it has output streams or begins with `Exit code N` (#950).
 
 ## Tier is not a ranking
 
@@ -4354,7 +4355,7 @@ to the issuer address in it. `spikes.md`, "S1, finished for internet windows", h
 
 ### Workspace windows are webviews of one process (#330)
 
-⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
+⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
 (`window::build_workspace`). One process, so the store, the Rules engine and the Ledger stay
 single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
 Board and the waiting list are the process's and read the same in every window.
