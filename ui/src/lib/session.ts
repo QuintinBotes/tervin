@@ -359,8 +359,11 @@ export interface SnapshotSource {
 export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSnapshot {
   const tabs: SavedTab[] = [];
   const kept = new Set<string>();
+  let activeTabIndex = 0;
 
   for (const tab of state.tabs) {
+    // Its place among the tabs kept so far. Where it is left out itself, the next one's.
+    if (tab.id === state.activeTabId) activeTabIndex = tabs.length;
     if (!tab.root) continue;
     const ids = listPanes(tab.root).filter((id) => {
       const pane = state.panes[id];
@@ -402,11 +405,6 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
         : {}),
     });
   }
-
-  const activeTabIndex = Math.max(
-    0,
-    state.tabs.filter((t) => t.root).findIndex((t) => t.id === state.activeTabId),
-  );
 
   return {
     version: SESSION_VERSION,
@@ -450,7 +448,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       if (agent) saved.agentSession = agent;
       return [saved];
     }),
-    // Clamped: the index is into the *kept* tabs, and a tab may have been dropped.
+    // Clamped: the tab in front may be the last one and left out.
     activeTabIndex: Math.min(activeTabIndex, Math.max(0, tabs.length - 1)),
   };
 }
