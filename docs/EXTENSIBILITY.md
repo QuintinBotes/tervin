@@ -76,12 +76,27 @@ already arrives from outside the binary along five routes:
   third party can build on is unmet: a sidecar written today may need changing tomorrow.
 
 - **Extensions** (spec 058, #952): a folder with an `extension.toml` that a person installs for
-  themselves, outside any project. Today it carries data and nothing else: terminal palettes,
+  themselves, outside any project. It carries terminal palettes,
   workflows and saved commands, read by the parsers `.tervin/` and imported palettes already
   have. The person is shown every file and what it adds, and agrees to a digest over all of
   them; a changed byte puts the whole extension out of use until they are asked again. Everything
   it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
-  does. A manifest that names a program is refused, because this Tervin runs none.
+  does. It comes from a folder, or from a public Git address at one commit (#954), which the row
+  keeps saying. Nothing is fetched but on the press, and nothing updates itself.
+- **An extension's program** (#955): `[program] command` names a file of the folder, with its
+  executable bit set, and `[asks]` names what it may ask Tervin for, each with a reason: `show status`,
+  `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings
+  and belongs to the person, so a change of project leaves it running. It speaks over the control
+  socket at `TERVIN_CTL_SOCKET`, one JSON object a line, each with its `TERVIN_EXTENSION_TOKEN` as
+  `nonce`. `{"verb":"hello","api":0}` comes first on a connection and answers which asks are on; then
+  `contribute` (`status`, `row`, `form`, or a `badge` on a pane), `read-form` and `list-panes`. The badge
+  is drawn in the pane's header under the extension's name and the rest on its row in Settings (#956). It
+  cannot say that something was approved or waits, and it has no slot on a Task, because nothing it may
+  ask for names one. A
+  refusal has `refused`, one word to branch on, beside its sentence. It is given no more than that,
+  and Tervin does not stop what it does on its own ([SECURITY.md](../SECURITY.md)). It must not write
+  into its own folder, which would change the files that were agreed to and stop it, and each file is
+  at most 256 KiB. The contract is `0`: it may change without notice.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
@@ -154,8 +169,8 @@ is which is the point of this page:
   `tervin ctl`, with the same audit attribution; and no extension-drawn chrome inside Tervin's
   window. The fourth condition, a surface somebody is prepared to keep stable, is met by a number:
   a manifest names the contract it was written for, and Tervin refuses a number it does not speak.
-  The first slice is data only and starts no process. Programs are a later slice with a plan of
-  their own, and nothing on this page says they are built.
+  The first slice was data only. Programs came with #955, whose plan is `specs/extensions-955/plan.md`;
+  what one shows is drawn by Tervin, in Settings, and nowhere else yet.
 - **The bar has been cleared once, by MCP.** `tervin mcp` serves the Ledger to an agent
   over stdio, and it is recorded here because this page asked to be argued with rather
   than routed around. It meets all four conditions: the surface is a published protocol

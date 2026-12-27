@@ -18,6 +18,7 @@ export function actor(run: SealedRun): string {
     case "trigger": return run.actor.name;
     case "external": return `${run.actor.tool} (self-reported)`;
     case "sidecar": return `${run.actor.name} (sidecar Tervin started)`;
+    case "extension": return `${run.actor.id} (extension's program)`;
     case "unresolved": return "not known";
     case "unreadable": return "an actor this build cannot read";
   }

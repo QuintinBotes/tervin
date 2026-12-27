@@ -615,12 +615,36 @@ export const STRINGS = {
   "workspace.member.policy": "Rules for Tervin Rules",
   "workspace.policy.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
-  "settings.section.extensions": "Palettes, workflows and saved commands you installed from a folder.",
+  "settings.section.extensions":
+    "Palettes, workflows, saved commands and programs you installed from a folder or a Git address.",
   "extensions.about":
-    "An extension is a folder of files that Tervin copies and keeps for you, whichever project is open. Tervin runs no extension programs yet. A workflow from one is started by you, and each step goes through Tervin Rules.",
+    "An extension is a folder of files that Tervin copies and keeps for you, whichever project is open. One can also run a program, which starts only when you press Start. A workflow from one is started by you, and each step goes through Tervin Rules.",
   "extensions.none": "No extensions are installed.",
   "extensions.pick": "Install from a folder",
+  "extensions.git.address": "Git address",
+  "extensions.git.revision": "Commit, branch or tag",
+  "extensions.git.pick": "Install from a Git address",
+  "extensions.git.about":
+    "Tervin contacts that address only when you press the button. It sends no sign-in, and does not look for a newer commit later.",
+  "extensions.git.reading": "Reading {address}",
+  "extensions.fromFolder": "From a folder on this Mac.",
+  "extensions.fromGit": "From {address} at {commit}, {when}.",
   "extensions.dataOnly": "Data only",
+  "extensions.runsProgram": "Runs a program",
+  "extensions.program.warning": "Runs a program as you. Tervin does not stop what that program does on its own.",
+  "extensions.program.starts":
+    "Installing does not start it. You start it here in Settings, and Tervin Rules decide this command each time. Removing the extension stops it, but Tervin does not know what it wrote elsewhere.",
+  "extensions.program.asks": "What it may ask Tervin for:",
+  "extensions.program.asksNothing": "It asks Tervin for nothing.",
+  "extensions.program.switches":
+    "What it may ask Tervin for. One you switch off is refused from its next call. A switch does not change what the program does on its own.",
+  "extensions.program.switch": "{ask}, for {id}",
+  "extensions.program.reason": "The author's reason:",
+  "extensions.program.start.label": "Start the program of {id}",
+  "extensions.program.stop.label": "Stop the program of {id}",
+  "extensions.program.log.label": "Log of {id}",
+  "extensions.program.unread": "Tervin could not read where its program stands: {why}",
+  "extensions.executable": "Can be run as a program",
   "extensions.summary":
     "{palettes, plural, one {# palette} other {# palettes}}, {workflows, plural, one {# workflow} other {# workflows}}, {commands, plural, one {# saved command} other {# saved commands}}.",
   "extensions.notUsed": "Not in use.",
@@ -629,9 +653,10 @@ export const STRINGS = {
   "extensions.remove": "Remove",
   "extensions.remove.label": "Remove {id}",
   "extensions.installed": "Installed {id}.",
-  "extensions.removed": "Removed {id}. Tervin deleted the copy it had made, and did not touch the folder you installed it from.",
+  "extensions.removed": "Removed {id}. Tervin deleted the copy it had made, and nothing else.",
   "extensions.bytes": "{n, plural, one {# byte} other {# bytes}}",
   "extensions.adds.manifest": "Names the extension.",
+  "extensions.adds.program": "The program it runs.",
   "extensions.adds.palette": "Terminal palette:",
   "extensions.adds.workflow": "{n, plural, one {Workflow with # command:} other {Workflow with # commands:}}",
   "extensions.adds.commands": "{n, plural, one {# saved command.} other {# saved commands.}}",
@@ -639,8 +664,11 @@ export const STRINGS = {
   "extensions.sheet.title": "Install {id} {version}?",
   "extensions.sheet.what":
     "{n, plural, one {This is the # file} other {These are all # files}} in the folder. Tervin copies them, and nobody has reviewed them for you. If one of the copies changes later, Tervin stops using the extension and asks you again.",
+  "extensions.sheet.from": "From {address} at commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {This is the # file} other {These are all # files}} at that commit. Tervin copies them, and nobody has reviewed them for you. If one of the copies changes later, Tervin stops using the extension and asks you again.",
   "extensions.sheet.replaces": "You already have {id}. Installing this replaces that copy.",
-  "extensions.sheet.digest": "SHA-256 over every name and every byte: {digest}",
+  "extensions.sheet.digest": "SHA-256 over every name, every byte and which files can be run: {digest}",
   "extensions.sheet.install": "Install",
   "extensions.sheet.cancel": "Cancel",
   "extensions.from": "from {id}",
@@ -661,6 +689,12 @@ export const STRINGS = {
   "contributions.none": "No sidecar has contributed anything.",
   "contributions.from": "From sidecar {name}",
   "contributions.badge": "From sidecar {name}, about {target}",
+  "contributions.extension.title": "What it shows",
+  "contributions.extension.from": "From the extension {name}",
+  "contributions.extension.badge": "From the extension {name}, about {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, as a warning: {text}",
+  "contributions.more": "{n} more in Settings, Sidecars",
   "contributions.answer": "Answer {name}'s question: {title}",
   "form.asks": "{name} asks",
   "form.no_password": "Do not type a password here. This goes to {name}.",
@@ -827,6 +861,9 @@ export const STRINGS = {
     "Something outside Tervin that named itself {tool}. A socket cannot prove who connected to it.",
   "ledger.actor.sidecar":
     "The sidecar {name} from this project's .tervin/, which Tervin started: the request carried the nonce Tervin handed it. A process running as you that read the sidecar's environment would hold the same nonce.",
+
+  "ledger.actor.extension":
+    "The program of the extension {id}, which you asked to start. Tervin Rules decided that, and Tervin does not stop what the program does on its own.",
 
   // Whether anything was actually stopping the run. Three answers and never two:
   // `observed` is not a weaker `enforced`, and `ungated` is the absence of a question.
@@ -4172,6 +4209,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "ledger.unread",
   "ledger.actor.external",
   "ledger.actor.sidecar",
+  "ledger.actor.extension",
+  "extensions.program.warning",
+  "extensions.program.switches",
   "ledger.gate.observed",
   "ledger.gate.ungated",
   "ledger.seal.exportRefused",

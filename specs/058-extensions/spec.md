@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slice 1 is built (#952); nothing else is.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955) and, for panes, 5 (#956) are built.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -90,12 +90,13 @@ releases that were noticed soon after.
 | 2 | The Extensions page | 1 |
 | 3 | Install from a Git address, pinned to a commit | 1 |
 | 4 | Programs: a sidecar for the person, with `[asks]` checked on every call | 1 |
-| 5 | Slots drawn where they belong: pane header, Task card | 4 |
+| 5 | Slots drawn where they belong: pane header; the Task card for a sidecar only, see `specs/extensions-956/plan.md` | 4 |
 | 6 | Catalogues: signed, added by address, revocable | 3 |
 | 7 | Updates as a diff | 3 |
 | 8 | An author's kit: new, check, pack, the numbered contract, one real example | 4 |
 | 9 | Find out whether macOS can confine a program | 4 |
 | 10 | The first catalogue's repository and its checks | 6, 8 |
+| 11 | Start a program confined by macOS, as `confinement.md` measured (#964) | 4 |
 
 Slices 4 to 7 touch IPC, audit or outbound network: each needs its own `plan.md` and the Codex
 review CLAUDE.md asks for.
@@ -124,7 +125,8 @@ review CLAUDE.md asks for.
   artifact is secure" (https://docs.github.com/en/actions/concepts/security/artifact-attestations).
 
 **WASM is not in the plan.** Inside Tervin it breaks the in-process rule; outside it needs a runner,
-an interface to version and an engine that moves monthly. Slice 9 decides whether it is wanted.
+an interface to version and an engine that moves monthly. Slice 9 found it is not wanted: macOS can
+confine an ordinary program today, unsupported by Apple, and `confinement.md` says how far.
 
 ## The owner's to decide
 

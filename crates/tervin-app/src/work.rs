@@ -2698,11 +2698,13 @@ pub async fn task_delete(
     let live: HashSet<ThreadId> = state.threads.read().keys().cloned().collect();
     let records = state.containers.dir.clone();
     let store = state.store.clone();
+    let app = Arc::clone(&state);
     blocking(move || {
         not_leased(&store, &board, &id)?;
         let went = delete_task(&board, &project, &id, &live, &records)?;
         crate::scf::unlink(&store, &id);
         crate::scf_runner::unlink(&store, &id);
+        crate::sidecar::target_gone(&app, id.as_str());
         Ok(went)
     })
     .await

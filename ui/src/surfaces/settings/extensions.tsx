@@ -5,8 +5,12 @@
  * and Install sends back the digest of what was drawn, so what is copied is what was read here or
  * nothing. The file list is an outsider's words, so it is drawn through `Literal`.
  *
+ * A Git address is the second way in, to the same list: the press fetches one commit, and the sheet
+ * shows all forty characters of it, whatever was typed.
+ *
  * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
- * only" is what this Tervin can install at all, and is not a finding about the files.
+ * only" is what the manifest declares, and is not a finding about the files; the other word is
+ * "Runs a program", and `extension-program.tsx` draws that program.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,7 +21,10 @@ import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { dayLabel, formatClock } from "../../lib/time";
+import { LabelledInput } from "./bodyparts";
 import { SettingsButton } from "./controls";
+import { ProgramOnSheet, useExtensionPrograms } from "./extension-program";
 
 /** What a file adds, in a sentence. */
 function addsLine(file: api.ExtensionFile): string {
@@ -30,6 +37,8 @@ function addsLine(file: api.ExtensionFile): string {
       return t("extensions.adds.workflow", { n: file.commands.length });
     case "commands":
       return t("extensions.adds.commands", { n: file.commands.length });
+    case "program":
+      return t("extensions.adds.program");
     case "nothing":
       return t("extensions.adds.nothing");
   }
@@ -58,15 +67,27 @@ function Sheet({
   return (
     <section aria-label={title} data-testid="extension-sheet" className="flex min-w-0 flex-col gap-3 border-t py-3 text-sm">
       <h3 className="m-0 text-sm font-medium">{title}</h3>
-      <Literal text={sheet.folder} />
-      <p className="m-0">{t("extensions.sheet.what", { n: sheet.files.length })}</p>
+      {sheet.origin ? (
+        <p className="m-0 break-all" data-testid="extension-origin">
+          <Literal text={t("extensions.sheet.from", { ...sheet.origin })} mono={false} />
+        </p>
+      ) : (
+        <Literal text={sheet.folder} />
+      )}
+      <p className="m-0">
+        {t(sheet.origin ? "extensions.sheet.whatGit" : "extensions.sheet.what", { n: sheet.files.length })}
+      </p>
       {sheet.replaces && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
+      {sheet.program && <ProgramOnSheet program={sheet.program} />}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {sheet.files.map((file) => (
           <li key={file.path} data-testid="extension-file" className="flex min-w-0 flex-col gap-1 border-t pt-2">
             <div className="flex flex-wrap items-baseline gap-x-3">
               <Literal text={file.path} />
               <span className="text-xs text-muted-foreground">{t("extensions.bytes", { n: file.bytes })}</span>
+              {file.executable && (
+                <span className="text-xs text-muted-foreground">{t("extensions.executable")}</span>
+              )}
             </div>
             <span className="text-xs text-muted-foreground">
               {addsLine(file)} {file.name !== null && <Literal text={file.name} mono={false} />}
@@ -107,6 +128,8 @@ export function ExtensionsSection() {
   const [said, setSaid] = useState<string | null>(null);
   /** Whether the host has answered, without which an empty list is not "none". */
   const [listed, setListed] = useState(false);
+  const [address, setAddress] = useState("");
+  const [revision, setRevision] = useState("");
   const busy = useRef(false);
 
   /** One request at a time; a second press while one runs does nothing. A refusal is said here. */
@@ -123,13 +146,17 @@ export function ExtensionsSection() {
     }
   }, []);
 
+  const list = useCallback(
+    () =>
+      void doing(async () => {
+        useWorkspace.getState().setExtensions(await api.extensionList());
+        setListed(true);
+      }),
+    [doing],
+  );
   // Read again on open: the copies are files, and one may have changed since the launch.
-  useEffect(() => {
-    void doing(async () => {
-      useWorkspace.getState().setExtensions(await api.extensionList());
-      setListed(true);
-    });
-  }, [doing]);
+  useEffect(list, [list]);
+  const programOf = useExtensionPrograms(rows, list);
 
   const read = (folder: string) => doing(async () => setSheet(await api.extensionInspect(folder)));
 
@@ -137,6 +164,13 @@ export function ExtensionsSection() {
     const picked = await open({ directory: true, multiple: false, title: t("extensions.pick") });
     if (typeof picked === "string") await read(picked);
   }
+
+  const fetch = () =>
+    doing(async () => {
+      setSaid(t("extensions.git.reading", { address }));
+      setSheet(await api.extensionFetch(address, revision));
+      setSaid(null);
+    });
 
   const install = (from: api.ExtensionSheet) =>
     doing(async () => {
@@ -165,18 +199,36 @@ export function ExtensionsSection() {
       ) : (
         <>
           {listed && rows.length === 0 && <SettingsNote>{t("extensions.none")}</SettingsNote>}
-          {rows.map((row) => (
+          {rows.flatMap((row) => [
             <SettingsRow
               key={row.id}
               testId={`extension-${row.id}`}
               label={
                 <>
-                  {row.id} {row.version} <Badge variant="outline">{t("extensions.dataOnly")}</Badge>
+                  {row.id} {row.version}{" "}
+                  {/* Neither word where the manifest was not read. */}
+                  {row.version !== "" && (
+                    <Badge variant="outline">{t(row.program ? "extensions.runsProgram" : "extensions.dataOnly")}</Badge>
+                  )}
                 </>
               }
               description={
                 row.problem === null ? (
-                  summary(row.files)
+                  <span className="break-all">
+                    {summary(row.files)}{" "}
+                    {row.origin ? (
+                      <Literal
+                        text={t("extensions.fromGit", {
+                          address: row.origin.address,
+                          commit: row.origin.commit,
+                          when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
+                        })}
+                        mono={false}
+                      />
+                    ) : (
+                      t("extensions.fromFolder")
+                    )}
+                  </span>
                 ) : (
                   <>
                     {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
@@ -204,12 +256,38 @@ export function ExtensionsSection() {
                   {t("extensions.remove")}
                 </SettingsButton>
               )}
-            </SettingsRow>
-          ))}
+            </SettingsRow>,
+            programOf(row.id),
+          ])}
           <div className="border-t py-3">
             <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>
               {t("extensions.pick")}
             </SettingsButton>
+          </div>
+          <div className="flex flex-col gap-2 border-t py-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <LabelledInput
+                mono
+                className="flex-[2_1_16rem]"
+                label={t("extensions.git.address")}
+                placeholder="https://example.com/name/extension.git"
+                value={address}
+                onChange={setAddress}
+              />
+              <LabelledInput
+                mono
+                className="flex-[1_1_10rem]"
+                label={t("extensions.git.revision")}
+                value={revision}
+                onChange={setRevision}
+              />
+            </div>
+            <div>
+              <SettingsButton variant="ghost" size="inline" testId="extension-fetch" onClick={() => void fetch()}>
+                {t("extensions.git.pick")}
+              </SettingsButton>
+            </div>
+            <SettingsNote>{t("extensions.git.about")}</SettingsNote>
           </div>
         </>
       )}

@@ -7,10 +7,13 @@
  * weight and outline, never a verdict or gate colour. Rows do nothing when pressed (T026). The
  * only control a contribution brings is the button that opens its form, and that button's name is
  * Tervin's sentence, so no payload can place an approve, allow or merge control.
+ *
+ * An extension's program (spec 058) shows the same things, drawn by the same panel on its own row.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as api from "../lib/api";
+import { useSidecarGroups } from "../lib/contributions";
 import { t } from "../lib/strings";
 import { FormSheet } from "./FormSheet";
 import { Button } from "./ui/button";
@@ -26,9 +29,27 @@ function statusLine(name: string, status: NonNullable<api.SidecarGroup["status"]
   return `${name}: ${status.text}${count}`;
 }
 
-export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
+const WORDS = {
+  sidecar: { title: "contributions.title", from: "contributions.from", badge: "contributions.badge" },
+  extension: {
+    title: "contributions.extension.title",
+    from: "contributions.extension.from",
+    badge: "contributions.extension.badge",
+  },
+} as const;
+
+export function ContributionsPanel({
+  groups,
+  by = "sidecar",
+  send,
+}: {
+  groups: api.SidecarGroup[];
+  by?: keyof typeof WORDS;
+  /** Where a form's answer goes; to the sidecar that asked by default. */
+  send?: (formId: string, reply: api.FormReply) => Promise<void>;
+}) {
   const [open, setOpen] = useState<{ sidecar: string; form: api.SidecarForm } | null>(null);
-  const label = t("contributions.title");
+  const label = t(WORDS[by].title);
   // A sheet is drawn only while its form is still pending: an exit or an answer withdraws it.
   const shown =
     open &&
@@ -44,7 +65,7 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
         <div
           key={g.sidecar}
           role="group"
-          aria-label={t("contributions.from", { name: g.sidecar })}
+          aria-label={t(WORDS[by].from, { name: g.sidecar })}
           className="flex flex-col gap-1 border-t pt-2"
         >
           {g.status && <p>{statusLine(g.sidecar, g.status)}</p>}
@@ -55,7 +76,7 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
               {g.badges.map((b) => (
                 <span
                   key={b.target}
-                  title={t("contributions.badge", { name: g.sidecar, target: b.target })}
+                  title={t(WORDS[by].badge, { name: g.sidecar, target: b.target })}
                   className={`rounded border px-1 ${TONE[b.tone]}`}
                 >
                   {b.text}
@@ -91,26 +112,19 @@ export function ContributionsPanel({ groups }: { groups: api.SidecarGroup[] }) {
         </div>
       ))}
       {shown && (
-        <FormSheet key={shown.form.form_id} sidecar={shown.sidecar} form={shown.form} onDone={() => setOpen(null)} />
+        <FormSheet
+          key={shown.form.form_id}
+          sidecar={shown.sidecar}
+          form={shown.form}
+          onDone={() => setOpen(null)}
+          send={send && ((reply) => send(shown.form.form_id, reply))}
+        />
       )}
     </section>
   );
 }
 
-/** The panel, fed by the host: read once, then redrawn on every `sidecar://contributions`. */
+/** The panel, fed by the host. */
 export function SidecarContributions() {
-  const [groups, setGroups] = useState<api.SidecarGroup[]>([]);
-  useEffect(() => {
-    let live = true;
-    api.sidecarContributions().then(
-      (g) => live && setGroups(g),
-      () => {},
-    );
-    const off = api.on<api.SidecarGroup[]>(api.SIDECAR_CONTRIBUTIONS_EVENT, (g) => live && setGroups(g));
-    return () => {
-      live = false;
-      void off.then((stop) => stop());
-    };
-  }, []);
-  return <ContributionsPanel groups={groups} />;
+  return <ContributionsPanel groups={useSidecarGroups()} />;
 }

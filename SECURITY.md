@@ -156,7 +156,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Twenty-nine, as of this writing, and the test above fails when a thirtieth appears. Twenty-three reach
+Thirty, as of this writing, and the test above fails when a thirty-first appears. Twenty-four reach
 something, two of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
@@ -185,6 +185,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. Opening an approval is `GET /approvals/<id>` and its `/context`, and with a deciding token held the list of pending approvals of that kind; pressing one of the answers SCF offers reads it again and sends one `POST /approvals/<id>/decision`. Start in SCF, on a Task, sends one `POST /agent/runs` when you press it on its sheet. Every other request goes through one function that sends it once, never again on its own, and reads at most 4 MiB in 30 seconds, and a second more for each 100 KB it sends. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. With a start: the Task's title, text and acceptance criteria, the owner and name out of the project's `origin` remote, and the id of the SCF task you picked, all of it shown on the sheet first (`what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is`). With an answer: the action, your note, and on a spec gate the ids of the facts you were shown. An approval is read and answered with the deciding token you pasted, which is held in memory for that one server until Tervin closes, you forget it or you save another server, and is in no variable, child process, database, Ledger row or IPC answer (`neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept`, `the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says`); an approval read without one uses the variable's token. No scrollback, file or environment. Tervin keeps the URL and the variable's name; that token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/scf_runner.rs` | The same SCF server, through `scf.rs`'s one-request function, and nothing until you press Register under Board, SCF, Run. A press each: `POST /runner/registrations`; the read of one run and its board task; `POST /runner/leases` for that run, which reads both again first; `POST /runner/runs/<id>/result`; and the read of the run that Ask SCF makes. While a lease is held, and without a press: `POST /runner/runs/<id>/renew` at a third of its life and `/events` as the leased Task's agent works, until the lease ends. Leasing runs your repository's own `git fetch --all` where the commit SCF names is not here. | Registering: the name "Tervin". Leasing: the runner's id and the run's. Events: the tool's name (one with anything but letters, digits and `_-.:` goes as "other") and kind, whether it failed and how long it took, each permission decision and who made it, commits and uncommitted files as counts, and tokens and cost as numbers (`an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote`). The result: the commits since SCF's, as a git bundle of that one branch, with their messages and authors, and the summary, model, tool names and isolation, all on the sheet first, each commit with its own change (`a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent`, `only_the_work_that_was_shown_is_sent_and_only_once`). No prompt, message, command, output or uncommitted file. Registering, leasing and reading a run use the variable's token; renewing, events and the result use the lease's own, which SCF gives, is held in memory while the lease is, and is in no variable, child process, database, Ledger row, log or IPC answer (`the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer`). |
 | `tervin-app/src/secret_address.rs` | The one site you named for a secret in Settings, Agents, over HTTPS on port 443, when an agent you started by hand asks its local address for something. `GET` and `HEAD` only. No redirect is followed, no proxy is used and nothing is sent twice. It is also a listening port, on `127.0.0.1` only, while such a Thread runs. See [A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see) | The secret, in `Authorization`, and what the agent chose: the path, the query, and `Accept`, `Accept-Language`, `If-None-Match`, `If-Modified-Since` and `User-Agent` where it sent them. No other header and no body |
+| `tervin-app/src/extension_git.rs` | The public `https` address you typed under Settings, Extensions, on port 443, when you press Install from a Git address and at no other time: installing what was read does not connect, and nothing looks for a newer commit. Your own `git` connects. Tervin looks the name up once and refuses it if any answer is this machine's or a private network's, by the rule the browser preview has, and holds `git` to the answers that passed. No redirect is followed, no proxy is used, and no submodule is fetched. See [Extensions](#extensions-which-a-person-installs-from-a-folder-or-a-git-address). | The path in the address, the branch, tag or commit, and Git's own headers, which name its version. No sign-in, cookie or token, and nothing of a project. Your resolver hears the site's name. |
 | `tervin-app/src/preview_guard.rs` | For a local preview, this machine only: the address you opened it on, and any you named with `--also`. For an internet window you opened from the palette, the public sites that page loads, over TLS only, each name looked up by your Mac's own resolver for each connection. It is the proxy that page is given, and it refuses every other address. | What the page sends to the dev server or the sites, with what you type there. Your resolver hears each site's name. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
@@ -1124,22 +1125,45 @@ program as itself, when it sends no nonce, and never as the sidecar. Conceded: a
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
-reaches an HTML sink, and none can place an approve, allow or merge control. A finding is the one thing it
+reaches an HTML sink, and none can place an approve, allow or merge control. A badge on a pane or a
+Task, and a row on a Task, is drawn there under that name (#956). A badge, and a row on a Task, is refused if one of its words
+opens like approved, allowed, permitted, authorised or waiting, or is "you" or "your". That is a rule
+about words: another language, a synonym, a look-alike letter, a tick or the program's own name is
+not caught, and the name before the claim is what says whose it is. A finding is the one thing it
 says that is stored: a row on the Task it names, under Tervin's name for the sidecar, a candidate that
 decides nothing and carries no command. A form's answer goes
 only to the run that asked, and the sheet says not to type a password into it.
 
-### Extensions, which a person installs from a folder
+### Extensions, which a person installs from a folder or a Git address
 
-An extension (spec 058, #952) is a folder of data: terminal palettes, workflows and saved commands.
-Tervin starts no program from one, and refuses a manifest that names one. Before anything is
-installed the person sees every file, every command line in it and a SHA-256 over all the paths and
-bytes; what is copied is the bytes that were hashed, and the copy is hashed again on each read. A
+An extension (spec 058, #952) is a folder: terminal palettes, workflows, saved commands and, since
+#955, one program (below). Installing starts nothing. Before anything is
+installed the person sees every file, every command line in it, which files can be run and a SHA-256
+over all of that and every byte; what is copied is the bytes that were hashed, and the copy is hashed again on each read. A
 folder with a symbolic link in it, a special file, a key Tervin does not know, a control or direction
 character in a command, or more than the bounds in `extension.rs` is refused whole; any other
 character that draws nothing is drawn by its code point. A folder picked through a link is read
 where it leads, and the sheet names that place. A hard link cannot be told from a file and is read as
 one. A project cannot install or enable one.
+
+**From a Git address** (#954) the same sheet is drawn over the files of one commit. A branch or tag is
+turned into its commit first, and that commit is what is shown, fetched and kept. Your own `git`
+fetches it into an empty folder only you can enter and prints the files; there is never a checkout. It is
+given an empty environment, none of your Git configuration, no template and no credential helper, and
+`https` as its one transport, so no hook, filter, LFS or submodule runs. (Apple's Git reads one file
+of its own whatever it is told; the credential helper it names is switched off again.) A link, a submodule and a name that
+leaves the folder are refused by name before a file is written. The folder is deleted however the
+fetch ends, and the files wait in memory for your answer (the last four that were read). Install sends back the digest, the address
+and the commit, and does not connect. Each time the
+extensions are read, the row says the address and the commit only if the copy is still those files.
+
+`git` does not look the name up again (`http.curloptResolve`), so a name that answers differently a moment
+later is not followed. A Git before 2.37 ignores that setting, so it is refused.
+
+*What is left.* The commit's id says which files these are, not who wrote them. No file Git writes passes 8 MiB, and
+Git is stopped a minute after the press, but what Git holds in memory in that minute has no bound of Tervin's: a
+hostile server can make it large. A Tervin that is killed during a fetch leaves that folder in macOS's temporary files, and its
+`git` ends by itself after 20 seconds of silence. Your resolver decides what a name means, as in a browser.
 
 **What it does not do.** Nobody has reviewed the files, and the sheet says so. Installing is the
 consent that a workflow's lines may be offered. The copy is read again when Run is pressed, each line
@@ -1147,6 +1171,42 @@ is still put to Tervin Rules when it is run, and a saved command is typed withou
 data directory and its database, so it can put an extension there and the answer for it too; the
 digest catches a change to the files alone. A palette already drawn in an open window stays until
 the extensions are next read.
+
+**The program of an extension** (#955) runs as the person, and **Tervin does not stop what it does on
+its own**. It is not confined: it can read and change every file the person can, and reach the
+network. The sheet says so before the install. What Tervin does decide:
+
+- **Its start.** Only a press in Settings starts it, never an install, a launch of Tervin or a
+  project. Tervin Rules read the exact command, whose first word is the absolute path of a file of the
+  installed copy, as `extension “<id>”`. It runs in `/`, where no project's rules speak, with no
+  shell. Tervin does not mark the copy as downloaded, so macOS asks nothing of its own about it.
+- **What it may ask Tervin for.** The manifest's `[asks]` is a closed list: show a status, rows, a
+  form or a badge about a pane, drawn in that pane's header under the extension's name and the word
+  rule above, and read each pane's id and folder. It cannot put anything on a Task, and the refusal
+  is the same whether the Task is there. Each call is checked against the
+  manifest that was started and against the switches on the page, at the call; both rows of the audit
+  are written before anything is done. No other request is answered, the verbs of `tervin ctl` among
+  them. Answering an approval and reading what a pane printed have no name to ask for them by, and a
+  pane's title is left out because the program in the pane writes it.
+- **Its token** is new at each start, is in its environment as `TERVIN_EXTENSION_TOKEN`, is honoured
+  only from that process or one it started, and is dead when it stops. A request from one of those
+  processes without the token is refused, whichever access mode is on. So is one whose sender
+  has gone before Tervin could look at it, from the first start of any extension's program until
+  Tervin quits. The token is taken out of the output Tervin keeps. The rest of its environment is
+  nine variables such as `HOME` and `PATH`; no other variable Tervin was started with is passed on.
+- **Its stop.** The person, a changed file in the copy, a new install, Remove, external control going
+  off and Tervin quitting each end its process group. Changing project does not.
+
+Conceded: the copy is read again every two seconds, so a change is acted on after it and one that is
+undone in between is not seen, and a change in the moment between the last read and the start is not
+seen before it runs. More than 300 calls in a minute are refused, and of those only the first is in
+the audit. A process it moved out of its
+group is not stopped, and one that has also lost the program as its ancestor, or has one between them that Tervin may not read, is judged as any program
+running as you, which the wide access mode answers and the default one refuses. If Tervin is killed
+rather than quit, the program goes on without a token that works. The program can write its own token anywhere it
+likes. A program running as you can read
+its environment, and is refused with that token unless the program started it. What it wrote
+elsewhere is still there after Remove, and Tervin does not know what that is.
 
 ### The files Tervin writes for you
 

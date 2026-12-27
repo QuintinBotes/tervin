@@ -165,7 +165,7 @@ fn forget_window(state: &crate::state::AppState, label: &str) {
         .map(tervin_core::PaneId::from_external)
         .filter(|id| !state.panes.read().contains_key(id));
     for id in panes {
-        state.panes.write().remove(&id);
+        state.forget_pane(&id);
         if let Err(e) = state.pane_close(&id) {
             tracing::warn!("a closed window's pane would not close: {e}");
         }

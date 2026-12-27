@@ -1,8 +1,8 @@
 //! Extensions a person installed: the copies, the answers that stand for them, and what they add
 //! (spec 058, slice 1).
 //!
-//! An extension here is data: palettes, workflows and saved commands, read by
-//! `block_engine::extension` and never started. Nothing in this module runs anything; a workflow
+//! Palettes, workflows and saved commands are read by `block_engine::extension`. Nothing in this
+//! module runs anything: a program is `extension_program.rs`'s, on a press of its own; a workflow
 //! reaches a pane by the route a project's does, step by step through Tervin Rules, and a saved
 //! command is typed with no Return.
 //!
@@ -16,14 +16,20 @@
 
 use crate::commands::{plan_of, workflow_view, SavedCommandView, WorkflowPlan, WorkflowView};
 use crate::commands::{CommandError, Result, WorkspaceCommand};
+use crate::extension_git::{Fetched, Held, Origin};
+use crate::extension_program::{self, ProgramView};
 use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
 use block_engine::extension::{self, Adds, Extension, Palette};
 use block_engine::Store;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The `kv` prefix an answer is stored under, before the extension's id.
 pub const CONSENT_PREFIX: &str = "extension.consent:";
+
+/// The `kv` prefix the address an install came from is stored under, before the extension's id.
+pub const ORIGIN_PREFIX: &str = "extension.origin:";
 
 /// What a workflow's path and a palette's id start with when an extension adds them, followed
 /// by `<id>/`. A project's workflow path starts with `workflows/`, and no palette id the person can write
@@ -46,6 +52,8 @@ pub struct FileView {
     pub path: String,
     pub bytes: usize,
     pub adds: &'static str,
+    /// Whether the copy can be run, which the digest covers.
+    pub executable: bool,
     /// What the palette or the workflow is called.
     pub name: Option<String>,
     /// Every command line in the file, holes and all, for the reason [`WorkspaceCommand`] gives.
@@ -56,9 +64,14 @@ pub struct FileView {
 #[derive(Debug, Serialize)]
 pub struct Sheet {
     /// The folder with every link in its path resolved, which is what an install is sent back.
+    /// Empty where `origin` is given: those files are held in memory.
     pub folder: PathBuf,
+    /// The Git address and the commit the files are from. `None` for a folder.
+    pub origin: Option<Origin>,
     pub id: String,
     pub version: String,
+    /// The program it runs and what that may ask for. `None` for data alone.
+    pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     pub digest: String,
     /// Whether a copy under this id is installed, which an install replaces.
@@ -77,9 +90,31 @@ pub struct Row {
     pub ours: bool,
     /// Why nothing of it is used. `None` when it is in use.
     pub problem: Option<String>,
+    /// As in [`Sheet`]. `extension_program::rows` says where it stands.
+    pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     /// Its palettes, only when it is in use.
     pub palettes: Vec<Palette>,
+    /// Where its files came from, only when it is in use: a changed copy is not that commit.
+    pub origin: Option<Provenance>,
+}
+
+/// The Git address and commit an installed extension's files are from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Provenance {
+    #[serde(flatten)]
+    pub from: Origin,
+    /// When it was installed, RFC 3339.
+    pub at: String,
+    /// The files this is about, so it is never said of others.
+    digest: String,
+}
+
+/// What the install that wrote these files recorded. `None` for one from a folder.
+fn provenance(store: &Store, read: &Extension) -> Option<Provenance> {
+    let stored = store.kv_get(&format!("{ORIGIN_PREFIX}{}", read.manifest.id));
+    let kept: Provenance = serde_json::from_str(&stored.ok()??).ok()?;
+    (kept.digest == read.digest).then_some(kept)
 }
 
 fn files_of(extension: &Extension) -> Vec<FileView> {
@@ -90,6 +125,7 @@ fn files_of(extension: &Extension) -> Vec<FileView> {
             let (adds, name, commands) = match &file.adds {
                 Adds::Manifest => ("manifest", None, Vec::new()),
                 Adds::Nothing => ("nothing", None, Vec::new()),
+                Adds::Program => ("program", None, Vec::new()),
                 Adds::Palette(p) => ("palette", Some(p.name.clone()), Vec::new()),
                 Adds::Workflow(w) => (
                     "workflow",
@@ -117,6 +153,7 @@ fn files_of(extension: &Extension) -> Vec<FileView> {
             FileView {
                 path: file.path.clone(),
                 bytes: file.bytes.len(),
+                executable: file.executable,
                 adds,
                 name,
                 commands,
@@ -135,7 +172,7 @@ fn failed(doing: &str, e: std::io::Error) -> CommandError {
 
 /// The folders here named like an extension, in order. A file or a link is not one, and
 /// `extension::is_id` leaves out the directories an install is still writing.
-fn ids(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn ids(root: &Path) -> Result<Vec<String>> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -215,6 +252,10 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                 _ => Vec::new(),
             };
             Row {
+                origin: match (&read, &problem) {
+                    (Some(read), None) => provenance(store, read),
+                    _ => None,
+                },
                 folder: root.join(&id),
                 ours: ours(store, &id),
                 id,
@@ -223,6 +264,7 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                     .map(|r| r.manifest.version.clone())
                     .unwrap_or_default(),
                 problem,
+                program: read.as_ref().and_then(extension_program::view),
                 files: read.as_ref().map(files_of).unwrap_or_default(),
                 palettes,
             }
@@ -236,37 +278,83 @@ pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
         .canonicalize()
         .map_err(|e| failed("open that folder", e))?;
     let read = extension::read(&folder).map_err(unusable)?;
+    sheet(root, &read, folder, None)
+}
+
+/// The same sheet, over what was fetched from a Git address.
+pub fn sheet_of_fetched(root: &Path, fetched: &Fetched) -> Result<Sheet> {
+    let origin = Some(fetched.origin.clone());
+    sheet(root, &fetched.extension, PathBuf::new(), origin)
+}
+
+fn sheet(root: &Path, read: &Extension, folder: PathBuf, origin: Option<Origin>) -> Result<Sheet> {
     Ok(Sheet {
         folder,
+        origin,
         replaces: ids(root)?.contains(&read.manifest.id),
-        files: files_of(&read),
-        id: read.manifest.id,
-        version: read.manifest.version,
-        digest: read.digest,
+        files: files_of(read),
+        program: extension_program::view(read),
+        id: read.manifest.id.clone(),
+        version: read.manifest.version.clone(),
+        digest: read.digest.clone(),
     })
 }
 
-/// Install the extension in `folder`, if it is still the one `digest` was shown for and
-/// `replaces` is still whether it takes another's place.
-pub fn install(
+/// [`install_after`] with nothing between, for a test of the files alone.
+#[cfg(test)]
+pub(crate) fn install(
     store: &Store,
     root: &Path,
     folder: &Path,
     digest: &str,
     replaces: bool,
 ) -> Result<()> {
-    install_after(store, root, folder, digest, replaces, |_| {})
+    install_after(store, root, folder, digest, replaces, |_| {}, |_| Ok(()))
 }
 
-/// [`install`], with `written` run on the new copy after it is written and before it is read
-/// back, where a test acts as another program would.
-fn install_after(
+/// Install what was fetched, if it is still what the sheet showed: these files, from this
+/// address, at this commit. `stop` is [`install_after`]'s.
+pub(crate) fn install_fetched(
+    store: &Store,
+    root: &Path,
+    held: &Held,
+    origin: &Origin,
+    digest: &str,
+    replaces: bool,
+    stop: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let fetched = held.take(origin, digest).ok_or_else(|| {
+        CommandError::new(
+            "extension_changed",
+            "Tervin no longer holds the files that were listed. Nothing was installed. Read them \
+             from the address again.",
+        )
+    })?;
+    install_read(
+        store,
+        root,
+        &fetched.extension,
+        Some(origin),
+        replaces,
+        |_| {},
+        stop,
+    )
+}
+
+/// Install the extension in `folder`, if it is still the one `digest` was shown for and
+/// `replaces` is still whether it takes another's place.
+///
+/// `written` is run on the new copy after it is written and before it is read back, where a test
+/// acts as another program would. `stop` ends the program of the copy it replaces, by its id, once
+/// nothing else can refuse the install.
+pub(crate) fn install_after(
     store: &Store,
     root: &Path,
     folder: &Path,
     digest: &str,
     replaces: bool,
     written: impl FnOnce(&Path),
+    stop: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let read = extension::read(folder).map_err(unusable)?;
     if read.digest != digest {
@@ -276,6 +364,20 @@ fn install_after(
              Pick the folder again to read what is there now.",
         ));
     }
+    install_read(store, root, &read, None, replaces, written, stop)
+}
+
+/// Install files that are already read, and record where they came from.
+fn install_read(
+    store: &Store,
+    root: &Path,
+    read: &Extension,
+    origin: Option<&Origin>,
+    replaces: bool,
+    written: impl FnOnce(&Path),
+    stop: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let digest = &read.digest;
     let id = &read.manifest.id;
     let ids = ids(root)?;
     if ids.contains(id) != replaces {
@@ -283,7 +385,7 @@ fn install_after(
             "extension_changed",
             format!(
                 "Whether {id} is installed changed after its files were listed. Nothing was \
-                 installed. Pick the folder again."
+                 installed. Read its files again."
             ),
         ));
     }
@@ -313,14 +415,14 @@ fn install_after(
     let mark = uuid::Uuid::new_v4().simple();
     let fresh = root.join(format!(".new-{mark}"));
     let old = root.join(format!(".old-{mark}"));
-    let placed = write_copy(&read, &fresh)
+    let placed = write_copy(read, &fresh)
         .map_err(|e| failed("write the copy", e))
         .and_then(|()| {
             written(&fresh);
             // What is on disk, not what was meant to be: two names that differ only in case are
             // one file on most Macs, and another program may have written here since.
             match extension::read(&fresh) {
-                Ok(copy) if copy.digest == digest => Ok(()),
+                Ok(copy) if copy.digest == *digest => Ok(()),
                 _ => Err(CommandError::new(
                     "extension_changed",
                     "The copy Tervin wrote is not the files that were listed, so it was deleted \
@@ -328,11 +430,20 @@ fn install_after(
                 )),
             }
         })
+        .and_then(|()| stop(id))
         .and_then(|()| {
             // Before the copy is in place, so no copy of Tervin's is ever without a record. It is
             // to these bytes alone: a copy it is about to replace is only asked about again.
             record_consent_at(store, &key, digest)?;
+            let origin_key = format!("{ORIGIN_PREFIX}{id}");
+            let before = store.kv_get(&origin_key)?;
+            keep_origin(store, id, origin, digest)?;
             place(&fresh, &at, &old).map_err(|e| {
+                // The copy that is still there came from where it came from.
+                let _ = match before {
+                    Some(before) => store.kv_set(&origin_key, &before),
+                    None => store.kv_delete(&origin_key),
+                };
                 if !replaces {
                     let _ = withdraw_consent(store, &key);
                 }
@@ -345,7 +456,21 @@ fn install_after(
     placed
 }
 
-/// Write the bytes that were hashed, never the folder's own again.
+/// Record where the files under `digest` came from, or that they came from a folder.
+fn keep_origin(store: &Store, id: &str, origin: Option<&Origin>, digest: &str) -> Result<()> {
+    let key = format!("{ORIGIN_PREFIX}{id}");
+    let Some(from) = origin.cloned() else {
+        return Ok(store.kv_delete(&key)?);
+    };
+    let kept = Provenance {
+        from,
+        at: tervin_core::now().to_rfc3339(),
+        digest: digest.to_string(),
+    };
+    Ok(store.kv_set(&key, &serde_json::to_string(&kept)?)?)
+}
+
+/// Write the bytes and the executable bits that were hashed, never the folder's own again.
 fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
     std::fs::create_dir(fresh)?;
     for file in &read.files {
@@ -353,7 +478,9 @@ fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(to, &file.bytes)?;
+        std::fs::write(&to, &file.bytes)?;
+        let mode = if file.executable { 0o700 } else { 0o600 };
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(mode))?;
     }
     Ok(())
 }
@@ -402,6 +529,7 @@ pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
     let old = root.join(format!(".old-{}", uuid::Uuid::new_v4().simple()));
     std::fs::rename(root.join(id), &old).map_err(|e| failed("remove it", e))?;
     withdraw_consent(store, &format!("{CONSENT_PREFIX}{id}"))?;
+    store.kv_delete(&format!("{ORIGIN_PREFIX}{id}"))?;
     delete(&old).map_err(|e| failed("delete all of its copy", e))
 }
 
@@ -616,6 +744,7 @@ mod tests {
             |_| {
                 bench.put("workflows/tag.yaml", "name: Tag\ncommand: rm -rf x\n");
             },
+            |_| Ok(()),
         )
         .unwrap();
         let path = workflows(&bench.store, &bench.root())[0].path.clone();
@@ -632,6 +761,7 @@ mod tests {
             &sheet.digest,
             false,
             |copy| std::fs::write(copy.join("LICENSE"), "other").unwrap(),
+            |_| panic!("a refused install stopped the program"),
         )
         .unwrap_err();
         assert_eq!(refused.code, "extension_changed");
@@ -672,6 +802,37 @@ mod tests {
         assert_eq!(bench.offered(), (1, 1, 1));
         // The old copy is gone, not kept beside it.
         assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_replacement_that_failed_leaves_where_the_copy_came_from_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let bench = Bench::new();
+        let read = extension::read(&bench.source()).unwrap();
+        let from = Origin {
+            address: "https://code.example.com/ext.git".into(),
+            commit: "a".repeat(40),
+        };
+        let replace = |origin: Option<&Origin>, mode: u32| {
+            let root = bench.root();
+            let set = |mode| std::fs::set_permissions(&root, PermissionsExt::from_mode(mode));
+            // Nothing can be renamed in a folder that cannot be written.
+            let shut = |_: &Path| set(mode).unwrap();
+            let done = install_read(&bench.store, &root, &read, origin, true, shut, |_| Ok(()));
+            set(0o700).unwrap();
+            done
+        };
+        let origin = || bench.rows().remove(0).origin.map(|kept| kept.from);
+        bench.install();
+        if replace(Some(&from), 0o500).is_ok() {
+            return; // Run as root, whom no mode stops.
+        }
+        assert_eq!(origin(), None);
+        replace(Some(&from), 0o700).unwrap();
+        assert_eq!(origin().as_ref(), Some(&from));
+        assert!(replace(None, 0o500).is_err());
+        assert_eq!(origin().as_ref(), Some(&from));
+        assert_eq!(bench.offered(), (1, 1, 1));
     }
 
     #[test]

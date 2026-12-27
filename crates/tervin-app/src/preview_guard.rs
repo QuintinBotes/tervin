@@ -232,7 +232,7 @@ fn connect(site: &Site) -> Option<TcpStream> {
 /// Where a name leads now, if every answer is public. One that is not refuses the name, so
 /// that a name with a public answer and a private one is never a choice between them. Asked
 /// again for each connection: what a name meant a moment ago is nobody's promise.
-fn public_addresses(site: &Site, internet: &Internet) -> Option<Vec<IpAddr>> {
+pub(crate) fn public_addresses(site: &Site, internet: &Internet) -> Option<Vec<IpAddr>> {
     if !public_name(&site.host) {
         return None;
     }

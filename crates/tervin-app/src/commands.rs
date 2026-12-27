@@ -688,16 +688,8 @@ fn pane_sink(
             }
         }
         PtyEvent::Exited { pane_id, exit_code } => {
-            let events = match state.panes.write().get_mut(&pane_id) {
-                Some(pane) => {
-                    // The record stays — the scrollback is still being read — so the
-                    // exit is written onto it. `list-panes` on the control socket is
-                    // what reads this back.
-                    pane.exited = true;
-                    pane.builder.on_session_end(exit_code)
-                }
-                None => Vec::new(),
-            };
+            // Written onto the record, which `list-panes` on the control socket reads back.
+            let events = state.end_pane(&pane_id, exit_code);
             handle_block_events(&state, &app, events);
             // A pane that has ended is reading nothing. Cleared without an event of its
             // own, because an `active: false` racing this one would be a claim about a
@@ -877,14 +869,14 @@ pub async fn pty_attach(
                 &e,
                 TerminalError::Daemon(terminal_core::ClientError::AlreadyAttaching(_))
             ) {
-                state.panes.write().remove(&id);
+                state.forget_pane(&id);
             }
             return Err(CommandError::new("pty_attach", e));
         }
     };
 
     if !status.alive {
-        state.panes.write().remove(&id);
+        state.forget_pane(&id);
     }
 
     Ok(AttachResponse {
@@ -2327,7 +2319,7 @@ pub fn pty_resize(
 #[tauri::command]
 pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
     let id = PaneId::from_external(pane_id);
-    state.panes.write().remove(&id);
+    state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
     state
@@ -3571,28 +3563,126 @@ pub async fn extension_install(
     digest: String,
     replaces: bool,
 ) -> Result<Vec<crate::extensions::Row>> {
-    let store = state.store.clone();
+    let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
-        crate::extensions::install(&store, &root, Path::new(&folder), &digest, replaces)?;
-        crate::extensions::list(&store, &root)
+        crate::extension_program::install(&app, &root, Path::new(&folder), &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
     })
     .await
 }
 
-/// Delete the installed copy of an extension, and the answer about it.
+/// Read an extension from a Git address, at one commit, for the sheet. Connects, and installs
+/// nothing: what was read is held until [`extension_install_fetched`] is asked for it.
+#[tauri::command]
+pub async fn extension_fetch(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    revision: String,
+) -> Result<crate::extensions::Sheet> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let fetched = crate::extension_git::fetch(&address, &revision, &Default::default())?;
+        let sheet = crate::extensions::sheet_of_fetched(&crate::extensions::dir(), &fetched)?;
+        state.fetched_extensions.keep(fetched);
+        Ok(sheet)
+    })
+    .await
+}
+
+/// Install what [`extension_fetch`] read, if it is still what the sheet showed. Does not connect.
+#[tauri::command]
+pub async fn extension_install_fetched(
+    state: State<'_, Arc<AppState>>,
+    origin: crate::extension_git::Origin,
+    digest: String,
+    replaces: bool,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extension_program::install_fetched(&app, &root, &origin, &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
+/// Stop an extension's program, then delete the installed copy and the answer about it.
 #[tauri::command]
 pub async fn extension_remove(
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> Result<Vec<crate::extensions::Row>> {
-    let store = state.store.clone();
+    let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
-        crate::extensions::remove(&store, &root, &id)?;
-        crate::extensions::list(&store, &root)
+        crate::extension_program::remove(&app, &root, &id)?;
+        crate::extensions::list(&app.store, &root)
     })
     .await
+}
+
+/// The programs of the installed extensions, each with where it stands (spec 058). Starts none.
+#[tauri::command]
+pub async fn extension_programs(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extension_program::ProgramRow>> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::rows(&app)).await
+}
+
+/// Start an extension's program on the person's press, for the copy whose `digest` the row
+/// showed. Returns at once; a hold waits on the approval sheet.
+#[tauri::command]
+pub async fn extension_start(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    digest: String,
+) -> Result<crate::sidecar::Started> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::start(&app, &id, &digest)).await
+}
+
+/// Stop an extension's program.
+#[tauri::command]
+pub async fn extension_stop(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::extension_program::stop(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// What an extension's program printed, as its own words.
+#[tauri::command]
+pub async fn extension_log(state: State<'_, Arc<AppState>>, id: String) -> Result<Option<String>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::extension_program::log(&app, &id))).await
+}
+
+/// Switch one thing an extension's program may ask Tervin for on or off, from its next call.
+#[tauri::command]
+pub async fn extension_ask(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    ask: String,
+    allowed: bool,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::set_ask(&app, &id, &ask, allowed)).await
+}
+
+/// The person's answer to a form an extension's program is showing.
+#[tauri::command]
+pub async fn extension_form_answer(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    form_id: String,
+    answer: crate::sidecar::FormAnswer,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
 }
 
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
@@ -3641,9 +3731,18 @@ pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Resul
 #[tauri::command]
 pub async fn sidecar_contributions(
     state: State<'_, Arc<AppState>>,
-) -> Result<Vec<crate::sidecar::Group>> {
+) -> Result<crate::sidecar::Snapshot> {
     let app = Arc::clone(&state);
     blocking(move || Ok(crate::sidecar::contributions(&app))).await
+}
+
+/// What the person's extensions have on panes, for a window that opened after it was sent.
+#[tauri::command]
+pub async fn extension_contributions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::sidecar::Snapshot> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::extension_contributions(&app))).await
 }
 
 /// A press answers only the form that was on the sheet, even if its sidecar restarted.
@@ -13777,6 +13876,8 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "workspace_dir_consent",
     ),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
+    (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
+    (crate::extensions::ORIGIN_PREFIX, "extension_install"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -21430,6 +21531,7 @@ mod tests {
             crate::state::consent_key(root),
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),

@@ -258,6 +258,14 @@ pub(crate) fn form_row(answer: Option<&crate::sidecar::FormAnswer>) -> Value {
     }
 }
 
+/// A pane as an extension's program is told it (spec 058): which one, and where it stands.
+///
+/// Not its title, which `list-panes` tells other callers: the program in the pane writes that, so
+/// it can be what the pane printed.
+pub(crate) fn pane_cwd_row(pane: &crate::ctl::PaneRow) -> Value {
+    json!({ "id": pane.id, "cwd": pane.cwd })
+}
+
 /// A screen the person attached, as `read-screen` serves it: what they saw and when.
 pub fn screen_row(
     screen: &crate::ctl::screen::Screen,

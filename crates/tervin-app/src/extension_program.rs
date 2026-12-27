@@ -1,0 +1,690 @@
+//! The program an installed extension runs, and what it may ask Tervin for (spec 058, slice 4).
+//!
+//! The process is `sidecar.rs`'s: the same spawn, group, nonce, log and approval sheet, under
+//! [`Owner::Person`]. This module holds what is an extension's own: the declaration its installed
+//! copy makes, the switches over its asks, and [`answer`], the only thing on the control socket
+//! that reads a request from one.
+//!
+//! **What is gated and what is not.** Tervin decides what the program asks Tervin for. It does not
+//! stop what the program does on its own: it runs as the person, unconfined.
+//!
+//! **A table of its own.** [`operation`] is every operation there is, looked up before `ctl.rs`
+//! parses a verb, so a verb added to `tervin ctl` later is not one an extension can reach. Two
+//! things are kept off it for good: answering an approval, and what a pane printed. A pane's title
+//! is with the second, because the program in the pane writes it.
+//!
+//! **For the person, never the project.** Nothing here is given the open project. The copy is the
+//! person's, a start stands in [`RUNS_IN`], where no project's rules speak, and no project change
+//! reaches [`AppState::programs`].
+
+use crate::commands::{CommandError, Result};
+use crate::extensions;
+use crate::sidecar::{self, FormAnswer, Group, Listing, Owner, Shared, Shown, Started};
+use crate::state::{consent_at, AppState, Consent};
+use block_engine::extension::{self, Ask, Extension, Program, API};
+use block_engine::sidecar_file::{quote, Restart, Sidecar};
+use block_engine::Store;
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::ffi::OsString;
+use std::path::Path;
+use std::sync::Arc;
+
+/// The variable its token is in. Not a sidecar's, so `tervin ctl` run by the program does not send
+/// the token to verbs an extension has no use of.
+pub const TOKEN: &str = "TERVIN_EXTENSION_TOKEN";
+
+/// The directory a program starts in. Not its own copy, where a file written by a relative path
+/// would change the bytes that were agreed to, and not a place any project's rules speak for.
+pub(crate) const RUNS_IN: &str = "/";
+
+/// The `kv` prefix the asks a person withdrew are kept under, before the extension's id.
+pub const WITHDRAWN_PREFIX: &str = "extension.withdrawn:";
+
+/// The most calls one start may make in a minute. Each is two rows of the audit, and five a second
+/// is more often than a person can read what changed.
+pub const MOST_CALLS: u32 = 300;
+
+pub(crate) const CONTROL_OFF: &str = "An extension's program speaks over the control socket. Turn \
+     on external control under Settings, in Bridge.";
+pub(crate) const NOT_AGREED: &str =
+    "Its files are not the ones you agreed to, so its program does not start. Read its files again.";
+pub(crate) const CHANGED: &str =
+    "Stopped because a file of the extension changed since it was started. Read its files again to start it.";
+
+/// Held over anything that starts, replaces or removes an extension's program or changes its
+/// switches, so none of them acts on what another is halfway through.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+/// Who its program is in Tervin Rules and in the audit.
+pub fn actor(id: &str) -> String {
+    format!("extension “{id}”")
+}
+
+/// One ask, as the sheet and the page list it.
+#[derive(Debug, Clone, Serialize)]
+pub struct AskView {
+    pub ask: &'static str,
+    /// What it lets the program do, in Tervin's words.
+    pub means: &'static str,
+    /// Why the author says it asks.
+    pub reason: String,
+}
+
+/// The program of an extension, as its manifest declares it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramView {
+    pub command: String,
+    pub asks: Vec<AskView>,
+}
+
+/// The program `extension` declares, if it has one.
+pub(crate) fn view(extension: &Extension) -> Option<ProgramView> {
+    let program = extension.manifest.program.as_ref()?;
+    Some(ProgramView {
+        command: line(&program.command),
+        asks: asks_of(program),
+    })
+}
+
+fn asks_of(program: &Program) -> Vec<AskView> {
+    let view = |(ask, reason): &(Ask, String)| AskView {
+        ask: ask.name(),
+        means: ask.means(),
+        reason: reason.clone(),
+    };
+    program.asks.iter().map(view).collect()
+}
+
+fn line(words: &[String]) -> String {
+    let words: Vec<_> = words.iter().map(|word| quote(word)).collect();
+    words.join(" ")
+}
+
+/// One installed extension's program, as it stands now.
+#[derive(Serialize)]
+pub struct ProgramRow {
+    pub id: String,
+    /// The exact command, as Tervin Rules read it.
+    pub command: String,
+    /// The digest of the copy this row was read from, handed back with a Start.
+    pub digest: String,
+    pub running: bool,
+    /// Where it stands, in Tervin's words.
+    pub note: String,
+    /// Each condition for a start that does not hold now.
+    pub unmet: Vec<String>,
+    /// What this copy may ask for, read with the command and the digest.
+    pub asks: Vec<AskView>,
+    /// The asks of the manifest that are switched off.
+    pub withdrawn: Vec<&'static str>,
+    /// What it is showing.
+    pub shown: Option<Group>,
+}
+
+/// What the installed copy of `id` declares now, in the shape a start reads a sidecar in.
+pub(crate) fn listing(store: &Store, id: &str) -> Listing {
+    let root = extensions::dir().join(id);
+    let root = root.canonicalize().unwrap_or(root);
+    let mut listing = Listing {
+        views: Vec::new(),
+        owner: Owner::Person,
+        digest: String::new(),
+        consent: Consent::Unasked,
+        declared: Err(String::new()),
+        asks: Vec::new(),
+        root,
+    };
+    if !extension::is_id(id) {
+        listing.declared = Err("No extension is installed under that name.".into());
+        return listing;
+    }
+    let read = match extension::read(&listing.root) {
+        Ok(read) => read,
+        Err(why) => {
+            listing.declared = Err(why);
+            return listing;
+        }
+    };
+    let key = format!("{}{id}", extensions::CONSENT_PREFIX);
+    listing.consent = consent_at(store, &key, &read.digest);
+    listing.digest = read.digest;
+    listing.declared = match read.manifest.program {
+        None => Err(format!("{id} has no program.")),
+        Some(mut program) => {
+            listing.views = asks_of(&program);
+            listing.asks = program.asks.iter().map(|(ask, _)| *ask).collect();
+            let file = listing.root.join(program.command.remove(0));
+            Ok(vec![Sidecar {
+                name: id.to_string(),
+                // Whole, so a rule about it is about this extension's file and no other.
+                command: file.display().to_string(),
+                args: program.command,
+                cwd: None,
+                restart: Restart::Never,
+            }])
+        }
+    };
+    listing
+}
+
+/// What a program is started with, besides its token and the socket's path.
+///
+/// A list of what it gets and not of what is kept from it: Tervin can have been started from a
+/// shell with anybody's key in its environment.
+pub(crate) fn environment() -> Vec<(&'static str, OsString)> {
+    let mut out: Vec<_> = [
+        "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+    ]
+    .into_iter()
+    .filter_map(|name| Some((name, std::env::var_os(name)?)))
+    .collect();
+    // For `#!/usr/bin/env` and what the program runs in its turn: the directories Tervin finds
+    // programs in, since the PATH of an app opened from Finder has none of the person's.
+    let dirs = tervin_core::binaries::search_dirs();
+    if let Ok(path) = std::env::join_paths(dirs.into_iter().filter(|dir| dir.is_absolute())) {
+        out.push(("PATH", path));
+    }
+    out
+}
+
+/// Every installed extension that has a program, with where it stands.
+pub fn rows(state: &AppState) -> Result<Vec<ProgramRow>> {
+    let mut rows = Vec::new();
+    for id in extensions::ids(&extensions::dir())? {
+        let listing = listing(&state.store, &id);
+        let run = state.programs.named(&id);
+        let (command, mut unmet) = match (&listing.declared, &run) {
+            (Ok(declared), _) => (declared[0].command_line(), sidecar::unmet(state, &listing)),
+            // Its copy cannot be read any more: what was started is still there to stop and read.
+            (Err(why), Some(run)) => (run.declared.command_line(), vec![format!("{why}.")]),
+            (Err(_), None) => continue,
+        };
+        let (running, note, waiting) = match &run {
+            Some(run) => run.stands(),
+            None => (false, "Not started.".to_string(), false),
+        };
+        // Held on the sheet: a second Start would only ask the same question again.
+        if waiting {
+            unmet.push(note.clone());
+        }
+        rows.push(ProgramRow {
+            command,
+            digest: listing.digest.clone(),
+            running,
+            note,
+            unmet,
+            withdrawn: listing
+                .asks
+                .iter()
+                .filter(|ask| !allowed(&state.store, &id, **ask))
+                .map(|ask| ask.name())
+                .collect(),
+            asks: listing.views,
+            shown: run.and_then(|run| run.session.lock().shown()),
+            id,
+        });
+    }
+    Ok(rows)
+}
+
+fn failed(why: impl std::fmt::Display) -> CommandError {
+    CommandError::new("extension_program", why)
+}
+
+/// Start the program of `id`, on the person's press, for the copy whose digest the row showed.
+pub fn start(state: &Arc<AppState>, id: &str, digest: &str) -> Result<Started> {
+    let _changing = CHANGING.lock();
+    let shown = Shown {
+        project: listing(&state.store, id).root.display().to_string(),
+        digest: digest.to_string(),
+        files: Vec::new(),
+    };
+    sidecar::start_for(state, Owner::Person, id, &shown).map_err(failed)
+}
+
+/// Stop it, on the person's press.
+pub fn stop(state: &AppState, id: &str) {
+    if let Some(run) = state.programs.named(id) {
+        run.stop_by_person();
+    }
+}
+
+/// What it printed, or `None` when Tervin has not started it.
+pub fn log(state: &AppState, id: &str) -> Option<String> {
+    Some(state.programs.named(id)?.printed())
+}
+
+/// Give `form_id` the person's answer, for the program that asked and no other.
+pub fn answer_form(state: &AppState, id: &str, form_id: &str, answer: FormAnswer) -> Result<()> {
+    let run = state
+        .programs
+        .named(id)
+        .ok_or_else(|| failed(format!("The program of {id} is not running.")))?;
+    let answered = run.session.lock().answer(form_id, answer);
+    answered.map_err(failed)
+}
+
+/// Install the folder, with the program of the copy it replaces stopped first. Starts nothing.
+pub fn install(
+    state: &AppState,
+    root: &Path,
+    folder: &Path,
+    digest: &str,
+    replaces: bool,
+) -> Result<()> {
+    replacing(state, |stop| {
+        extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)
+    })
+}
+
+/// [`install`], for files that were read from a Git address and are held.
+pub(crate) fn install_fetched(
+    state: &AppState,
+    root: &Path,
+    origin: &crate::extension_git::Origin,
+    digest: &str,
+    replaces: bool,
+) -> Result<()> {
+    let held = &state.fetched_extensions;
+    replacing(state, |stop| {
+        extensions::install_fetched(&state.store, root, held, origin, digest, replaces, stop)
+    })
+}
+
+/// Run `install`, which calls what it is given with the id of the program to stop, once nothing
+/// else can refuse it.
+fn replacing(
+    state: &AppState,
+    install: impl FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<()>,
+) -> Result<()> {
+    let _changing = CHANGING.lock();
+    let replaced = std::cell::RefCell::new(String::new());
+    install(&|id| {
+        *replaced.borrow_mut() = id.to_string();
+        stopped(
+            state,
+            id,
+            "Stopped because the extension was installed again.",
+        )
+    })?;
+    state.programs.forget(&replaced.borrow());
+    Ok(())
+}
+
+/// Stop the program of `id`, then delete the extension and which asks were withdrawn from it.
+pub fn remove(state: &AppState, root: &Path, id: &str) -> Result<()> {
+    let _changing = CHANGING.lock();
+    stopped(state, id, "Stopped because the extension was removed.")?;
+    extensions::remove(&state.store, root, id)?;
+    state.programs.forget(id);
+    state
+        .store
+        .kv_delete(&format!("{WITHDRAWN_PREFIX}{id}"))
+        .map_err(CommandError::from)
+}
+
+fn stopped(state: &AppState, id: &str, why: &str) -> Result<()> {
+    if state.programs.stop_and_wait(id, why) {
+        return Ok(());
+    }
+    Err(failed(format!(
+        "Tervin could not stop the program of {id}, so nothing else was done."
+    )))
+}
+
+/// The names switched off for `id`, or `None` where what is stored cannot be read.
+fn withdrawn(store: &Store, id: &str) -> Option<Vec<String>> {
+    match store.kv_get(&format!("{WITHDRAWN_PREFIX}{id}")) {
+        Ok(None) => Some(Vec::new()),
+        Ok(Some(text)) => serde_json::from_str(&text).ok(),
+        Err(_) => None,
+    }
+}
+
+/// Whether the person has left `ask` on. A list that cannot be read withdraws every one.
+fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
+    withdrawn(store, id).is_some_and(|names| !names.iter().any(|name| name == ask.name()))
+}
+
+/// Switch one ask of `id` on or off. It holds from the program's next call, and what was shown
+/// under one switched off is taken away.
+pub fn set_ask(state: &AppState, id: &str, ask: &str, on: bool) -> Result<()> {
+    let _changing = CHANGING.lock();
+    let ask = Ask::named(ask)
+        .filter(|ask| listing(&state.store, id).asks.contains(ask))
+        .ok_or_else(|| {
+            failed(format!(
+                "{id} does not ask for that now. Read its files again."
+            ))
+        })?;
+    let every = || Ask::ALL.iter().map(|a| a.name().to_string()).collect();
+    let mut names: Vec<String> = withdrawn(&state.store, id).unwrap_or_else(every);
+    names.retain(|name| name != ask.name());
+    if !on {
+        names.push(ask.name().to_string());
+    }
+    let key = format!("{WITHDRAWN_PREFIX}{id}");
+    state
+        .store
+        .kv_set(&key, &json!(names).to_string())
+        .map_err(CommandError::from)?;
+    if let Some(run) = state.programs.named(id).filter(|_| !on) {
+        run.session.lock().take_back(ask);
+        state.programs.publish(|| state.project_root());
+    }
+    Ok(())
+}
+
+/// The ask `verb` needs, and every operation there is in this contract.
+fn operation(verb: &str, fields: &Map<String, Value>) -> Option<Ask> {
+    match (verb, fields.get("kind").and_then(Value::as_str)) {
+        ("contribute", Some("status")) => Some(Ask::ShowStatus),
+        ("contribute", Some("row")) => Some(Ask::ShowRow),
+        ("contribute", Some("form")) | ("read-form", _) => Some(Ask::ShowForm),
+        ("contribute", Some("badge")) => Some(Ask::ShowPaneStatus),
+        ("list-panes", _) => Some(Ask::ReadPaneCwd),
+        _ => None,
+    }
+}
+
+/// Write down that `id` asked for `action` and what was decided. False where either row could not
+/// be written.
+fn record(state: &AppState, id: &str, action: &str, verdict: &str, reason: &str) -> bool {
+    // Two programs can ask for one thing at one moment: the pair has an id of its own, and the
+    // decision names the extension too.
+    let call = uuid::Uuid::new_v4().to_string();
+    let who = actor(id);
+    let row = |by: &str, phase: &str, verdict: Option<&str>, detail: Option<&str>| {
+        let store = &state.store;
+        let tervin = Some("tervin");
+        store
+            .append_call_audit(
+                None,
+                by,
+                action,
+                phase,
+                verdict,
+                tervin,
+                None,
+                None,
+                detail,
+                Some(&call),
+            )
+            .is_ok()
+    };
+    row(&who, "requested", None, None)
+        && row(
+            "tervin",
+            "decided",
+            Some(verdict),
+            Some(&format!("{who}: {reason}")),
+        )
+}
+
+/// A refusal a program can tell apart without reading the sentence.
+fn refusal(refused: &str, why: &str) -> Value {
+    json!({ "ok": false, "refused": refused, "error": why })
+}
+
+/// What an operation Tervin does not know is called in the audit: the program's own word is not
+/// stored unread.
+const UNKNOWN: &str = "an operation Tervin does not know";
+
+/// Why a caller that names no running program's token is not answered: it is one, was started by
+/// one, or has gone before it could be looked at. `None` for every other caller, and at once where no
+/// extension's program was started since Tervin was.
+///
+/// Without this the program would only have to leave its token out to be judged as any other
+/// program, which the wide access mode answers every verb of.
+pub(crate) fn unnamed(
+    state: &AppState,
+    peer: &dyn Fn() -> std::result::Result<u32, String>,
+) -> Option<String> {
+    let running = state.programs.processes()?;
+    // Its group first: a process whose parent has gone is in it still.
+    let group = peer().ok().map(|pid| {
+        // SAFETY: getpgid(2) of an id; one that has gone answers -1, which is no group here.
+        unsafe { libc::getpgid(pid as libc::pid_t) }
+    });
+    let grouped = running.iter().find(|(_, _, of)| Some(*of) == group);
+    let read = terminal_core::process::read_lineage;
+    let judge = || {
+        crate::peer::judge(peer, &read, &|| {
+            let leaders = running.iter().map(|(id, leader, _)| (id.clone(), *leader));
+            Ok(leaders.collect())
+        })
+    };
+    use crate::peer::Origin;
+    let judged = match judge() {
+        // A chain that moved while it was walked is walked once more.
+        Origin::CouldNotEstablish { .. } => judge(),
+        judged => judged,
+    };
+    let id = match (grouped, judged) {
+        (Some((id, ..)), _) => id.clone(),
+        (None, Origin::Descended { pane_id: id }) => id,
+        // Still there, with a parent Tervin may not read: `login`, which is root's, is one for
+        // every shell of Terminal's, so this is not a reason to refuse.
+        (None, Origin::CouldNotEstablish { .. }) if peer().ok().and_then(read).is_some() => {
+            return None
+        }
+        (None, Origin::NotTraced { .. }) => return None,
+        (None, Origin::CouldNotEstablish { reason }) => {
+            return Some(format!(
+                "Tervin could not tell whether an extension's program sent this: {reason}. It did \
+                 nothing."
+            ))
+        }
+    };
+    let why = format!(
+        "This program was started by the extension {id}, and the request did not carry the token in \
+         {TOKEN}. It is answered only as that extension, for what the extension may ask for."
+    );
+    let run = state.programs.named(&id)?;
+    let calls = run.session.lock().called();
+    if calls <= MOST_CALLS + 1 {
+        record(state, &id, "a request without its token", "denied", &why);
+    }
+    Some(why)
+}
+
+/// Answer one line of the control socket if an extension's program sent it, and `None` if none
+/// did. `agreed` is whether this connection has said which contract it speaks.
+pub(crate) fn answer(
+    state: &AppState,
+    fields: &Map<String, Value>,
+    agreed: &mut bool,
+    peer: &dyn Fn() -> std::result::Result<u32, String>,
+) -> Option<Value> {
+    let nonce = fields.get("nonce").and_then(Value::as_str);
+    let found = nonce.and_then(|nonce| Some((nonce, state.programs.holding(nonce)?)));
+    let Some((nonce, run)) = found else {
+        return unnamed(state, peer).map(|why| refusal("no_token", &why));
+    };
+    Some(match call(state, &run, nonce, fields, agreed, peer) {
+        Ok(reply) => reply,
+        Err((refused, why)) => refusal(refused, &why),
+    })
+}
+
+type Refused = (&'static str, String);
+
+fn call(
+    state: &AppState,
+    run: &Shared,
+    nonce: &str,
+    fields: &Map<String, Value>,
+    agreed: &mut bool,
+    peer: &dyn Fn() -> std::result::Result<u32, String>,
+) -> std::result::Result<Value, Refused> {
+    let id = run.name.as_str();
+    let verb = fields
+        .get("verb")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let known = operation(verb, fields);
+    let action = match known {
+        Some(ask) => ask.name(),
+        None if verb == "hello" => "hello",
+        None => UNKNOWN,
+    };
+    let calls = run.session.lock().called();
+    let deny = |refused: &'static str, why: String| -> Refused {
+        // Past the bound nothing is written: the bound is there for the table's sake.
+        if calls <= MOST_CALLS + 1 {
+            record(state, id, action, "denied", &why);
+        }
+        (refused, why)
+    };
+    if calls > MOST_CALLS {
+        return Err(deny(
+            "too_often",
+            format!(
+                "The program of {id} made more than {MOST_CALLS} calls in a minute. Tervin writes \
+                 each one down, and refuses the rest of this minute's without doing that."
+            ),
+        ));
+    }
+
+    // Its token is in its environment, which any program running as the person can read.
+    let process = state
+        .programs
+        .launch(nonce)
+        .and_then(|(_, process)| process);
+    let judged = crate::peer::judge(peer, &terminal_core::process::read_lineage, &|| {
+        Ok(vec![(id.to_string(), process)])
+    });
+    if !matches!(judged, crate::peer::Origin::Descended { .. }) {
+        return Err(deny(
+            "not_its_process",
+            format!(
+                "Tervin could not see that the program that sent the token of {id} is the one it \
+                 started, or was started by it, so it did nothing."
+            ),
+        ));
+    }
+
+    let mut rest = fields.clone();
+    rest.remove("nonce");
+    rest.remove("verb");
+    if verb == "hello" {
+        let api = rest.remove("api").and_then(|api| api.as_i64());
+        if api != Some(API) || !rest.is_empty() {
+            return Err(deny(
+                "contract",
+                format!(
+                    "This Tervin speaks contract {API}. Send {{\"verb\":\"hello\",\"api\":{API}}} \
+                     with your token and nothing else."
+                ),
+            ));
+        }
+        if !record(state, id, action, "allowed", "The contract was agreed.") {
+            return Err(("not_recorded", crate::recorder::NOT_RECORDED.to_string()));
+        }
+        *agreed = true;
+        let may: Vec<_> = run
+            .asks
+            .iter()
+            .filter(|ask| allowed(&state.store, id, **ask))
+            .map(|ask| ask.name())
+            .collect();
+        return Ok(json!({ "ok": true, "api": API, "asks": may }));
+    }
+    if !*agreed {
+        return Err(deny(
+            "contract",
+            format!(
+                "Say which contract this connection speaks first: {{\"verb\":\"hello\",\"api\":{API}}} \
+                 with your token."
+            ),
+        ));
+    }
+    let Some(ask) = known else {
+        let said = crate::macos::notify::program::clean_to(verb, 80);
+        return Err(deny(
+            "unknown_operation",
+            format!(
+                "Contract {API} has no operation “{said}” of that kind, so Tervin did nothing."
+            ),
+        ));
+    };
+    if !run.asks.contains(&ask) {
+        return Err(deny(
+            "not_asked",
+            format!(
+                "The manifest of {id} does not ask for “{}”, so Tervin did nothing.",
+                ask.name()
+            ),
+        ));
+    }
+    let withdrawn = || format!("“{}” is switched off for {id}.", ask.name());
+    if !allowed(&state.store, id, ask) {
+        return Err(deny("withdrawn", withdrawn()));
+    }
+    // What refused it, where that was not the request itself.
+    let word = std::cell::Cell::new("request");
+    let commit = || {
+        if !allowed(&state.store, id, ask) {
+            word.set("withdrawn");
+            return Err(withdrawn());
+        }
+        let why = "Its manifest asks for it, and it is not switched off.";
+        if !record(state, id, action, "allowed", why) {
+            word.set("not_recorded");
+            return Err(crate::recorder::NOT_RECORDED.to_string());
+        }
+        Ok(())
+    };
+    sidecar::serve(state, run, nonce, verb, &rest, &commit).map_err(|why| match word.get() {
+        "not_recorded" => ("not_recorded", why),
+        word => deny(word, why),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_ask_has_an_operation_and_no_verb_that_acts_or_reads_a_pane_has_one() {
+        let kinds = [
+            None,
+            Some("status"),
+            Some("row"),
+            Some("form"),
+            Some("badge"),
+        ];
+        let mut reached = std::collections::BTreeSet::new();
+        for verb in crate::cli::CTL.verbs {
+            for kind in kinds {
+                let mut fields = Map::new();
+                if let Some(kind) = kind {
+                    fields.insert("kind".into(), json!(kind));
+                }
+                if let Some(ask) = operation(verb.verb, &fields) {
+                    assert!(
+                        ["contribute", "read-form", "list-panes"].contains(&verb.verb),
+                        "{} is an extension's to call",
+                        verb.verb
+                    );
+                    reached.insert(ask);
+                }
+            }
+        }
+        assert_eq!(reached.len(), Ask::ALL.len());
+        let finding = json!({ "kind": "finding" });
+        assert_eq!(operation("contribute", finding.as_object().unwrap()), None);
+    }
+
+    #[test]
+    fn a_program_is_started_with_a_short_list_and_nothing_else_of_tervins() {
+        let names: Vec<_> = environment().into_iter().map(|(name, _)| name).collect();
+        let known = [
+            "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "PATH",
+        ];
+        assert!(names.iter().all(|name| known.contains(name)), "{names:?}");
+        assert!(names.contains(&"PATH"));
+    }
+}

@@ -1112,12 +1112,16 @@ pub struct AppState {
     pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
     /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
+    /// Spec 058: what was read from a Git address, until it is installed.
+    pub fetched_extensions: crate::extension_git::Held,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
     /// `proofmesh watch` for the open project, once the person starts it (#343).
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The programs of the person's extensions (spec 058), which no project change touches.
+    pub programs: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
     pub previews: Arc<crate::drive::Previews>,
     /// The one secret agents may use by a local address and never see (#916).
@@ -1604,9 +1608,11 @@ impl AppState {
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
+            fetched_extensions: Default::default(),
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            programs: crate::sidecar::Sidecars::of_extensions(),
             // This binary, which answers `tervin preview` before it starts the app.
             previews: Arc::new(crate::drive::Previews::new(
                 std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),
@@ -2565,6 +2571,30 @@ impl AppState {
         pane.builder
             .set_triggers(Arc::clone(&self.triggers.read().compiled));
         panes.insert(pane_id, pane);
+    }
+
+    /// A pane's process ended. The record stays, because what it printed is still read, and what
+    /// programs put on it goes.
+    pub fn end_pane(
+        &self,
+        pane_id: &PaneId,
+        exit_code: Option<i32>,
+    ) -> Vec<block_engine::BlockEvent> {
+        let events = match self.panes.write().get_mut(pane_id) {
+            Some(pane) => {
+                pane.exited = true;
+                pane.builder.on_session_end(exit_code)
+            }
+            None => Vec::new(),
+        };
+        crate::sidecar::target_gone(self, pane_id.as_str());
+        events
+    }
+
+    /// Drop a pane's record, and what programs put on it.
+    pub fn forget_pane(&self, pane_id: &PaneId) {
+        self.panes.write().remove(pane_id);
+        crate::sidecar::target_gone(self, pane_id.as_str());
     }
 
     /// Store a trigger set and put the compiled result in force.

@@ -2841,17 +2841,22 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
 
-**An extension is the same kind of text, installed for the person** (spec 058, #952). A folder with
-an `extension.toml` carries terminal palettes, workflows and saved commands.
+**An extension is the same kind of text, installed for the person** (spec 058, #952, #954, #955). A folder with
+an `extension.toml` carries terminal palettes, workflows, saved commands and at most one program.
 `block-engine/src/extension.rs` reads one whole, through `workspace_dir.rs`'s opener and parsers, and
-is in the route scan above; it refuses a link, a special file, a key it does not know and a manifest
-naming a program, and its digest covers each file's path, length and bytes. `tervin-app/src/extensions.rs`
+is in the route scan above; it refuses a link, a special file, a key it does not know and an ask
+outside its closed list, and its digest covers each file's path, length, executable bit and bytes. `tervin-app/src/extensions.rs`
 installs: it reads the picked folder, compares the digest with the one the person was shown, writes
 the bytes it hashed under Tervin's data directory, reads that copy back, records the consent under
 `extension.consent:<id>`, a key `settings_set` refuses, and only then gives the copy its place at
 `extensions/<id>/`. A folder there with no such record is somebody's own: listed, never used, replaced
 or deleted. Every
 later read hashes again, and a copy whose digest is not the recorded one is listed and not used.
+`tervin-app/src/extension_git.rs` reads one from a Git address and hands that installer the files in memory:
+`preview_guard.rs`'s lookup decides which addresses are public, the person's `git` is pinned to them
+and fetches one commit into a bare repository, and `ls-tree` and `cat-file` print it, so there is no
+checkout for a repository's own files to act in. The address and commit are kept under
+`extension.origin:<id>`, beside the digest they are about.
 Nothing on that path is given a project's directory, so a clone cannot install, answer for or
 configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
 source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`
@@ -2880,6 +2885,25 @@ stops it and says which. It runs in a process group of its own with a fresh 32-b
 restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
 it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
 lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
+
+**An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
+`Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
+touches, and it is declared by the installed copy, started in `/` with a short environment, never
+restarted, and sealed as `Actor::Extension`. `tervin-app/src/extension_program.rs` holds what is an
+extension's own, and first of all `operation`, the whole list of what one can call. `ctl.rs` hands it
+each line before a verb is parsed, so a verb added to `tervin ctl` is out of an extension's reach until
+somebody writes it there, and a line from a program's process tree without its token is refused there
+too rather than judged as any other caller's. A call is checked for its process, the contract its
+connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
+call acts in, and both audit rows are written before it acts.
+
+**What a program puts on a pane or a Task is sent, not polled** (#956). `Sidecars::publish` sends the whole
+list on `sidecar://contributions`, and for extensions their badges alone on `extension://contributions`, after
+each change and never the same list twice. Each has a number, and a window keeps the highest, because two
+sends can arrive the other way round; a window's own read is numbered with them.
+`AppState::end_pane`, `forget_pane` and `task_delete` take what was on a target
+with it, under the lock a contribution is written in. `ui/src/lib/contributions.ts` sorts both by target, and
+`ui/src/components/Contributed.tsx` reads one target each, so a change draws a badge again and no terminal.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
