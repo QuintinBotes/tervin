@@ -24,7 +24,7 @@ lost-connection event, and the question before quitting (#976). None of those is
    button; then new terminals open in the window. With no live terminal in it, it is replaced unasked.
    One whose list cannot be read is never replaced.
 4. **Quitting.** The question of #976 also lists the terminals that go on, from the supervisor's own
-   list, and gets a third button, "Quit and End Terminals". It ends the supervisor in `RunEvent::Exit`,
+   list, and gets a third button, "Quit and End Terminals". It ends the terminals it named in `RunEvent::Exit`,
    after the session is saved.
 5. **The list.** Settings, Shell: what is still running, by program and folder, with Stop. Two new
    commands, `kept_terminals` and `kept_terminal_end`. The names come from the kernel by the child's pid,
