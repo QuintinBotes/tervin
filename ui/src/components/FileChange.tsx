@@ -122,12 +122,14 @@ export function FileChangeBar({
           {t("explorer.change.reads")} <Literal text={typed} />
         </div>
       )}
+      {busy && <div data-testid="explorer-change-busy">{t("explorer.change.busy")}</div>}
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button
           type="submit"
           size="xs"
           variant={kind === "trash" ? "destructive" : "outline"}
           disabled={!ready}
+          title={ready || busy ? undefined : t("explorer.change.needsName")}
           data-testid="explorer-change-go"
         >
           {t(`explorer.change.${kind}.go`)}

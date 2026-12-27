@@ -74,6 +74,7 @@ describe("changing files from the tree", () => {
     render(<FileExplorer />);
     await choose("src", "file");
     expect(go().disabled).toBe(true);
+    expect(go().title).toBe("Type a new name first.");
     type("new.rs");
     expect(create).not.toHaveBeenCalled();
     fireEvent.click(go());
@@ -184,6 +185,7 @@ describe("changing files from the tree", () => {
     render(<FileExplorer />);
     await choose("main.rs", "trash");
     fireEvent.click(go());
+    expect(screen.getByTestId("explorer-change-busy").textContent).toContain("waiting for the answer");
     // It is on its way: neither way out of the bar calls it off.
     expect((screen.getByTestId("explorer-change-cancel") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(screen.getByTestId("explorer-change"), { key: "Escape" });
