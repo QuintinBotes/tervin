@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
-import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, type Trace } from "@/lib/api";
+import { GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
 type Runs = ReturnType<typeof useRuns>;
@@ -32,6 +32,9 @@ export function RunsView({
   empty: ReactNode;
   traceProblem: ReactNode;
 }) {
+  // An open trace takes half the width, so the two times go under the command: six columns
+  // did not fit in the other half, and the Gate was cut off.
+  const beside = runs.selectedId !== null;
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="runs-surface">
       <form
@@ -73,7 +76,7 @@ export function RunsView({
                 <table aria-label="Recorded runs" className="w-full border-collapse text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
-                      {["Run", "Actor", "Outcome", "Gate", "Started", "Duration"].map((name) => (
+                      {["Run", "Actor", "Outcome", "Gate", ...(beside ? [] : ["Started", "Duration"])].map((name) => (
                         <th key={name} className="border-b px-3 py-2 font-medium">{name}</th>
                       ))}
                     </tr>
@@ -84,11 +87,12 @@ export function RunsView({
                         <td className="px-3 py-2">
                           <button type="button" onClick={row.select} className="flex flex-col items-start gap-0.5 text-left">
                             <span className="flex flex-wrap gap-2">
-                              <span className="font-mono text-xs text-muted-foreground">{row.id}</span>
+                              <span className="font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">{row.id}</span>
                               {/* The Role sealed on the Run as it was named at launch (spec 005 T028). */}
                               {row.role !== null && <span data-slot="run-role" className="text-xs">{row.role}</span>}
                             </span>
-                            <span className="[overflow-wrap:anywhere]">{row.intent}</span>
+                            <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{row.intent}</span>
+                            {beside && <span className="text-xs text-muted-foreground tabular-nums">{row.started} · {row.duration}</span>}
                             {row.task !== null && <span className="text-xs text-muted-foreground">Task {row.task}</span>}
                           </button>
                         </td>
@@ -103,8 +107,8 @@ export function RunsView({
                             {row.gate}
                           </span>
                         </td>
-                        <td className="px-3 py-2 font-mono text-xs tabular-nums">{row.started}</td>
-                        <td className="px-3 py-2 tabular-nums">{row.duration}</td>
+                        {!beside && <td className="px-3 py-2 font-mono text-xs tabular-nums">{row.started}</td>}
+                        {!beside && <td className="px-3 py-2 tabular-nums">{row.duration}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -296,18 +300,18 @@ export function RunTrace({ trace }: { trace: Trace }) {
     >
       <h2 className="m-0 text-[15px] font-semibold">Run {run.id}</h2>
       <p className={PRE}>{run.intent}</p>
-      <p className={MUTED}>{OUTCOME_LABEL[run.outcome]} · <span>{GATE_LABEL[run.gate]}</span></p>
+      <p className={MUTED}>{outcomeLabel(run)} · <span>{GATE_LABEL[run.gate]}</span></p>
       <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : run.gate === "unreadable" ? "This build cannot read the gate this row recorded." : "No gate was asked."}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
         {field("Started", run.started_at)}
         {field("Ended", run.ended_at)}
         {field("Exit code", run.exit_code ?? "No exit code was recorded.")}
         {field("Role", run.role_name ?? "No Role was recorded on this Run.")}
-        {field("Task", run.task_id !== null ? run.task_id : "Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
-        {field("Spec hash", run.spec_hash !== null ? run.spec_hash : "Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.")}
-        {field("Cost", run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : "Cost was not recorded; phase 4 adds the cost basis.")}
+        {field("Task", run.task_id !== null ? run.task_id : "No Task was recorded on this Run. A launch from the Board records one.")}
+        {field("Spec hash", run.spec_hash !== null ? run.spec_hash : "No Spec was recorded on this Run. A launch from the Board records one where the Task has an approved Spec.")}
+        {field("Cost", run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : "No cost was recorded on this Run.")}
       </dl>
-      <p className={MUTED}>Nested timelines belong to phase 5; this build records no parent Run links.</p>
+      <p className={MUTED}>Tervin records no link from one Run to another, so none is drawn here.</p>
       <p className={MUTED}>The seal covers the Run row, not its mutable Block or Thread events.</p>
       <Recorded summary="Recorded Run row and seal" value={run} />
 

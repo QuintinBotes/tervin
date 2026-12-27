@@ -87,6 +87,7 @@ The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a d
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
 | ⌘T | New tab, its shell in the focused pane's directory |
+| ⌘N | New terminal: a new tab, or what Settings, Layout says |
 | ⇧⌘[ ⇧⌘] | Previous and next tab |
 | ⌘D | Split right |
 | ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ | Focus the pane in that direction |
@@ -173,7 +174,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 Deliberately incomplete, and tracked rather than hidden:
 
-- **Moving a pane or a tab to another window.** ⌘N opens another window with its own tabs and panes; a running pane stays in the window that opened it.
+- **Moving a pane or a tab to another window.** ⇧⌘N opens another window with its own tabs and panes; a running pane stays in the window that opened it.
 - **A Thread does not survive the window**, except a new Codex Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it has not been seen with a real Codex turn, and nothing is answered while Tervin is closed. The daemon moves only the pseudo-terminals.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.

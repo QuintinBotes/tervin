@@ -891,7 +891,10 @@ fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mute
                 for event in events {
                     match event {
                         block_engine::BlockEvent::Started(block) => state.blocks.started(&block),
-                        block_engine::BlockEvent::Finished(block) => state.blocks.finished(&block),
+                        block_engine::BlockEvent::Finished(block) => {
+                            state.store.upsert_block(&block).unwrap();
+                            state.blocks.finished(&block);
+                        }
                         _ => {}
                     }
                 }
@@ -907,6 +910,33 @@ fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mute
         )
         .expect("could not open the shell on a pty");
     Some((pane_id, output))
+}
+
+/// The Block that ran `line`: the one the submit named, or else one the pane's list has within
+/// `patience`. A submit looks for two seconds, and PowerShell announces a command only when the
+/// next prompt is drawn, which on a loaded Mac is later than that.
+fn block_that_ran(
+    client: &mut Client,
+    pane_id: &PaneId,
+    submitted: &Value,
+    line: &str,
+    patience: Duration,
+) -> Option<String> {
+    if let Some(named) = submitted["block_id"].as_str() {
+        return Some(named.to_string());
+    }
+    let deadline = Instant::now() + patience;
+    loop {
+        let list = client.call(json!({ "verb": "list-blocks", "pane_id": pane_id.as_str() }));
+        let blocks = list["blocks"].as_array().expect("no blocks array");
+        if let Some(block) = blocks.iter().find(|b| b["command"] == json!(line)) {
+            return block["id"].as_str().map(str::to_string);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// #936: the rules read one line, so one line runs, whatever the person had typed and wherever
@@ -932,7 +962,9 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let first = submit(&mut client, "true");
-            if first["block_id"].is_string() {
+            let sent = first["ok"] == json!(true);
+            let patience = Duration::from_secs(5);
+            if sent && block_that_ran(&mut client, &pane_id, &first, "true", patience).is_some() {
                 break;
             }
             assert!(
@@ -940,7 +972,7 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
                 "{program}: {first}\n{}",
                 snapshot(&output)
             );
-            if first["ok"] == json!(true) {
+            if sent {
                 ws.state.pane_write(&pane_id, b"\x03").unwrap();
             }
         }
@@ -991,7 +1023,9 @@ fn an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the
                 "{program}, {at}: {submitted}\n{}",
                 snapshot(&output)
             );
-            let block = submitted["block_id"].as_str().unwrap_or_else(|| {
+            let patience = Duration::from_secs(30);
+            let block = block_that_ran(&mut client, &pane_id, &submitted, &line, patience);
+            let block = block.unwrap_or_else(|| {
                 panic!("{program}, {at}: another line ran:\n{}", snapshot(&output))
             });
             let ended = client.call(json!({
@@ -1211,7 +1245,8 @@ fn a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound() {
 
 /// Wait until the shell [`injected`] opened is at a prompt its editor reads.
 fn at_its_prompt(ws: &Workspace, output: &Arc<Mutex<String>>, at: &str) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // zsh took over 30s to come back from a 40 KB line on a Mac at a load of 50.
+    let deadline = Instant::now() + Duration::from_secs(120);
     let placed = || {
         let rows = ws.state.ctl_pane_rows();
         rows.iter().any(|row| row.unplaced.is_none())
@@ -1233,8 +1268,8 @@ fn a_submit_runs_exactly_the_decided_line_whatever_the_persons_keys_are_bound_to
     let printed = r"jjabc|q'x|\n $HOME|3|bt|é漢|a!b|!!|^a^b|two|".replace('\'', "\"");
     let zsh_bang = "echo 'BANG'-on";
     let bash_bang = "[[ $- == *H* ]] && echo 'BANG'-on";
-    // As long as a shell can still name in one mark.
-    let long = format!(": {}; echo 'LONG'-ran", "x y ".repeat(10_000));
+    // As long as bash can still name in one mark, and as zsh is sent.
+    let line_of = |times| format!(": {}; echo 'LONG'-ran", "x y ".repeat(times));
     for (nth, (program, rc)) in [
         // The two inputs of the issue.
         ("zsh", "bindkey -v; bindkey -M viins jj vi-cmd-mode"),
@@ -1318,9 +1353,19 @@ fn a_submit_runs_exactly_the_decided_line_whatever_the_persons_keys_are_bound_to
             } else {
                 bash_bang
             };
+            if program == "zsh" {
+                // It can die of one this long, and the person's shell with it.
+                let sent = client.call(json!({
+                    "verb": "send-text", "pane_id": pane_id.as_str(), "text": line_of(10_000),
+                    "submit": true,
+                }));
+                let why = sent["error"].as_str().unwrap_or_default();
+                assert!(why.contains("zsh can crash"), "{at}: {sent}");
+                assert!(why.contains("Nothing was sent"), "{at}: {sent}");
+            }
             for line in [
                 bang.to_string(),
-                long.clone(),
+                line_of(if program == "zsh" { 7_990 } else { 10_000 }),
                 format!("fc -ln -5 > {}", kept.display()),
             ] {
                 let sent = client.call(json!({

@@ -168,7 +168,7 @@ pub fn capabilities() -> Capabilities {
         ),
         mcp: unobserved("MCP servers are passed when the session starts."),
         hooks: unobserved(
-            "Muse reports its own hooks as hookRun items; Tervin-authored hooks are spec 029.",
+            "Muse reports its own hooks as hookRun items; Tervin adds none of its own.",
         ),
         subagents: unobserved("Muse reports a subagent as an item with its own session."),
         reasoning_text: unobserved("Muse streams reasoning as items."),
@@ -259,7 +259,7 @@ const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin start
 
 /// Why a session is not started on the host's default profile.
 const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
-    Tervin before a stage no saved rule allows has not been observed (spec 003 T002), and \
+    Tervin before a stage no saved rule allows has not been observed, and \
     Tervin does not start one on the host's default, which can be `:unrestricted`";
 
 /// A fresh UUIDv7, the idempotency handle every MSP command carries. Written out because

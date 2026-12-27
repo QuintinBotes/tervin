@@ -1232,7 +1232,9 @@ arguments name a prompt tool of their own, which then answers instead of Tervin.
 know:
 
 - A call Tervin Rules held at the hook, and you allowed, can be asked about a second time, because
-  Claude Code's own question comes after the hook.
+  Claude Code's own question comes after the hook. Claude Code does not say when a command
+  begins, so the Thread says it started when no question has followed the hook for a second. A question
+  that comes later than that finds it already said to have started.
 - If you have a `PermissionRequest` hook of your own, Claude Code runs it beside this question and
   takes whichever answers first. Your Allow once can come before your hook's refusal, and your
   hook's allow before your answer.
@@ -1497,10 +1499,11 @@ Each test run in a packet says who stands behind its counts. "Exit 0 observed by
 Block …" means Tervin spawned the process for the agent, waited on it, read its status and read
 the whole of its output: today that is a command an ACP agent asks Tervin to run in a terminal
 Tervin hosts. Anything else is "as reported by" the agent, with the exit status it gave, or
-"which gave no exit status" for Claude Code, which reports only success or failure; a sentence
-under the list says reported lines are the agent's own account. A count comes only from a test
-result an adapter reported from the whole output it held: Tervin never adds up the excerpts it
-kept, and never reads a count out of an agent's message. A packet with no test result says so
+"which gave no exit status", as for a run that passed under Claude Code, which states one only
+for a command that failed; a sentence under the list says reported lines are the agent's own
+account. A count comes only from a test result an adapter reported from the whole output it
+held: Tervin never adds up the excerpts it kept, and never reads a count out of an agent's
+message. A packet with no test result says so
 under **Not included**. The record in the window counts the runs Tervin observed and the runs
 the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
 kind of their own. A test suite's name is put on one line with the rest of its test line, and

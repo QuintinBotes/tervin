@@ -352,18 +352,25 @@ export function ApprovalSheet() {
                 {t("approval.action.claim")}
               </span>
             </div>
-            <textarea
-              id="approval-action"
-              data-testid="approval-action"
-              className="w-full resize-y rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
-              value={command}
-              // An agent runs its own command, so an edited one could not be sent back:
-              // read-only for every agent's request (one with a Thread), as the host
-              // refuses the edit (#153). A step's line stays editable.
-              readOnly={lineIsFixed}
-              onChange={(e) => setEdited(e.target.value)}
-              rows={Math.min(6, command.split("\n").length + 1)}
-            />
+            {/* A textarea does not grow with what it holds, so a hidden copy in the same grid
+                cell gives it the height of every wrapped row, at any width. The sheet scrolls. */}
+            <div
+              data-line={command}
+              className="grid font-mono text-sm after:invisible after:border after:px-3 after:py-2.5 after:whitespace-pre-wrap after:content-[attr(data-line)_'_'] after:[grid-area:1/1] after:[overflow-wrap:anywhere]"
+            >
+              <textarea
+                id="approval-action"
+                data-testid="approval-action"
+                className="w-full resize-none rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [grid-area:1/1] [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
+                value={command}
+                // An agent runs its own command, so an edited one could not be sent back:
+                // read-only for every agent's request (one with a Thread), as the host
+                // refuses the edit (#153). A step's line stays editable.
+                readOnly={lineIsFixed}
+                onChange={(e) => setEdited(e.target.value)}
+                rows={2}
+              />
+            </div>
             {/* A box draws a zero-width or reordering character as nothing, so a line with
                 one is written out again with each such character named. */}
             {visibleRuns(command, true).some((run) => typeof run !== "string") && (
@@ -751,15 +758,15 @@ export function ApprovalSheet() {
 
         {/*
           The last line on the sheet. Both halves are load-bearing: a decision here is a row
-          somebody can read afterwards with a name on it, and a rule matched this path, so
-          allowing it does not widen to the program. The `rm -rf /` is deliberately the most
+          somebody can read afterwards with a name on it, and a grant covers the identical
+          action only, so allowing it does not widen to the program. The `rm -rf /` is deliberately the most
           alarming line anybody could imagine granting, because that is the fear the
           sentence is answering.
         */}
         <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
           Whatever you choose goes to the audit log as your decision, and Settings lists any it
-          could not write. Allowing this never allows <code className="font-mono">rm -rf /</code>: the rule matched this
-          path, not the program.
+          could not write. Allowing this allows this exact action and no other: a yes to{" "}
+          <code className="font-mono whitespace-nowrap">rm -rf ./build</code> is never a yes to <code className="font-mono whitespace-nowrap">rm -rf /</code>.
         </p>
       </div>
     </div>

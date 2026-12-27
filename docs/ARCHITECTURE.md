@@ -151,6 +151,19 @@ but never consulted is indistinguishable from no gate.
 `RiskAssessment.enforceable` carries the same distinction per action. When it is false the UI says
 "observed", and the approval sheet says Tervin could not prevent this.
 
+**A Claude Code call is not started when it is announced.** Its line comes before the hook is asked,
+and `can_use_tool` can ask after the hook had no objection. `command.started` is said once the prompt
+was answered with allow, once no question has followed the hook's answer for `START_GRACE`, or by a
+result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
+marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
+
+**Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
+with the same status as for a command that runs, so the start is said at once only where the item
+names a `processId`, and else by its first output or a result that shows it ran, dated when it was
+announced or, after a yes, when Tervin gave it. A transcript is read after the fact and only its
+results say what ran, so a pane's commands start and finish there. Either reader of Claude Code takes
+an error for a command that ran only where it has output streams or begins with `Exit code N` (#950).
+
 ## Tier is not a ranking
 
 `Structured` (1), `EnhancedCli` (2), `GenericTerminal` (3), and `Conversational`, numbered 0 rather
@@ -4342,7 +4355,7 @@ to the issuer address in it. `spikes.md`, "S1, finished for internet windows", h
 
 ### Workspace windows are webviews of one process (#330)
 
-⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
+⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
 (`window::build_workspace`). One process, so the store, the Rules engine and the Ledger stay
 single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
 Board and the waiting list are the process's and read the same in every window.

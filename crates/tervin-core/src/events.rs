@@ -446,8 +446,8 @@ pub enum EventPayload {
         /// from a success flag.
         ///
         /// The distinction matters once these become Blocks. An ACP terminal reports a
-        /// real status; Claude Code reports only success or failure, and the 0/1/130 in
-        /// `exit_code` is then Tervin's inference. A Block showing "exit 1" that no
+        /// real status, and Claude Code states one only for a command that failed. For any other
+        /// the 0/1/130 in `exit_code` is Tervin's inference. A Block showing "exit 1" that no
         /// runtime ever said is worse than one showing no exit code at all, so a Block
         /// built from a derived value carries none.
         ///

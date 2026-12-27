@@ -125,10 +125,19 @@ describe("a pane that rests", () => {
   it("draws_the_inline_images_it_held_and_one_that_came_while_it_rested", async () => {
     vi.useRealTimers();
     const sixel = '\x1bPq"1;1;8;6#0;2;100;0;0#0!8~\x1b\\';
+    // The addon compiles its decoder after it is loaded and drops what comes before that, which on
+    // a busy machine was the pane's first image.
+    const compile = WebAssembly.instantiate as (...args: unknown[]) => Promise<unknown>;
+    const slow = vi.spyOn(WebAssembly, "instantiate").mockImplementation((async (...args: unknown[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return compile(...args);
+    }) as typeof WebAssembly.instantiate);
     const gate = new ImageAddonGate(term, true);
     const written = () => new Promise<void>((resolve) => gate.writeAfter("", resolve));
     gate.write(new TextEncoder().encode(`${sixel}\r\n`));
     await vi.waitFor(() => expect(gate.state).toBe("attached"));
+    expect(slow).toHaveBeenCalled();
+    slow.mockRestore();
     await written();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     rest();

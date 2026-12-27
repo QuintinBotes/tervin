@@ -57,13 +57,14 @@ also when the command failed. When it exits 1, read stdout:
 - `"submitted": true` and a `block_id`: it was sent, and only the wait failed. Do not send it again.
 - `"submitted": null`: Tervin did not answer, so the line may have run. Look in the pane first.
 
-A submit refused for its pane says which of these it was, and to try again is safe:
+A submit refused for its pane says which of these it was, and nothing ran:
 
 | The pane | Do this |
 | --- | --- |
 | A command is running in it, yours included | Wait for that command, or use `open-tab` for a shell of your own. In your own pane, run the command yourself, as you run any other |
 | Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted. Or it is waiting for the rest of an unfinished line, such as one ending in `&&` | Use another pane |
 | It moved after the rules answered | Submit it again: it is decided for the new directory |
+| Its shell is zsh and the line is over about 32,000 characters, which can crash zsh | Put the line in a script and submit that |
 
 To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
 which is put to the person unless a rule of theirs decides it.
@@ -243,15 +244,15 @@ names a verb, the issue that is building one, or the reason it is refused.
 | See that an agent finished its turn, or is waiting for you | `tervin ctl wait-thread` |
 | Move between the commands of a pane | `tervin ctl list-blocks` |
 | Notice a command ending, a pane exiting, a request answered | `tervin ctl watch` |
-| Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10 (spec 040 T032). |
+| Read what a command printed | refused: What a command printed is withheld from every reader outside, by the owner's decision of 2026-12-10. |
 | Read the screen | `tervin ctl read-screen (once the person attaches the pane)` |
-| Search the scrollback | refused: The scrollback is not served to an agent (spec 040 FR-008). read-screen gives the screen once the person attaches the pane; list-blocks and read-block give each command's facts. |
-| Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on (spec 014). |
+| Search the scrollback | refused: The scrollback is not served to an agent. read-screen gives the screen once the person attaches the pane; list-blocks and read-block give each command's facts. |
+| Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on. |
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
-| Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
-| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision (spec 051 Q7); open-tab gives an agent a shell of its own. |
+| Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
+| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
 | Focus a pane | `tervin ctl focus-pane` |
 | Focus a tab | `tervin ctl focus-tab` |
 | Close a pane | `tervin ctl close-pane` |
@@ -271,7 +272,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Send what is typed to every pane in the tab | refused: Broadcast is one consent for many panes. send-text reaches one pane per request, each gated, so an agent sends to each pane it means. |
 | Clear the scrollback | refused: Clearing erases what the person may be reading. `clear` sent with send-text --submit clears the screen through the shell, as any command does. |
 | Reopen a closed tab or pane | refused: Reopening brings back what the person closed, in their window. open-tab gives an agent a new shell of its own. |
-| Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane (spec 040 T028). list-blocks and read-block give each command's facts. |
+| Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane. list-blocks and read-block give each command's facts. |
 | Change the font size | refused: The font size is the person's display setting. |
 | Approve a held request | refused: Only the window grants, by the owner's decision of 2026-11-07. answer takes deny, and a submitted command that needs approval is put to the person. |
 | Refuse a held request | `tervin ctl answer <request-id> deny` |

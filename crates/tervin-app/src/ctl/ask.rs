@@ -723,7 +723,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         // Not sent unrecorded (#587); the person reads why in the request's own state.
         return not_sent("Tervin could not write it to the audit log".to_string());
     };
-    let emptied = match clear_line(deps, &d.pane_id, &d.cwd, &d.host) {
+    let emptied = match clear_line(deps, &d.pane_id, &d.cwd, &d.host, text) {
         Ok(emptied) => emptied,
         Err((why, sent)) => return not_sent_but(why, sent),
     };

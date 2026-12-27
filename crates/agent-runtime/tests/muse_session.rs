@@ -489,7 +489,10 @@ async fn session_start_carries_prompt_unmatched_and_an_explicit_profile() {
 async fn a_launch_is_refused_until_the_gating_profile_is_known() {
     let (peer, config) = Peer::new(json!([]), json!([]));
     let refused = MuseRuntime::new().launch(config).await.err().unwrap();
-    assert!(refused.to_string().contains("T002"), "{refused}");
+    assert!(
+        refused.to_string().contains("has not been observed"),
+        "{refused}"
+    );
     assert!(
         !peer.started(),
         "nothing is spawned on the host's default profile"

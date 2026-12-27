@@ -899,7 +899,7 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
   },
   {
     file: "components/ApprovalSheet.tsx",
-    find: /the rule matched this\s+path, not the program\./,
+    find: /Allowing this allows this exact action and no other: a yes to/,
     why: "The footer's second half, and the thing people get wrong about a standing grant. Allowing does not widen to the program, and the sentence is answering a fear rather than describing a mechanism.",
   },
   {

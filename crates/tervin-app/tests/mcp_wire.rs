@@ -830,6 +830,8 @@ fn a_declined_form_records_only_the_decline() {
         let row = ["mcp tervin_memory_append declined by the client"];
         assert!(proposing.notes().is_empty(), "{action} left a note");
         assert_eq!(proposing.ledger(), row);
+        let runs = store(proposing.home.path()).recent_runs(1).unwrap();
+        assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Refused);
 
         // And a decline is not turned into a yes by sending its state again.
         let turned = proposing.answer("One worker.", &state, "accept");
@@ -940,7 +942,15 @@ fn a_note_tervin_would_refuse_is_never_put_in_front_of_the_hosts_user() {
     );
     assert_eq!(again["result"]["resultType"], "input_required", "{again}");
     assert!(proposing.notes().is_empty());
-    assert!(proposing.ledger().is_empty());
+    // Each refusal is recorded with its reason and none of the note, and neither form is.
+    assert_eq!(
+        proposing.ledger(),
+        [
+            "mcp tervin_memory_append refused: A note may not hold U+202E, a character that \
+             cannot be seen.",
+            "mcp tervin_memory_append refused: A note needs some text."
+        ]
+    );
 
     // Nor is a note there is no room for.
     let board =

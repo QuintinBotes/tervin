@@ -97,9 +97,10 @@ export function useBreaker(read: ReturnType<typeof useBreakerSession>) {
         h.cites ? `cites ${h.cites}` : h.undocumented ? `undocumented: ${h.undocumented}` : "cites nothing",
         h.status,
         h.verdict && `verdict ${h.verdict.verdict}`,
-        !!h.acknowledged && "acknowledged by a person",
+        !!h.acknowledged && "acknowledged",
       ].filter(Boolean).join("; "),
-      tag: tag(undefined),
+      // The claim is the agent's; `cb` alone writes the acknowledgement and names nobody in it.
+      tag: h.acknowledged ? "claim reported by the agent; acknowledgement recorded by circuit-breaker" : tag(undefined),
       // What `cb` takes one for: a claim that blames something else and cites nothing.
       acknowledge: h.blames !== "self" && !h.cites && !h.acknowledged
         ? { label: `Acknowledge ${h.id}`, onPress: () => void presses.act(() => tell("acknowledge", h.id)), confirm: null } : null,

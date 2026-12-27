@@ -14110,7 +14110,7 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
 
 /// Open another workspace window, with its own tabs and panes (#330).
 ///
-/// Only a workspace window may ask: the quick terminal has no ⌘N. `async` because a window
+/// Only a workspace window may ask: the quick terminal has no New window. `async` because a window
 /// built from a synchronous command waits on the thread that has to build it.
 #[tauri::command]
 pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {

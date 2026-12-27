@@ -463,7 +463,11 @@ pub fn exit_sentence(
             let count = stdout.lines().find_map(|line| {
                 line.strip_prefix("findings:")?.split_whitespace().next()?.parse::<usize>().ok()
             }).unwrap_or(0);
-            format!("{agent} returned {count} candidate findings. None counts until it is verified.")
+            if count == 1 {
+                format!("{agent} returned 1 candidate finding. It does not count until it is verified.")
+            } else {
+                format!("{agent} returned {count} candidate findings. None counts until it is verified.")
+            }
         }
         Some(0) => "stack-partner exited 0.".into(),
         Some(1) => "stack-partner could not start the run".into(),

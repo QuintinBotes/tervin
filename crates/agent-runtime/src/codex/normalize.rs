@@ -37,6 +37,7 @@
 //! adapters follow.
 
 use serde::Deserialize;
+use std::collections::HashMap;
 use tervin_core::events::{
     FileChange, FileChangeKind, OutputStream, Severity, TestOutcome, TokenScope,
 };
@@ -89,6 +90,15 @@ pub struct CodexNormalizer {
     raw_seq: u64,
     /// The thread's running token count, where the app-server has reported one (#111).
     pub(crate) tokens: Option<u64>,
+    /// `command.started` events not said yet, by item id: nothing has shown the command to run
+    /// (#948). Each keeps when it began, which is not when it is said.
+    ///
+    /// shortcut: one whose item never completes stays for the session; drop them if Codex is
+    /// ever seen to leave more than a few.
+    unstarted: HashMap<String, TervinEvent>,
+    /// When the line being read was printed, for one read after the fact (#911). Every event
+    /// made meanwhile happened then, and one made earlier keeps its own time.
+    pub(super) printed: Option<tervin_core::Timestamp>,
 }
 
 /// What a later line depends on, for a Codex that outlives the window that read it (#911).
@@ -100,6 +110,7 @@ pub(super) struct Saved {
     hook_runs: Vec<(Option<String>, crate::runtime::HookRun)>,
     raw_seq: u64,
     tokens: Option<u64>,
+    unstarted: HashMap<String, TervinEvent>,
 }
 
 impl CodexNormalizer {
@@ -111,6 +122,7 @@ impl CodexNormalizer {
             hook_runs: self.hook_runs.clone(),
             raw_seq: self.raw_seq,
             tokens: self.tokens,
+            unstarted: self.unstarted.clone(),
         }
     }
 
@@ -121,6 +133,7 @@ impl CodexNormalizer {
         self.hook_runs = saved.hook_runs;
         self.raw_seq = saved.raw_seq;
         self.tokens = saved.tokens;
+        self.unstarted = saved.unstarted;
     }
 
     pub fn new(
@@ -142,6 +155,8 @@ impl CodexNormalizer {
             raws: None,
             raw_seq: 0,
             tokens: None,
+            unstarted: HashMap::new(),
+            printed: None,
         }
     }
 
@@ -186,6 +201,7 @@ impl CodexNormalizer {
             .with_thread(self.tervin_thread.clone());
         event.project = self.project.clone();
         event.cwd = Some(self.cwd.clone());
+        event.ts = self.printed.unwrap_or(event.ts);
         event
     }
 
@@ -398,7 +414,10 @@ impl CodexNormalizer {
                     .cloned()
                     .map(serde_json::from_value::<Item>)
                 {
-                    Some(Ok(item)) => self.item(item, method == "item/completed"),
+                    Some(Ok(item)) => {
+                        let events = self.item(item, method == "item/completed");
+                        self.started_once_seen(method, params, events)
+                    }
                     _ => {
                         self.unrecognised += 1;
                         vec![self.unclassified(method, &raw())]
@@ -410,7 +429,9 @@ impl CodexNormalizer {
                 if delta.is_empty() {
                     return Vec::new();
                 }
-                vec![self.event(
+                let item = params.get("itemId").and_then(|v| v.as_str());
+                let started = item.and_then(|item| self.unstarted.remove(item));
+                let output = self.event(
                     first_line(delta, 120),
                     EventPayload::CommandOutput {
                         // The app-server streams the command's combined output and does
@@ -418,12 +439,10 @@ impl CodexNormalizer {
                         stream: OutputStream::Stdout,
                         excerpt: clamp(delta),
                         block_id: None,
-                        call_id: params
-                            .get("itemId")
-                            .and_then(|v| v.as_str())
-                            .map(String::from),
+                        call_id: item.map(String::from),
                     },
-                )]
+                );
+                started.into_iter().chain([output]).collect()
             }
             "thread/tokenUsage/updated" => {
                 // `total` keeps the same thread-wide baseline across reports.
@@ -636,6 +655,65 @@ impl CodexNormalizer {
                 self.unrecognised += 1;
                 vec![self.unclassified(method, &raw())]
             }
+        }
+    }
+
+    /// What `item()` made of an app-server item, with a command said to have started only once
+    /// something shows it running (#948).
+    ///
+    /// Codex sends `item/started` before it asks about the command (0.163), and its status is
+    /// `inProgress` either way. What tells the two apart is `processId`, the process the
+    /// command runs in: an item announced for its approval has none. Without one, the start
+    /// waits for output or for a result that a command that ran leaves. A result that is
+    /// neither that nor a refusal is kept as Codex sent it.
+    fn started_once_seen(
+        &mut self,
+        method: &str,
+        params: &serde_json::Value,
+        mut events: Vec<TervinEvent>,
+    ) -> Vec<TervinEvent> {
+        let item = &params["item"];
+        let id = item["id"].as_str().unwrap_or_default();
+        let has_process = item["processId"].as_str().is_some_and(|p| !p.is_empty());
+        if method == "item/started" {
+            self.unstarted.remove(id);
+            let is_start =
+                |e: &TervinEvent| matches!(e.payload, EventPayload::CommandStarted { .. });
+            if !has_process && events.iter().any(is_start) {
+                self.unstarted
+                    .extend(events.pop().map(|start| (id.to_string(), start)));
+            }
+            return events;
+        }
+        let Some(start) = self.unstarted.remove(id) else {
+            return events;
+        };
+        let ended = events.iter().find_map(|e| match &e.payload {
+            EventPayload::CommandCompleted {
+                exit_code,
+                exit_code_reported,
+                ..
+            } => Some(*exit_code_reported || *exit_code == 0),
+            _ => None,
+        });
+        let Some(shown) = ended else {
+            // Declined, which `item()` has said.
+            return events;
+        };
+        let printed = |e: &TervinEvent| matches!(e.payload, EventPayload::CommandOutput { .. });
+        if shown || has_process || events.iter().any(printed) {
+            events.insert(0, start);
+            return events;
+        }
+        // `failed` and nothing else, which is also how Codex ends a command whose request broke.
+        self.unrecognised += 1;
+        vec![self.unclassified(method, &params.to_string())]
+    }
+
+    /// Codex is about to be told that `item` may run, so it did not begin before now.
+    pub(super) fn allowed(&mut self, item: &str) {
+        if let Some(start) = self.unstarted.get_mut(item) {
+            start.ts = tervin_core::now();
         }
     }
 
@@ -888,24 +966,9 @@ impl CodexNormalizer {
                     return out;
                 }
 
-                if let Some(output) = aggregated_output.as_deref() {
-                    if !output.trim().is_empty() {
-                        out.push(self.event(
-                            first_line(output, 120),
-                            EventPayload::CommandOutput {
-                                // Codex aggregates the two streams, so claiming stderr for
-                                // part of it would be a guess.
-                                stream: OutputStream::Stdout,
-                                excerpt: clamp(output),
-                                block_id: None,
-                                call_id: call_id.clone(),
-                            },
-                        ));
-                    }
-                }
-
                 // Codex declines a command the sandbox or the user refused. That is not a
-                // failure of the command — it never ran.
+                // failure of the command — it never ran, and the text with it is Codex's refusal
+                // and not output.
                 if status == CommandStatus::Declined {
                     out.push(self.event(
                         format!("$ {}: declined", first_line(&command, 100)),
@@ -921,6 +984,22 @@ impl CodexNormalizer {
                         },
                     ));
                     return out;
+                }
+
+                if let Some(output) = aggregated_output.as_deref() {
+                    if !output.trim().is_empty() {
+                        out.push(self.event(
+                            first_line(output, 120),
+                            EventPayload::CommandOutput {
+                                // Codex aggregates the two streams, so claiming stderr for
+                                // part of it would be a guess.
+                                stream: OutputStream::Stdout,
+                                excerpt: clamp(output),
+                                block_id: None,
+                                call_id: call_id.clone(),
+                            },
+                        ));
+                    }
                 }
 
                 // `exitCode` is nullable in Codex's own schema, so a real status is
@@ -1405,7 +1484,7 @@ mod tests {
         let mut n = normalizer();
         let item = |source: &str| {
             serde_json::json!({"item": {"id": "c1", "type": "commandExecution", "source": source,
-                "command": "git status", "cwd": "/proj", "status": "inProgress"}})
+                "command": "git status", "cwd": "/proj", "processId": "7", "status": "inProgress"}})
         };
         let person = n.app_server_notification("item/started", &item("userShell"));
         assert_eq!(started_call(&person), (Some("c1".to_string()), true));

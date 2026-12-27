@@ -2650,3 +2650,228 @@ async fn skills_codex_can_no_longer_list_are_not_kept_as_reported() {
     }
     reports_skills(&launched, &[]).await;
 }
+
+// ------------------------------------------- #948: an announced command is not a started one
+
+use serde_json::json;
+
+/// Answers when the test says, with what it says.
+struct WhenTold(tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ArbiterDecision>>);
+
+#[async_trait::async_trait]
+impl PermissionArbiter for WhenTold {
+    async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().await.recv().await.expect("an answer")
+    }
+}
+
+/// A scripted Codex, and how to answer what it asks.
+async fn scripted(
+    peer: &Peer,
+) -> (
+    LaunchedSession,
+    tokio::sync::mpsc::UnboundedSender<ArbiterDecision>,
+) {
+    let (answer, answers) = tokio::sync::mpsc::unbounded_channel();
+    let arbiter = Arc::new(WhenTold(tokio::sync::Mutex::new(answers)));
+    let runtime = CodexRuntime::new().with_arbiter(arbiter);
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(peer.config("script")))
+        .await
+        .expect("launch timed out")
+        .expect("launch");
+    (launched, answer)
+}
+
+/// Have the scripted Codex print `lines` as its `n`th words.
+fn say(peer: &Peer, n: u32, lines: &[serde_json::Value]) {
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let next = peer.dir.path().join("next");
+    std::fs::write(&next, text).unwrap();
+    std::fs::rename(next, peer.dir.path().join(format!("say-{n}"))).unwrap();
+}
+
+/// An item notice for the command `c1`, with `more` in the item.
+fn shell(method: &str, status: &str, more: serde_json::Value) -> serde_json::Value {
+    let mut item = json!({ "id": "c1", "type": "commandExecution", "command": "rm -rf build",
+        "cwd": "/", "source": "agent", "processId": null, "status": status });
+    item.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    json!({ "method": method, "params": { "threadId": "thr_1", "turnId": "turn_1", "item": item } })
+}
+
+/// The request about `c1`, as Codex 0.163 sends it: right after the item's own start.
+fn announced_and_asked() -> [serde_json::Value; 2] {
+    [
+        shell("item/started", "inProgress", json!({})),
+        json!({ "id": 600, "method": "item/commandExecution/requestApproval", "params": {
+            "threadId": "thr_1", "turnId": "turn_1", "itemId": "c1", "startedAtMs": 0,
+            "command": "rm -rf build", "kind": "command" } }),
+    ]
+}
+
+fn turn_over() -> serde_json::Value {
+    json!({ "method": "turn/completed", "params": { "threadId": "thr_1",
+        "turn": { "id": "turn_1", "status": "completed", "items": [] } } })
+}
+
+fn waits(event: &TervinEvent) -> bool {
+    matches!(
+        event.payload,
+        EventPayload::ThreadState {
+            state: tervin_core::ThreadState::WaitingForPermission
+        }
+    )
+}
+
+/// Only what is said of a command itself.
+fn of_commands(events: &[TervinEvent]) -> Vec<&'static str> {
+    let mut kinds = kinds(events);
+    kinds.retain(|k| k.starts_with("command."));
+    kinds
+}
+
+#[tokio::test]
+async fn a_command_has_not_started_while_codex_waits_for_the_answer_about_it() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, answer) = scripted(&peer).await;
+    say(&peer, 1, &announced_and_asked());
+    let held = drain_until(&mut launched, waits).await;
+    assert!(held.iter().any(waits), "{held:?}");
+    assert!(of_commands(&held).is_empty(), "{held:?}");
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let answered = tervin_core::now();
+    answer.send(ArbiterDecision::Allow).unwrap();
+    let granted = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionGranted { .. });
+    let granted = drain_until(&mut launched, granted).await;
+    // A yes is Tervin's word and not Codex's that the command runs.
+    assert!(of_commands(&granted).is_empty(), "{granted:?}");
+    let told = tervin_core::now();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let done = json!({ "exitCode": 0, "durationMs": 5, "aggregatedOutput": "gone" });
+    say(
+        &peer,
+        2,
+        &[shell("item/completed", "completed", done), turn_over()],
+    );
+    let ran = drain(&mut launched).await;
+    assert_eq!(
+        of_commands(&ran),
+        ["command.started", "command.output", "command.completed"]
+    );
+    let start = ran.iter().find(|e| e.payload.kind() == "command.started");
+    let began = start.unwrap().ts;
+    assert!(
+        answered <= began && began <= told,
+        "it began at {began:?}, answered between {answered:?} and {told:?}"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_command_that_was_refused_is_never_said_to_have_started() {
+    // The end 0.180 gives a refused command has an exit code and a text; a request that broke
+    // ends the command as `failed` and has neither.
+    let refused = json!({ "exitCode": -1, "aggregatedOutput": "exec command rejected by user" });
+    for (status, more) in [
+        ("declined", json!({})),
+        ("declined", refused),
+        ("failed", json!({})),
+    ] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, answer) = scripted(&peer).await;
+        say(&peer, 1, &announced_and_asked());
+        let (reason, role) = ("no".to_string(), None);
+        answer.send(ArbiterDecision::Deny { reason, role }).unwrap();
+        let denied = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionDenied { .. });
+        let mut events = drain_until(&mut launched, denied).await;
+        assert!(events.iter().any(denied), "{events:?}");
+        let end = shell("item/completed", status, more);
+        say(&peer, 2, &[end, turn_over()]);
+        events.extend(drain(&mut launched).await);
+        assert!(of_commands(&events).is_empty(), "{status}: {events:?}");
+        // Neither a refusal nor a run by its own words, so it is kept and not guessed at.
+        let kept = kinds(&events).contains(&"runtime.unclassified");
+        assert_eq!(kept, status == "failed", "{events:?}");
+        let packet = agent_runtime::handoff::ContextBundle::from_events(&events);
+        assert!(packet.commands.is_empty(), "{:?}", packet.commands);
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_command_nobody_is_asked_about_starts_when_codex_shows_it_running() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, _answer) = scripted(&peer).await;
+    // Codex names the process, so there is one.
+    let process = json!({ "processId": "4242" });
+    say(&peer, 1, &[shell("item/started", "inProgress", process)]);
+    let start = |e: &TervinEvent| e.payload.kind() == "command.started";
+    let events = drain_until(&mut launched, start).await;
+    assert_eq!(of_commands(&events), ["command.started"]);
+
+    // It names none: the first output says that the command runs, and since when.
+    let mut other = shell("item/started", "inProgress", json!({ "id": "c2" }));
+    other["params"]["item"]["command"] = json!("make");
+    let message = json!({ "method": "item/completed", "params": { "threadId": "thr_1",
+        "turnId": "turn_1", "item": { "id": "m", "type": "agentMessage", "text": "on" } } });
+    say(&peer, 2, &[other, message]);
+    let spoke = |e: &TervinEvent| matches!(e.payload, EventPayload::AgentMessage { .. });
+    let events = drain_until(&mut launched, spoke).await;
+    assert!(of_commands(&events).is_empty(), "{events:?}");
+    let announced = events.last().unwrap().ts;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let delta = |text: &str| {
+        json!({ "method": "item/commandExecution/outputDelta", "params": {
+        "threadId": "thr_1", "turnId": "turn_1", "itemId": "c2", "delta": text } })
+    };
+    say(&peer, 3, &[delta("a"), delta("b"), turn_over()]);
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        of_commands(&events),
+        ["command.started", "command.output", "command.output"]
+    );
+    let start = events.into_iter().find(start).unwrap();
+    assert!(start.ts <= announced, "{start:?}");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_command_that_failed_with_a_process_or_a_status_did_run() {
+    for more in [json!({ "processId": "4242" }), json!({ "exit_code": 7 })] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, _answer) = scripted(&peer).await;
+        let start = shell("item/started", "inProgress", json!({}));
+        let end = shell("item/completed", "failed", more);
+        say(&peer, 1, &[start, end, turn_over()]);
+        let events = drain(&mut launched).await;
+        let ran = ["command.started", "command.completed"];
+        assert_eq!(of_commands(&events), ran, "{events:?}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_yes_to_something_a_running_command_does_is_not_when_the_command_began() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, answer) = scripted(&peer).await;
+    let [start, mut asks] = announced_and_asked();
+    asks["params"]["approvalId"] = json!("inner");
+    say(&peer, 1, &[start, asks]);
+    let events = drain_until(&mut launched, waits).await;
+    let announced = events.last().unwrap().ts;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    answer.send(ArbiterDecision::Allow).unwrap();
+    let granted = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionGranted { .. });
+    drain_until(&mut launched, granted).await;
+    let done = shell("item/completed", "completed", json!({ "exitCode": 0 }));
+    say(&peer, 2, &[done, turn_over()]);
+    let events = drain(&mut launched).await;
+    let start = events
+        .iter()
+        .find(|e| e.payload.kind() == "command.started");
+    assert!(start.unwrap().ts <= announced, "{start:?}");
+    let _ = launched.session.shutdown_and_wait().await;
+}

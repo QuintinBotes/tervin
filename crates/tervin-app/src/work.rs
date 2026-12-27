@@ -1506,15 +1506,18 @@ pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
     if let Some((lane, of)) = arena::seat_in(&run.intent) {
         text.push_str(&format!("Arena lane {lane} of {of}.\n"));
     }
-    text.push_str("Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
+    text.push_str("Tervin records no link from one Run to another, so none is followed here.\n");
     if run.task_id.is_none() {
-        text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
+        text.push_str("No Task was recorded on this Run. A launch from the Board records one.\n");
     }
     if run.spec_hash.is_none() {
-        text.push_str("No Spec hash was recorded on this Run; phase 3 Task 12 records the approved hash when present at launch.\n");
+        text.push_str("No Spec was recorded on this Run. A launch from the Board records one where the Task has an approved Spec.\n");
     }
     if run.cost_json.is_none() {
-        text.push_str("No cost was recorded on this Run; pricing belongs to phase 4.\n");
+        text.push_str("No cost was recorded on this Run.\n");
+    }
+    if run.outcome == block_engine::run::Outcome::Ok && run.exit_code.is_none() {
+        text.push_str("No exit status was recorded, so `ok` is what was reported and not a success Tervin saw.\n");
     }
     if trace.reported.is_some() {
         text.push_str("The timeline lines are Orbit's report, outside the seal. This read includes at most the first 8 MiB.\n");
@@ -7921,7 +7924,7 @@ fn findings_for(
 const GIT_IN_CONTAINER: &str =
     "git: not available inside the container; the repository's git directory is not mounted";
 const COST_BASIS: &str =
-    "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
+    "Tervin does not estimate what a launch will cost. Usage shows what the agent reports.";
 
 /// Why a container launch cannot take this profile's environment, or `None` (008 T048).
 ///

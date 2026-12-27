@@ -55,7 +55,7 @@ export function specsHeader(
   const placement = thread?.placement ?? null;
   const note = placementNote(placement, thread?.info?.metadata?.cwd);
   const provenance = [
-    thread ? proposedBy : "Specs are the files under .tervin/specs in this project",
+    thread ? proposedBy : "Specs are the files under .tervin/specs in this project, and spec-kit's under specs",
     !thread
       ? "Tervin reads them and writes one only when you press Save"
       : note?.disagrees

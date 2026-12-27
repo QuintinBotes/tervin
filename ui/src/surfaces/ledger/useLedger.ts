@@ -7,7 +7,7 @@ import { sealState } from "../../lib/seal";
 import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import {
-  gateWasEnforceable, ledgerRecent, ledgerVerify, OUTCOME_LABEL,
+  gateWasEnforceable, ledgerRecent, ledgerVerify, outcomeLabel,
   type LedgerActor, type LedgerRow, type LedgerVerification, type SealedRun,
 } from "../../lib/api";
 
@@ -352,7 +352,7 @@ export function useLedger() {
         onSelect: typeable ? () => fill(run) : undefined,
         does: typeable ? t("ledger.row.does") : undefined,
         gate: stoppable(run), at: when(run.started_at, now), duration: took,
-        end: { ...end, state: outcomeState(run), why: [OUTCOME_LABEL[run.outcome], took].filter(Boolean).join(" · ") },
+        end: { ...end, state: outcomeState(run), why: [outcomeLabel(run), took].filter(Boolean).join(" · ") },
         threadButton: run.thread_id ? {
           variant: "ghost", onClick: () => followToThread(run),
           testId: "ledger-open-thread", title: t("ledger.thread.why"), children: t("ledger.thread.open"),
