@@ -5,8 +5,9 @@
 //! copy makes, the switches over its asks, and [`answer`], the only thing on the control socket
 //! that reads a request from one.
 //!
-//! **What is gated and what is not.** Tervin decides what the program asks Tervin for. It does not
-//! stop what the program does on its own: it runs as the person, unconfined.
+//! **What is gated and what is not.** Tervin decides what the program asks Tervin for. What it does
+//! on its own is macOS's to stop, through `confine.rs`, where this Mac was seen to do that; a
+//! program whose manifest says `unconfined` runs as the person and nothing stops it.
 //!
 //! **A table of its own.** [`operation`] is every operation there is, looked up before `ctl.rs`
 //! parses a verb, so a verb added to `tervin ctl` later is not one an extension can reach. Two
@@ -18,18 +19,22 @@
 //! reaches [`AppState::programs`].
 
 use crate::commands::{CommandError, Result};
+use crate::confine;
 use crate::extensions;
 use crate::sidecar::{self, FormAnswer, Group, Listing, Owner, Shared, Shown, Started};
 use crate::state::{consent_at, AppState, Consent};
-use block_engine::extension::{self, Ask, Extension, Program, API};
+use block_engine::extension::{self, Ask, Confinement, Extension, Program, API};
 use block_engine::sidecar_file::{quote, Restart, Sidecar};
 use block_engine::Store;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::ffi::OsString;
-use std::path::Path;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The variable its token is in. Not a sidecar's, so `tervin ctl` run by the program does not send
 /// the token to verbs an extension has no use of.
@@ -72,10 +77,61 @@ pub struct AskView {
     pub reason: String,
 }
 
+/// What macOS keeps a program from, as the manifest says it and as this Mac was seen to do it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfinementView {
+    /// Why the author says it needs the network.
+    pub network: Option<String>,
+    /// Why the author says it cannot be confined.
+    pub unconfined: Option<String>,
+    /// Whether the self-test has passed since Tervin was opened. The page says that macOS keeps
+    /// the program from anything only when it has.
+    pub checked: bool,
+    /// Why no confined program starts, once that is known.
+    pub failed: Option<String>,
+}
+
+fn confinement_view(confinement: &Confinement) -> ConfinementView {
+    let (network, unconfined) = match confinement {
+        Confinement::Full => (None, None),
+        Confinement::Network(why) => (Some(why.clone()), None),
+        Confinement::Unconfined(why) => (None, Some(why.clone())),
+    };
+    ConfinementView {
+        network,
+        unconfined,
+        checked: matches!(confine::known(), Some(Ok(()))),
+        failed: unconfinable(Some(confinement)),
+    }
+}
+
+/// Whether macOS is to keep it from anything.
+pub(crate) fn is_confined(confinement: Option<&Confinement>) -> bool {
+    matches!(
+        confinement,
+        Some(Confinement::Full | Confinement::Network(_))
+    )
+}
+
+/// Why it does not start, if it is to be confined and this Mac is known not to do that.
+pub(crate) fn unconfinable(confinement: Option<&Confinement>) -> Option<String> {
+    confine::known().filter(|_| is_confined(confinement))?.err()
+}
+
+/// The same, found out now where it is not known. Not for the main thread.
+pub(crate) fn confinable(confinement: Option<&Confinement>) -> std::result::Result<(), String> {
+    if is_confined(confinement) {
+        confine::check()
+    } else {
+        Ok(())
+    }
+}
+
 /// The program of an extension, as its manifest declares it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramView {
     pub command: String,
+    pub confinement: ConfinementView,
     pub asks: Vec<AskView>,
 }
 
@@ -84,6 +140,7 @@ pub(crate) fn view(extension: &Extension) -> Option<ProgramView> {
     let program = extension.manifest.program.as_ref()?;
     Some(ProgramView {
         command: line(&program.command),
+        confinement: confinement_view(&program.confinement),
         asks: asks_of(program),
     })
 }
@@ -115,6 +172,7 @@ pub struct ProgramRow {
     pub note: String,
     /// Each condition for a start that does not hold now.
     pub unmet: Vec<String>,
+    pub confinement: Option<ConfinementView>,
     /// What this copy may ask for, read with the command and the digest.
     pub asks: Vec<AskView>,
     /// The asks of the manifest that are switched off.
@@ -134,6 +192,7 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
         consent: Consent::Unasked,
         declared: Err(String::new()),
         asks: Vec::new(),
+        confinement: None,
         root,
     };
     if !extension::is_id(id) {
@@ -155,6 +214,7 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
         Some(mut program) => {
             listing.views = asks_of(&program);
             listing.asks = program.asks.iter().map(|(ask, _)| *ask).collect();
+            listing.confinement = Some(program.confinement);
             let file = listing.root.join(program.command.remove(0));
             Ok(vec![Sidecar {
                 name: id.to_string(),
@@ -169,11 +229,150 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
     listing
 }
 
-/// What a program is started with, besides its token and the socket's path.
+/// Where the private folders of confined programs are, one for each extension.
+fn homes() -> PathBuf {
+    tervin_core::paths::data_dir().join("extension-homes")
+}
+
+/// The private folder of the program of `id`, whether or not it is there.
+///
+/// The folder it is in is made and resolved, because the profile goes by real paths, and the folder
+/// itself is not: were a link in its place, what that leads to is refused under this name.
+fn home_of(id: &str) -> std::io::Result<PathBuf> {
+    tervin_core::paths::create_private_dir(&homes())?;
+    Ok(homes().canonicalize()?.join(id))
+}
+
+/// Make the private folder of `run`, where it is confined and has none. Called with nothing left
+/// between it and the spawn, so a Remove either stops the run first or finds the folder.
+pub(crate) fn make_home(run: &Shared) -> std::result::Result<(), String> {
+    if !is_confined(run.confinement.as_ref()) {
+        return Ok(());
+    }
+    let made = || {
+        let home = home_of(&run.name)?;
+        match home.symlink_metadata() {
+            Ok(found) if found.is_dir() => return Ok(()),
+            // The program may write here, so it can leave a link or a file in the folder's place.
+            Ok(_) => std::fs::remove_file(&home)?,
+            Err(_) => {}
+        }
+        std::fs::DirBuilder::new().mode(0o700).create(&home)
+    };
+    made().map_err(no_home)
+}
+
+fn no_home(e: std::io::Error) -> String {
+    format!("Tervin could not make its private folder, so it was not started: {e}.")
+}
+
+/// Delete the private folder of `id` and what is in it, or the file or link a program left there.
+fn delete_home(id: &str) -> Result<()> {
+    let absent = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    // Asked first, so an extension with no such folder does not make the one they are in.
+    if homes()
+        .join(id)
+        .symlink_metadata()
+        .is_err_and(|e| absent(&e))
+    {
+        return Ok(());
+    }
+    let home = home_of(id).map_err(failed)?;
+    let delete = || match home.symlink_metadata() {
+        Ok(found) if found.is_dir() => std::fs::remove_dir_all(&home),
+        Ok(_) => std::fs::remove_file(&home),
+        Err(e) if absent(&e) => Ok(()),
+        Err(e) => Err(e),
+    };
+    if delete().is_ok() {
+        return Ok(());
+    }
+    // A program can leave folders nobody may write to, as Go's module cache is, or mark a file as not
+    // to be changed. Undone under the program's own confinement: another of its processes could be
+    // here still, turning a path into a link to a file of the person's.
+    let open = confine::Open {
+        copy: &home,
+        home: &home,
+        socket: &home,
+        network: false,
+    };
+    if let Ok(mut loosen) = confine::command(&open, Path::new("/bin/sh")) {
+        let undo = r#"chmod -R u+rwx "$0"; chflags -R nouchg,nouappnd "$0"; chmod -RN "$0"
+            chmod -R u+rwx "$0""#;
+        loosen
+            .args(["-c", undo])
+            .arg(&home)
+            .env_clear()
+            .env("PATH", CONFINED_PATH)
+            .current_dir("/");
+        // A minute: a cache can be tens of thousands of files, and four passes are made over it.
+        let _ = tervin_core::binaries::run_briefly(&mut loosen, Duration::from_secs(60));
+    }
+    delete().map_err(|e| {
+        failed(format!(
+            "Tervin could not delete all of the private folder of the program of {id}, {}: {e}.",
+            home.display()
+        ))
+    })
+}
+
+/// The PATH of a confined program: the directories `extension.sb` lets it run programs from. The
+/// person's own list names folders it may not read.
+const CONFINED_PATH: &str = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// The process `run` is started as, with everything but its arguments: confined, unless its
+/// manifest says it cannot be, and never unconfined because confining it failed.
+pub(crate) fn command(
+    run: &Shared,
+    program: &Path,
+    token: &str,
+) -> std::result::Result<Command, String> {
+    let mut socket = crate::ctl::socket_path();
+    let (mut command, own) = if let Some(Confinement::Unconfined(_)) = run.confinement {
+        (Command::new(program), environment())
+    } else {
+        let home = home_of(&run.name).map_err(no_home)?;
+        // Its folder's real name and not the socket's own: were that a link, the profile would open
+        // what it leads to.
+        if let Some(folder) = socket.parent().and_then(|p| p.canonicalize().ok()) {
+            socket = folder.join(crate::ctl::SOCKET_NAME);
+        }
+        // Bound under a shorter name, through a link the program may not follow.
+        if socket.as_os_str().len() > tervin_core::paths::MAX_SOCKET_PATH {
+            return Err(format!(
+                "Tervin's control socket is at {}, which is longer than macOS takes for one, so a \
+                 confined program could not speak to Tervin. It was not started.",
+                socket.display()
+            ));
+        }
+        let open = confine::Open {
+            copy: &run.root,
+            home: &home,
+            socket: &socket,
+            network: matches!(run.confinement, Some(Confinement::Network(_))),
+        };
+        let mut own = environment();
+        own.extend([
+            ("HOME", home.clone().into()),
+            ("TMPDIR", home.clone().into()),
+            ("PATH", CONFINED_PATH.into()),
+        ]);
+        (confine::command(&open, program)?, own)
+    };
+    command
+        .env_clear()
+        .envs(own)
+        .env(TOKEN, token)
+        .env("TERVIN_CTL_SOCKET", socket);
+    Ok(command)
+}
+
+/// What a program is started with, besides its token and the socket's path. A confined one has a
+/// `HOME`, a `TMPDIR` and a `PATH` of its own in place of these.
 ///
 /// A list of what it gets and not of what is kept from it: Tervin can have been started from a
 /// shell with anybody's key in its environment.
-pub(crate) fn environment() -> Vec<(&'static str, OsString)> {
+fn environment() -> Vec<(&'static str, OsString)> {
     let mut out: Vec<_> = [
         "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
     ]
@@ -221,6 +420,12 @@ pub fn rows(state: &AppState) -> Result<Vec<ProgramRow>> {
                 .filter(|ask| !allowed(&state.store, &id, **ask))
                 .map(|ask| ask.name())
                 .collect(),
+            // What runs is what was started, also where the copy says something else by now.
+            confinement: match &run {
+                Some(run) if running || listing.confinement.is_none() => run.confinement.as_ref(),
+                _ => listing.confinement.as_ref(),
+            }
+            .map(confinement_view),
             asks: listing.views,
             shown: run.and_then(|run| run.session.lock().shown()),
             id,
@@ -274,7 +479,7 @@ pub fn install(
     digest: &str,
     replaces: bool,
 ) -> Result<()> {
-    replacing(state, root, Some(folder), digest, |stop| {
+    replacing(state, root, Some(folder), digest, replaces, |stop| {
         extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)
     })
 }
@@ -288,7 +493,7 @@ pub(crate) fn install_fetched(
     replaces: bool,
 ) -> Result<()> {
     let held = &state.fetched_extensions;
-    replacing(state, root, None, digest, |stop| {
+    replacing(state, root, None, digest, replaces, |stop| {
         extensions::install_fetched(&state.store, root, held, origin, digest, replaces, stop)
     })
 }
@@ -300,6 +505,7 @@ fn replacing(
     root: &Path,
     folder: Option<&Path>,
     digest: &str,
+    replaces: bool,
     install: impl FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<()>,
 ) -> Result<()> {
     let _changing = CHANGING.lock();
@@ -311,7 +517,12 @@ fn replacing(
             state,
             id,
             "Stopped because the extension was installed again.",
-        )
+        )?;
+        if replaces {
+            return Ok(());
+        }
+        // What a Remove could not delete is not the new one's to read.
+        delete_home(id)
     })?;
     let (id, before) = replaced.into_inner();
     state.programs.forget(&id);
@@ -334,7 +545,8 @@ fn replacing(
     Ok(())
 }
 
-/// Stop the program of `id`, then delete the extension and which asks were withdrawn from it.
+/// Stop the program of `id`, then delete the extension, which asks were withdrawn from it and its
+/// private folder.
 pub fn remove(state: &AppState, root: &Path, id: &str) -> Result<()> {
     let _changing = CHANGING.lock();
     stopped(state, id, "Stopped because the extension was removed.")?;
@@ -343,7 +555,9 @@ pub fn remove(state: &AppState, root: &Path, id: &str) -> Result<()> {
     state
         .store
         .kv_delete(&format!("{WITHDRAWN_PREFIX}{id}"))
-        .map_err(CommandError::from)
+        .map_err(CommandError::from)?;
+    // Last, so an extension whose program made its folder hard to delete is removed all the same.
+    delete_home(id)
 }
 
 fn stopped(state: &AppState, id: &str, why: &str) -> Result<()> {

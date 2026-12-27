@@ -31,6 +31,7 @@ pub mod cli;
 pub mod code_map;
 pub mod commands;
 pub mod config_watch;
+pub mod confine;
 pub mod connect;
 pub mod connection_profiles;
 pub mod containers;

@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955), 8 (#959, at contract 0) and, for panes, 5 (#956) are built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -36,7 +36,8 @@ Unknown keys are refused, as `sidecar_file.rs` does today.
 Tervin gates what a program **asks Tervin for**. It does not stop what the program does on its own:
 an unconfined process reads files and uses the network with the person's rights. So:
 
-- The sheet says "Runs a program as you. Tervin does not stop what that program does on its own."
+- The sheet says "Runs a program as you. Tervin does not stop what that program does on its own." Since
+  slice 11 that is for one whose manifest says `unconfined`; the sentences for the others are in `confinement.md`.
   It never says sandboxed, safe, verified or approved.
 - `[asks]` is "what it may ask Tervin for", never "permissions", until an OS sandbox is observed
   to hold (slice 9).

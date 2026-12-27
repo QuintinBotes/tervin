@@ -2897,6 +2897,12 @@ too rather than judged as any other caller's. A call is checked for its process,
 connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
 call acts in, and both audit rows are written before it acts.
 
+**A program is confined by the one function that can start it so** (#964). `tervin-app/src/confine.rs` is the only
+place that names `sandbox-exec`, with `extension.sb` compiled in, and its `command` gives no process until `check`
+has seen the profile hold on this Mac in this launch. `extension_program::command` goes to it for every program whose
+manifest does not say `unconfined`, so a failed check is a program that does not start and never one that starts
+without the profile. A program's private folder is made under the lock of the spawn, so a Remove finds it or prevents it.
+
 **What a program puts on a pane or a Task is sent, not polled** (#956). `Sidecars::publish` sends the whole
 list on `sidecar://contributions`, and for extensions their badges alone on `extension://contributions`, after
 each change and never the same list twice. Each has a number, and a window keeps the highest, because two

@@ -88,10 +88,15 @@ already arrives from outside the binary along five routes:
   `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings
   and belongs to the person, so a change of project leaves it running. The contract
   it speaks over the control socket, with every operation, limit and refusal, is
-  [EXTENSION-API.md](EXTENSION-API.md). It is `0`: it may change without notice. Tervin does not stop
-  what the program does on its own ([SECURITY.md](../SECURITY.md)).
+  [EXTENSION-API.md](EXTENSION-API.md). It is `0`: it may change without notice.
 - **A kit for writing one** (#959): `tervin extension new`, `check` and `pack`, two examples in
   `examples/extensions/`, and "Read the folder again" on the row of one installed from a folder.
+- **What that program can touch** (#964): on macOS, its own copy, the tools of macOS, Xcode and Homebrew, and one private
+  folder that is its `HOME` and `TMPDIR`. Not the person's files, so not `~/.gitconfig` or `~/.kube/config`, and not the
+  network. Two keys of `[program]` change that, each with the author's reason, which the person reads first:
+  `network = "…"` opens the network alone, and `unconfined = "…"` opens everything, with a warning. One that is not `unconfined`
+  starts only where Tervin saw macOS confine one since it was opened. `PATH` is Homebrew's and macOS's directories.
+  [SECURITY.md](../SECURITY.md) says what this does not promise.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

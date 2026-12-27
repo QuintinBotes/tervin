@@ -15,8 +15,9 @@ sent to a running Tervin by `every_request_the_contract_document_shows_is_answer
 program in `/bin/sh`. It is `/bin/sh` because that is on every Mac. `python3` is not, until somebody has
 installed Apple's developer tools.
 
-What Tervin does not do is in [SECURITY.md](../SECURITY.md). First of all: it decides what a program asks
-Tervin for, and does not stop what the program does on its own.
+What Tervin does not do is in [SECURITY.md](../SECURITY.md). First of all: Tervin decides what a program asks
+Tervin for, and what the program does on its own is limited by macOS, not by Tervin, as
+[What it can touch](#what-it-can-touch) says.
 
 ## Start
 
@@ -65,6 +66,8 @@ ignored without a word**, so `working_directory` there does nothing. A step may 
 | `[extension] version` | Three whole numbers of at most nine digits each, such as `1.0.0` |
 | `[extension] api` | The contract it was written for: `0` |
 | `[program] command` | A list: the path of a file in the folder that has its executable bit on, then its arguments |
+| `[program] network` | Why it needs the network, which is closed to it without this |
+| `[program] unconfined` | Why it cannot work under macOS's confinement. It is then kept from nothing, and the person is warned |
 | `[asks] "<ask>"` | Why the program asks for it. The person reads your reason beside Tervin's own sentence |
 <!-- keys:end -->
 
@@ -74,11 +77,27 @@ ignored without a word**, so `working_directory` there does nothing. A step may 
 
 It speaks over the control socket, so it does not start until the person turns on external control under
 Settings, in Bridge. Then Tervin starts it when they press Start and Tervin Rules allow the command: never at an install, and never by itself after it ended. It is
-run directly, with no shell and no search of `PATH`, so a script needs its `#!` line. It runs as the person, in `/`, with this environment and no other
+run directly, with no shell and no search of `PATH`, so a script needs its `#!` line. It runs in `/`, with this environment and no other
 variable: `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `LC_CTYPE` where Tervin has them, `PATH`, and
 
 - `TERVIN_CTL_SOCKET`, the Unix socket to connect to.
 - `TERVIN_EXTENSION_TOKEN`, its token, new at each start.
+
+### What it can touch
+
+A program is started under macOS's own confinement, and does not start where Tervin has not seen that work on this Mac
+since it was opened. It may read its own folder and the tools of macOS, Xcode and Homebrew, run those, and write in one
+private folder, which is its `HOME` and its `TMPDIR`. That folder stays when the program stops and when the extension is
+updated, and goes when it is removed. `PATH` is Homebrew's folder under `/opt/homebrew` and macOS's own.
+
+It cannot read or change the person's files, so `~/.gitconfig` and `~/.kube/config` are not there for it, and it cannot
+use the network, not even a server on this Mac. It reaches Tervin's control socket and no other. What is refused fails with
+"Operation not permitted".
+
+- `network = "…"` under `[program]` opens the network and nothing else.
+- `unconfined = "…"` opens everything: it runs as the person, with their `HOME` and `PATH`. The two cannot be used together.
+
+The person reads your reason for either before they install.
 
 What it prints is kept as its log, with the token taken out. It must not write in its own folder: a changed byte stops
 it. Tervin ends the program and what is in its process group when the person stops it, when its files change, when external
@@ -86,7 +105,7 @@ control goes off, and when Tervin quits.
 
 **A compiled program fits when all the files of the extension hold no more than the bound under Limits.** Tervin reads and
 hashes every byte again every two seconds while the program runs, which is why there is one. Strip the program,
-or have the extension run one the person has already installed.
+or have the extension run one the person has already installed with Homebrew.
 
 ## A request
 

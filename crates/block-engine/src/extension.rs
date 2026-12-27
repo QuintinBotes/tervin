@@ -121,6 +121,19 @@ pub struct Program {
     pub command: Vec<String>,
     /// Each with the author's reason, cleaned of what would hide or turn it around.
     pub asks: Vec<(Ask, String)>,
+    pub confinement: Confinement,
+}
+
+/// What macOS is to keep a program from, as its manifest says it can work. Each way out of it
+/// carries the author's reason, cleaned as an ask's is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confinement {
+    /// The person's files and the network, which is what a manifest that says nothing gets.
+    Full,
+    /// `network = "…"`: the person's files alone.
+    Network(String),
+    /// `unconfined = "…"`: nothing.
+    Unconfined(String),
 }
 
 /// `[extension]`.
@@ -161,6 +174,8 @@ struct ManifestFile {
 #[serde(deny_unknown_fields)]
 struct ProgramFile {
     command: Vec<String>,
+    network: Option<String>,
+    unconfined: Option<String>,
 }
 
 /// A terminal palette, field for field as `ui/src/design/theme-file.ts` writes one.
@@ -355,19 +370,36 @@ fn checked(program: ProgramFile, asks: BTreeMap<String, String>) -> Result<Progr
                 names.join(", ")
             )
         })?;
-        let reason: String = reason.chars().filter(|c| plain_char(*c)).collect();
-        let reason = reason.trim();
-        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
-            return Err(format!(
-                "its reason for {name:?} is empty or longer than {MAX_REASON_CHARS} characters"
-            ));
-        }
-        known.push((ask, reason.to_string()));
+        known.push((ask, cleaned(&name, &reason)?));
     }
+    let confinement =
+        match (program.network, program.unconfined) {
+            (None, None) => Confinement::Full,
+            (Some(why), None) => Confinement::Network(cleaned("network", &why)?),
+            (None, Some(why)) => Confinement::Unconfined(cleaned("unconfined", &why)?),
+            (Some(_), Some(_)) => return Err(
+                "its [program] has both network and unconfined. An unconfined program can use the \
+                 network already, so keep the one it needs"
+                    .into(),
+            ),
+        };
     Ok(Program {
         command,
         asks: known,
+        confinement,
     })
+}
+
+/// The author's `reason` for `name`, without what would hide or turn it around.
+fn cleaned(name: &str, reason: &str) -> Result<String, String> {
+    let reason: String = reason.chars().filter(|c| plain_char(*c)).collect();
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+        return Err(format!(
+            "its reason for {name:?} is empty or longer than {MAX_REASON_CHARS} characters"
+        ));
+    }
+    Ok(reason.to_string())
 }
 
 /// Read the extension in `folder`, following no link, or say why it cannot be used.
@@ -760,6 +792,41 @@ mod tests {
         // The example in the spec is one Tervin takes.
         let spec = "[program]\ncommand = [\"bin/cluster-status\", \"--watch\"]\n[asks]\n\"show pane.status\" = \"Shows the cluster in the header\"\n\"read pane.cwd\" = \"The cluster can depend on the folder\"\n";
         parse_manifest(&format!("{GOOD}{spec}")).unwrap();
+    }
+
+    #[test]
+    fn a_program_is_confined_unless_its_manifest_gives_a_reason_and_the_reason_is_agreed_to() {
+        let read = |line: &str| {
+            let manifest = format!(
+                "{GOOD}{}",
+                PROGRAM.replace("[asks]", &format!("{line}\n[asks]"))
+            );
+            let dir = with_program(0o755);
+            std::fs::write(dir.path().join(MANIFEST), manifest).unwrap();
+            read(&dir.path().canonicalize().unwrap())
+        };
+        let of = |line: &str| read(line).unwrap().manifest.program.unwrap().confinement;
+        assert_eq!(of(""), Confinement::Full);
+        assert_eq!(
+            of("network = \"Asks \\u202Ethe\\n cluster\""),
+            Confinement::Network("Asks the cluster".into())
+        );
+        let unconfined = "unconfined = \"Reads ~/.kube/config\"";
+        assert_eq!(
+            of(unconfined),
+            Confinement::Unconfined("Reads ~/.kube/config".into())
+        );
+        // A key given later is another set of files to agree to.
+        assert_ne!(read("").unwrap().digest, read(unconfined).unwrap().digest);
+        for (line, says) in [
+            ("network = \"\"", "reason"),
+            ("unconfined = \" \\u202E\"", "reason"),
+            ("unconfined = true", "string"),
+            ("network = \"a\"\nunconfined = \"b\"", "both"),
+        ] {
+            let said = read(line).unwrap_err();
+            assert!(said.contains(says), "{line}: {said}");
+        }
     }
 
     #[test]

@@ -212,9 +212,24 @@ fn check(folder: &Path) -> Answer {
     }
     if let Some(program) = extension_program::view(&read) {
         said.push_str(&format!(
-            "\nIt runs a program as the person who installs it, on their press: {}\n",
+            "\nIt runs a program on the press of the person who installs it: {}\n",
             program.command
         ));
+        said.push_str(
+            &match (program.confinement.unconfined, program.confinement.network) {
+                (Some(why), _) => {
+                    format!(
+                        "Nothing keeps it from their files or the network. Your reason: {why}\n"
+                    )
+                }
+                (None, Some(why)) => format!(
+                "macOS is to keep it from their files. It can use the network. Your reason: {why}\n"
+            ),
+                (None, None) => {
+                    "macOS is to keep it from their files and the network.\n".to_string()
+                }
+            },
+        );
         for ask in program.asks {
             said.push_str(&format!(
                 "It may ask Tervin to “{}”. {} Your reason: {}\n",
@@ -496,6 +511,20 @@ mod tests {
         let (kept, _) = manifest.split_once("[asks]").unwrap();
         std::fs::write(quiet.join(MANIFEST), kept).unwrap();
         assert!(check(&quiet).unwrap().contains("asks Tervin for nothing"));
+        // What it can touch, by each key that changes it.
+        assert!(check(&quiet)
+            .unwrap()
+            .contains("keep it from their files and the network"));
+        for (key, says) in [
+            ("network", "It can use the network. Your reason: Mine"),
+            (
+                "unconfined",
+                "Nothing keeps it from their files or the network. Your reason: Mine",
+            ),
+        ] {
+            std::fs::write(quiet.join(MANIFEST), format!("{kept}{key} = \"Mine\"\n")).unwrap();
+            assert!(check(&quiet).unwrap().contains(says), "{key}");
+        }
     }
 
     #[test]

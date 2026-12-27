@@ -1174,9 +1174,32 @@ data directory and its database, so it can put an extension there and the answer
 digest catches a change to the files alone. A palette already drawn in an open window stays until
 the extensions are next read.
 
-**The program of an extension** (#955) runs as the person, and **Tervin does not stop what it does on
-its own**. It is not confined: it can read and change every file the person can, and reach the
-network. The sheet says so before the install. What Tervin does decide:
+**The program of an extension** (#955) runs as the person. On macOS it is started inside a profile that keeps it
+from the person's files and the network (#964), unless its manifest gives a reason it cannot be:
+
+- **`network`** opens the network, every server on this Mac with it, and nothing else. The program can then send what is
+  in its folders, what Tervin answered it and what it learns about the system.
+- **`unconfined`** is no confinement: it can read and change every file the person can, reach the network, and
+  **Tervin does not stop what it does on its own**.
+
+The sheet says which, with the author's reason, before anything else about the program, and both are in the digest.
+
+- *How.* `/usr/bin/sandbox-exec` with the profile in `tervin-app/src/extension.sb`, compiled in and passed as text; paths are
+  parameters and never part of it. Inside, a program and all it starts can read and run its installed copy, macOS,
+  Xcode's tools and Homebrew's, write to one private folder (`extension-homes/<id>` in Tervin's data, which is its `HOME` and
+  `TMPDIR` and is deleted by Remove), and connect to Tervin's control socket. Tervin's other sockets and data are closed to it,
+  and it is handed no open file but its output pipes.
+- *When it is claimed.* Apple does not support this use of `sandbox-exec`. So once in each launch, before the first such
+  program starts, Tervin tries it with decoys: reading and writing a file elsewhere, connecting to a server and reading
+  another program's arguments must each work outside the profile and be refused inside, and its two folders must
+  work. With `network` the connection must work and the other three be refused. Until that has passed the page does not say that macOS keeps the program from anything. If it does not pass, no
+  confined program starts until Tervin is opened again, the row says which act it was, and nothing starts it unconfined instead.
+- *What is left.* The test sees only what it tries. A flaw in macOS, or a rule that changes its meaning elsewhere, is not
+  seen; nobody has attacked the profile; it was measured on macOS 27 on Apple silicon and nowhere else. Tervin is not told what a program
+  tried. Nothing limits its memory, processor time or disk use. The names of the folders on the way to its own, the person's user name among them,
+  can be learned. `specs/058-extensions/confinement.md` has the measurements. On another system a confined program does not start.
+
+What Tervin decides, for either:
 
 - **Its start.** Only a press in Settings starts it, never an install, a launch of Tervin or a
   project. Tervin Rules read the exact command, whose first word is the absolute path of a file of the
@@ -1195,7 +1218,8 @@ network. The sheet says so before the install. What Tervin does decide:
   processes without the token is refused, whichever access mode is on. So is one whose sender
   has gone before Tervin could look at it, from the first start of any extension's program until
   Tervin quits. The token is taken out of the output Tervin keeps. The rest of its environment is
-  nine variables such as `HOME` and `PATH`; no other variable Tervin was started with is passed on.
+  nine variables such as `USER` and `PATH`, of which a confined one has its own `HOME`, `TMPDIR` and `PATH`; no other
+  variable Tervin was started with is passed on.
 - **Its stop.** The person, a changed file in the copy, a new install, Remove, external control going
   off and Tervin quitting each end its process group. Changing project does not.
 
@@ -1203,11 +1227,11 @@ Conceded: the copy is read again every two seconds, so a change is acted on afte
 undone in between is not seen, and a change in the moment between the last read and the start is not
 seen before it runs. More than 300 calls in a minute are refused, and of those only the first is in
 the audit. A process it moved out of its
-group is not stopped, and one that has also lost the program as its ancestor, or has one between them that Tervin may not read, is judged as any program
+group is not stopped, though it stays confined if the program was, and one that has also lost the program as its ancestor, or has one between them that Tervin may not read, is judged as any program
 running as you, which the wide access mode answers and the default one refuses. If Tervin is killed
 rather than quit, the program goes on without a token that works. The program can write its own token anywhere it
 likes. A program running as you can read
-its environment, and is refused with that token unless the program started it. What it wrote
+its environment, and is refused with that token unless the program started it. What an unconfined one wrote
 elsewhere is still there after Remove, and Tervin does not know what that is.
 
 ### The files Tervin writes for you

@@ -632,6 +632,17 @@ export const STRINGS = {
   "extensions.dataOnly": "Data only",
   "extensions.runsProgram": "Runs a program",
   "extensions.program.warning": "Runs a program as you. Tervin does not stop what that program does on its own.",
+  // The two after a pass are said only where the host saw the self-test pass since it was opened.
+  "extensions.program.confined":
+    "macOS keeps this program from your files and from the network. Tervin checked that on this Mac when it started. The program can read its own folder and those of macOS, Xcode and Homebrew, and write to a folder of its own.",
+  "extensions.program.confined.network":
+    "It can use the network, including servers on this Mac. macOS keeps it from your files.",
+  "extensions.program.confined.unchecked":
+    "Runs a program that is to be kept from your files and from the network by macOS. Tervin checks that on this Mac before it starts the program, and does not start it if the check fails.",
+  "extensions.program.confined.network.unchecked":
+    "Runs a program that can use the network, including servers on this Mac, and is to be kept from your files by macOS. Tervin checks that on this Mac before it starts the program, and does not start it if the check fails.",
+  // Where the check failed: what was asked for, with nothing said of what macOS does.
+  "extensions.program.network.asked": "It asks to use the network, including servers on this Mac.",
   "extensions.program.starts":
     "Installing does not start it. You start it here in Settings, and Tervin Rules decide this command each time. Removing the extension stops it, but Tervin does not know what it wrote elsewhere.",
   "extensions.program.asks": "What it may ask Tervin for:",
@@ -656,7 +667,7 @@ export const STRINGS = {
   "extensions.remove": "Remove",
   "extensions.remove.label": "Remove {id}",
   "extensions.installed": "Installed {id}.",
-  "extensions.removed": "Removed {id}. Tervin deleted the copy it had made, and nothing else.",
+  "extensions.removed": "Removed {id}. Tervin deleted the copy and any private folder it had made for it, and nothing else.",
   "extensions.bytes": "{n, plural, one {# byte} other {# bytes}}",
   "extensions.adds.manifest": "Names the extension.",
   "extensions.adds.program": "The program it runs.",
@@ -4214,6 +4225,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "ledger.actor.sidecar",
   "ledger.actor.extension",
   "extensions.program.warning",
+  "extensions.program.confined",
+  "extensions.program.confined.network",
+  "extensions.program.confined.unchecked",
+  "extensions.program.confined.network.unchecked",
   "extensions.program.switches",
   "ledger.gate.observed",
   "ledger.gate.ungated",

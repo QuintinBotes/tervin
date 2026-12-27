@@ -50,7 +50,7 @@ pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
     check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
-use block_engine::extension::Ask;
+use block_engine::extension::{Ask, Confinement};
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
@@ -81,6 +81,9 @@ const GRACE: Duration = Duration::from_secs(3);
 /// How often a running sidecar's consent, the switch and the open project are read again. A pull
 /// that rewrites `.tervin/` stops it within this.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How long the spawn of a confined program may take, with a Stop waiting for it. It has a `pre_exec`,
+/// and such a spawn can wait for as long as an unrelated child lives (`binaries::spawn_whole`).
+const SPAWN_FOR: Duration = Duration::from_secs(10);
 /// How long a held launch waits for the person: the socket's own wait for a held command.
 const HOLD_FOR: Duration = Duration::from_secs(10 * 60);
 /// The most of one printed line read at once.
@@ -231,11 +234,13 @@ enum Life {
 pub(crate) struct Shared {
     owner: Owner,
     pub(crate) name: String,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     pub(crate) declared: Sidecar,
     /// What the manifest that was started asks for. A project's sidecar has none, and is not
     /// checked against any.
     pub(crate) asks: Vec<Ask>,
+    /// What macOS is to keep it from. `None` for a project's sidecar, which nothing confines.
+    pub(crate) confinement: Option<Confinement>,
     /// The `.tervin/` digest and the repository files this run was allowed for: a check compares
     /// against these, never only against whether some consent stands now.
     digest: String,
@@ -262,6 +267,7 @@ impl Shared {
         Arc::new(Self {
             owner: read.owner,
             asks: read.asks.clone(),
+            confinement: read.confinement.clone(),
             consent_at,
             name: declared.name.clone(),
             root: read.root.clone(),
@@ -499,6 +505,8 @@ pub(crate) struct Listing {
     pub(crate) consent: Consent,
     pub(crate) declared: Result<Vec<Sidecar>, String>,
     pub(crate) asks: Vec<Ask>,
+    /// As in [`Shared`].
+    pub(crate) confinement: Option<Confinement>,
     /// Those asks with the author's reasons, for the page.
     pub(crate) views: Vec<crate::extension_program::AskView>,
 }
@@ -535,6 +543,7 @@ fn read_project(state: &AppState) -> Listing {
         digest: found.digest,
         declared,
         asks: Vec::new(),
+        confinement: None,
         views: Vec::new(),
     }
 }
@@ -551,6 +560,9 @@ pub(crate) fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
     if !crate::ctl::is_enabled(&state.store) {
         out.push(read.owner.control_off().to_string());
     }
+    out.extend(crate::extension_program::unconfinable(
+        read.confinement.as_ref(),
+    ));
     out
 }
 
@@ -1007,6 +1019,10 @@ pub(crate) fn start_for(
             }
             _ => return Ok(Started::Running),
         }
+    }
+    // Before Tervin Rules and the person are asked about a program that cannot start.
+    if let Err(why) = crate::extension_program::confinable(read.confinement.as_ref()) {
+        return refuse(why);
     }
     let line = declared.command_line();
     let ctx = context(state, owner, name, &launch.cwd);
@@ -1512,22 +1528,26 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         }
     };
     let all = shared.owner.table(state);
-    let mut command = std::process::Command::new(&launch.program);
-    match shared.owner {
+    let command = match shared.owner {
         Owner::Project => {
-            command.env("TERVIN_SIDECAR_TOKEN", &token);
-        }
-        Owner::Person => {
+            let mut command = std::process::Command::new(&launch.program);
             command
-                .env_clear()
-                .envs(crate::extension_program::environment())
-                .env(crate::extension_program::TOKEN, &token);
+                .env("TERVIN_SIDECAR_TOKEN", &token)
+                .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path());
+            Ok(command)
         }
-    }
+        Owner::Person => crate::extension_program::command(shared, &launch.program, &token),
+    };
+    let mut command = match command {
+        Ok(command) => command,
+        Err(why) => {
+            end(shared, &why);
+            return Ended::NotStarted;
+        }
+    };
     command
         .args(&shared.declared.args)
         .current_dir(&launch.cwd)
-        .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1545,13 +1565,20 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
         }
         // The commit point: everything a start depends on, read again with nothing left between
         // it and the spawn. A switch turned off a moment ago is seen here, not two seconds later.
-        if let Err(why) = still(state, shared, launch) {
+        let may = still(state, shared, launch);
+        if let Err(why) = may.and_then(|()| crate::extension_program::make_home(shared)) {
             shared.stop.store(true, Ordering::SeqCst);
             set(shared, Life::Stopped(why));
             return Ended::NotStarted;
         }
         all.spawned.store(true, Ordering::SeqCst);
-        match command.spawn() {
+        let spawned = if crate::extension_program::is_confined(shared.confinement.as_ref()) {
+            tervin_core::binaries::spawn_whole(&mut command, SPAWN_FOR)
+                .unwrap_or_else(|| Err(std::io::ErrorKind::TimedOut.into()))
+        } else {
+            command.spawn()
+        };
+        match spawned {
             Ok(child) => {
                 *group = child.id() as i32;
                 *shared.session.lock() = Session {
@@ -2665,6 +2692,7 @@ mod tests {
             consent: Consent::Unasked,
             declared: Err(String::new()),
             asks: Vec::new(),
+            confinement: None,
             views: Vec::new(),
         };
         let declared = Sidecar {
