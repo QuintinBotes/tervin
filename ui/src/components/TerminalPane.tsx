@@ -158,6 +158,7 @@ import {
 } from "../lib/renderer";
 import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
+import { cardLook, terminalLook } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
 // let the second prototype be deleted as a directory on 2026-09-13 rather than unpicked
@@ -4118,6 +4119,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         fontFamily: fontRef.current.fontFamily,
         fontSize: fontRef.current.fontSize,
         lineHeight: a.lineHeight,
+        ...terminalLook(a),
         scrollback: a.scrollback,
         // Built with it rather than set a microtask later: the first keystroke into a
         // restored pane arrives before the appearance effect below has run, and that
@@ -6780,7 +6782,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           minWidth: 0,
           position: "relative",
           padding:
-            "14px 16px 16px calc(16px + 3px)",
+            // The grid is measured again by the observer on its host, so the program is told.
+            altScreen && !appearance.fullScreenPadding ? 0 : "14px 16px 16px calc(16px + 3px)",
         }}
       >
         {/*
@@ -6872,7 +6875,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           the terminal keeps its size; `anchorToBottom` writes the height.
         */}
         {/* The pane's own face and size, which the grid draws in. */}
-        <div style={{ fontSize, fontFamily: "var(--font-mono)" }}>
+        <div style={{ fontSize, fontFamily: "var(--font-mono)", ...cardLook(appearance) }}>
           <HistoryColumn
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
@@ -8619,6 +8622,7 @@ function applyAppearance(
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;
+  Object.assign(term.options, terminalLook(a));
   term.options.cursorStyle = a.cursorStyle;
   term.options.cursorBlink = a.cursorBlink;
   term.options.scrollback = a.scrollback;

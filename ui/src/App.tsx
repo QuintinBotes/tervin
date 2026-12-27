@@ -490,7 +490,9 @@ function inspectorMinWidth(
   rail: boolean,
   fixedChrome = INSPECTOR_FIXED_CHROME,
 ): number {
-  const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
+  const well =
+    WELL_MIN_COLUMNS *
+    (appearance.fontSize * CELL_W_PER_FONT_PX + appearance.letterSpacing / (window.devicePixelRatio || 1));
   const tabs =
     appearance.tabBarPosition === "left" || appearance.tabBarPosition === "right"
       ? TAB_STRIP_W
@@ -574,6 +576,13 @@ export default function App() {
       s.appearance.ligatures ? "common-ligatures" : "none",
     );
   }, [s.appearance, s.systemAppearance]);
+
+  const interfaceZoom = s.appearance.interfaceZoom;
+  useEffect(() => {
+    api.setInterfaceZoom(interfaceZoom).catch((e: unknown) =>
+      useWorkspace.getState().pushNotice(t("settings.interfaceZoom.failed", { reason: describeError(e) })),
+    );
+  }, [interfaceZoom]);
 
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.

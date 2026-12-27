@@ -45,6 +45,7 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
+import { TerminalLook } from "./terminallook";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -289,6 +290,7 @@ export function AppearanceSection() {
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
+            fontWeight: a.fontWeight,
             // The grid's own switch, so the preview shows => as the panes draw it.
             fontVariantLigatures: a.gridLigatures ? "common-ligatures" : "none",
           }}
@@ -354,6 +356,8 @@ export function AppearanceSection() {
           </Select>
         </Group>
       </div>
+
+      <TerminalLook />
 
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing

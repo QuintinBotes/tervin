@@ -35,13 +35,14 @@ const NEAR = "200px 0px";
 /** How far a card is left behind before it folds: two heights of the column, either way. */
 const FAR = "200% 0px";
 
-function runStyle(run: CellRun): CSSProperties | undefined {
-  if (!run.fg && !run.bg && !run.bold && !run.dim && !run.italic && !run.underline && !run.strike) return undefined;
+function runStyle(run: CellRun, fg = run.fg): CSSProperties | undefined {
+  if (!fg && !run.bg && !run.bold && !run.dim && !run.italic && !run.underline && !run.strike) return undefined;
   const lines = [run.underline && "underline", run.strike && "line-through"].filter(Boolean).join(" ");
   return {
-    color: run.fg ?? undefined,
+    color: fg ?? undefined,
     background: run.bg ?? undefined,
     // xterm draws faint text at half opacity, and so does this.
+    fontWeight: run.bold ? "var(--terminal-bold, 700)" : undefined,
     opacity: run.dim ? 0.5 : undefined,
     fontStyle: run.italic ? "italic" : undefined,
     textDecoration: lines || undefined,
@@ -80,7 +81,7 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
 }
 
 /** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
-const Line = memo(function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
+const Line = memo(function Line({ row, current = false, linkify, ink }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -95,7 +96,7 @@ const Line = memo(function Line({ row, current = false, linkify }: { row: CardRo
     >
       {linked(row, linkify ? linkify(row.map((r) => r.text).join("")) : []).map((group, g) => {
         const parts = group.parts.map((part, i) => (
-          <span key={i} style={runStyle(part.run)} className={part.run.bold ? "font-bold" : undefined}>
+          <span key={i} style={runStyle(part.run, ink?.(part.run))}>
             {part.text}
           </span>
         ));
@@ -205,6 +206,8 @@ export interface CommandCardProps {
   match?: number | null;
   /** The links in a line's text: the grid's matcher, passed in so this stays presentational. */
   linkify?: (text: string) => CardLink[];
+  /** The colour a run is drawn in, where a smallest contrast is set (`terminal/cardcontrast`). */
+  ink?: (run: CellRun) => string | null;
 }
 
 export function CommandCard({
@@ -228,6 +231,7 @@ export function CommandCard({
   inner = false,
   match = null,
   linkify,
+  ink,
 }: CommandCardProps) {
   const [opened, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -338,7 +342,7 @@ export function CommandCard({
     >
       <div
         data-slot="command-card-header"
-        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 last:border-b-transparent"
+        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 group-data-compact/column:py-0.5 last:border-b-transparent"
       >
         {command === null ? (
           <span className="min-w-0 flex-1 overflow-hidden font-sans text-ellipsis whitespace-nowrap text-xs text-terminal-muted">{title}</span>
@@ -388,7 +392,7 @@ export function CommandCard({
         )}
       </div>
       {(shown.length > 0 || folds || notes.length > 0 || nested) && (
-        <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2">
+        <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2 group-data-compact/column:py-1">
           {folds && !open && (
             <span className="sr-only">
               {size === null
@@ -402,7 +406,7 @@ export function CommandCard({
             </button>
           )}
           {shown.map((row, i) => (
-            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} />
+            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} />
           ))}
           {folds && (
             <button

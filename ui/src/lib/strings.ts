@@ -2367,6 +2367,21 @@ export const STRINGS = {
   "settings.field.argument": "Argument",
   "settings.field.cursorStyle": "Cursor style",
   "settings.field.dimInactivePanes": "Dim inactive panes",
+  "settings.field.fontWeight": "Terminal font weight",
+  "settings.field.fontWeightBold": "Terminal bold weight",
+  "settings.field.letterSpacing": "Terminal letter spacing",
+  "settings.field.minimumContrast": "Smallest contrast",
+  "settings.field.interfaceZoom": "Interface size",
+  "settings.label.fullScreenPadding": "Margin around full-screen programs",
+  "settings.label.compactCommands": "Compact finished commands",
+  "settings.fontWeight.hint":
+    "The font draws the nearest weight it has. The bundled JetBrains Mono has 400 and 500, and its bold is made from them.",
+  "settings.minimumContrast.hint":
+    "Terminal text closer to its background than this is drawn lighter or darker. 1 leaves every colour as the program set it; 4.5 is the usual figure for body text.",
+  "settings.fullScreenPadding.hint":
+    "Off gives a program such as vim or htop the whole pane. The pane is resized as the program opens and closes.",
+  "settings.interfaceZoom.hint": "The whole window, the terminal included. Command-plus and Command-minus change the terminal font alone.",
+  "settings.interfaceZoom.failed": "The interface size could not be changed: {reason}",
   "settings.field.keyVariable": "Key variable name (optional)",
   // The two names that were placeholders until Settings was composed from Glow. A
   // placeholder disappears the moment somebody types, so a field whose only name is its

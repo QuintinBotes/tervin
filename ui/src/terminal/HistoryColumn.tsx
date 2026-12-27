@@ -15,12 +15,12 @@
  * The list changes once per release and once per record (`subscribeHistory`), never per frame.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import * as api from "../lib/api";
 import { writeClipboard } from "../lib/clipboard";
 import { findLinks, type LinkMatch } from "../lib/links";
 import { t, type StringKey } from "../lib/strings";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, terminalIsDark, useWorkspace } from "../lib/store";
 import { CommandCard } from "../design/tervin/CommandCard";
 import {
   agentBlocks,
@@ -37,6 +37,7 @@ import {
   uncounted,
   type HistoryCard,
 } from "./history";
+import { cardInk } from "./cardcontrast";
 import { nestedIn, outsideAny } from "./nesting";
 
 let watching = false;
@@ -172,6 +173,13 @@ export function HistoryColumn({
         : undefined,
     [links],
   );
+  const compact = useWorkspace((s) => s.appearance.compactCommands);
+  const contrast = useWorkspace((s) => s.appearance.minimumContrast);
+  const dark = useWorkspace((s) => terminalIsDark(s.appearance, s.systemAppearance));
+  // An effect and not a memo: the colours are measured off the root, and App puts a new
+  // theme there in a layout effect, after this has rendered.
+  const [ink, setInk] = useState<ReturnType<typeof cardInk>>();
+  useEffect(() => setInk(() => cardInk(contrast)), [contrast, dark]);
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
   const outside = outsideAny([...records, ...pending], agents, bound);
 
@@ -186,7 +194,8 @@ export function HistoryColumn({
       aria-label={t("card.feed")}
       aria-busy={false}
       data-testid="history-column"
-      className="history-column"
+      className="history-column group/column"
+      data-compact={compact || undefined}
       onMouseDown={() => onSelectStart?.()}
       onCopy={(event) => {
         const text = selectedText(event.currentTarget, window.getSelection());
@@ -238,6 +247,7 @@ export function HistoryColumn({
             onFold={() => paneHistory(paneId)?.releasePages(card.key)}
             match={found?.key === card.key ? found.line : null}
             linkify={linkify}
+            ink={ink}
             notes={notes}
             onCopy={block ? () => copyOutput(block) : undefined}
             checkpoint={block ? checkpointOf(block.id) : undefined}

@@ -240,7 +240,9 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   // Slots rather than a wrapper for the reason given at `withTabs`: showing the explorer, or
   // moving it to the other side, must not cost anybody a running program.
   const middle = (
-    <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
+    // What both columns leave it in the narrowest window, 900 points. Interface size can make
+    // the window narrower in CSS pixels than that, and then the columns give way (#977).
+    <div className="tv flex min-h-0 min-w-49 flex-1 items-stretch">
       {explorerVisible && explorerSide === "left" && <ExplorerColumn where="terminal" />}
       {centre}
       {explorerVisible && explorerSide !== "left" && <ExplorerColumn where="terminal" />}
@@ -257,7 +259,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         {layout.threadsOpen && (
           <div
             data-testid="terminal-threads"
-            className="tv flex min-h-0 flex-none border-r"
+            className="tv flex min-h-0 min-w-0 border-r"
             style={{ width: layout.threadsWidth }}
           >
             <ThreadsColumn />
@@ -267,7 +269,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         {layout.dockOpen && (
           <div
             data-testid="terminal-dock"
-            className="terminal-dock tv flex min-h-0 flex-none border-l bg-card"
+            className="terminal-dock tv flex min-h-0 min-w-0 border-l bg-card"
             style={{ width: layout.dockWidth }}
           >
             <Dock visible={front} />

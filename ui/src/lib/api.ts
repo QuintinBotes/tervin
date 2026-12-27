@@ -9207,6 +9207,26 @@ export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<Unl
     );
 }
 
+let interfaceZoom = 1;
+let zooming: Promise<void> = Promise.resolve();
+
+/**
+ * Draw this window's page at `zoom` times its size: WebKit's page zoom, so a pointer's position,
+ * a box and `devicePixelRatio` all move together, which CSS `zoom` does not do. Nothing is
+ * asked of the host while the size is the one already in force. One at a time, so what is in
+ * force is always known when the next is compared with it.
+ */
+export function setInterfaceZoom(zoom: number): Promise<void> {
+  const turn = zooming.then(async () => {
+    if (zoom === interfaceZoom) return;
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    await getCurrentWebview().setZoom(zoom);
+    interfaceZoom = zoom;
+  });
+  zooming = turn.catch(() => {});
+  return turn;
+}
+
 /** `onFailed` is how a caller whose window depends on the feed says so on screen (#396). */
 export function on<T>(
   event: string,

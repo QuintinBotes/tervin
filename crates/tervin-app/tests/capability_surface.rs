@@ -69,6 +69,12 @@ const AUDITED: &[(&str, &str)] = &[
         "data-tauri-drag-region on the top bar in ui/src/shell/TopBar.tsx",
     ),
     (
+        "core:webview:allow-set-webview-zoom",
+        "setInterfaceZoom in ui/src/lib/api.ts, for the Interface size setting (#977). It \
+         scales a page and reads nothing. The command takes a webview's label, so a workspace \
+         window could scale any other window of the app, the quick terminal's included",
+    ),
+    (
         "opener:allow-open-url",
         "activateLink in ui/src/components/TerminalPane.tsx, followTarget in \
          ui/src/components/MarkdownView.tsx, and the three rows that leave the window in \
