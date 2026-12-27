@@ -41,7 +41,7 @@ use crate::runtime::{
     RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
-use normalize::Normalizer;
+use normalize::{Asks, Normalizer};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -237,6 +237,64 @@ fn publish(
     }
 }
 
+/// How long an answer may take before the call is said to be waiting. Tervin Rules answer
+/// most calls by themselves in a few milliseconds, and a state for each would be a flicker.
+const HELD_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How long Claude Code has, once its hook let a call go on, to ask about it over
+/// `can_use_tool` before Tervin says it started. Nothing in the protocol says a call has begun.
+/// In the recording that question follows the hook at once: all of a refused call, from its
+/// line to its result, took a third of a second (`tool-deferred.jsonl`).
+///
+/// shortcut: a question that comes later finds the call already said to have started. Say it
+/// from the runtime's own word once the protocol has one.
+const START_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What the hook and the permission prompt tell the timeline about one call (#945).
+#[derive(Clone)]
+struct Calls {
+    normalizer: Arc<Mutex<Normalizer>>,
+    events: mpsc::UnboundedSender<TervinEvent>,
+    raws: mpsc::UnboundedSender<(String, String)>,
+}
+
+impl Calls {
+    fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
+        publish(&self.normalizer, &self.events, &self.raws, step);
+    }
+
+    /// `decision`, with `call` said to be waiting for as long as it is not there.
+    async fn waiting<T>(&self, call: &str, decision: impl std::future::Future<Output = T>) -> T {
+        /// Dropped with the question, which a runtime that stops asking ends too.
+        struct Waiting<'a>(&'a Calls, &'a str);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.publish(|n| n.let_go(self.1));
+            }
+        }
+        self.publish(|n| n.asked(call));
+        let _waiting = Waiting(self, call);
+        tokio::pin!(decision);
+        tokio::select! {
+            biased;
+            decision = &mut decision => return decision,
+            () = tokio::time::sleep(HELD_AFTER) => {}
+        }
+        self.publish(|n| n.held(call));
+        decision.await
+    }
+
+    /// Say `call` started, unless something asks about it again within [`START_GRACE`].
+    fn start_soon(&self, call: &str) {
+        self.normalizer.lock().allowed(call);
+        let (calls, call) = (self.clone(), call.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(START_GRACE).await;
+            calls.publish(|n| n.start(&call));
+        });
+    }
+}
+
 /// Shared state between the session handle and its reader task.
 struct Shared {
     /// Shared with the hook gate's observer, because the hook and the stream describe the
@@ -271,6 +329,14 @@ struct Shared {
 }
 
 impl Shared {
+    fn calls(&self) -> Calls {
+        Calls {
+            normalizer: self.normalizer.clone(),
+            events: self.events.clone(),
+            raws: self.raw_out.clone(),
+        }
+    }
+
     /// Run one normalizer step and publish what it produced. See [`publish`].
     fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
         publish(&self.normalizer, &self.events, &self.raw_out, step);
@@ -611,7 +677,7 @@ impl ClaudeCodeRuntime {
     async fn start_gate(
         &self,
         config: &LaunchConfig,
-        events: mpsc::UnboundedSender<TervinEvent>,
+        calls: Calls,
         observe: hooks::EventObserver,
         fails_closed: bool,
         registered: &'static [&'static str],
@@ -641,6 +707,7 @@ impl ClaudeCodeRuntime {
             .and_then(|s| s.to_str())
             .map(String::from);
 
+        let events = calls.events.clone();
         let mut handler = hooks::ArbiterHandler::new(arbiter, config.thread_id.clone());
         if let Some(tasks) = self.tasks.clone() {
             handler = handler.answering_for_tasks(tasks);
@@ -648,6 +715,7 @@ impl ClaudeCodeRuntime {
         let handler = Arc::new(
             handler
                 .holding(hooks::hold_budget(fails_closed))
+                .telling(calls)
                 .observed_by(Box::new(move |request, decision, role| {
                     for event in gate_events(
                         &identity,
@@ -851,13 +919,24 @@ impl ClaudeCodeRuntime {
         } else {
             self.start_gate(
                 &config,
-                events_tx.clone(),
+                Calls {
+                    normalizer: normalizer.clone(),
+                    events: events_tx.clone(),
+                    raws: raw_tx.clone(),
+                },
                 observe,
                 fails_closed,
                 hooks::registered_events(version.as_deref()),
             )
             .await
         };
+        normalizer
+            .lock()
+            .asked_by(match (gate.is_some(), &self.arbiter) {
+                (true, _) => Asks::Hook,
+                (false, Some(_)) => Asks::Prompt,
+                (false, None) => Asks::Nobody,
+            });
         if gate.is_none() && held {
             let why = match gate_notes.first() {
                 Some(note) => note,
@@ -1663,6 +1742,10 @@ async fn read_stream(
                     true => Vec::new(),
                     false => n.ingest(&value),
                 });
+                let to_start = std::mem::take(&mut shared.normalizer.lock().to_start);
+                for call in to_start {
+                    shared.calls().start_soon(&call);
+                }
             }
         }
     }
@@ -1731,7 +1814,12 @@ async fn handle_inbound_control(
                     answering: tervin_core::Answering::HumanOnce,
                     call_id: call_id.filter(|id| !id.is_empty()),
                 };
-                arbiter.decide_reporting(request, reported).await
+                let call = request.call_id;
+                let decision = arbiter.decide_reporting(request, reported);
+                match call {
+                    Some(call) => shared.calls().waiting(call, decision).await,
+                    None => decision.await,
+                }
             }
             // No arbiter wired: deny rather than allow. An unanswered gate must
             // fail closed.
@@ -1780,8 +1868,13 @@ async fn handle_inbound_control(
     }
     let mut report = Some(report);
     let call = request.get("tool_use_id").and_then(Value::as_str);
+    let mut starts = None;
     if let Some((tool, (allowed, reason, role))) = decided {
+        starts = call.filter(|_| allowed);
         shared.publish(|n| {
+            if let Some(call) = starts {
+                n.allowed(call);
+            }
             // Before the write, which the call's result can follow at once.
             if let (false, Some(call)) = (allowed, call) {
                 if let Some(report) = report.take() {
@@ -1792,6 +1885,9 @@ async fn handle_inbound_control(
         });
     }
     let written = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok();
+    if let (Some(call), true) = (starts, written) {
+        shared.publish(|n| n.start(call));
+    }
     match (report, call) {
         (Some(report), _) if written => {
             let _ = report.send(Delivery::PassedOn);
@@ -2067,6 +2163,20 @@ cat > /dev/null
 
     /// A runtime that would install the hook gate on a bare launch: it has an arbiter
     /// and knows its own executable.
+    /// Calls whose timeline nobody reads.
+    fn calls() -> Calls {
+        Calls {
+            normalizer: Arc::new(Mutex::new(Normalizer::new(
+                tervin_core::ThreadId::new(),
+                AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+                "/w",
+                None,
+            ))),
+            events: mpsc::unbounded_channel().0,
+            raws: mpsc::unbounded_channel().0,
+        }
+    }
+
     fn gating_runtime() -> ClaudeCodeRuntime {
         struct Yes;
         #[async_trait]
@@ -2841,11 +2951,10 @@ HELP",
         // exactly like no gate. Registering one anyway would have Tervin claim a
         // gate it does not have.
         let rt = ClaudeCodeRuntime::new();
-        let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
             .start_gate(
                 &config(),
-                tx,
+                calls(),
                 Box::new(|_| {}),
                 false,
                 hooks::REGISTERED_EVENTS,
@@ -2876,11 +2985,10 @@ HELP",
             tasks: None,
             prompt_limit: crate::runtime::FIRST_PROMPT,
         };
-        let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
             .start_gate(
                 &config(),
-                tx,
+                calls(),
                 Box::new(|_| {}),
                 false,
                 hooks::REGISTERED_EVENTS,

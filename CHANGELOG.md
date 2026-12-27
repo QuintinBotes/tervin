@@ -12,6 +12,11 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### The record no longer says a held or refused call ran
+
+- A Claude Code Thread no longer says a command started, or was only observed, while you are being asked about it.
+  The Thread reads as waiting. The command is said to have started once it is allowed, and a refused one never is.
+
 ### A pane you cannot see gives memory back
 
 - A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to

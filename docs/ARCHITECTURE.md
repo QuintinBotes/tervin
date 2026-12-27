@@ -151,6 +151,12 @@ but never consulted is indistinguishable from no gate.
 `RiskAssessment.enforceable` carries the same distinction per action. When it is false the UI says
 "observed", and the approval sheet says Tervin could not prevent this.
 
+**A Claude Code call is not started when it is announced.** Its line comes before the hook is asked,
+and `can_use_tool` can ask after the hook had no objection. `command.started` is said once the prompt
+was answered with allow, once no question has followed the hook's answer for `START_GRACE`, or by a
+result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
+marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
+
 ## Tier is not a ranking
 
 `Structured` (1), `EnhancedCli` (2), `GenericTerminal` (3), and `Conversational`, numbered 0 rather
