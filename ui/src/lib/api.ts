@@ -927,6 +927,8 @@ export interface AgentsOverview {
   model_selection: Record<string, CapabilityLevel>;
   /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
   forks?: Record<string, CapabilityLevel>;
+  /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
+  image_input?: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
    * (#434). Absent is "not known", never "none".
@@ -1569,6 +1571,32 @@ export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shel
 /** Send the line that was shown, which the host compares, and wait for the shell to answer it. */
 export const farShellSetUp = (paneId: string, line: string) =>
   invoke<void>("far_shell_set_up", { paneId, line });
+
+/** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
+export interface PictureSheet {
+  alias: string;
+  resolved: string;
+  hostKeys: string[];
+  path: string;
+  bytes: number;
+  sha256: string;
+  commandLine: string;
+  crosses: string[];
+}
+
+/** A PNG or JPEG the last drop on this window carried, in base64. Rejects for any other path. */
+export const droppedImage = (path: string) => invoke<{ media_type: string; data: string }>("dropped_image", { path });
+
+/** Make a pasted picture a file on this Mac, or say what copying it to the pane's host would do. */
+export const paneImageOffer = (paneId: string, data: string) =>
+  invoke<{ kind: "here"; path: string; unseen: boolean } | { kind: "host"; sheet: PictureSheet }>("pane_image_offer", {
+    paneId,
+    data,
+  });
+
+/** Copy the picture as the sheet said, which the host composes again. False where the pane has left that host since. */
+export const paneImageCopy = (paneId: string, sheet: PictureSheet, data: string) =>
+  invoke<boolean>("pane_image_copy", { paneId, sheet, data });
 
 export interface SpawnRequest {
   /** A {@link VariableSet} to start it with, by id. */

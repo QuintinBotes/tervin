@@ -111,6 +111,22 @@ describe("the menu on a finished command", () => {
     expect(clipboard).toEqual(["npm test", "output of b0\n", "$ npm test\noutput of b0\n"]);
   });
 
+  it("a_command_and_its_output_are_staged_for_a_prompt_and_nothing_is_sent", async () => {
+    await cards(["npm test"]);
+    useWorkspace.setState({ stagedAttachments: [], surface: "terminal" });
+    await choose("npm test", "Attach to an agent prompt");
+    const [staged, ...more] = useWorkspace.getState().stagedAttachments;
+    expect(more).toEqual([]);
+    expect(staged).toMatchObject({ kind: "text", label: "command: npm test" });
+    expect(staged!.text).toContain("$ npm test\noutput of b0");
+    expect(useWorkspace.getState().surface).toBe("agents");
+    expect(host.map(({ cmd }) => cmd)).not.toContain("thread_send");
+    answers.block_output = () => Promise.reject(new Error("no such file"));
+    await choose("npm test", "Attach to an agent prompt");
+    expect(useWorkspace.getState().stagedAttachments).toHaveLength(1);
+    expect(notices()).toContain("no such file");
+  });
+
   it("a_refused_clipboard_and_an_unreadable_output_are_said_and_never_called_copied", async () => {
     await cards(["npm test"]);
     answers.block_output = () => Promise.reject(new Error("no such file"));

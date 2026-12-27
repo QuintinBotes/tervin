@@ -137,6 +137,8 @@ struct Connection {
     redraw: AtomicBool,
     /// [`Attach::follow`].
     follow: Option<Arc<Follow>>,
+    /// The host alias the session is on, or none for this machine ([`Attach::via`]).
+    via: Option<String>,
 }
 
 /// A window as the attach reports it to the UI.
@@ -460,6 +462,7 @@ impl TmuxCc {
                 alone: false,
                 redraw: AtomicBool::new(false),
                 follow: Some(Arc::clone(&follow)),
+                via: spec.via.clone(),
             });
             follow.bind(&conn);
             lock(&self.connections).insert(connection_id, conn);
@@ -513,6 +516,7 @@ impl TmuxCc {
                 alone: out_panes.len() == 1,
                 redraw: AtomicBool::new(false),
                 follow: None,
+                via: spec.via.clone(),
             }),
         );
 
@@ -712,6 +716,15 @@ impl TmuxCc {
     pub fn heard_at(&self, connection_id: &str) -> Option<HeardAt> {
         let conn = lock(&self.connections).get(connection_id).map(Arc::clone)?;
         Some(HeardAt(Arc::clone(&conn.heard_at)))
+    }
+
+    /// The host alias the session behind `pane` is on, `Some(None)` for this machine, and `None`
+    /// where the pane is no tmux pane of this window's.
+    pub fn host_of(&self, pane: &str) -> Option<Option<String>> {
+        let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        let connection = routes.get(pane)?.connection.clone();
+        drop(routes);
+        Some(lock(&self.connections).get(&connection)?.via.clone())
     }
 
     /// Paint each pane opened on this connection from now on with tmux's history and

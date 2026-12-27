@@ -1985,6 +1985,40 @@ export const STRINGS = {
 
   "thread.attachment.selection": "selection · {n} chars",
   "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind} picture",
+
+  // #979: a command, a picture or a file handed to an agent.
+  "staged.selection": "Selected terminal output",
+  "staged.secrets":
+    "{n, plural, one {# value in this text looks} other {# values in this text look}} like a key, a token or a password. It is sent as it is. Tervin finds only shapes it knows.",
+  "staged.path":
+    "Only the path of a file is sent, and the agent opens it itself, if it can. A Thread with a copy of the project of its own is sent the path of the file there.",
+  "staged.picture": "The picture is sent whole, with anything readable in it.",
+  "picture.alt": "The picture, {size}",
+  "picture.kind": "Tervin attaches a PNG or a JPEG, and this picture is neither.",
+  "picture.large": "The picture is larger than {most} MB.",
+  "picture.refused": "This agent is not sent a picture: {reason}",
+  "picture.unknown": "Tervin does not know that this agent takes pictures, so it sends it none.",
+  "picture.pathInstead": "The path was written instead.",
+  "picture.terminal": "The Terminal route types text at a prompt. Choose Agent to attach a picture.",
+  "picture.noPane": "This pane has no shell running, so nothing was typed.",
+  "picture.unseen":
+    "The picture is a file on this Mac. If the program in this pane runs on another machine, it cannot open that path.",
+  "picture.title": "Copy this picture to {alias}?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Host key",
+  "picture.file": "New file",
+  "picture.size": "Size",
+  "picture.runs": "Runs there",
+  "picture.host.known":
+    "This pane went to its host with ssh and the name {alias}, and the host above is what your ssh config makes of that name now. If the config changed since, that is another machine. Nor does Tervin see whether the program runs further on, on a third machine or in a container.",
+  "picture.then": "Then the path is typed at this pane. No Return is sent with it; your shell's key bindings apply.",
+  "picture.left": "This pane is no longer on that host, so nothing was typed.",
+  "picture.damaged": "The picture is damaged and cannot be drawn, so it is not sent.",
+  "picture.moved": "You went to another Thread while the picture was read, so it was not attached. Attach it again.",
+  "picture.copy": "Copy to {alias}",
+  "picture.copying": "Copying to {alias}. This is given two minutes.",
+  "picture.copied": "The picture is on {alias} at {path}.",
 
   // #987: the agent's own commands, what `@` offers beside files, its task list, the export.
   "thread.slash.lead": "Commands {agent} reported. Choosing one fills the box; nothing is sent.",
@@ -2391,6 +2425,7 @@ export const STRINGS = {
   "explorer.menu.label": "Actions for {name}",
   "explorer.menu.open": "Open",
   "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.agent": "Attach to an agent prompt",
   "explorer.menu.file": "New file",
   "explorer.menu.folder": "New folder",
   "explorer.menu.rename": "Rename",
@@ -4156,6 +4191,7 @@ export const STRINGS = {
   "card.filter.more": "{n, plural, one {Show # more matching line} other {Show # more matching lines}}",
   "card.filter.window": "Lines {from} to {to} of {total} are drawn. Step to a match to see the others.",
   "card.menu.save": "Save to a file…",
+  "card.menu.agent": "Attach to an agent prompt",
   "card.menu.select": "Select",
   "card.menu.deselect": "Remove from selection",
   "card.bookmarked": "Bookmarked",
@@ -5033,6 +5069,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "explorer.footer.click",
   "explorer.footer.menu",
   "explorer.menu.insert.nopane",
+  // What leaves with a prompt, and why a picture does not (#979).
+  "staged.secrets",
+  "staged.path",
+  "picture.refused",
+  "picture.unknown",
+  "picture.unseen",
+  "picture.host.known",
   // The viewer: when a write happens, that an unsaved edit cannot be recovered, and the
   // three footers. "Nothing is coloured by language" is a refusal with its reason
   // attached — a translation that kept only the first half would read as "not yet".

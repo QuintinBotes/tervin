@@ -1722,8 +1722,27 @@ prompt, and there it is in the prompt's own row.
 `@` also offers finished commands, past conversations, commits of the open project and its workflows. Picking one
 puts its text above your prompt with its size; open it to read exactly what will be sent. Text over 32 KiB is cut and says
 so. A commit is its subject and its diff against its first parent. A command is offered only when this
-window saw it start, in a pane that was not reading a password; the rest are in History. An image is refused in a Codex or
-Muse Thread, with the reason.
+window saw it start, in a pane that was not reading a password; the rest are in History.
+
+**Attach to an agent prompt** is in the menu of a finished command's card and of a file in the file tree. It puts the command
+with its output, or the file's path, beside the prompt on the Agents surface and sends nothing. Of a file only the path is
+sent, and the agent opens it itself, if it can. Where the text holds something shaped like a key, a token or a password, the
+composer says how many before you send it. It is sent as it is, and a value with no shape Tervin knows is not counted.
+
+**A picture**: paste a PNG or JPEG into the composer, or drop one on it. It is drawn with its size, up to 3.75 MB, and
+goes with the prompt. Claude Code and an ACP agent that declares images are sent one. Codex, Muse and a local endpoint are
+not, and the composer says why; a dropped picture is then written as its path. This is **Partial**: nobody has watched a
+live agent answer about a picture sent this way.
+
+**A picture for an agent you started in a pane**: pasting it into the pane with the keyboard types
+the path of a file and no Return. What the agent
+makes of a path is its own. On this Mac the file is in your temporary folder, which macOS empties. In a pane you took to a
+host with `ssh` and a name from your ssh config, Tervin first shows the host, its key, the new file under `/tmp` there, the
+size and the command, and copies when you press Copy. It uses a connection of its own, so the host's key must be known here
+and your key or agent has to sign in without a question. The host is what your ssh config makes of that name now, not a record
+of where the pane went. An `ssh` with a user, a port or another option that changes where it goes, and a container, are
+refused with the reason. Where Tervin does not see a shell on another machine, as with `ssh -t host claude`, the path is one
+on this Mac, and a notice says so. **Paste** in the pane's menu pastes text only.
 
 ## The agent's own slash commands
 
@@ -2572,7 +2591,8 @@ Tervin's half only.
   scripted agents ignore `session/cancel`. The note: Tervin sends `session/cancel`, and no ACP
   agent has been seen ending a turn on it.
 - **ACP `image_input`** (`acp/mod.rs:1547`). Raised on the agent's handshake declaration, which
-  is configuration; no test sends an image block.
+  is configuration. Since #979 a test sends an image block to a scripted agent over a real pipe, and an agent
+  that declared none is refused; no real agent has been seen receiving one.
 - **ACP `reasoning_text`** (`acp/mod.rs:287`). Only the normaliser unit test; no pipe test or
   real agent has sent an `agent_thought_chunk`. The reasoning table above moved with it.
 - **Claude Code `interrupt`** (`claude/mod.rs:468`). Nothing records the `interrupt` control

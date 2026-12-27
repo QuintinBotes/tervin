@@ -75,7 +75,7 @@ import { createPortal } from "react-dom";
 import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
 import { copyText, holdsCopy, useMasked } from "../lib/cover";
-import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
+import { registerFileDropTarget, shellLineForPaths, shellQuote } from "../lib/filedrop";
 import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
@@ -220,6 +220,9 @@ import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../t
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
 import { FarShellPanel } from "../terminal/FarShellPanel";
+import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
+import { handOver } from "../lib/attach";
+import { clipboardImage } from "../lib/images";
 import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
@@ -1704,6 +1707,12 @@ export function paneWriteRefusal(
  */
 export function submitToPane(paneId: string, text: string): boolean {
   return submitStep(paneId, text) !== undefined;
+}
+
+/** Type a file's path and a space at a pane, with no Return, and answer why it was not typed. */
+function putPath(paneId: string, path: string): string | null {
+  const wrote = writeToPane(paneId, `${shellQuote(path)} `);
+  return wrote === "written" ? null : paneWriteRefusal(wrote, t("picture.noPane"));
 }
 
 /** {@link submitToPane}, for a step: settles with the host's answer to the write. */
@@ -4116,8 +4125,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
+  const [heldPicture, setHeldPicture] = useState<HeldPicture | null>(null);
   const approving = useWorkspace((s) => paneHoldsApproval(s, paneId));
-  const asking = pasteConfirm !== null || openConfirm !== null || approving;
+  const asking = pasteConfirm !== null || openConfirm !== null || heldPicture !== null || approving;
   useEffect(() => onAsking?.(asking), [asking, onAsking]);
 
   // A file dragged in from Finder types its path at this pane's prompt with no Return — the
@@ -4550,7 +4560,14 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     // because the attachment is only interesting for what it prevents.
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text") ?? "";
-      if (!text) return;
+      if (!text) {
+        const picture = clipboardImage(event.clipboardData);
+        if (!picture) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void placePicture(writableBackendId(handles), picture, (path) => putPath(paneId, path), setHeldPicture);
+        return;
+      }
       // Recorded here, ahead of the gate below, because this is the point where Tervin
       // saw the text — which is what the list claims to hold. Whether the paste then
       // reaches the shell is a different question with a different answer, and a paste
@@ -7042,6 +7059,18 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         the well rather than covering one, and nothing under it is ever hidden by it.
       */}
       <PaneHead paneId={paneId} active={active} altScreen={altScreen} />
+      {heldPicture && (
+        <PicturePanel
+          // Another picture is another sheet: an answer about the first must not close it.
+          key={heldPicture.sheet.path}
+          held={heldPicture}
+          insert={(path) => putPath(paneId, path)}
+          onClose={() => {
+            setHeldPicture(null);
+            handlesByPane.get(paneId)?.term.focus();
+          }}
+        />
+      )}
 
       <div
         // The grid and everything drawn on it. It carries the padding the surface used
@@ -8552,10 +8581,7 @@ function ContextMenu({
     items.push({
       label: "Send selection to agent",
       run: () => {
-        // The composer is on the Agents surface, so staging without switching would
-        // attach the selection somewhere the user cannot see it.
-        s.setSurface("agents");
-        s.stageAttachment({ kind: "selection", text: state.selection });
+        handOver({ kind: "selection", text: state.selection });
       },
     });
   }

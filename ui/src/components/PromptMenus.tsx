@@ -6,12 +6,15 @@
  * and the highlighted row is its caller's. Neither sends anything.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Badge } from "@/components/ui/badge";
 import {
   byteLength,
   commandRows,
   commitRows,
   conversationRows,
+  describeAttachment,
+  sentText,
   slashMatches,
   slashQuery,
   watchStarts,
@@ -19,7 +22,10 @@ import {
   type AtRow,
   type PickedText,
 } from "../lib/attach";
-import { useMasked } from "../lib/cover";
+import type { CapabilityLevel } from "../lib/api";
+import { useCovered, useMasked } from "../lib/cover";
+import { imageBytes, imageRefusal } from "../lib/images";
+import { findSecrets, type SecretSpan } from "../lib/secrets";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { formatBytes } from "./BlocksPanel";
@@ -208,22 +214,77 @@ function SlashMenu({
   );
 }
 
-/** Staged text the person picked: what it is, its size, and the exact text when opened. */
-export function StagedText({ attachment }: { attachment: Record<string, unknown> }) {
+/** One staged thing: text whole when it is opened, a picture as it is, and anything else by name. */
+export function StagedAttachment({ attachment }: { attachment: Record<string, unknown> }) {
   const masked = useMasked();
+  if (attachment.kind === "image") {
+    const data = String(attachment.data);
+    const size = formatBytes(imageBytes(data));
+    return (
+      <span className="flex min-w-0 items-center gap-2 text-xs" data-testid="staged-image">
+        <img
+          src={`data:${String(attachment.media_type)};base64,${data}`}
+          alt={t("picture.alt", { size })}
+          className="max-h-16 max-w-32 rounded-md border object-contain"
+        />
+        <span className="font-mono">
+          {describeAttachment(attachment)} · {size}
+        </span>
+      </span>
+    );
+  }
+  const text = sentText(attachment);
+  if (text === null)
+    return (
+      <Badge variant="outline" className="font-mono">
+        {describeAttachment(attachment)}
+      </Badge>
+    );
+  const selection = attachment.kind === "selection";
   // Covered in its name only: opened, it is exactly what will be sent.
-  const text = String(attachment.text);
   return (
     <details className="min-w-0 text-xs" data-testid="staged-text">
       <summary className="cursor-pointer font-mono" title={t("thread.at.show")}>
         {t("thread.at.staged", {
-          label: String(attachment.label).split(/[: ]/, 1)[0]!,
-          name: masked(String(attachment.name)),
+          label: selection ? t("staged.selection") : String(attachment.label).split(/[: ]/, 1)[0]!,
+          name: selection ? describeAttachment(attachment) : masked(String(attachment.name)),
           size: formatBytes(byteLength(text)),
         })}
       </summary>
       <pre className="mt-1 max-h-48 overflow-auto rounded-md border p-2 whitespace-pre-wrap select-text">{text}</pre>
     </details>
+  );
+}
+
+/**
+ * What a person has to know about the staged things before they go: that one holds a value shaped
+ * like a secret, what of a file is sent, and why a picture will not go to this agent.
+ */
+export function StagedNotes({ image }: { image: CapabilityLevel | undefined }) {
+  const staged = useWorkspace((s) => s.stagedAttachments);
+  const lines = useMemo(() => staged.flatMap((one) => sentText(one)?.split("\n") ?? []), [staged]);
+  // Read whether or not covering is on: that is what is drawn, and this is about what is sent.
+  const shapes = useMemo(() => findSecrets(lines), [lines]);
+  // With covering on, the person's own patterns count too. A line not read yet has a negative id,
+  // and hides the shapes found in it, so the larger count is the one to say.
+  const covered = useCovered(lines);
+  const values = (found: SecretSpan[][]) => new Set(found.flat().map((span) => span.id).filter((id) => id >= 0)).size;
+  const secrets = Math.max(values(shapes), values(covered));
+  const refusal = imageRefusal(image);
+  const has = (kind: string) => staged.some((one) => one.kind === kind);
+  const notes = [
+    secrets > 0 && t("staged.secrets", { n: secrets }),
+    has("file") && t("staged.path"),
+    has("image") && (refusal ?? t("staged.picture")),
+    has("image") && image?.level === "partial" && image.note,
+  ].filter((note) => typeof note === "string");
+  if (notes.length === 0) return null;
+  return (
+    <div role="status" className="mt-1 flex flex-col gap-0.5 text-xs" data-testid="staged-notes">
+      {notes.map((note) => (
+        <span key={note}>{note}</span>
+      ))}
+    </div>
   );
 }
 

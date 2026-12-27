@@ -425,8 +425,8 @@ impl LocalModelRuntime {
             reasoning_text: CapabilityLevel::unsupported(
                 "This endpoint returns an answer and no account of how it was reached.",
             ),
-            image_input: CapabilityLevel::partial(
-                "Images are sent when the endpoint accepts them; most local models do not.",
+            image_input: CapabilityLevel::unsupported(
+                "Tervin sends this endpoint text only. Name the file's path in the prompt instead.",
             ),
             cost_reporting: CapabilityLevel::partial(
                 "Token counts are reported when the endpoint returns them. There is no \
@@ -1047,6 +1047,14 @@ impl AgentSession for LocalSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         if !self.shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        if (attachments.iter()).any(|a| matches!(a, Attachment::Image { .. })) {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "a local endpoint".into(),
+                feature: "an image attachment: Tervin sends it text only. Name the file's path in \
+                          the prompt instead"
+                    .into(),
+            }));
         }
         if self
             .shared
