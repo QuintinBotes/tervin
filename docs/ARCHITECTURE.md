@@ -2842,10 +2842,10 @@ character in a name, program or argument. The route scan reads `sidecar_file.rs`
 `tervin-app`'s.
 
 **An extension is the same kind of text, installed for the person** (spec 058, #952). A folder with
-an `extension.toml` carries terminal palettes, workflows and saved commands.
+an `extension.toml` carries terminal palettes, workflows, saved commands and at most one program.
 `block-engine/src/extension.rs` reads one whole, through `workspace_dir.rs`'s opener and parsers, and
-is in the route scan above; it refuses a link, a special file, a key it does not know and a manifest
-naming a program, and its digest covers each file's path, length and bytes. `tervin-app/src/extensions.rs`
+is in the route scan above; it refuses a link, a special file, a key it does not know and an ask
+outside its closed list, and its digest covers each file's path, length, executable bit and bytes. `tervin-app/src/extensions.rs`
 installs: it reads the picked folder, compares the digest with the one the person was shown, writes
 the bytes it hashed under Tervin's data directory, reads that copy back, records the consent under
 `extension.consent:<id>`, a key `settings_set` refuses, and only then gives the copy its place at
@@ -2880,6 +2880,17 @@ stops it and says which. It runs in a process group of its own with a fresh 32-b
 restart asks Rules with `preview` and holds nothing. Project close and quit end every group. A `finding`
 it contributes is the one kind kept past its exit: a row in the board's `findings`, written under the
 lock that retires the nonce, on the hunk its line is on in the Task's changes as Tervin reads them then.
+
+**An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
+`Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
+touches, and it is declared by the installed copy, started in `/` with a short environment, never
+restarted, and sealed as `Actor::Extension`. `tervin-app/src/extension_program.rs` holds what is an
+extension's own, and first of all `operation`, the whole list of what one can call. `ctl.rs` hands it
+each line before a verb is parsed, so a verb added to `tervin ctl` is out of an extension's reach until
+somebody writes it there, and a line from a program's process tree without its token is refused there
+too rather than judged as any other caller's. A call is checked for its process, the contract its
+connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
+call acts in, and both audit rows are written before it acts.
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link

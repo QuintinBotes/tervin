@@ -28,6 +28,10 @@
 //! recorded here at the spawn, under either access mode (`ctl::descends`). The nonce lives in memory
 //! only and is forgotten the moment its process is seen to exit.
 //!
+//! **An extension's program** (spec 058) runs on the same machine under [`Owner::Person`], from a
+//! table of its own that no project change touches. What differs is asked of the owner here;
+//! `extension_program.rs` holds its declaration and every call it makes on the socket.
+//!
 //! The process-group lifecycle (spawn, SIGTERM then SIGKILL to the group, reaping under one lock)
 //! is `proofmesh_watch.rs`'s, which spec 041's first sidecar already ships.
 
@@ -46,6 +50,7 @@ pub use agent_runtime::runtime::FormReply as FormAnswer;
 use agent_runtime::runtime::{
     check_form, check_form_field_name, FormField as Field, FormFieldKind as FieldKind,
 };
+use block_engine::extension::Ask;
 use block_engine::sidecar_file::{Restart, Sidecar};
 use parking_lot::Mutex;
 use rules_engine::{ActionContext, ActionKind, ApprovalScope, Decision};
@@ -98,6 +103,57 @@ pub(crate) const ACTOR_PREFIX: &str = "sidecar “";
 /// The audit actor for a sidecar, the one spelling every row uses.
 pub fn actor(name: &str) -> String {
     format!("{ACTOR_PREFIX}{name}”")
+}
+
+/// Whose program a run is, and so what its start rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Owner {
+    /// The open project's `.tervin/sidecars.toml` declares it.
+    #[default]
+    Project,
+    /// An extension the person installed. Nothing asked of this one reads the open project.
+    Person,
+}
+
+impl Owner {
+    /// Who a run is in Tervin Rules and in the audit.
+    fn actor(self, name: &str) -> String {
+        match self {
+            Owner::Project => actor(name),
+            Owner::Person => crate::extension_program::actor(name),
+        }
+    }
+
+    /// The table its runs are in.
+    fn table(self, state: &AppState) -> &Sidecars {
+        match self {
+            Owner::Project => &state.sidecars,
+            Owner::Person => &state.programs,
+        }
+    }
+
+    /// What a listing that moved is said to be, before and after a start.
+    fn moved(self) -> &'static str {
+        match self {
+            Owner::Project => "This project's .tervin/ changed",
+            Owner::Person => "The extension's files changed",
+        }
+    }
+
+    /// How a yes that came too late begins. The page of an extension never says approved.
+    fn yes_but(self) -> &'static str {
+        match self {
+            Owner::Project => "Approved, but",
+            Owner::Person => "You said yes, but it was",
+        }
+    }
+
+    fn control_off(self) -> &'static str {
+        match self {
+            Owner::Project => CONTROL_OFF,
+            Owner::Person => crate::extension_program::CONTROL_OFF,
+        }
+    }
 }
 
 /// What a start did.
@@ -172,10 +228,14 @@ enum Life {
     Stopped(String),
 }
 
-struct Shared {
-    name: String,
+pub(crate) struct Shared {
+    owner: Owner,
+    pub(crate) name: String,
     root: PathBuf,
-    declared: Sidecar,
+    pub(crate) declared: Sidecar,
+    /// What the manifest that was started asks for. A project's sidecar has none, and is not
+    /// checked against any.
+    pub(crate) asks: Vec<Ask>,
     /// The `.tervin/` digest and the repository files this run was allowed for: a check compares
     /// against these, never only against whether some consent stands now.
     digest: String,
@@ -188,24 +248,20 @@ struct Shared {
     group: Mutex<i32>,
     life: Mutex<Life>,
     /// The nonce and everything that can be read with it change under one lock.
-    session: Mutex<Session>,
+    pub(crate) session: Mutex<Session>,
     log: Mutex<VecDeque<u8>>,
     run: AtomicU64,
 }
 
 impl Shared {
-    fn new(
-        state: &AppState,
-        read: &Listing,
-        declared: &Sidecar,
-        files: &[BoundFile],
-        life: Life,
-    ) -> Arc<Self> {
-        let consent_at = match crate::state::read_consent(&state.store, &read.root, &read.digest) {
-            Consent::Given { at } => Some(at),
+    fn new(read: &Listing, declared: &Sidecar, files: &[BoundFile], life: Life) -> Arc<Self> {
+        let consent_at = match &read.consent {
+            Consent::Given { at } => Some(at.clone()),
             _ => None,
         };
         Arc::new(Self {
+            owner: read.owner,
+            asks: read.asks.clone(),
             consent_at,
             name: declared.name.clone(),
             root: read.root.clone(),
@@ -237,9 +293,11 @@ pub type Tell = Arc<dyn Fn(&str, Value) + Send + Sync>;
 /// Something a test runs at a chosen moment.
 pub type Hook = Arc<dyn Fn() + Send + Sync>;
 
-/// Every sidecar Tervin has started or refused for the open project.
+/// Every sidecar Tervin has started or refused for the open project; or, in a table of its own,
+/// every extension's program.
 #[derive(Default)]
 pub struct Sidecars {
+    owner: Owner,
     table: Mutex<HashMap<String, Arc<Shared>>>,
     /// Shorter waits, for a test: the first restart wait and the recheck interval.
     timing: Mutex<Option<(Duration, Duration)>>,
@@ -249,12 +307,93 @@ pub struct Sidecars {
     /// Entries a new start replaced while their group was still ending: quit must reach them too.
     retiring: Mutex<Vec<Arc<Shared>>>,
     /// Set when quit begins; nothing starts after it.
+    /// Whether a process was ever spawned from this table.
+    spawned: AtomicBool,
     quitting: AtomicBool,
     /// Run just before the last check a spawn makes, for a test.
     before_spawn: Mutex<Option<Hook>>,
 }
 
 impl Sidecars {
+    /// The table of the programs the person's extensions run.
+    pub fn of_extensions() -> Self {
+        Self {
+            owner: Owner::Person,
+            ..Self::default()
+        }
+    }
+
+    /// The run `nonce` was handed to, or none that is live.
+    pub(crate) fn holding(&self, nonce: &str) -> Option<Arc<Shared>> {
+        let table = self.table.lock();
+        let found = table.values().find(|s| s.session.lock().owns(nonce));
+        found.cloned()
+    }
+
+    /// Every group there is now, one that is starting or ending with the rest: its name, its
+    /// leader as it was read at the spawn, and its id. `None` when nothing was ever spawned.
+    pub(crate) fn processes(&self) -> Option<Vec<(String, Option<ChildProcess>, i32)>> {
+        if !self.spawned.load(Ordering::SeqCst) {
+            return None;
+        }
+        let all = self.all();
+        let there = all.iter().filter_map(|s| {
+            // Held over a spawn, so a group just made is seen here with its leader.
+            let group = *s.group.lock();
+            (group != 0).then(|| (s.name.clone(), s.session.lock().process, group))
+        });
+        Some(there.collect())
+    }
+
+    /// Every run, one a new start took the place of among them. The table is read first:
+    /// [`replace`] moves a run out of it with `retiring` held.
+    fn all(&self) -> Vec<Arc<Shared>> {
+        let mut all: Vec<Arc<Shared>> = self.table.lock().values().cloned().collect();
+        all.extend(self.retiring.lock().iter().cloned());
+        all
+    }
+
+    /// Stop every run, and let the next start be pressed.
+    pub(crate) fn end_all(&self, why: &str) {
+        for shared in self.all() {
+            end(&shared, why);
+        }
+    }
+
+    pub(crate) fn named(&self, name: &str) -> Option<Arc<Shared>> {
+        self.table.lock().get(name).cloned()
+    }
+
+    /// Stop `name` and wait for its group to go, killing it after [`GRACE`]. False where it is
+    /// still there.
+    pub(crate) fn stop_and_wait(&self, name: &str, why: &str) -> bool {
+        let mut all = self.all();
+        all.retain(|shared| shared.name == name);
+        for shared in &all {
+            end(shared, why);
+        }
+        // The run loop kills the group after the same wait, and reaps it.
+        let deadline = Instant::now() + GRACE + Duration::from_secs(2);
+        while all.iter().any(|shared| *shared.group.lock() != 0) {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    /// Drop the entry of a program that was stopped, with what it printed.
+    pub(crate) fn forget(&self, name: &str) {
+        let mut table = self.table.lock();
+        if table
+            .get(name)
+            .is_some_and(|s| matches!(*s.life.lock(), Life::Stopped(_)) && *s.group.lock() == 0)
+        {
+            table.remove(name);
+        }
+    }
+
     /// Something to do just before the last check a spawn makes, for a test.
     #[doc(hidden)]
     pub fn set_before_spawn(&self, hook: Hook) {
@@ -319,8 +458,7 @@ impl Sidecars {
     /// End every sidecar, waiting up to [`GRACE`] for each group to go before killing it.
     pub fn stop_all(&self, why: &str) {
         self.quitting.store(true, Ordering::SeqCst);
-        let mut all: Vec<Arc<Shared>> = self.table.lock().values().cloned().collect();
-        all.extend(self.retiring.lock().iter().cloned());
+        let all = self.all();
         for shared in &all {
             end(shared, why);
         }
@@ -351,14 +489,29 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The open project's `.tervin/`, read now, with the sidecars in it or why there are none.
-struct Listing {
-    root: PathBuf,
-    digest: String,
-    declared: Result<Vec<Sidecar>, String>,
+/// The open project's `.tervin/`, read now, with the sidecars in it or why there are none; or one
+/// extension's copy, with its program.
+pub(crate) struct Listing {
+    pub(crate) owner: Owner,
+    pub(crate) root: PathBuf,
+    pub(crate) digest: String,
+    /// What stands for that digest.
+    pub(crate) consent: Consent,
+    pub(crate) declared: Result<Vec<Sidecar>, String>,
+    pub(crate) asks: Vec<Ask>,
+    /// Those asks with the author's reasons, for the page.
+    pub(crate) views: Vec<crate::extension_program::AskView>,
 }
 
-fn read(state: &AppState) -> Listing {
+/// What `owner` declares now. `name` is the extension's id, and a project reads all of its own.
+fn read(state: &AppState, owner: Owner, name: &str) -> Listing {
+    match owner {
+        Owner::Project => read_project(state),
+        Owner::Person => crate::extension_program::listing(&state.store, name),
+    }
+}
+
+fn read_project(state: &AppState) -> Listing {
     let root = canonical(&state.project_root());
     let found = block_engine::workspace_dir::discover(&root);
     let declared = match found.of(block_engine::Member::Sidecars).next() {
@@ -376,22 +529,27 @@ fn read(state: &AppState) -> Listing {
         },
     };
     Listing {
+        owner: Owner::Project,
+        consent: crate::state::read_consent(&state.store, &root, &found.digest),
         root,
         digest: found.digest,
         declared,
+        asks: Vec::new(),
+        views: Vec::new(),
     }
 }
 
 /// What is not met for any sidecar of `read` to start now.
-fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
+pub(crate) fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
     let mut out = Vec::new();
-    match crate::state::read_consent(&state.store, &read.root, &read.digest) {
-        Consent::Given { .. } => {}
-        Consent::Unasked => out.push(UNASKED.to_string()),
-        Consent::Stale { .. } => out.push(STALE.to_string()),
+    match (&read.consent, read.owner) {
+        (Consent::Given { .. }, _) => {}
+        (Consent::Unasked, Owner::Project) => out.push(UNASKED.to_string()),
+        (Consent::Stale { .. }, Owner::Project) => out.push(STALE.to_string()),
+        (_, Owner::Person) => out.push(crate::extension_program::NOT_AGREED.to_string()),
     }
     if !crate::ctl::is_enabled(&state.store) {
-        out.push(CONTROL_OFF.to_string());
+        out.push(read.owner.control_off().to_string());
     }
     out
 }
@@ -400,8 +558,39 @@ fn unmet(state: &AppState, read: &Listing) -> Vec<String> {
 /// A held start, on its row: where to answer it.
 const WAITING: &str = "Waiting for your answer on the approval sheet.";
 
+/// Where a run stands: whether a process is there or coming, in Tervin's words, and why it
+/// stopped.
+fn standing(life: Option<&Life>) -> (bool, String, Option<String>) {
+    match life {
+        None => (false, "Not started.".to_string(), None),
+        Some(Life::Waiting(_)) => (false, WAITING.to_string(), None),
+        Some(Life::Starting) => (true, "Starting.".to_string(), None),
+        Some(Life::Running) => (true, "Running.".to_string(), None),
+        Some(Life::Restarting(at)) => (
+            true,
+            format!(
+                "Exited, restarting in {} s.",
+                at.saturating_duration_since(Instant::now())
+                    .as_secs()
+                    .max(1)
+            ),
+            None,
+        ),
+        Some(Life::Stopped(why)) => (false, why.clone(), Some(why.clone())),
+    }
+}
+
+impl Shared {
+    /// Whether it runs, where it stands, and whether it waits on the approval sheet.
+    pub(crate) fn stands(&self) -> (bool, String, bool) {
+        let life = self.life.lock();
+        let (running, note, _) = standing(Some(&life));
+        (running, note, matches!(*life, Life::Waiting(_)))
+    }
+}
+
 pub fn list(state: &AppState) -> SidecarList {
-    let read = read(state);
+    let read = read_project(state);
     let unmet = unmet(state, &read);
     let (rows, problem) = match &read.declared {
         Ok(rows) => (rows.clone(), None),
@@ -412,30 +601,14 @@ pub fn list(state: &AppState) -> SidecarList {
         .map(|declared| {
             let shared = state.sidecars.get(&declared.name, &read.root);
             let life = shared.as_ref().map(|s| s.life.lock().clone());
-            let (running, note, stopped) = match life {
-                None => (false, "Not started.".to_string(), None),
-                Some(Life::Waiting(_)) => (false, WAITING.to_string(), None),
-                Some(Life::Starting) => (true, "Starting.".to_string(), None),
-                Some(Life::Running) => (true, "Running.".to_string(), None),
-                Some(Life::Restarting(at)) => (
-                    true,
-                    format!(
-                        "Exited, restarting in {} s.",
-                        at.saturating_duration_since(Instant::now())
-                            .as_secs()
-                            .max(1)
-                    ),
-                    None,
-                ),
-                Some(Life::Stopped(why)) => (false, why.clone(), Some(why)),
-            };
+            let (running, note, stopped) = standing(life.as_ref());
             let mut unmet = unmet.clone();
             // Held on the sheet: a second Start would only ask the same question again.
-            if let Some(Life::Waiting(_)) = shared.as_ref().map(|s| s.life.lock().clone()) {
+            if let Some(Life::Waiting(_)) = life {
                 unmet.push(WAITING.to_string());
             }
             // No login-shell probe for a listing: it is drawn without a press.
-            let files = match launch(&read.root, declared, false) {
+            let files = match launch(&read, declared, false) {
                 Ok(launch) => launch.files,
                 Err(why) => {
                     unmet.push(why);
@@ -469,24 +642,34 @@ pub fn list(state: &AppState) -> SidecarList {
 /// What it printed, as its own words, or `None` when Tervin has not started it.
 pub fn log(state: &AppState, name: &str) -> Option<String> {
     let root = canonical(&state.project_root());
-    let shared = state.sidecars.get(name, &root)?;
-    let bytes: Vec<u8> = shared.log.lock().iter().copied().collect();
-    Some(
+    Some(state.sidecars.get(name, &root)?.printed())
+}
+
+impl Shared {
+    /// What it printed, cleaned of what would hide or turn it around as it is drawn.
+    pub(crate) fn printed(&self) -> String {
+        let bytes: Vec<u8> = self.log.lock().iter().copied().collect();
         String::from_utf8_lossy(&bytes)
             .chars()
             .filter(|c| {
                 (!c.is_control() || matches!(c, '\n' | '\t'))
                     && !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
             })
-            .collect(),
-    )
+            .collect()
+    }
 }
 
 /// Stop `name`, on the person's press.
 pub fn stop(state: &AppState, name: &str) {
     let root = canonical(&state.project_root());
     if let Some(shared) = state.sidecars.get(name, &root) {
-        end(&shared, "Stopped by you.");
+        shared.stop_by_person();
+    }
+}
+
+impl Shared {
+    pub(crate) fn stop_by_person(&self) {
+        end(self, "Stopped by you.");
     }
 }
 
@@ -498,7 +681,16 @@ struct Launch {
 }
 
 /// The directory, the program and the bound files of `declared`, read now.
-fn launch(root: &Path, declared: &Sidecar, probe: bool) -> Result<Launch, String> {
+fn launch(read: &Listing, declared: &Sidecar, probe: bool) -> Result<Launch, String> {
+    if read.owner == Owner::Person {
+        // Every file it brought is under the digest already, so none is bound here.
+        return Ok(Launch {
+            program: program(&declared.command, Path::new("/"), probe)?,
+            cwd: PathBuf::from(crate::extension_program::RUNS_IN),
+            files: Vec::new(),
+        });
+    }
+    let root = &read.root;
     let name = &declared.name;
     let cwd = canonical(&root.join(declared.cwd.as_deref().unwrap_or(".")));
     if !cwd.starts_with(root) || !cwd.is_dir() {
@@ -593,15 +785,19 @@ fn changed_file(now: &[BoundFile], expected: &[BoundFile]) -> Option<String> {
 /// the switch, the directory, the program and the repository files.
 fn ready(
     state: &AppState,
+    owner: Owner,
     name: &str,
     shown: &Shown,
 ) -> Result<(Listing, Sidecar, Launch), String> {
-    let read = read(state);
+    let read = read(state, owner, name);
     if read.root.display().to_string() != shown.project {
         return Err("Another project is open now than the one this listing was read for, so nothing was started.".into());
     }
     if read.digest != shown.digest {
-        return Err("This project's .tervin/ changed since the listing was read, so nothing was started. Read it again.".into());
+        return Err(format!(
+            "{} since the listing was read, so nothing was started. Read it again.",
+            owner.moved()
+        ));
     }
     let declared = match &read.declared {
         Err(why) => return Err(why.clone()),
@@ -616,7 +812,7 @@ fn ready(
     if let Some(first) = unmet(state, &read).into_iter().next() {
         return Err(first);
     }
-    let launch = launch(&read.root, &declared, true)?;
+    let launch = launch(&read, &declared, true)?;
     if let Some(why) = changed_file(&launch.files, &shown.files) {
         return Err(format!("{why}, so nothing was started. Read it again."));
     }
@@ -676,22 +872,29 @@ fn missing(located: &tervin_core::binaries::Located, command: &str) -> String {
 }
 
 /// The context Tervin Rules read a sidecar's command line in.
-fn context(state: &AppState, name: &str, cwd: &Path) -> ActionContext {
+fn context(state: &AppState, owner: Owner, name: &str, cwd: &Path) -> ActionContext {
     let cwd = cwd.display().to_string();
     let mut ctx = ActionContext::external(name, cwd.clone());
-    ctx.actor = actor(name);
+    ctx.actor = owner.actor(name);
     // The person configured this line; what a sidecar then asks for over the socket is its own.
     ctx.by_agent = false;
-    ctx.ground = state.ground_at(&cwd);
+    ctx.ground = match owner {
+        Owner::Project => state.ground_at(&cwd),
+        // No project named, so none is a place a path of the command can be said to be in.
+        Owner::Person => rules_engine::Ground {
+            home: std::env::var("HOME").ok().filter(|h| !h.is_empty()),
+            ..Default::default()
+        },
+    };
     ctx.ground.cwd = cwd;
     ctx
 }
 
 /// The two rows every gated launch leaves; the `decided` row's id when it was written.
-fn audit(state: &AppState, name: &str, line: &str, verdict: &str, reason: &str) -> Option<String> {
+fn audit(state: &AppState, actor: &str, line: &str, verdict: &str, reason: &str) -> Option<String> {
     let _ = state.store.append_audit(
         None,
-        &actor(name),
+        actor,
         line,
         "requested",
         None,
@@ -703,7 +906,7 @@ fn audit(state: &AppState, name: &str, line: &str, verdict: &str, reason: &str) 
     decided(state, line, verdict, reason)
 }
 
-fn decided(state: &AppState, line: &str, verdict: &str, reason: &str) -> Option<String> {
+pub(crate) fn decided(state: &AppState, line: &str, verdict: &str, reason: &str) -> Option<String> {
     state
         .store
         .append_audit(
@@ -734,12 +937,18 @@ fn seal(
     let run = block_engine::Run {
         id: shared.session.lock().run.clone(),
         parent_id: None,
-        actor: block_engine::Actor::Sidecar {
-            name: shared.name.clone(),
+        actor: match shared.owner {
+            Owner::Project => block_engine::Actor::Sidecar {
+                name: shared.name.clone(),
+            },
+            Owner::Person => block_engine::Actor::Extension {
+                id: shared.name.clone(),
+            },
         },
         intent: shared.declared.command_line(),
         cwd: cwd.display().to_string(),
-        repo_root: Some(shared.root.display().to_string()),
+        // The person's program ran for no project.
+        repo_root: (shared.owner == Owner::Project).then(|| shared.root.display().to_string()),
         worktree: None,
         branch: None,
         started_at: started,
@@ -766,24 +975,29 @@ fn seal(
 ///
 /// Returns at once: a held launch waits on its own thread, so the window is never blocked.
 pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started, String> {
-    if state.sidecars.quitting.load(Ordering::SeqCst) {
+    start_for(state, Owner::Project, name, shown)
+}
+
+/// [`start`], for either owner.
+pub(crate) fn start_for(
+    state: &Arc<AppState>,
+    owner: Owner,
+    name: &str,
+    shown: &Shown,
+) -> Result<Started, String> {
+    let actor = owner.actor(name);
+    if owner.table(state).quitting.load(Ordering::SeqCst) {
         return Err("Tervin is quitting, so nothing was started.".into());
     }
-    let (read, declared, launch) = ready(state, name, shown)?;
+    let (read, declared, launch) = ready(state, owner, name, shown)?;
     let refuse = |why: String| {
         replace(
             state,
-            Shared::new(
-                state,
-                &read,
-                &declared,
-                &launch.files,
-                Life::Stopped(why.clone()),
-            ),
+            Shared::new(&read, &declared, &launch.files, Life::Stopped(why.clone())),
         );
         Err(why)
     };
-    if let Some(shared) = state.sidecars.get(name, &read.root) {
+    if let Some(shared) = owner.table(state).get(name, &read.root) {
         match &*shared.life.lock() {
             Life::Stopped(_) => {}
             Life::Waiting(id) => {
@@ -795,7 +1009,7 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
         }
     }
     let line = declared.command_line();
-    let ctx = context(state, name, &launch.cwd);
+    let ctx = context(state, owner, name, &launch.cwd);
     let mut held = None;
     let decision = state.rules.evaluate_waiting(
         &line,
@@ -817,7 +1031,7 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
             ));
             let _ = state.store.append_audit(
                 None,
-                &actor(name),
+                &actor,
                 &line,
                 "requested",
                 None,
@@ -830,17 +1044,17 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
     );
     match decision {
         Decision::Allow { reason, .. } => {
-            let Some(row) = audit(state, name, &line, "allowed", &reason) else {
+            let Some(row) = audit(state, &actor, &line, "allowed", &reason) else {
                 return refuse(crate::recorder::NOT_RECORDED.to_string());
             };
-            let shared = Shared::new(state, &read, &declared, &launch.files, Life::Starting);
+            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
             replace(state, Arc::clone(&shared));
             supervise(state, shared, launch, row);
             Ok(Started::Running)
         }
         Decision::Deny { reason, .. } => {
-            audit(state, name, &line, "denied", &reason);
-            let shared = Shared::new(state, &read, &declared, &launch.files, Life::Starting);
+            audit(state, &actor, &line, "denied", &reason);
+            let shared = Shared::new(&read, &declared, &launch.files, Life::Starting);
             seal(
                 state,
                 &shared,
@@ -861,7 +1075,6 @@ pub fn start(state: &Arc<AppState>, name: &str, shown: &Shown) -> Result<Started
             };
             let request_id = request.id.as_str().to_string();
             let shared = Shared::new(
-                state,
                 &read,
                 &declared,
                 &launch.files,
@@ -932,7 +1145,7 @@ fn wait_for_answer(
                 state,
                 &shared,
                 &id,
-                "Nobody answered it in ten minutes, so the sidecar was not started.",
+                "Nobody answered it in ten minutes, so it was not started.",
             );
             return;
         }
@@ -946,11 +1159,11 @@ fn wait_for_answer(
                 digest: shared.digest.clone(),
                 files: shared.files.clone(),
             };
-            match ready(state, &shared.name, &shown) {
+            match ready(state, shared.owner, &shared.name, &shown) {
                 Ok((_, declared, launch)) if declared == shared.declared => {
                     // The approval's own row may not have been written (#587); this one must be.
                     let Some(row) = decided(state, &line, "allowed", "Approved on the approval sheet.") else {
-                        end(&shared, &format!("Approved, but not started: {}", crate::recorder::NOT_RECORDED));
+                        end(&shared, &format!("{} not started: {}", shared.owner.yes_but(), crate::recorder::NOT_RECORDED));
                         return;
                     };
                     set(&shared, Life::Starting);
@@ -960,7 +1173,7 @@ fn wait_for_answer(
                     &shared,
                     "Approved, but .tervin/sidecars.toml changed while it waited, so it was not started.",
                 ),
-                Err(why) => end(&shared, &format!("Approved, but not started: {why}")),
+                Err(why) => end(&shared, &format!("{} not started: {why}", shared.owner.yes_but())),
             }
             drop(launch);
         }
@@ -991,19 +1204,23 @@ fn wait_for_answer(
 
 /// Put `shared` in the table in place of any earlier run of the same name, which is ended.
 fn replace(state: &AppState, shared: Arc<Shared>) {
-    let old = state
-        .sidecars
+    let all = shared.owner.table(state);
+    let mut retiring = all.retiring.lock();
+    let old = all
         .table
         .lock()
-        .insert(shared.name.clone(), shared);
+        .insert(shared.name.clone(), Arc::clone(&shared));
+    // A quit sets this before it reads the table, so one it did not find there ends here.
+    if all.quitting.load(Ordering::SeqCst) {
+        end(&shared, "Tervin is quitting, so it was not started.");
+    }
     if let Some(old) = old {
         end(&old, "Replaced by a new start.");
-        let mut retiring = state.sidecars.retiring.lock();
         retiring.retain(|r| *r.group.lock() != 0);
         retiring.push(Arc::clone(&old));
         drop(retiring);
         if old.session.lock().group.is_some() {
-            state.sidecars.publish(|| state.project_root());
+            all.publish(|| state.project_root());
         }
     }
 }
@@ -1011,8 +1228,9 @@ fn replace(state: &AppState, shared: Arc<Shared>) {
 /// Run it in its own thread, restarting as its declaration says. `row` is the audit row of the
 /// decision that let this start through.
 fn supervise(state: &Arc<AppState>, shared: Arc<Shared>, launch: Launch, row: String) {
-    let timing = state
-        .sidecars
+    let timing = shared
+        .owner
+        .table(state)
         .timing
         .lock()
         .unwrap_or((RESTART_FIRST, CHECK_EVERY));
@@ -1032,18 +1250,24 @@ fn supervise(state: &Arc<AppState>, shared: Arc<Shared>, launch: Launch, row: St
 /// Whether it may go on running: the launch it was allowed for, read again now. Compared with
 /// what it was started for, never only with whether some consent stands now.
 fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), String> {
-    if canonical(&state.project_root()) != shared.root {
+    let person = shared.owner == Owner::Person;
+    if !person && canonical(&state.project_root()) != shared.root {
         return Err("Stopped because the project closed.".into());
     }
-    let read = read(state);
+    let read = read(state, shared.owner, &shared.name);
     if read.digest != shared.digest {
-        return Err(
+        return Err(if person {
+            crate::extension_program::CHANGED.into()
+        } else {
             "Stopped because .tervin/ changed since it was started. Read it again to start it."
-                .into(),
-        );
+                .into()
+        });
     }
-    match crate::state::read_consent(&state.store, &read.root, &read.digest) {
-        Consent::Given { at } if Some(&at) == shared.consent_at.as_ref() => {}
+    match &read.consent {
+        Consent::Given { at } if Some(at) == shared.consent_at.as_ref() => {}
+        _ if person => {
+            return Err("Stopped because the extension was installed again or removed since Start was pressed.".into())
+        }
         Consent::Given { .. } => {
             return Err("Stopped because consent to .tervin/ was withdrawn and given again since Start was pressed. Start it again.".into())
         }
@@ -1054,11 +1278,12 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
     }
     if !crate::ctl::is_enabled(&state.store) {
         return Err(format!(
-            "Stopped because external control was turned off. {CONTROL_OFF}"
+            "Stopped because external control was turned off. {}",
+            shared.owner.control_off()
         ));
     }
-    let now = self::launch(&shared.root, &shared.declared, false)
-        .map_err(|why| format!("Stopped: {why}"))?;
+    let now =
+        self::launch(&read, &shared.declared, false).map_err(|why| format!("Stopped: {why}"))?;
     if now.program != launch.program || now.cwd != launch.cwd {
         return Err("Stopped because its program or working directory is not the one it was started with. Start it again to run what is there now.".into());
     }
@@ -1213,14 +1438,15 @@ fn keep(
             end(shared, &why);
             return;
         }
-        let ctx = context(state, &shared.name, &launch.cwd);
+        let ctx = context(state, shared.owner, &shared.name, &launch.cwd);
+        let actor = shared.owner.actor(&shared.name);
         match state
             .rules
             .preview(&line, &ctx, tervin_core::Answering::Policy)
             .decision
         {
             Decision::Allow { reason, .. } => {
-                match audit(state, &shared.name, &line, "allowed", &reason) {
+                match audit(state, &actor, &line, "allowed", &reason) {
                     Some(id) => row = id,
                     None => {
                         end(shared, crate::recorder::NOT_RECORDED);
@@ -1229,7 +1455,7 @@ fn keep(
                 }
             }
             Decision::Deny { reason, .. } => {
-                audit(state, &shared.name, &line, "denied", &reason);
+                audit(state, &actor, &line, "denied", &reason);
                 end(
                     shared,
                     &format!("Not restarted: Tervin Rules refused it: {reason}"),
@@ -1287,18 +1513,29 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
             return Ended::NotStarted;
         }
     };
+    let all = shared.owner.table(state);
     let mut command = std::process::Command::new(&launch.program);
+    match shared.owner {
+        Owner::Project => {
+            command.env("TERVIN_SIDECAR_TOKEN", &token);
+        }
+        Owner::Person => {
+            command
+                .env_clear()
+                .envs(crate::extension_program::environment())
+                .env(crate::extension_program::TOKEN, &token);
+        }
+    }
     command
         .args(&shared.declared.args)
         .current_dir(&launch.cwd)
-        .env("TERVIN_SIDECAR_TOKEN", &token)
         .env("TERVIN_CTL_SOCKET", crate::ctl::socket_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
     let run = shared.run.fetch_add(1, Ordering::SeqCst) + 1;
-    let hook = state.sidecars.before_spawn.lock().clone();
+    let hook = all.before_spawn.lock().clone();
     if let Some(hook) = hook {
         hook();
     }
@@ -1315,11 +1552,12 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
             set(shared, Life::Stopped(why));
             return Ended::NotStarted;
         }
+        all.spawned.store(true, Ordering::SeqCst);
         match command.spawn() {
             Ok(child) => {
                 *group = child.id() as i32;
                 *shared.session.lock() = Session {
-                    nonce: Some(token),
+                    nonce: Some(token.clone()),
                     // Read before anything can reap it: the socket walks a caller up to it.
                     process: terminal_core::process::read(child.id()),
                     ..Session::default()
@@ -1334,7 +1572,14 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
     };
     if run > 1 {
         // An automatic restart reuses the entry. Its old exit line has gone.
-        state.sidecars.publish(|| state.project_root());
+        all.publish(|| state.project_root());
+    }
+    // Every call it makes is told by that process, so without it none could be judged.
+    if shared.owner == Owner::Person && shared.session.lock().process.is_none() {
+        end(
+            shared,
+            "Stopped because Tervin could not read which process it had started.",
+        );
     }
     set(shared, Life::Running);
     let pipes = [
@@ -1348,10 +1593,10 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
             .map(|e| Box::new(e) as Box<dyn Read + Send>),
     ];
     for pipe in pipes.into_iter().flatten() {
-        let mine = Arc::clone(shared);
+        let (mine, token) = (Arc::clone(shared), token.clone());
         let reading = std::thread::Builder::new()
             .name("sidecar-output".into())
-            .spawn(move || read_lines(pipe, &mine, run));
+            .spawn(move || read_lines(pipe, &mine, run, token.as_bytes()));
         if reading.is_err() {
             end(
                 shared,
@@ -1388,7 +1633,7 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
     *group = 0;
     drop(group);
     let status = child.wait();
-    state.sidecars.publish(|| state.project_root());
+    all.publish(|| state.project_root());
     if shared.stop.load(Ordering::SeqCst) {
         return Ended::Stopped;
     }
@@ -1398,30 +1643,45 @@ fn run_once(state: &AppState, shared: &Arc<Shared>, launch: &Launch, every: Dura
     }
 }
 
-/// What it prints, into its ring. Not joined: it ends at the end of its pipe.
-fn read_lines(pipe: Box<dyn Read + Send>, shared: &Shared, run: u64) {
+/// What it prints, into its ring, without the token it was handed. Not joined: it ends at the end
+/// of its pipe.
+fn read_lines(pipe: Box<dyn Read + Send>, shared: &Shared, run: u64, token: &[u8]) {
     let mut reader = BufReader::new(pipe);
     let mut line = Vec::new();
     loop {
-        line.clear();
-        match (&mut reader)
+        let read = (&mut reader)
             .take(MAX_LINE_BYTES)
             .read_until(b'\n', &mut line)
-        {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {
-                if shared.run.load(Ordering::SeqCst) == run {
-                    let mut log = shared.log.lock();
-                    log.extend(&line);
-                    if line.last() != Some(&b'\n') {
-                        log.push_back(b'\n');
-                    }
-                    while log.len() > LOG_RING_BYTES {
-                        log.pop_front();
-                    }
-                }
+            .unwrap_or(0);
+        if line.is_empty() {
+            return;
+        }
+        without(&mut line, token);
+        // A line cut at the bound can end inside the token: that much waits for the rest of it.
+        let cut = read > 0 && line.last() != Some(&b'\n');
+        let rest = line.split_off(if cut {
+            line.len().saturating_sub(token.len() - 1)
+        } else {
+            line.len()
+        });
+        if shared.run.load(Ordering::SeqCst) == run && !line.is_empty() {
+            let mut log = shared.log.lock();
+            log.extend(&line);
+            if line.last() != Some(&b'\n') {
+                log.push_back(b'\n');
+            }
+            while log.len() > LOG_RING_BYTES {
+                log.pop_front();
             }
         }
+        line = rest;
+    }
+}
+
+/// Take every `token` out of `line`.
+fn without(line: &mut Vec<u8>, token: &[u8]) {
+    while let Some(at) = line.windows(token.len()).position(|found| found == token) {
+        line.splice(at..at + token.len(), *b"[its token]");
     }
 }
 
@@ -1764,7 +2024,7 @@ impl ContributionKind {
                 }
                 if !target_exists(&target) {
                     return Err(format!(
-                        "There is no pane, Task or Thread named “{target}”."
+                        "There is nothing here named “{target}” to put it on."
                     ));
                 }
                 Ok(Self::Badge(Badge {
@@ -1823,7 +2083,7 @@ fn put<T>(
     if let Some(old) = kept.iter_mut().find(|old| same_key(old, &item)) {
         *old = item;
     } else if kept.len() >= cap {
-        return Err(format!("A sidecar can keep at most {cap} {what}."));
+        return Err(format!("A program can keep at most {cap} {what}."));
     } else {
         kept.push(item);
     }
@@ -1851,7 +2111,7 @@ impl Group {
             ContributionKind::Form(form) => {
                 if self.forms.len() >= OPEN_FORMS {
                     return Err(format!(
-                        "A sidecar can have only {OPEN_FORMS} open form at a time."
+                        "A program can have only {OPEN_FORMS} open form at a time."
                     ));
                 }
                 let reply = json!({ "ok": true, "form_id": form.form_id });
@@ -1865,8 +2125,10 @@ impl Group {
 
 /// One launch. A new process with the same name gets neither the nonce nor any old answers.
 #[derive(Default)]
-struct Session {
+pub(crate) struct Session {
     nonce: Option<String>,
+    /// When the minute its calls are counted in began, and how many there were.
+    calls: Option<(Instant, u32)>,
     /// The id its Run is sealed under when it ends, and its findings are kept under until then.
     run: tervin_core::RunId,
     process: Option<ChildProcess>,
@@ -1906,12 +2168,52 @@ impl Session {
             .answers
             .iter()
             .find(|(key, _)| key == id)
-            .ok_or_else(|| format!("This sidecar has no form named “{id}”."))?;
+            .ok_or_else(|| format!("This program has no form named “{id}”."))?;
         Ok(crate::disclosure::form_row(Some(answer)))
     }
 
-    fn answer(&mut self, id: &str, answer: FormAnswer) -> Result<(), String> {
-        let missing = || format!("This sidecar has no open form named “{id}”.");
+    /// Count one more call, in the minute it falls in.
+    pub(crate) fn called(&mut self) -> u32 {
+        let now = Instant::now();
+        let (since, n) = match self.calls {
+            Some((since, n)) if now.duration_since(since) < Duration::from_secs(60) => {
+                (since, n.saturating_add(1))
+            }
+            _ => (now, 1),
+        };
+        self.calls = Some((since, n));
+        n
+    }
+
+    /// What it is showing now, or its exit line.
+    pub(crate) fn shown(&self) -> Option<Group> {
+        self.group.clone()
+    }
+
+    /// Take away what was shown under an ask the person has withdrawn.
+    pub(crate) fn take_back(&mut self, ask: Ask) {
+        let Some(group) = &mut self.group else {
+            return;
+        };
+        match ask {
+            Ask::ShowStatus => group.status = None,
+            Ask::ShowRow => group.rows.clear(),
+            Ask::ShowPaneStatus => group.badges.clear(),
+            // Its program is told so if the ask is given back, rather than waiting for good.
+            Ask::ShowForm => {
+                let taken = group.forms.drain(..);
+                self.answers
+                    .extend(taken.map(|form| (form.form_id, FormAnswer::Cancelled)));
+                while self.answers.len() > KEPT_ANSWERS {
+                    self.answers.pop_front();
+                }
+            }
+            Ask::ReadPaneCwd => {}
+        }
+    }
+
+    pub(crate) fn answer(&mut self, id: &str, answer: FormAnswer) -> Result<(), String> {
+        let missing = || format!("This program has no open form named “{id}”.");
         let group = self.group.as_mut().ok_or_else(missing)?;
         let form = group
             .forms
@@ -1965,6 +2267,11 @@ impl Sidecars {
     }
 
     fn publish(&self, project: impl FnOnce() -> PathBuf) {
+        // The Extensions page reads its rows again while it is open, and no other surface draws
+        // what a program there shows.
+        if self.owner == Owner::Person {
+            return;
+        }
         let _publishing = self.publishing.lock();
         // A socket worker waiting to publish may have outlived the project it started in.
         self.tell(
@@ -1993,24 +2300,52 @@ pub(crate) fn request(
         .sidecars
         .get(name, &root)
         .ok_or(crate::ctl::DEAD_NONCE)?;
+    serve(state, &shared, nonce, verb, fields, &|| Ok(()))
+}
+
+/// [`request`] for a run already found, of either owner. `commit` is asked last, once the request
+/// is known to be good and under the lock what is shown changes in, and a refusal from it undoes
+/// the request: an extension's ask can be withdrawn while its call is handled.
+pub(crate) fn serve(
+    state: &AppState,
+    shared: &Shared,
+    nonce: &str,
+    verb: &str,
+    fields: &Map<String, Value>,
+    commit: &dyn Fn() -> Result<(), String>,
+) -> Result<Value, String> {
+    let name = shared.name.as_str();
     let fields = Fields(fields);
-    let live = || {
+    let live = || -> Result<_, String> {
         let session = shared.session.lock();
-        if session.owns(nonce) {
-            Ok(session)
-        } else {
-            Err(crate::ctl::DEAD_NONCE)
+        if !session.owns(nonce) {
+            return Err(crate::ctl::DEAD_NONCE.to_string());
         }
+        Ok(session)
     };
     let handle = || {
         if verb == crate::cli::VERB_READ_FORM {
             fields.only(&["form_id"])?;
             let id = fields.word("form_id")?;
-            return live()?.read_form(id);
+            let session = live()?;
+            let reply = session.read_form(id)?;
+            commit()?;
+            return Ok(reply);
+        }
+        if verb == crate::cli::VERB_LIST_PANES {
+            fields.only(&[])?;
+            let _session = live()?;
+            let panes: Vec<_> = state
+                .ctl_pane_rows()
+                .iter()
+                .map(crate::disclosure::pane_cwd_row)
+                .collect();
+            commit()?;
+            return Ok(json!({ "ok": true, "panes": panes }));
         }
         if fields.word("kind")? == "finding" {
             let run = live()?.run.clone();
-            let found = Finding::read(&fields)?.on_its_task(state, &root, name, &run)?;
+            let found = Finding::read(&fields)?.on_its_task(state, &shared.root, name, &run)?;
             // Held over the write, so a launch that has ended adds nothing to the board.
             let session = live()?;
             let kept = state.work.add_finding(&found, findings::MAX_FINDINGS);
@@ -2027,9 +2362,19 @@ pub(crate) fn request(
                 Err(e) => Err(format!("The finding could not be kept: {e}")),
             };
         }
-        let item = ContributionKind::read(&fields, |target| target_exists(state, target))?;
-        let reply = live()?.contribute(name, item)?;
-        state.sidecars.publish(|| state.project_root());
+        let item = ContributionKind::read(&fields, |target| match shared.owner {
+            Owner::Project => target_exists(state, target),
+            Owner::Person => state.ctl_pane_rows().iter().any(|pane| pane.id == target),
+        })?;
+        let mut session = live()?;
+        let before = session.group.clone();
+        let reply = session.contribute(name, item)?;
+        if let Err(why) = commit() {
+            session.group = before;
+            return Err(why);
+        }
+        drop(session);
+        shared.owner.table(state).publish(|| state.project_root());
         Ok(reply)
     };
     handle().map_err(|why| {

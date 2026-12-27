@@ -6,7 +6,8 @@
  * nothing. The file list is an outsider's words, so it is drawn through `Literal`.
  *
  * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
- * only" is what this Tervin can install at all, and is not a finding about the files.
+ * only" is what the manifest declares, and is not a finding about the files; the other word is
+ * "Runs a program", and `extension-program.tsx` draws that program.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { SettingsButton } from "./controls";
+import { ProgramOnSheet, useExtensionPrograms } from "./extension-program";
 
 /** What a file adds, in a sentence. */
 function addsLine(file: api.ExtensionFile): string {
@@ -30,6 +32,8 @@ function addsLine(file: api.ExtensionFile): string {
       return t("extensions.adds.workflow", { n: file.commands.length });
     case "commands":
       return t("extensions.adds.commands", { n: file.commands.length });
+    case "program":
+      return t("extensions.adds.program");
     case "nothing":
       return t("extensions.adds.nothing");
   }
@@ -61,12 +65,16 @@ function Sheet({
       <Literal text={sheet.folder} />
       <p className="m-0">{t("extensions.sheet.what", { n: sheet.files.length })}</p>
       {sheet.replaces && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
+      {sheet.program && <ProgramOnSheet program={sheet.program} />}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {sheet.files.map((file) => (
           <li key={file.path} data-testid="extension-file" className="flex min-w-0 flex-col gap-1 border-t pt-2">
             <div className="flex flex-wrap items-baseline gap-x-3">
               <Literal text={file.path} />
               <span className="text-xs text-muted-foreground">{t("extensions.bytes", { n: file.bytes })}</span>
+              {file.executable && (
+                <span className="text-xs text-muted-foreground">{t("extensions.executable")}</span>
+              )}
             </div>
             <span className="text-xs text-muted-foreground">
               {addsLine(file)} {file.name !== null && <Literal text={file.name} mono={false} />}
@@ -123,13 +131,17 @@ export function ExtensionsSection() {
     }
   }, []);
 
+  const list = useCallback(
+    () =>
+      void doing(async () => {
+        useWorkspace.getState().setExtensions(await api.extensionList());
+        setListed(true);
+      }),
+    [doing],
+  );
   // Read again on open: the copies are files, and one may have changed since the launch.
-  useEffect(() => {
-    void doing(async () => {
-      useWorkspace.getState().setExtensions(await api.extensionList());
-      setListed(true);
-    });
-  }, [doing]);
+  useEffect(list, [list]);
+  const programOf = useExtensionPrograms(rows, list);
 
   const read = (folder: string) => doing(async () => setSheet(await api.extensionInspect(folder)));
 
@@ -165,13 +177,17 @@ export function ExtensionsSection() {
       ) : (
         <>
           {listed && rows.length === 0 && <SettingsNote>{t("extensions.none")}</SettingsNote>}
-          {rows.map((row) => (
+          {rows.flatMap((row) => [
             <SettingsRow
               key={row.id}
               testId={`extension-${row.id}`}
               label={
                 <>
-                  {row.id} {row.version} <Badge variant="outline">{t("extensions.dataOnly")}</Badge>
+                  {row.id} {row.version}{" "}
+                  {/* Neither word where the manifest was not read. */}
+                  {row.version !== "" && (
+                    <Badge variant="outline">{t(row.program ? "extensions.runsProgram" : "extensions.dataOnly")}</Badge>
+                  )}
                 </>
               }
               description={
@@ -204,8 +220,9 @@ export function ExtensionsSection() {
                   {t("extensions.remove")}
                 </SettingsButton>
               )}
-            </SettingsRow>
-          ))}
+            </SettingsRow>,
+            programOf(row.id),
+          ])}
           <div className="border-t py-3">
             <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>
               {t("extensions.pick")}

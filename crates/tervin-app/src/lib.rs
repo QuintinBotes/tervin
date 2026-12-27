@@ -39,6 +39,7 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extension_program;
 pub mod extensions;
 pub mod gates;
 pub mod grill;
@@ -1467,6 +1468,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_inspect,
             commands::extension_install,
             commands::extension_remove,
+            commands::extension_programs,
+            commands::extension_start,
+            commands::extension_stop,
+            commands::extension_log,
+            commands::extension_ask,
+            commands::extension_form_answer,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,
@@ -1844,6 +1851,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh.stop_all();
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
+            link_state.programs.stop_all("Stopped because Tervin quit.");
             gates::stop_all();
             // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
             review_voice_run::stop_all(std::time::Duration::from_secs(8));

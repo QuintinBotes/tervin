@@ -724,6 +724,17 @@ pub type PaneChildren = Arc<dyn Fn() -> Result<Vec<crate::peer::PaneChild>, Stri
 /// that launch if it could read it; `None` when the nonce is not live.
 pub type NonceLookup = Arc<dyn Fn(&str) -> Option<(String, Option<ChildProcess>)> + Send + Sync>;
 
+/// Answers a line an extension's program sent, and `None` for one no such program did
+/// ([`crate::extension_program::answer`]). The flag is whether the connection agreed a contract.
+type ProgramRequest =
+    Arc<dyn Fn(&Map<String, Value>, &mut bool, &Peer<'_>) -> Option<Value> + Send + Sync>;
+
+/// Why a caller that names no program's token is not answered, when it is one's.
+type Unnamed = Arc<dyn Fn(&Peer<'_>) -> Option<String> + Send + Sync>;
+
+/// Who is on the other end, asked each time it is called.
+type Peer<'a> = dyn Fn() -> Result<u32, String> + 'a;
+
 /// Keep the nonce with the name so a restart between lookup and handling cannot inherit a request.
 type SidecarRequest =
     Arc<dyn Fn(&str, &str, &str, &Map<String, Value>) -> Result<Value, String> + Send + Sync>;
@@ -740,6 +751,9 @@ pub struct Nonces {
     /// The process the attributed launch was started as, which its caller must descend from.
     launched: Option<ChildProcess>,
     request: Option<SidecarRequest>,
+    /// The programs of the person's extensions (spec 058), which reach no verb of this file.
+    program: Option<ProgramRequest>,
+    unnamed: Option<Unnamed>,
 }
 
 impl Nonces {
@@ -776,7 +790,7 @@ impl Nonces {
 }
 
 /// The refusal for a nonce no running sidecar holds.
-pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a sidecar that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
+pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program that is running      now, so Tervin did nothing. A sidecar's nonce stops working when its process exits.";
 
 impl CtlDeps {
     /// The production wiring: every closure closes over the one real `AppState`.
@@ -862,9 +876,16 @@ impl CtlDeps {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
                     Nonces::new(Arc::new(move |nonce| sidecars.sidecars.launch(nonce)));
-                let state = Arc::clone(state);
+                let (state, asked) = (Arc::clone(state), Arc::clone(state));
                 nonces.request = Some(Arc::new(move |name, nonce, verb, fields| {
                     crate::sidecar::request(&state, name, nonce, verb, fields)
+                }));
+                let programs = Arc::clone(&asked);
+                nonces.program = Some(Arc::new(move |fields, agreed, peer| {
+                    crate::extension_program::answer(&programs, fields, agreed, peer)
+                }));
+                nonces.unnamed = Some(Arc::new(move |peer| {
+                    crate::extension_program::unnamed(&asked, peer)
                 }));
                 nonces
             },
@@ -1581,10 +1602,7 @@ fn descent(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<Str
     Err(refusal)
 }
 
-pub(crate) fn admit(
-    deps: &CtlDeps,
-    peer: &dyn Fn() -> Result<u32, String>,
-) -> Result<String, String> {
+pub fn admit(deps: &CtlDeps, peer: &dyn Fn() -> Result<u32, String>) -> Result<String, String> {
     admitted(deps, peer).map(|(origin, _)| origin)
 }
 
@@ -1595,6 +1613,10 @@ fn admitted(
     peer: &dyn Fn() -> Result<u32, String>,
 ) -> Result<(String, Option<String>), String> {
     use crate::peer::Origin;
+    // An Apple event has no line for the socket's own check to have read.
+    if let Some(refused) = deps.nonces.unnamed.as_ref().and_then(|of| of(peer)) {
+        return Err(refused);
+    }
     let origin = crate::peer::judge(
         peer,
         &terminal_core::process::read_lineage,
@@ -1682,7 +1704,13 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
         }
-        state.store.kv_set(CTL_KEY, "off").map_err(|e| {
+        let written = state.store.kv_set(CTL_KEY, "off");
+        // Here and not at a program's next check, which could find the switch on again.
+        state.programs.end_all(&format!(
+            "Stopped because external control was turned off. {}",
+            crate::extension_program::CONTROL_OFF
+        ));
+        written.map_err(|e| {
             anyhow::anyhow!(
                 "The socket is stopped, but the setting could not be written: {e}. External \
                  control still reads as on, so the two AppleScript verbs still answer the programs \
@@ -1711,6 +1739,8 @@ pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<
 async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: Arc<keys::Keys>) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
+    // Whether an extension's program has said on this connection which contract it speaks.
+    let mut agreed = false;
     loop {
         let mut line: Vec<u8> = Vec::new();
         // Bounded per line, not per connection: `take` caps how much one request may
@@ -1747,6 +1777,25 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
         // Read through `Once`, so a field given twice is refused here as the derived requests refuse
         // it, rather than the map keeping the last one.
         let mut line = serde_json::from_str::<Once>(text).map(|once| once.0);
+        // A program of an extension is answered here or not at all, whatever the line says: no verb
+        // below is one it can reach (spec 058).
+        if let (Ok(Value::Object(fields)), Some(program)) = (&line, &deps.nonces.program) {
+            let fd = reader.get_ref().as_ref().as_raw_fd();
+            let (fields, program, mut spoken) = (fields.clone(), Arc::clone(program), agreed);
+            let answered = tokio::task::spawn_blocking(move || {
+                let reply = program(&fields, &mut spoken, &move || crate::peer::peer_pid(fd));
+                (reply, spoken)
+            })
+            .await
+            .unwrap_or_else(|_| (Some(error("The request could not be handled.")), false));
+            agreed = answered.1;
+            if let Some(reply) = answered.0 {
+                if respond(&mut write, &reply).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        }
         // The key comes off first (#925), and what is left is read as it would be without one.
         let key = match line.as_mut().map(keys::unwrap) {
             Ok(Ok(key)) => key,

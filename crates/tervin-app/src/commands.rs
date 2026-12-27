@@ -3571,28 +3571,91 @@ pub async fn extension_install(
     digest: String,
     replaces: bool,
 ) -> Result<Vec<crate::extensions::Row>> {
-    let store = state.store.clone();
+    let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
-        crate::extensions::install(&store, &root, Path::new(&folder), &digest, replaces)?;
-        crate::extensions::list(&store, &root)
+        crate::extension_program::install(&app, &root, Path::new(&folder), &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
     })
     .await
 }
 
-/// Delete the installed copy of an extension, and the answer about it.
+/// Stop an extension's program, then delete the installed copy and the answer about it.
 #[tauri::command]
 pub async fn extension_remove(
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> Result<Vec<crate::extensions::Row>> {
-    let store = state.store.clone();
+    let app = Arc::clone(&state);
     blocking(move || {
         let root = crate::extensions::dir();
-        crate::extensions::remove(&store, &root, &id)?;
-        crate::extensions::list(&store, &root)
+        crate::extension_program::remove(&app, &root, &id)?;
+        crate::extensions::list(&app.store, &root)
     })
     .await
+}
+
+/// The programs of the installed extensions, each with where it stands (spec 058). Starts none.
+#[tauri::command]
+pub async fn extension_programs(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extension_program::ProgramRow>> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::rows(&app)).await
+}
+
+/// Start an extension's program on the person's press, for the copy whose `digest` the row
+/// showed. Returns at once; a hold waits on the approval sheet.
+#[tauri::command]
+pub async fn extension_start(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    digest: String,
+) -> Result<crate::sidecar::Started> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::start(&app, &id, &digest)).await
+}
+
+/// Stop an extension's program.
+#[tauri::command]
+pub async fn extension_stop(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::extension_program::stop(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// What an extension's program printed, as its own words.
+#[tauri::command]
+pub async fn extension_log(state: State<'_, Arc<AppState>>, id: String) -> Result<Option<String>> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::extension_program::log(&app, &id))).await
+}
+
+/// Switch one thing an extension's program may ask Tervin for on or off, from its next call.
+#[tauri::command]
+pub async fn extension_ask(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    ask: String,
+    allowed: bool,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::set_ask(&app, &id, &ask, allowed)).await
+}
+
+/// The person's answer to a form an extension's program is showing.
+#[tauri::command]
+pub async fn extension_form_answer(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    form_id: String,
+    answer: crate::sidecar::FormAnswer,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
 }
 
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
@@ -13777,6 +13840,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "workspace_dir_consent",
     ),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
+    (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -21430,6 +21494,7 @@ mod tests {
             crate::state::consent_key(root),
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),

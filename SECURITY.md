@@ -1131,10 +1131,10 @@ only to the run that asked, and the sheet says not to type a password into it.
 
 ### Extensions, which a person installs from a folder
 
-An extension (spec 058, #952) is a folder of data: terminal palettes, workflows and saved commands.
-Tervin starts no program from one, and refuses a manifest that names one. Before anything is
-installed the person sees every file, every command line in it and a SHA-256 over all the paths and
-bytes; what is copied is the bytes that were hashed, and the copy is hashed again on each read. A
+An extension (spec 058, #952) is a folder: terminal palettes, workflows, saved commands and, since
+#955, one program (below). Installing starts nothing. Before anything is
+installed the person sees every file, every command line in it, which files can be run and a SHA-256
+over all of that and every byte; what is copied is the bytes that were hashed, and the copy is hashed again on each read. A
 folder with a symbolic link in it, a special file, a key Tervin does not know, a control or direction
 character in a command, or more than the bounds in `extension.rs` is refused whole; any other
 character that draws nothing is drawn by its code point. A folder picked through a link is read
@@ -1147,6 +1147,40 @@ is still put to Tervin Rules when it is run, and a saved command is typed withou
 data directory and its database, so it can put an extension there and the answer for it too; the
 digest catches a change to the files alone. A palette already drawn in an open window stays until
 the extensions are next read.
+
+**The program of an extension** (#955) runs as the person, and **Tervin does not stop what it does on
+its own**. It is not confined: it can read and change every file the person can, and reach the
+network. The sheet says so before the install. What Tervin does decide:
+
+- **Its start.** Only a press in Settings starts it, never an install, a launch of Tervin or a
+  project. Tervin Rules read the exact command, whose first word is the absolute path of a file of the
+  installed copy, as `extension “<id>”`. It runs in `/`, where no project's rules speak, with no
+  shell. Tervin does not mark the copy as downloaded, so macOS asks nothing of its own about it.
+- **What it may ask Tervin for.** The manifest's `[asks]` is a closed list: show a status, rows, a
+  form or a badge about a pane, and read each pane's id and folder. Each call is checked against the
+  manifest that was started and against the switches on the page, at the call; both rows of the audit
+  are written before anything is done. No other request is answered, the verbs of `tervin ctl` among
+  them. Answering an approval and reading what a pane printed have no name to ask for them by, and a
+  pane's title is left out because the program in the pane writes it.
+- **Its token** is new at each start, is in its environment as `TERVIN_EXTENSION_TOKEN`, is honoured
+  only from that process or one it started, and is dead when it stops. A request from one of those
+  processes without the token is refused, whichever access mode is on. So is one whose sender
+  has gone before Tervin could look at it, from the first start of any extension's program until
+  Tervin quits. The token is taken out of the output Tervin keeps. The rest of its environment is
+  nine variables such as `HOME` and `PATH`; no other variable Tervin was started with is passed on.
+- **Its stop.** The person, a changed file in the copy, a new install, Remove, external control going
+  off and Tervin quitting each end its process group. Changing project does not.
+
+Conceded: the copy is read again every two seconds, so a change is acted on after it and one that is
+undone in between is not seen, and a change in the moment between the last read and the start is not
+seen before it runs. More than 300 calls in a minute are refused, and of those only the first is in
+the audit. A process it moved out of its
+group is not stopped, and one that has also lost the program as its ancestor, or has one between them that Tervin may not read, is judged as any program
+running as you, which the wide access mode answers and the default one refuses. If Tervin is killed
+rather than quit, the program goes on without a token that works. The program can write its own token anywhere it
+likes. A program running as you can read
+its environment, and is refused with that token unless the program started it. What it wrote
+elsewhere is still there after Remove, and Tervin does not know what that is.
 
 ### The files Tervin writes for you
 

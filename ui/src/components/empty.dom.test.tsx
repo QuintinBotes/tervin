@@ -1361,6 +1361,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With none installed it is one catalogue sentence above the Install button, which is the way out of it.",
   },
+  "surfaces/settings/extension-program.tsx": {
+    sites: false,
+    because: "Drawn only under an extension that has a program, and a list that could not be read says why there.",
+  },
   "surfaces/settings/sidecars.tsx": {
     sites: false,
     because:

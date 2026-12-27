@@ -1,0 +1,841 @@
+//! Spec 058, slice 4: the program an extension runs, driven the way the window drives it, with
+//! `/bin/sh` scripts as the programs, a real installed copy and the real control socket.
+//!
+//! As `sidecars.rs` does it: a call is honoured only from the program's own process tree, so the
+//! test speaks through a relay the script starts, which is this binary again
+//! ([`the_relay_the_scripts_start`]). A program is given no way to be told where the test is but
+//! its arguments: its environment is a short list, and it must not write into its own copy.
+
+mod throwaway_home;
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tervin_app::extension_program::{self as program, ProgramRow};
+use tervin_app::sidecar::{FormAnswer, Started};
+use tervin_app::state::AppState;
+use tervin_app::{ctl, extensions};
+
+/// Reaching it means something is wrong; every wait here is met well inside it.
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long "nothing was started" watches for a file that must never appear.
+const GRACE: Duration = Duration::from_millis(700);
+
+const ID: &str = "example-dev.runs";
+const ACTOR: &str = "extension “example-dev.runs”";
+
+/// `HOME` is process-wide and names the database, the installed copies and the socket.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Writes its pid, its child's and its environment, then waits.
+const RUNS: &str = "#!/bin/sh\nsleep 30 &\necho $! > \"$1/child\"\nenv > \"$1/env\"\npwd > \"$1/pwd\"\necho $$ >> \"$1/started\"\nwait\n";
+/// Starts the relay the test speaks through as a child of its own, hands over its token, waits.
+const SPEAKS: &str = "#!/bin/sh\nexport TERVIN_TEST_RELAY_FOR=$$\nTERVIN_TEST_RELAY=\"$1/relay.sock\" $TERVIN_FIXTURE_RELAY &\necho \"$TERVIN_EXTENSION_TOKEN\" > \"$1/token.tmp\"\nmv \"$1/token.tmp\" \"$1/token\"\necho $$ >> \"$1/started\"\nexec sleep 30\n";
+
+/// Not a claim of its own: passes lines between the test and the control socket, as a child of
+/// the program, until the program is gone.
+#[test]
+fn the_relay_the_scripts_start() {
+    let Ok(at) = std::env::var("TERVIN_TEST_RELAY") else {
+        return;
+    };
+    let program: i32 = std::env::var("TERVIN_TEST_RELAY_FOR")
+        .ok()
+        .and_then(|pid| pid.parse().ok())
+        .expect("the program's pid");
+    std::thread::spawn(move || {
+        while alive(program) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::process::exit(0);
+    });
+    let _ = std::fs::remove_file(&at);
+    let listener = std::os::unix::net::UnixListener::bind(&at).expect("could not listen");
+    for test in listener.incoming() {
+        let test = test.expect("a connection");
+        let control = UnixStream::connect(std::env::var("TERVIN_CTL_SOCKET").expect("a socket"))
+            .expect("could not reach the control socket");
+        for (mut from, mut to) in [
+            (test.try_clone().unwrap(), control.try_clone().unwrap()),
+            (control, test),
+        ] {
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(std::net::Shutdown::Both);
+            });
+        }
+    }
+}
+
+/// Whether `pid` still answers a signal.
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 checks existence and permission and sends nothing.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// One connection, one JSON object a line each way.
+struct Client {
+    write: UnixStream,
+    read: BufReader<UnixStream>,
+    token: String,
+}
+
+impl Client {
+    fn to(socket: &Path, token: &str) -> Self {
+        let stream = UnixStream::connect(socket).expect("could not connect");
+        stream.set_read_timeout(Some(TIMEOUT)).expect("a bound");
+        Self {
+            read: BufReader::new(stream.try_clone().expect("a second handle")),
+            write: stream,
+            token: token.to_string(),
+        }
+    }
+
+    /// A request as written, with no token added.
+    fn bare(&mut self, request: Value) -> Value {
+        writeln!(self.write, "{request}").expect("could not send the request");
+        let mut reply = String::new();
+        self.read.read_line(&mut reply).expect("no reply arrived");
+        serde_json::from_str(reply.trim()).expect("the reply was not JSON")
+    }
+
+    fn call(&mut self, mut request: Value) -> Value {
+        request["nonce"] = json!(self.token);
+        self.bare(request)
+    }
+
+    fn hello(mut self) -> Self {
+        let hello = self.call(json!({ "verb": "hello", "api": 0 }));
+        assert_eq!(hello["ok"], true, "{hello}");
+        self
+    }
+}
+
+/// `reply` is a typed refusal of `word`.
+fn refused(reply: &Value, word: &str) {
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(reply["refused"], word, "{reply}");
+    assert!(!reply["error"].as_str().unwrap_or_default().is_empty());
+}
+
+/// An extension's folder, a home, and a directory its program writes what the test reads to.
+struct Fixture {
+    _home: throwaway_home::ThrowawayHome,
+    folder: tempfile::TempDir,
+    out: tempfile::TempDir,
+    state: Arc<AppState>,
+}
+
+const EVERY: &[&str] = &[
+    "show status",
+    "show row",
+    "show form",
+    "show pane.status",
+    "read pane.cwd",
+];
+
+impl Fixture {
+    fn with(script: &str, asks: &[&str]) -> Self {
+        let home = throwaway_home::ThrowawayHome::new();
+        std::env::set_var("HOME", home.path());
+        let fixture = Self {
+            _home: home,
+            folder: tempfile::tempdir().expect("a folder"),
+            out: tempfile::tempdir().expect("a place to write"),
+            state: AppState::new().expect("could not build application state"),
+        };
+        // The widest mode there is, so nothing refused here is refused by the mode.
+        fixture
+            .state
+            .store
+            .kv_set(tervin_app::state::ACCESS_MODE_KEY, "same-user")
+            .expect("could not widen the access mode");
+        fixture
+            .state
+            .programs
+            .set_timing(Duration::from_millis(20), Duration::from_millis(100));
+        fixture.write(script, asks);
+        fixture
+    }
+
+    fn write(&self, script: &str, asks: &[&str]) {
+        let dir = self.folder.path();
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let relay = format!(
+            "'{}' --exact the_relay_the_scripts_start >/dev/null 2>&1",
+            std::env::current_exe().expect("this binary").display()
+        );
+        let run = dir.join("bin/run");
+        std::fs::write(&run, script.replace("$TERVIN_FIXTURE_RELAY", &relay)).unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut manifest = format!(
+            "[extension]\nid = \"{ID}\"\nversion = \"0.1.0\"\napi = 0\n[program]\ncommand = [\"bin/run\", {:?}]\n[asks]\n",
+            self.out.path().display().to_string()
+        );
+        for ask in asks {
+            manifest.push_str(&format!("{ask:?} = \"because\"\n"));
+        }
+        std::fs::write(dir.join("extension.toml"), manifest).unwrap();
+    }
+
+    /// Install what is in the folder now, as the sheet's Install does.
+    fn install(&self) {
+        let root = extensions::dir();
+        let sheet = extensions::inspect(&root, self.folder.path()).expect("a sheet");
+        program::install(
+            &self.state,
+            &root,
+            &sheet.folder,
+            &sheet.digest,
+            sheet.replaces,
+        )
+        .expect("installed");
+    }
+
+    fn control(&self, on: bool) {
+        let deps = ctl::CtlDeps::for_state(&self.state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+        ctl::apply(&self.state, deps, on).expect("could not serve ctl.sock");
+    }
+
+    fn rule(&self, effect: rules_engine::Effect) {
+        // As the row spells it, quotes and all.
+        self.state.rules.add_rule(rules_engine::PolicyRule::new(
+            "The fixture's program",
+            rules_engine::Pattern::Prefix {
+                prefix: self.row().command,
+            },
+            effect,
+        ));
+    }
+
+    fn row(&self) -> ProgramRow {
+        let mut rows = program::rows(&self.state).expect("the rows");
+        assert_eq!(rows.len(), 1);
+        rows.remove(0)
+    }
+
+    fn press(&self) -> Result<Started, String> {
+        program::start(&self.state, ID, &self.row().digest).map_err(|e| e.message)
+    }
+
+    /// Installed, allowed and started, with external control on.
+    fn running(self) -> Self {
+        self.install();
+        self.control(true);
+        self.rule(rules_engine::Effect::Allow);
+        assert_eq!(self.press(), Ok(Started::Running));
+        until("the program to start", || !self.read("started").is_empty());
+        self
+    }
+
+    /// The program's own voice, which has said nothing yet.
+    fn voice(&self) -> Client {
+        until("its token", || !self.read("token").is_empty());
+        let relay = self.out.path().join("relay.sock");
+        until("the relay", || UnixStream::connect(&relay).is_ok());
+        Client::to(&relay, self.read("token").trim())
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.out.path().join(name)).unwrap_or_default()
+    }
+
+    fn pid(&self, name: &str) -> i32 {
+        self.read(name)
+            .lines()
+            .last()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    fn pids(&self, name: &str) -> Vec<i32> {
+        let written = self.read(name);
+        written
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect()
+    }
+
+    fn copy(&self) -> PathBuf {
+        extensions::dir().join(ID)
+    }
+
+    fn stopped(&self) {
+        let pid = self.pid("started");
+        until("the program to stop", || !alive(pid));
+        until("its row to say so", || !self.row().running);
+    }
+
+    /// The verdict of the last thing `action` was decided about, asked for by the extension.
+    fn audited(&self, action: &str) -> Option<String> {
+        let rows = self.state.store.recent_audit(500).expect("the audit");
+        let asked = rows
+            .iter()
+            .find(|r| r.phase == "requested" && r.actor == ACTOR && r.action == action)?;
+        let decided = rows
+            .iter()
+            .find(|r| r.phase == "decided" && r.action == action && r.call_id == asked.call_id)?;
+        // A start has no id of its own to be paired by; its command line names its own file.
+        if asked.call_id.is_some() {
+            let said = decided.detail.as_deref().unwrap_or_default();
+            assert!(said.starts_with(ACTOR), "whose decision it is: {said}");
+        }
+        decided.decision.clone()
+    }
+
+    fn pane(&self, title: &str) -> String {
+        let id = tervin_core::PaneId::new();
+        self.state.open_pane(
+            id.clone(),
+            tervin_app::state::PaneState {
+                builder: block_engine::BlockBuilder::new(
+                    id.clone(),
+                    tervin_core::SessionId::new(),
+                    "/work/here".to_string(),
+                    self.state.spill_dir.clone(),
+                ),
+                thread_id: None,
+                title: Some(title.to_string()),
+                exited: false,
+                supervisor_lost: None,
+                window: "main".to_string(),
+            },
+        );
+        id.as_str().to_string()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.state.programs.stop_all("test over");
+        self.control(false);
+    }
+}
+
+#[test]
+fn installing_starts_nothing_and_the_first_start_is_a_press_tervin_rules_decide() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]);
+    ext.install();
+    ext.control(true);
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.read("started"), "", "an install started it");
+    let row = ext.row();
+    assert_eq!((row.running, row.note.as_str()), (false, "Not started."));
+    let whole = ext.copy().canonicalize().unwrap().join("bin/run");
+    assert!(
+        row.command.contains(&whole.display().to_string()),
+        "the exact command is its own file: {}",
+        row.command
+    );
+
+    // Refused by a rule: nothing runs, and both rows say who asked for what.
+    ext.rule(rules_engine::Effect::Deny);
+    assert!(ext.press().is_err());
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.read("started"), "");
+    assert_eq!(ext.audited(&row.command).as_deref(), Some("denied"));
+
+    // A digest the page is not showing any more starts nothing.
+    let stale = program::start(&ext.state, ID, "0000").unwrap_err();
+    assert!(stale.message.contains("files changed"), "{}", stale.message);
+}
+
+#[test]
+fn a_held_first_start_waits_on_the_approval_sheet_and_runs_once_approved() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    ext.install();
+    ext.control(true);
+    ext.rule(rules_engine::Effect::RequireApproval);
+    let Ok(Started::Held { request_id }) = ext.press() else {
+        panic!("held for the person");
+    };
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.read("started"), "", "nothing before the answer");
+    tervin_app::commands::resolve_request(
+        &ext.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    until("the approved program", || !ext.read("started").is_empty());
+}
+
+#[test]
+fn with_external_control_off_it_does_not_start_and_its_row_says_where_to_turn_it_on() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    ext.install();
+    let unmet = ext.row().unmet;
+    assert!(
+        unmet.iter().any(|u| u.contains("external control")),
+        "{unmet:?}"
+    );
+    assert!(ext.press().unwrap_err().contains("external control"));
+}
+
+#[test]
+fn it_is_started_with_no_variable_of_tervins_own_environment_but_the_short_list() {
+    let _lock = one_at_a_time();
+    std::env::set_var("ANTHROPIC_API_KEY", "a-key-of-the-persons");
+    std::env::set_var("TERVIN_SOMETHING", "of-tervins");
+    let ext = Fixture::with(RUNS, &[]).running();
+    std::env::remove_var("ANTHROPIC_API_KEY");
+    std::env::remove_var("TERVIN_SOMETHING");
+    let env = ext.read("env");
+    let names: Vec<_> = env
+        .lines()
+        .filter_map(|l| Some(l.split_once('=')?.0))
+        .collect();
+    // The last three are the shell's own.
+    let known = [
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "PATH",
+        "TERVIN_CTL_SOCKET",
+        "TERVIN_EXTENSION_TOKEN",
+        "PWD",
+        "SHLVL",
+        "_",
+    ];
+    for name in &names {
+        assert!(known.contains(name), "it was given {name}");
+    }
+    assert!(names.contains(&"TERVIN_EXTENSION_TOKEN"));
+    assert_eq!(ext.read("pwd").trim(), "/");
+}
+
+// #955: the refusal reaches the program with a word of its own, and the audit under its name.
+#[test]
+fn a_program_is_refused_what_its_manifest_does_not_ask_for_and_the_audit_has_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, &["show row"]);
+    // The default access mode, which its token passes; the other tests widen it.
+    let mode = tervin_app::state::ACCESS_MODE_KEY;
+    ext.state.store.kv_delete(mode).unwrap();
+    let ext = ext.running();
+    let mut voice = ext.voice().hello();
+    let row = json!({ "verb": "contribute", "kind": "row", "list": "clusters", "id": "a", "main": "dev" });
+    let shown = voice.call(row);
+    assert_eq!(shown["ok"], true, "{shown}");
+    assert_eq!(ext.audited("show row").as_deref(), Some("allowed"));
+
+    let reply = voice.call(json!({ "verb": "contribute", "kind": "status", "text": "up" }));
+    refused(&reply, "not_asked");
+    assert_eq!(ext.audited("show status").as_deref(), Some("denied"));
+    // Asked for and allowed, and still refused for what it said: the audit has the refusal.
+    let half = json!({ "verb": "contribute", "kind": "row", "list": "clusters", "id": "b" });
+    refused(&voice.call(half), "request");
+    assert_eq!(ext.audited("show row").as_deref(), Some("denied"));
+    refused(&voice.call(json!({ "verb": "list-panes" })), "not_asked");
+    assert_eq!(ext.audited("read pane.cwd").as_deref(), Some("denied"));
+    let shown = serde_json::to_value(ext.row().shown).unwrap();
+    assert_eq!(shown["rows"][0]["main"], "dev", "{shown}");
+    assert!(shown["status"].is_null(), "{shown}");
+}
+
+#[test]
+fn an_ask_that_is_switched_off_is_refused_at_the_next_call_and_what_it_showed_is_gone() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let mut voice = ext.voice().hello();
+    let status = json!({ "verb": "contribute", "kind": "status", "text": "up" });
+    assert_eq!(voice.call(status.clone())["ok"], true);
+    program::set_ask(&ext.state, ID, "show status", false).unwrap();
+    assert_eq!(ext.row().withdrawn, ["show status"]);
+    let shown = serde_json::to_value(ext.row().shown).unwrap();
+    assert!(shown["status"].is_null(), "{shown}");
+    // On the same connection, with no start in between.
+    refused(&voice.call(status.clone()), "withdrawn");
+    assert_eq!(ext.audited("show status").as_deref(), Some("denied"));
+    // The others stand.
+    assert_eq!(voice.call(json!({ "verb": "list-panes" }))["ok"], true);
+    program::set_ask(&ext.state, ID, "show status", true).unwrap();
+    assert_eq!(voice.call(status.clone())["ok"], true);
+
+    // A list nobody can read withdraws all of them, and says so on the row.
+    let key = format!("{}{ID}", program::WITHDRAWN_PREFIX);
+    ext.state.store.kv_set(&key, "not a list").unwrap();
+    refused(&voice.call(status), "withdrawn");
+    refused(&voice.call(json!({ "verb": "list-panes" })), "withdrawn");
+    assert_eq!(ext.row().withdrawn.len(), EVERY.len());
+}
+
+#[test]
+fn a_form_is_answered_by_the_person_and_a_withdrawn_one_is_cancelled() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, &["show form"]).running();
+    let mut voice = ext.voice().hello();
+    let form = json!({ "verb": "contribute", "kind": "form", "title": "Which cluster?",
+        "fields": [{ "name": "cluster", "type": "string" }] });
+    let asked = voice.call(form.clone());
+    let id = asked["form_id"].as_str().expect("a form").to_string();
+    let read = json!({ "verb": "read-form", "form_id": id });
+    assert_eq!(voice.call(read.clone())["state"], "pending");
+    let values = json!({ "cluster": "dev" }).as_object().unwrap().clone();
+    program::answer_form(&ext.state, ID, &id, FormAnswer::Answered(values)).unwrap();
+    assert_eq!(voice.call(read)["values"]["cluster"], "dev");
+
+    let id = voice.call(form)["form_id"].clone();
+    program::set_ask(&ext.state, ID, "show form", false).unwrap();
+    program::set_ask(&ext.state, ID, "show form", true).unwrap();
+    let read = voice.call(json!({ "verb": "read-form", "form_id": id }));
+    assert_eq!(read["state"], "cancelled", "{read}");
+}
+
+// FR-005. The manifest half is `an_ask_tervin_does_not_know_is_refused_by_name_…` in block-engine.
+#[test]
+fn answering_an_approval_and_reading_a_panes_output_are_not_operations_it_has() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let pane = ext.pane("a title the program in the pane wrote");
+    let mut voice = ext.voice().hello();
+    for request in [
+        json!({ "verb": "answer", "id": "x", "decision": "approve" }),
+        json!({ "verb": "read-screen", "pane": pane }),
+        json!({ "verb": "read-block", "block": "x" }),
+        json!({ "verb": "list-blocks", "pane": pane }),
+        json!({ "verb": "watch" }),
+        json!({ "verb": "send-text", "pane": pane, "text": "ls", "submit": true }),
+        json!({ "verb": "contribute", "kind": "finding" }),
+        json!({ "verb": "no-such-thing" }),
+        json!({}),
+    ] {
+        refused(&voice.call(request), "unknown_operation");
+    }
+    let unknown = "an operation Tervin does not know";
+    assert_eq!(ext.audited(unknown).as_deref(), Some("denied"));
+
+    // The indirect way: what the pane's own program wrote is not in what it may read.
+    let panes = voice.call(json!({ "verb": "list-panes" }));
+    assert_eq!(panes["panes"], json!([{ "id": pane, "cwd": "/work/here" }]));
+    let badge = json!({ "verb": "contribute", "kind": "badge", "target": pane, "text": "dev", "tone": "neutral" });
+    let badge = voice.call(badge);
+    assert_eq!(badge["ok"], true, "{badge}");
+    let elsewhere = json!({ "verb": "contribute", "kind": "badge", "target": "nowhere", "text": "dev", "tone": "neutral" });
+    refused(&voice.call(elsewhere), "request");
+    assert_eq!(ext.audited("show pane.status").as_deref(), Some("denied"));
+}
+
+#[test]
+fn the_contract_is_agreed_on_each_connection_before_anything_is_done() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, &["show row", "read pane.cwd"]).running();
+    program::set_ask(&ext.state, ID, "show row", false).unwrap();
+    let mut voice = ext.voice();
+    refused(&voice.call(json!({ "verb": "list-panes" })), "contract");
+    refused(
+        &voice.call(json!({ "verb": "hello", "api": 1 })),
+        "contract",
+    );
+    refused(&voice.call(json!({ "verb": "hello" })), "contract");
+    refused(&voice.call(json!({ "verb": "list-panes" })), "contract");
+    let hello = voice.call(json!({ "verb": "hello", "api": 0 }));
+    assert_eq!(
+        hello,
+        json!({ "ok": true, "api": 0, "asks": ["read pane.cwd"] })
+    );
+    assert_eq!(voice.call(json!({ "verb": "list-panes" }))["ok"], true);
+    // Another connection has agreed nothing.
+    refused(
+        &ext.voice().call(json!({ "verb": "list-panes" })),
+        "contract",
+    );
+}
+
+#[test]
+fn leaving_the_token_out_is_not_a_way_round_what_it_may_ask_for() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let mut voice = ext.voice();
+    for request in [
+        json!({ "verb": "list-panes" }),
+        json!({ "verb": "list-panes", "nonce": "0".repeat(64) }),
+        json!({ "verb": "watch" }),
+    ] {
+        refused(&voice.bare(request), "no_token");
+    }
+    let without = "a request without its token";
+    assert_eq!(ext.audited(without).as_deref(), Some("denied"));
+
+    // And its token in another program's hands is worth nothing, under the widest mode.
+    let mut thief = Client::to(&ctl::socket_path(), voice.token.as_str());
+    refused(
+        &thief.call(json!({ "verb": "hello", "api": 0 })),
+        "not_its_process",
+    );
+    assert_eq!(ext.audited("hello").as_deref(), Some("denied"));
+    // One that asked and left before it could be looked at may have been the program's.
+    let peer = || Err("the connection has no process on its other end".to_string());
+    let event = ctl::CtlDeps::for_state(&ext.state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    let gone = ctl::admit(&event, &peer).unwrap_err();
+    assert!(gone.contains("could not tell"), "{gone}");
+    // As an Apple event, which has no line for the token to be on: its own process, then not.
+    let program = ext.pid("started") as u32;
+    let own = ctl::admit(&event, &|| Ok(program)).unwrap_err();
+    assert!(own.contains(ID), "{own}");
+    assert!(ctl::admit(&event, &|| Ok(std::process::id())).is_ok());
+    // Whoever is not the program's is answered as before.
+    assert_eq!(thief.bare(json!({ "verb": "list-panes" }))["ok"], true);
+}
+
+#[test]
+fn changing_project_does_not_stop_it_and_no_project_answers_for_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, &["show row"]).running();
+    let mut voice = ext.voice().hello();
+    let pid = ext.pid("started");
+    for _ in 0..2 {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir(project.path().join(".tervin")).unwrap();
+        // A project that names a sidecar as the extension is named reaches only its own.
+        std::fs::write(
+            project.path().join(".tervin/sidecars.toml"),
+            format!("[[sidecar]]\nname = \"{ID}\"\ncommand = \"./x\"\n"),
+        )
+        .unwrap();
+        tervin_app::commands::open_project(&ext.state, project.path());
+        tervin_app::sidecar::stop(&ext.state, ID);
+        std::thread::sleep(GRACE);
+        assert!(alive(pid), "a project change stopped it");
+        assert!(ext.row().running);
+        let row =
+            json!({ "verb": "contribute", "kind": "row", "list": "l", "id": "a", "main": "v" });
+        assert_eq!(voice.call(row)["ok"], true);
+    }
+}
+
+#[test]
+fn a_changed_byte_stops_it_and_it_does_not_start_until_its_files_are_agreed_to_again() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]).running();
+    let child = ext.pid("child");
+    let before = ext.row();
+    // A byte added to the program itself.
+    let run = ext.copy().join("bin/run");
+    let was = std::fs::read(&run).unwrap();
+    std::fs::write(&run, [was.as_slice(), b"\n"].concat()).unwrap();
+    ext.stopped();
+    until("the rest of its group to go", || !alive(child));
+    let row = ext.row();
+    assert!(row.note.contains("changed"), "{}", row.note);
+    assert!(
+        row.unmet.iter().any(|u| u.contains("agreed to")),
+        "{:?}",
+        row.unmet
+    );
+    assert!(ext.press().is_err());
+    // The bytes that were agreed to, but with a bit that says another file can be run.
+    std::fs::write(&run, was).unwrap();
+    assert_eq!(ext.row().digest, before.digest);
+    let manifest = ext.copy().join("extension.toml");
+    std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(ext.press().unwrap_err().contains("agreed to"));
+}
+
+#[test]
+fn its_token_is_dead_once_it_stops() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let token = ext.voice().hello().token;
+    program::stop(&ext.state, ID);
+    ext.stopped();
+    let mut late = Client::to(&ctl::socket_path(), &token);
+    let reply = late.call(json!({ "verb": "hello", "api": 0 }));
+    assert_eq!(reply["ok"], false, "{reply}");
+    let reply = late.call(json!({ "verb": "list-panes" }));
+    assert!(
+        reply["error"].as_str().unwrap().contains("nonce"),
+        "{reply}"
+    );
+    // A second start is another token.
+    std::fs::remove_file(ext.out.path().join("token")).unwrap();
+    assert_eq!(ext.press(), Ok(Started::Running));
+    assert_ne!(ext.voice().token, token);
+}
+
+#[test]
+fn a_start_pressed_while_it_is_replaced_removed_or_quit_leaves_nothing_running() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]).running();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let relaxed = std::sync::atomic::Ordering::Relaxed;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(relaxed) {
+                if let Some(row) = program::rows(&ext.state).unwrap_or_default().first() {
+                    let _ = program::start(&ext.state, ID, &row.digest);
+                }
+            }
+        });
+        for asks in [&["show status"][..], &["show row"], &["show form"]] {
+            ext.write(RUNS, asks);
+            ext.install();
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        program::remove(&ext.state, &extensions::dir(), ID).unwrap();
+        let pids = ext.pids("started");
+        assert!(
+            pids.iter().all(|pid| !alive(*pid)),
+            "one outlived its files"
+        );
+        // And the same for a quit.
+        ext.install();
+        std::thread::sleep(Duration::from_millis(150));
+        ext.state.programs.stop_all("Stopped because Tervin quit.");
+        done.store(true, relaxed);
+    });
+    std::thread::sleep(GRACE);
+    let pids = [ext.pids("started"), ext.pids("child")].concat();
+    assert!(
+        !pids.is_empty() && pids.iter().all(|pid| !alive(*pid)),
+        "one outlived the quit"
+    );
+}
+
+#[test]
+fn an_install_that_is_refused_stops_nothing() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]).running();
+    let root = extensions::dir();
+    let sheet = extensions::inspect(&root, ext.folder.path()).unwrap();
+    // A sheet from before it was installed here.
+    let refused = program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false);
+    assert_eq!(refused.unwrap_err().code, "extension_changed");
+    assert!(ext.row().running && alive(ext.pid("started")));
+}
+
+#[test]
+fn external_control_off_and_on_again_at_once_still_stops_it() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]).running();
+    // Longer than the switch is off for, so only the switch itself can have stopped it.
+    ext.control(false);
+    ext.control(true);
+    ext.stopped();
+    let note = ext.row().note;
+    assert!(note.contains("external control was turned off"), "{note}");
+}
+
+#[test]
+fn what_it_prints_is_kept_without_its_token() {
+    let _lock = one_at_a_time();
+    // On a line of its own, and across the place a long line is cut.
+    let prints = "#!/bin/sh\necho \"$TERVIN_EXTENSION_TOKEN\" > \"$1/token\"\necho \"mine is $TERVIN_EXTENSION_TOKEN.\"\ni=0\nwhile [ $i -lt 400 ]; do printf 'padding %s' \"$TERVIN_EXTENSION_TOKEN\"; i=$((i+1)); done\necho\necho $$ >> \"$1/started\"\nexec sleep 30\n";
+    let ext = Fixture::with(prints, &[]).running();
+    let token = ext.read("token").trim().to_string();
+    assert_eq!(token.len(), 64);
+    until("what it printed", || {
+        program::log(&ext.state, ID).is_some_and(|log| log.contains("mine is [its token]."))
+    });
+    let log = program::log(&ext.state, ID).unwrap();
+    // No run of it either: half a token is most of the way to one.
+    for part in token.as_bytes().chunks(16) {
+        assert!(!log.contains(std::str::from_utf8(part).unwrap()), "{log}");
+    }
+}
+
+#[test]
+fn replacing_and_removing_stop_it_first_and_removing_forgets_its_switches() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]).running();
+    let (first, child) = (ext.pid("started"), ext.pid("child"));
+    program::set_ask(&ext.state, ID, "show row", false).unwrap();
+    ext.write(RUNS, &["show row", "show status"]);
+    ext.install();
+    assert!(!alive(first) && !alive(child), "the old copy still ran");
+    let row = ext.row();
+    assert!(!row.running, "an install started the new one");
+    assert_eq!(row.withdrawn, ["show row"], "an update gave an ask back");
+
+    // The rule is about the path, which an update does not move.
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the second start", || {
+        ext.read("started").lines().count() == 2
+    });
+    let second = ext.pid("started");
+    program::remove(&ext.state, &extensions::dir(), ID).unwrap();
+    assert!(!alive(second), "it outlived its files");
+    assert!(!ext.copy().exists());
+    assert!(program::rows(&ext.state).unwrap().is_empty());
+    let key = format!("{}{ID}", program::WITHDRAWN_PREFIX);
+    assert_eq!(ext.state.store.kv_get(&key).unwrap(), None);
+}
+
+#[test]
+fn quitting_and_turning_external_control_off_each_stop_the_group_and_no_other() {
+    let _lock = one_at_a_time();
+    let mut bystander = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let ext = Fixture::with(RUNS, &[]).running();
+    let child = ext.pid("child");
+    ext.control(false);
+    ext.stopped();
+    until("its child to go", || !alive(child));
+
+    ext.control(true);
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the second start", || {
+        ext.read("started").lines().count() == 2
+    });
+    let (pid, child) = (ext.pid("started"), ext.pid("child"));
+    ext.state.programs.stop_all("Stopped because Tervin quit.");
+    until("the group to go", || !alive(pid) && !alive(child));
+    assert!(ext.press().unwrap_err().contains("quitting"));
+    assert!(
+        bystander.try_wait().unwrap().is_none(),
+        "another program was stopped"
+    );
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+}
+
+#[test]
+fn more_than_the_bound_in_a_minute_is_refused_and_written_down_once() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, &["read pane.cwd"]).running();
+    let mut voice = ext.voice().hello();
+    for _ in 1..program::MOST_CALLS {
+        assert_eq!(voice.call(json!({ "verb": "list-panes" }))["ok"], true);
+    }
+    for _ in 0..5 {
+        refused(&voice.call(json!({ "verb": "list-panes" })), "too_often");
+    }
+    let rows = ext.state.store.recent_audit(2000).unwrap();
+    let denied = rows
+        .iter()
+        .filter(|r| r.action == "read pane.cwd" && r.decision.as_deref() == Some("denied"));
+    assert_eq!(denied.count(), 1);
+}

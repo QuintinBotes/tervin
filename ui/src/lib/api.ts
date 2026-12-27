@@ -2104,6 +2104,8 @@ export type LedgerActor =
   | { kind: "external"; tool: string }
   /** A `.tervin/sidecars.toml` program Tervin started, named by the nonce it was handed (spec 041). */
   | { kind: "sidecar"; name: string }
+  /** The program of an extension the person installed, by the extension's id (spec 058). */
+  | { kind: "extension"; id: string }
   /** Run in a pane opened for a Thread, and matched to no dispatch (#307). Names nobody. */
   | { kind: "unresolved" }
   /** A kind this build cannot read (#304). Never drawn as a known actor. */
@@ -4887,10 +4889,43 @@ export interface SavedParameter {
 export interface ExtensionFile {
   path: string;
   bytes: number;
-  adds: "manifest" | "palette" | "workflow" | "commands" | "nothing";
+  adds: "manifest" | "program" | "palette" | "workflow" | "commands" | "nothing";
+  /** Whether the installed copy of it can be run. */
+  executable: boolean;
   /** What the palette or the workflow is called. */
   name: string | null;
   commands: WorkspaceCommand[];
+}
+
+/** One thing its program may ask Tervin for. Mirrors `extension_program::AskView`. */
+export interface ExtensionAsk {
+  ask: string;
+  /** What it lets the program do, in Tervin's words. */
+  means: string;
+  /** Why the author says it asks. */
+  reason: string;
+}
+
+/** Mirrors `extension_program::ProgramView`. */
+export interface ExtensionProgram {
+  command: string;
+  asks: ExtensionAsk[];
+}
+
+/** An installed extension's program as it stands now. Mirrors `extension_program::ProgramRow`. */
+export interface ExtensionProgramRow {
+  id: string;
+  command: string;
+  /** Sent back with a Start, which refuses if the copy is no longer the one this was read from. */
+  digest: string;
+  running: boolean;
+  note: string;
+  unmet: string[];
+  /** Read with the command and the digest, so a row is never two versions at once. */
+  asks: ExtensionAsk[];
+  /** The asks that are switched off. */
+  withdrawn: string[];
+  shown: SidecarGroup | null;
 }
 
 /** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
@@ -4898,6 +4933,8 @@ export interface ExtensionSheet {
   folder: string;
   id: string;
   version: string;
+  /** Null for data alone. */
+  program: ExtensionProgram | null;
   files: ExtensionFile[];
   digest: string;
   replaces: boolean;
@@ -4912,6 +4949,7 @@ export interface ExtensionRow {
   ours: boolean;
   /** Why nothing of it is used, or null when it is in use. */
   problem: string | null;
+  program: ExtensionProgram | null;
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
@@ -4932,6 +4970,22 @@ export const extensionInstall = (sheet: ExtensionSheet) =>
   });
 
 export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
+
+export const extensionPrograms = () => invoke<ExtensionProgramRow[]>("extension_programs");
+
+export const extensionStart = (id: string, digest: string) =>
+  invoke<SidecarStarted>("extension_start", { id, digest });
+
+export const extensionStop = (id: string) => invoke<void>("extension_stop", { id });
+
+export const extensionLog = (id: string) => invoke<string | null>("extension_log", { id });
+
+/** Switch one ask on or off. It holds from the program's next call. */
+export const extensionAsk = (id: string, ask: string, allowed: boolean) =>
+  invoke<void>("extension_ask", { id, ask, allowed });
+
+export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
+  invoke<void>("extension_form_answer", { id, formId, answer });
 
 export interface SavedCommandView {
   id: string;

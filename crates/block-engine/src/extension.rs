@@ -5,6 +5,7 @@
 //! palettes/*.json      terminal palettes, as Settings exports one     ui/src/design/theme-file.ts
 //! workflows/*.yaml     named sequences of commands                    workflow.rs
 //! commands.toml        single commands with holes in them             workspace_dir.rs
+//! [program], [asks]    a program, and what it may ask Tervin for      tervin-app's sidecar.rs
 //! ```
 //!
 //! It is read whole or not at all: a person agrees to a digest of every file, so a listing that
@@ -23,8 +24,9 @@ use crate::workspace_dir::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::os::fd::{AsFd, OwnedFd};
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// The manifest's name, at the top of the folder.
 pub const MANIFEST: &str = "extension.toml";
@@ -48,6 +50,74 @@ pub const MAX_ID_CHARS: usize = 64;
 /// one line, and a longer name would push that out of sight.
 pub const MAX_NAME_CHARS: usize = 64;
 
+/// The longest reason an author gives for an ask: two lines of the sheet, beside Tervin's own
+/// sentence about the same ask.
+pub const MAX_REASON_CHARS: usize = 200;
+
+/// What a program may ask Tervin for, and the whole of it.
+///
+/// Answering an approval and reading what a pane printed are not here, so no manifest can name
+/// them. `tervin-app`'s `extension_program.rs` holds the operation each of these stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ask {
+    ShowStatus,
+    ShowRow,
+    ShowForm,
+    ShowPaneStatus,
+    ReadPaneCwd,
+}
+
+impl Ask {
+    pub const ALL: [Ask; 5] = [
+        Ask::ShowStatus,
+        Ask::ShowRow,
+        Ask::ShowForm,
+        Ask::ShowPaneStatus,
+        Ask::ReadPaneCwd,
+    ];
+
+    /// The name a manifest, an audit row and the page spell it with.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ask::ShowStatus => "show status",
+            Ask::ShowRow => "show row",
+            Ask::ShowForm => "show form",
+            Ask::ShowPaneStatus => "show pane.status",
+            Ask::ReadPaneCwd => "read pane.cwd",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Ask> {
+        Ask::ALL.into_iter().find(|ask| ask.name() == name)
+    }
+
+    /// What it lets the program do, in Tervin's words and not the author's.
+    pub fn means(self) -> &'static str {
+        match self {
+            Ask::ShowStatus => "Show one line of text, with a count, on this page.",
+            Ask::ShowRow => "Show rows of text on this page.",
+            Ask::ShowForm => {
+                "Ask you a question with fields to fill in. It is given what you send."
+            }
+            Ask::ShowPaneStatus => {
+                "Show up to 12 characters about a pane it has the id of, on this page."
+            }
+            Ask::ReadPaneCwd => {
+                "Read the id and the folder of every open pane, whichever project it is in."
+            }
+        }
+    }
+}
+
+/// `[program]` and `[asks]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    /// The path of a file in the folder, then its arguments. No shell reads it.
+    pub command: Vec<String>,
+    /// Each with the author's reason, cleaned of what would hide or turn it around.
+    pub asks: Vec<(Ask, String)>,
+}
+
 /// `[extension]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,16 +128,34 @@ pub struct Manifest {
     pub version: String,
     /// The contract it was written for.
     pub api: i64,
+    /// The sections beside this one, for an extension that runs a program.
+    #[serde(skip)]
+    pub program: Option<Program>,
+}
+
+/// The contract number of a manifest and nothing else in it.
+#[derive(Deserialize)]
+struct Envelope {
+    extension: Contract,
+}
+
+#[derive(Deserialize)]
+struct Contract {
+    api: i64,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ManifestFile {
     extension: Manifest,
-    /// Read only to be refused by name: an unknown-key error would tell its author that a key
-    /// the plan describes is a misspelling.
-    program: Option<toml::Value>,
-    asks: Option<toml::Value>,
+    program: Option<ProgramFile>,
+    asks: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProgramFile {
+    command: Vec<String>,
 }
 
 /// A terminal palette, field for field as `ui/src/design/theme-file.ts` writes one.
@@ -140,6 +228,8 @@ pub enum Adds {
     Palette(Box<Palette>),
     Workflow(Box<Workflow>),
     Commands(Vec<FileCommand>),
+    /// The file `[program]` names.
+    Program,
     /// Copied with the rest and read by nothing: a licence, a readme, a kind this Tervin does
     /// not take from an extension.
     Nothing,
@@ -151,6 +241,8 @@ pub struct File {
     /// Relative to the folder, `/` between its parts.
     pub path: String,
     pub bytes: Vec<u8>,
+    /// Whether its owner may run it: the one mode bit a copy carries, and one byte of the digest.
+    pub executable: bool,
     pub adds: Adds,
 }
 
@@ -160,7 +252,7 @@ pub struct Extension {
     pub manifest: Manifest,
     /// Every file, in the order the digest was taken in.
     pub files: Vec<File>,
-    /// SHA-256 over every path and every byte, as lowercase hex.
+    /// SHA-256 over every path, every byte and every executable bit, as lowercase hex.
     pub digest: String,
 }
 
@@ -182,16 +274,20 @@ pub fn is_id(text: &str) -> bool {
 
 /// Read `text` as an `extension.toml`, or say in one sentence why it cannot be used.
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
-    let file: ManifestFile = toml::from_str(text).map_err(|e| e.to_string())?;
-    if file.program.is_some() || file.asks.is_some() {
-        return Err(
-            "it has a [program] or [asks] section, and this Tervin runs no extension programs \
-             yet. Only an extension made of palettes, workflows and saved commands can be \
-             installed"
-                .into(),
-        );
+    // First and alone: a manifest written for another number can hold what this one has no name for.
+    if let Ok(Envelope {
+        extension: Contract { api },
+    }) = toml::from_str(text)
+    {
+        if api != API {
+            return Err(format!(
+                "it was written for contract {api}, and this Tervin speaks contract {API} only. \
+                 Look for a version of the extension written for {API}, or a Tervin that speaks {api}"
+            ));
+        }
     }
-    let manifest = file.extension;
+    let file: ManifestFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    let mut manifest = file.extension;
     if !is_id(&manifest.id) {
         return Err(format!(
             "its id is {:?}. An id is a publisher and a name with a dot between them, in \
@@ -209,14 +305,59 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             manifest.version
         ));
     }
-    if manifest.api != API {
-        return Err(format!(
-            "it was written for contract {}, and this Tervin speaks contract {API} only. Look \
-             for a version of the extension written for {API}, or a Tervin that speaks {}",
-            manifest.api, manifest.api
-        ));
-    }
+    manifest.program = match (file.program, file.asks) {
+        (Some(program), asks) => Some(checked(program, asks.unwrap_or_default())?),
+        (None, Some(_)) => {
+            return Err("it has [asks] and no [program], so nothing in it could ask".into())
+        }
+        (None, None) => None,
+    };
     Ok(manifest)
+}
+
+fn checked(program: ProgramFile, asks: BTreeMap<String, String>) -> Result<Program, String> {
+    let command = program.command;
+    if command.iter().any(|word| !plain(word)) {
+        return Err("a word of its command has a control or direction character in it".into());
+    }
+    let inside = command.first().is_some_and(|first| {
+        !first.is_empty()
+            && !first.ends_with('/')
+            && Path::new(first)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+    });
+    if !inside {
+        return Err(
+            "its command does not start with the path of a file in the folder, such as \
+             [\"bin/run\", \"--watch\"]. Tervin runs that file itself, with no shell"
+                .into(),
+        );
+    }
+    let mut known = Vec::new();
+    for (name, reason) in asks {
+        let ask = Ask::named(&name).ok_or_else(|| {
+            let names: Vec<_> = Ask::ALL.iter().map(|a| a.name()).collect();
+            format!(
+                "it asks for {name:?}, which is not something Tervin lets an extension ask for. It \
+                 can ask for: {}. Answering an approval and reading what a pane printed are never \
+                 on that list",
+                names.join(", ")
+            )
+        })?;
+        let reason: String = reason.chars().filter(|c| plain_char(*c)).collect();
+        let reason = reason.trim();
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(format!(
+                "its reason for {name:?} is empty or longer than {MAX_REASON_CHARS} characters"
+            ));
+        }
+        known.push((ask, reason.to_string()));
+    }
+    Ok(Program {
+        command,
+        asks: known,
+    })
 }
 
 /// Read the extension in `folder`, following no link, or say why it cannot be used.
@@ -230,8 +371,8 @@ pub fn read(folder: &Path) -> Result<Extension, String> {
     collect(&root, "", 0, &mut found, &mut 0)?;
     // Before anything else is parsed, so a folder that is no extension is refused as that
     // rather than for some file in it.
-    let manifest = match found.iter().find(|(path, _)| path == MANIFEST) {
-        Some((_, bytes)) => text(bytes)
+    let manifest = match found.iter().find(|(path, ..)| path == MANIFEST) {
+        Some((_, bytes, _)) => text(bytes)
             .and_then(parse_manifest)
             .map_err(|why| format!("{MANIFEST} cannot be used: {why}."))?,
         None => return Err(format!("That folder has no {MANIFEST} at its top.")),
@@ -239,16 +380,42 @@ pub fn read(folder: &Path) -> Result<Extension, String> {
     found.sort();
 
     let mut digest = Sha256::new();
-    digest.update(b"tervin.extension:1");
+    digest.update(b"tervin.extension:2");
     let mut files = Vec::with_capacity(found.len());
-    for (path, bytes) in found {
+    let run = manifest.program.as_ref().map(|p| p.command[0].as_str());
+    for (path, bytes, executable) in found {
         // Each length first, so no two folders feed the hasher the same bytes.
         for field in [path.as_bytes(), &bytes] {
             digest.update((field.len() as u64).to_le_bytes());
             digest.update(field);
         }
-        let adds = adds(&path, &bytes).map_err(|why| format!("{path} cannot be used: {why}."))?;
-        files.push(File { path, bytes, adds });
+        digest.update([u8::from(executable)]);
+        let mut adds =
+            adds(&path, &bytes).map_err(|why| format!("{path} cannot be used: {why}."))?;
+        if run == Some(path.as_str()) {
+            if adds != Adds::Nothing || !executable {
+                return Err(format!(
+                    "{path} is named as the program and cannot be run: {}.",
+                    if executable {
+                        "it is one of the extension's other files"
+                    } else {
+                        "its executable bit is off, which `chmod +x` turns on"
+                    }
+                ));
+            }
+            adds = Adds::Program;
+        }
+        files.push(File {
+            path,
+            bytes,
+            executable,
+            adds,
+        });
+    }
+    if let Some(run) = run.filter(|_| !files.iter().any(|f| f.adds == Adds::Program)) {
+        return Err(format!(
+            "{MANIFEST} names the program {run:?}, and there is no such file in the folder."
+        ));
     }
 
     let mut palettes: Vec<&str> = files
@@ -263,14 +430,14 @@ pub fn read(folder: &Path) -> Result<Extension, String> {
         return Err(format!("Two of its palettes have the id {}.", twice[0]));
     }
     let contributes = |f: &File| match &f.adds {
-        Adds::Palette(_) | Adds::Workflow(_) => true,
+        Adds::Palette(_) | Adds::Workflow(_) | Adds::Program => true,
         Adds::Commands(commands) => !commands.is_empty(),
         Adds::Manifest | Adds::Nothing => false,
     };
     if !files.iter().any(contributes) {
         return Err(
-            "It adds nothing: it has no palettes/*.json, no workflows/*.yaml and no command in \
-             commands.toml."
+            "It adds nothing: it has no palettes/*.json, no workflows/*.yaml, no command in \
+             commands.toml and no [program]."
                 .into(),
         );
     }
@@ -286,7 +453,7 @@ fn collect(
     dir: &OwnedFd,
     prefix: &str,
     depth: usize,
-    out: &mut Vec<(String, Vec<u8>)>,
+    out: &mut Vec<(String, Vec<u8>, bool)>,
     total: &mut usize,
 ) -> Result<(), String> {
     use rustix::fs::{statat, AtFlags, Dir, FileType};
@@ -334,6 +501,12 @@ fn collect(
                 let file =
                     open_read_only(Some(dir.as_fd()), Path::new(name), Kind::File, Link::Refuse)
                         .map_err(|e| unread(&path, e))?;
+                // Of the file that is open, not of the name it was found under.
+                let executable = rustix::fs::fstat(&file)
+                    .map_err(|e| unread(&path, e.into()))?
+                    .st_mode
+                    & 0o100
+                    != 0;
                 let bytes = read_bounded(file).map_err(|trouble| match trouble {
                     Trouble::TooLarge { bytes, limit } => {
                         format!(
@@ -352,7 +525,7 @@ fn collect(
                          as Tervin takes."
                     ));
                 }
-                out.push((path, bytes));
+                out.push((path, bytes, executable));
             }
             FileType::Symlink => {
                 return Err(format!(
@@ -456,9 +629,11 @@ fn text(bytes: &[u8]) -> Result<&str, String> {
 /// No control character, no line separator and nothing that reorders text as it is drawn: what
 /// a committed layout's command is refused for (`COMMITTED_REFUSED` in `layouts.ts`).
 fn plain(text: &str) -> bool {
-    !text
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_bidi(c))
+    text.chars().all(plain_char)
+}
+
+fn plain_char(c: char) -> bool {
+    !(c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_bidi(c))
 }
 
 fn named(what: &str, name: &str) -> Result<(), String> {
@@ -537,15 +712,114 @@ mod tests {
         }
     }
 
+    const PROGRAM: &str = "[program]\ncommand = [\"bin/run\", \"--watch\"]\n[asks]\n\"read pane.cwd\" = \"The \\u202Ecluster\\n follows the folder\"\n";
+
+    fn with_program(mode: u32) -> tempfile::TempDir {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder(&[
+            (MANIFEST, &format!("{GOOD}{PROGRAM}")),
+            ("bin/run", "#!/bin/sh\n"),
+        ]);
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(dir.path().join("bin/run"), mode).unwrap();
+        dir
+    }
+
     #[test]
-    fn a_manifest_with_a_program_or_asks_is_refused_and_says_programs_are_not_run_yet() {
-        for section in [
-            "[program]\ncommand = [\"x\"]\n",
-            "[asks]\n\"read pane.cwd\" = \"why\"\n",
+    fn a_program_and_its_asks_are_read_with_the_authors_reason_cleaned() {
+        let read = read(&with_program(0o755).path().canonicalize().unwrap()).unwrap();
+        let program = read.manifest.program.unwrap();
+        assert_eq!(program.command, ["bin/run", "--watch"]);
+        assert_eq!(
+            program.asks,
+            [(
+                Ask::ReadPaneCwd,
+                "The cluster follows the folder".to_string()
+            )]
+        );
+        assert_eq!(read.files[0].adds, Adds::Program);
+        // The example in the spec is one Tervin takes.
+        let spec = "[program]\ncommand = [\"bin/cluster-status\", \"--watch\"]\n[asks]\n\"show pane.status\" = \"Shows the cluster in the header\"\n\"read pane.cwd\" = \"The cluster can depend on the folder\"\n";
+        parse_manifest(&format!("{GOOD}{spec}")).unwrap();
+    }
+
+    #[test]
+    fn an_ask_tervin_does_not_know_is_refused_by_name_and_so_is_what_can_never_be_asked_for() {
+        for ask in [
+            "answer approval",
+            "answer",
+            "read pane.output",
+            "read-screen",
+            "read pane.title",
+            "send-text",
+            "Show status",
+            "",
         ] {
-            let said = parse_manifest(&format!("{GOOD}{section}")).unwrap_err();
-            assert!(said.contains("runs no extension programs yet"), "{said}");
+            let said = parse_manifest(&PROGRAM_FOR.replace("ASK", ask)).unwrap_err();
+            assert!(said.contains(&format!("{ask:?}")), "{said}");
+            assert!(said.contains("never"), "{said}");
         }
+        for ask in Ask::ALL {
+            parse_manifest(&PROGRAM_FOR.replace("ASK", ask.name())).unwrap();
+        }
+        let none = PROGRAM_FOR
+            .replace("ASK", "show row")
+            .replace("why", " \\u202E ");
+        assert!(parse_manifest(&none).unwrap_err().contains("reason"));
+    }
+
+    const PROGRAM_FOR: &str = "[extension]\nid = \"example-dev.colours\"\nversion = \"0.3.0\"\napi = 0\n[program]\ncommand = [\"bin/run\"]\n[asks]\n\"ASK\" = \"why\"\n";
+
+    #[test]
+    fn a_program_that_is_not_a_file_of_the_folder_is_refused() {
+        for (command, says) in [
+            ("[]", "does not start"),
+            ("[\"\"]", "does not start"),
+            ("[\"/bin/sh\", \"-c\", \"x\"]", "does not start"),
+            ("[\"../run\"]", "does not start"),
+            ("[\"./run\"]", "does not start"),
+            ("[\"bin/run\", \"a\\nb\"]", "control or direction"),
+            ("\"bin/run\"", "command"),
+        ] {
+            let text = format!("{GOOD}[program]\ncommand = {command}\n");
+            let said = parse_manifest(&text).unwrap_err();
+            assert!(said.contains(says), "{command}: {said}");
+        }
+        let more = format!("{GOOD}[program]\ncommand = [\"a\"]\nshell = true\n");
+        assert!(parse_manifest(&more).unwrap_err().contains("shell"));
+        // Written for a contract that has what this one does not know: refused for the number.
+        let later = more.replace("api = 0", "api = 1");
+        assert!(parse_manifest(&later).unwrap_err().contains("contract 1"));
+        let asks = format!("{GOOD}[asks]\n\"show row\" = \"why\"\n");
+        assert!(parse_manifest(&asks).unwrap_err().contains("no [program]"));
+        // Named and not there, and a name on PATH.
+        for name in ["bin/other", "sh"] {
+            let manifest = format!("{GOOD}[program]\ncommand = [\"{name}\"]\n");
+            let dir = folder(&[(MANIFEST, &manifest), ("bin/run", "")]);
+            assert!(refusal(&dir).contains("no such file"), "{name}");
+        }
+        assert!(refusal(&with_program(0o644)).contains("chmod +x"));
+        let itself = format!("{GOOD}[program]\ncommand = [\"{MANIFEST}\"]\n");
+        assert!(refusal(&folder(&[(MANIFEST, &itself)])).contains("cannot be run"));
+    }
+
+    #[test]
+    fn the_digest_moves_with_the_executable_bit_and_with_no_other() {
+        let digest = |mode| {
+            read(&with_program(mode).path().canonicalize().unwrap())
+                .unwrap()
+                .digest
+        };
+        assert_eq!(digest(0o755), digest(0o700));
+        let helper = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = whole();
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path().join("README.md"), mode).unwrap();
+            read(&dir.path().canonicalize().unwrap()).unwrap().digest
+        };
+        assert_ne!(helper(0o644), helper(0o744));
+        assert_eq!(helper(0o644), helper(0o600));
     }
 
     #[test]
@@ -561,6 +835,7 @@ mod tests {
                     Adds::Palette(_) => "palette",
                     Adds::Workflow(_) => "workflow",
                     Adds::Commands(_) => "commands",
+                    Adds::Program => "program",
                     Adds::Nothing => "nothing",
                 };
                 (f.path.as_str(), adds)

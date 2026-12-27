@@ -1118,6 +1118,8 @@ pub struct AppState {
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The programs of the person's extensions (spec 058), which no project change touches.
+    pub programs: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
     pub previews: Arc<crate::drive::Previews>,
     /// The one secret agents may use by a local address and never see (#916).
@@ -1607,6 +1609,7 @@ impl AppState {
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            programs: crate::sidecar::Sidecars::of_extensions(),
             // This binary, which answers `tervin preview` before it starts the app.
             previews: Arc::new(crate::drive::Previews::new(
                 std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tervin")),

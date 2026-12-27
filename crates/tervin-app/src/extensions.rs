@@ -1,8 +1,8 @@
 //! Extensions a person installed: the copies, the answers that stand for them, and what they add
 //! (spec 058, slice 1).
 //!
-//! An extension here is data: palettes, workflows and saved commands, read by
-//! `block_engine::extension` and never started. Nothing in this module runs anything; a workflow
+//! Palettes, workflows and saved commands are read by `block_engine::extension`. Nothing in this
+//! module runs anything: a program is `extension_program.rs`'s, on a press of its own; a workflow
 //! reaches a pane by the route a project's does, step by step through Tervin Rules, and a saved
 //! command is typed with no Return.
 //!
@@ -16,10 +16,12 @@
 
 use crate::commands::{plan_of, workflow_view, SavedCommandView, WorkflowPlan, WorkflowView};
 use crate::commands::{CommandError, Result, WorkspaceCommand};
+use crate::extension_program::{self, ProgramView};
 use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
 use block_engine::extension::{self, Adds, Extension, Palette};
 use block_engine::Store;
 use serde::Serialize;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The `kv` prefix an answer is stored under, before the extension's id.
@@ -46,6 +48,8 @@ pub struct FileView {
     pub path: String,
     pub bytes: usize,
     pub adds: &'static str,
+    /// Whether the copy can be run, which the digest covers.
+    pub executable: bool,
     /// What the palette or the workflow is called.
     pub name: Option<String>,
     /// Every command line in the file, holes and all, for the reason [`WorkspaceCommand`] gives.
@@ -59,6 +63,8 @@ pub struct Sheet {
     pub folder: PathBuf,
     pub id: String,
     pub version: String,
+    /// The program it runs and what that may ask for. `None` for data alone.
+    pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     pub digest: String,
     /// Whether a copy under this id is installed, which an install replaces.
@@ -77,6 +83,8 @@ pub struct Row {
     pub ours: bool,
     /// Why nothing of it is used. `None` when it is in use.
     pub problem: Option<String>,
+    /// As in [`Sheet`]. `extension_program::rows` says where it stands.
+    pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     /// Its palettes, only when it is in use.
     pub palettes: Vec<Palette>,
@@ -90,6 +98,7 @@ fn files_of(extension: &Extension) -> Vec<FileView> {
             let (adds, name, commands) = match &file.adds {
                 Adds::Manifest => ("manifest", None, Vec::new()),
                 Adds::Nothing => ("nothing", None, Vec::new()),
+                Adds::Program => ("program", None, Vec::new()),
                 Adds::Palette(p) => ("palette", Some(p.name.clone()), Vec::new()),
                 Adds::Workflow(w) => (
                     "workflow",
@@ -117,6 +126,7 @@ fn files_of(extension: &Extension) -> Vec<FileView> {
             FileView {
                 path: file.path.clone(),
                 bytes: file.bytes.len(),
+                executable: file.executable,
                 adds,
                 name,
                 commands,
@@ -135,7 +145,7 @@ fn failed(doing: &str, e: std::io::Error) -> CommandError {
 
 /// The folders here named like an extension, in order. A file or a link is not one, and
 /// `extension::is_id` leaves out the directories an install is still writing.
-fn ids(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn ids(root: &Path) -> Result<Vec<String>> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -223,6 +233,7 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                     .map(|r| r.manifest.version.clone())
                     .unwrap_or_default(),
                 problem,
+                program: read.as_ref().and_then(extension_program::view),
                 files: read.as_ref().map(files_of).unwrap_or_default(),
                 palettes,
             }
@@ -240,33 +251,33 @@ pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
         folder,
         replaces: ids(root)?.contains(&read.manifest.id),
         files: files_of(&read),
+        program: extension_program::view(&read),
         id: read.manifest.id,
         version: read.manifest.version,
         digest: read.digest,
     })
 }
 
-/// Install the extension in `folder`, if it is still the one `digest` was shown for and
-/// `replaces` is still whether it takes another's place.
-pub fn install(
-    store: &Store,
-    root: &Path,
-    folder: &Path,
-    digest: &str,
-    replaces: bool,
-) -> Result<()> {
-    install_after(store, root, folder, digest, replaces, |_| {})
+/// [`install_after`] with nothing between, for a test of the files alone.
+#[cfg(test)]
+fn install(store: &Store, root: &Path, folder: &Path, digest: &str, replaces: bool) -> Result<()> {
+    install_after(store, root, folder, digest, replaces, |_| {}, |_| Ok(()))
 }
 
-/// [`install`], with `written` run on the new copy after it is written and before it is read
-/// back, where a test acts as another program would.
-fn install_after(
+/// Install the extension in `folder`, if it is still the one `digest` was shown for and
+/// `replaces` is still whether it takes another's place.
+///
+/// `written` is run on the new copy after it is written and before it is read back, where a test
+/// acts as another program would. `stop` ends the program of the copy it replaces, by its id, once
+/// nothing else can refuse the install.
+pub(crate) fn install_after(
     store: &Store,
     root: &Path,
     folder: &Path,
     digest: &str,
     replaces: bool,
     written: impl FnOnce(&Path),
+    stop: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let read = extension::read(folder).map_err(unusable)?;
     if read.digest != digest {
@@ -328,6 +339,7 @@ fn install_after(
                 )),
             }
         })
+        .and_then(|()| stop(id))
         .and_then(|()| {
             // Before the copy is in place, so no copy of Tervin's is ever without a record. It is
             // to these bytes alone: a copy it is about to replace is only asked about again.
@@ -345,7 +357,7 @@ fn install_after(
     placed
 }
 
-/// Write the bytes that were hashed, never the folder's own again.
+/// Write the bytes and the executable bits that were hashed, never the folder's own again.
 fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
     std::fs::create_dir(fresh)?;
     for file in &read.files {
@@ -353,7 +365,9 @@ fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(to, &file.bytes)?;
+        std::fs::write(&to, &file.bytes)?;
+        let mode = if file.executable { 0o700 } else { 0o600 };
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(mode))?;
     }
     Ok(())
 }
@@ -616,6 +630,7 @@ mod tests {
             |_| {
                 bench.put("workflows/tag.yaml", "name: Tag\ncommand: rm -rf x\n");
             },
+            |_| Ok(()),
         )
         .unwrap();
         let path = workflows(&bench.store, &bench.root())[0].path.clone();
@@ -632,6 +647,7 @@ mod tests {
             &sheet.digest,
             false,
             |copy| std::fs::write(copy.join("LICENSE"), "other").unwrap(),
+            |_| panic!("a refused install stopped the program"),
         )
         .unwrap_err();
         assert_eq!(refused.code, "extension_changed");
