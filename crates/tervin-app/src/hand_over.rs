@@ -311,7 +311,7 @@ mod tests {
 
         // Once for each drop, and only the file that was dropped.
         assert!(read_dropped("main", &one).is_err());
-        dropped("main", &[one.clone()]);
+        dropped("main", std::slice::from_ref(&one));
         std::fs::rename(&other, &one).unwrap();
         let why = read_dropped("main", &one).unwrap_err().message;
         assert!(why.contains("changed after it was dropped"), "{why}");
