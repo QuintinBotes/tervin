@@ -8,13 +8,22 @@
 //! Closing the last window does not come here on macOS, because it ends nothing: it hides
 //! Tervin (`crate::window`).
 
-use crate::state::{AppState, SupervisorKind};
+use parking_lot::Mutex;
+use tervin_core::PaneId;
+
+use crate::state::AppState;
 
 /// What quitting now would end, and what would go on.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Running {
     pub ends: Vec<String>,
     pub goes_on: Vec<String>,
+    /// Terminals the supervisor keeps, at a prompt or not: what the third button ends.
+    pub terminals: Vec<String>,
+    /// Which those are, in the same order.
+    pub terminal_ids: Vec<PaneId>,
+    /// The supervisor did not say what it holds, so `terminals` is only what this window knows.
+    pub terminals_unread: bool,
     /// Panes that would end and whose shell reports no commands, so nothing seen there is not
     /// nothing running.
     pub unseen: usize,
@@ -24,8 +33,25 @@ pub struct Running {
 /// screen would put its own buttons out of reach.
 const MOST_NAMED: usize = 8;
 
-/// The question's title and text, or `None` when quitting can just happen.
-pub fn question(running: &Running) -> Option<(String, String)> {
+/// What the alert says, and whether it offers to end the terminals that would go on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub title: String,
+    pub text: String,
+    /// The terminals the third button ends: the ones named, and no other.
+    pub ends_terminals: Vec<PaneId>,
+}
+
+/// What the person pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Stay,
+    Quit,
+    QuitAndEndTerminals,
+}
+
+/// The question, or `None` when quitting can just happen.
+pub fn question(running: &Running) -> Option<Question> {
     let mut parts = Vec::new();
     if !running.ends.is_empty() {
         parts.push(listed("Quitting ends:", &running.ends));
@@ -42,10 +68,33 @@ pub fn question(running: &Running) -> Option<(String, String)> {
              anything runs in them."
         )),
     }
+    if !running.terminals.is_empty() {
+        parts.push(all_listed(
+            "Terminals that keep running:",
+            &running.terminals,
+        ));
+    }
+    if running.terminals_unread {
+        parts.push(
+            "Tervin could not ask which terminals keep running, so there may be more.".to_string(),
+        );
+    }
     if !running.goes_on.is_empty() {
         parts.push(listed("Going on without Tervin:", &running.goes_on));
     }
-    (!parts.is_empty()).then(|| ("Quit Tervin?".to_string(), parts.join("\n\n")))
+    (!parts.is_empty()).then(|| Question {
+        title: "Quit Tervin?".to_string(),
+        text: parts.join("\n\n"),
+        ends_terminals: running.terminal_ids.clone(),
+    })
+}
+
+/// Every name, for what a button ends: none may be left out. Past `MOST_NAMED` they share lines.
+pub(crate) fn all_listed(heading: &str, names: &[String]) -> String {
+    if names.len() <= MOST_NAMED {
+        return listed(heading, names);
+    }
+    format!("{heading}\n{}", names.join(", "))
 }
 
 fn listed(heading: &str, names: &[String]) -> String {
@@ -67,8 +116,9 @@ pub fn running(state: &AppState) -> Running {
     // 80, as a banner's line is: a longer command would fill the alert on its own.
     let line = |text: &str| crate::macos::notify::program::clean_to(text, 80);
     let mut found = Running::default();
-    // Read first: neither takes the pane registry's lock while it is held below.
-    let kept_by_daemon = state.terminals.status().kind == SupervisorKind::Daemon;
+    // The supervisor's own list, so one that no window shows is named too. Asked before the
+    // pane registry's lock is held below.
+    let listed = state.kept_terminals();
 
     let mut panes: Vec<_> = state
         .panes
@@ -88,23 +138,56 @@ pub fn running(state: &AppState) -> Running {
         let place = state.pane_place(id);
         place.map_or((u32::MAX, 0), |p| (p.tab, p.pane))
     });
+    let mut shown = Vec::new();
     for (id, busy, reports) in panes {
-        // tmux keeps its own panes; closing them here only lets go.
-        let kept = kept_by_daemon || state.tmux_cc.holds(id.as_str());
-        if busy {
+        let command = busy.then(|| {
             let command = state.running_command(&id);
-            let name = line(command.as_deref().unwrap_or("a command"));
-            let name = match state.pane_place(&id) {
-                Some(place) => format!("{name} (tab {})", place.tab),
-                None => name,
-            };
-            if kept {
-                found.goes_on.push(name);
-            } else {
-                found.ends.push(name);
+            line(command.as_deref().unwrap_or("a command"))
+        });
+        let placed = |name: String| match state.pane_place(&id) {
+            Some(place) => format!("{name} (tab {})", place.tab),
+            None => name,
+        };
+        // tmux keeps its own panes; closing them here only lets go.
+        if state.tmux_cc.holds(id.as_str()) {
+            found.goes_on.extend(command.map(placed));
+        } else if state.terminals.keeps(&id) {
+            match &listed {
+                Ok(kept) => {
+                    // Gone from the list is ended, whatever this window last heard.
+                    if let Some(kept) = kept.iter().find(|kept| kept.pane_id == id.as_str()) {
+                        let name = command.unwrap_or_else(|| kept.name());
+                        found.terminals.push(placed(name));
+                        found.terminal_ids.push(id.clone());
+                    }
+                }
+                Err(_) => {
+                    let name = command.unwrap_or_else(|| "a terminal".to_string());
+                    found.terminals.push(placed(name));
+                    found.terminal_ids.push(id.clone());
+                }
             }
-        } else if !reports && !kept {
+            shown.push(id);
+        } else if let Some(command) = command {
+            found.ends.push(placed(command));
+        } else if !reports {
             found.unseen += 1;
+        }
+    }
+    match listed {
+        Ok(kept) => {
+            for kept in kept {
+                if shown.iter().any(|id| id.as_str() == kept.pane_id) {
+                    continue;
+                }
+                let name = format!("{} (not on screen)", kept.name());
+                found.terminals.push(name);
+                found.terminal_ids.push(PaneId::from_external(kept.pane_id));
+            }
+        }
+        Err(why) => {
+            tracing::warn!("what keeps running could not be listed: {why}");
+            found.terminals_unread = true;
         }
     }
 
@@ -139,6 +222,33 @@ pub fn running(state: &AppState) -> Running {
     found
 }
 
+/// The terminals the person said end too.
+static ENDS_TERMINALS: Mutex<Vec<PaneId>> = Mutex::new(Vec::new());
+
+/// Keep what the answer ends until Tervin exits.
+pub fn agreed(answer: Answer, question: &Question) {
+    *ENDS_TERMINALS.lock() = match answer {
+        Answer::QuitAndEndTerminals => question.ends_terminals.clone(),
+        Answer::Stay | Answer::Quit => Vec::new(),
+    };
+}
+
+/// End the terminals that would go on, where the person said so. Called as Tervin exits, so
+/// each window's session is saved with its tabs in it, and nothing sees them end.
+pub fn end_terminals(state: &AppState) {
+    let Some(socket) = state.terminals.kept_socket() else {
+        return;
+    };
+    // One by one and not the supervisor: it may hold one opened since the question, and with
+    // nothing in it, it ends by itself.
+    for id in std::mem::take(&mut *ENDS_TERMINALS.lock()) {
+        if let Err(why) = crate::kept::end(&socket, &id) {
+            // Nobody is left to tell; the next launch lists it.
+            tracing::warn!("{id} was not ended: {why}");
+        }
+    }
+}
+
 /// Put the question in front of every way of quitting.
 #[cfg(target_os = "macos")]
 pub fn install(state: &std::sync::Arc<AppState>) {
@@ -164,19 +274,23 @@ pub mod platform {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::OnceLock;
 
+    use super::{Answer, Question};
+
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, Imp, Sel};
     use objc2::{class, msg_send, sel, MainThreadMarker};
-    use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSApplication};
+    use objc2_app_kit::{
+        NSAlert, NSAlertSecondButtonReturn, NSAlertThirdButtonReturn, NSApplication,
+    };
     use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes, NSString};
 
-    /// The question's title and text, or `None` to just quit. Called on the main thread.
-    pub type Asks = Box<dyn Fn() -> Option<(String, String)> + Send + Sync>;
-    /// Whether the person said to quit.
-    pub type Answer = fn(&str, &str) -> bool;
+    /// The question, or `None` to just quit. Called on the main thread.
+    pub type Asks = Box<dyn Fn() -> Option<Question> + Send + Sync>;
+    /// Puts it to the person.
+    pub type Ask = fn(&Question) -> Answer;
 
-    static QUESTION: OnceLock<(Asks, Answer)> = OnceLock::new();
+    static QUESTION: OnceLock<(Asks, Ask)> = OnceLock::new();
     static ASKING: AtomicBool = AtomicBool::new(false);
     static CONFIRMED: AtomicBool = AtomicBool::new(false);
 
@@ -193,22 +307,23 @@ pub mod platform {
         if CONFIRMED.load(Ordering::Acquire) || system_is_ending() {
             return NOW;
         }
-        let Some((asks, answer)) = QUESTION.get() else {
+        let Some((asks, ask)) = QUESTION.get() else {
             return NOW;
         };
         if ASKING.load(Ordering::Acquire) {
             return CANCEL;
         }
-        let Some((title, text)) = asks() else {
+        let Some(question) = asks() else {
             return NOW;
         };
         ASKING.store(true, Ordering::Release);
         // Asked after this returns and not in here: while AppKit waits for this answer it
         // drops every other quit unseen, and a shutdown would wait for the question.
         let ask = RcBlock::new(move || {
-            let quit = answer(&title, &text);
+            let answer = ask(&question);
             ASKING.store(false, Ordering::Release);
-            if quit {
+            super::agreed(answer, &question);
+            if answer != Answer::Stay {
                 CONFIRMED.store(true, Ordering::Release);
                 if let Some(mtm) = MainThreadMarker::new() {
                     NSApplication::sharedApplication(mtm).terminate(None);
@@ -246,12 +361,12 @@ pub mod platform {
     /// The delegate is tao's, which does not implement it and offers no way to: without it
     /// AppKit goes from Quit straight to `applicationWillTerminate:`. If a later tao does
     /// implement it, `class_addMethod` refuses and this says so.
-    pub fn install(asks: Asks, answer: Answer) -> Result<(), &'static str> {
+    pub fn install(asks: Asks, ask: Ask) -> Result<(), &'static str> {
         let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
         let app = NSApplication::sharedApplication(mtm);
         let delegate = app.delegate().ok_or("the application has no delegate")?;
         let object: &AnyObject = delegate.as_ref();
-        if QUESTION.set((asks, answer)).is_err() {
+        if QUESTION.set((asks, ask)).is_err() {
             return Err("it was installed already");
         }
         // `Q@:@`: returns NSUInteger, takes self, _cmd and the application.
@@ -273,24 +388,34 @@ pub mod platform {
         }
     }
 
-    /// The question itself. Return does not quit: Quit has no key of its own.
-    pub fn ask(title: &str, text: &str) -> bool {
+    /// The question itself. Return does not quit: neither way of quitting has a key.
+    pub fn ask(question: &Question) -> Answer {
         let Some(mtm) = MainThreadMarker::new() else {
-            return true;
+            return Answer::Quit;
         };
         // The Dock's Quit reaches a Tervin that is behind another app, and so would this.
         #[allow(deprecated, reason = "its successor, `activate`, is macOS 14")]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-        alert(mtm, title, text).runModal() == NSAlertSecondButtonReturn
+        let pressed = alert(mtm, question).runModal();
+        if pressed == NSAlertSecondButtonReturn {
+            Answer::Quit
+        } else if pressed == NSAlertThirdButtonReturn {
+            Answer::QuitAndEndTerminals
+        } else {
+            Answer::Stay
+        }
     }
 
-    pub fn alert(mtm: MainThreadMarker, title: &str, text: &str) -> Retained<NSAlert> {
+    pub fn alert(mtm: MainThreadMarker, question: &Question) -> Retained<NSAlert> {
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(text));
+        alert.setMessageText(&NSString::from_str(&question.title));
+        alert.setInformativeText(&NSString::from_str(&question.text));
         // First, so Return is never Quit's: ⌘Q and then Return must not end a build.
         alert.addButtonWithTitle(&NSString::from_str("Cancel"));
         alert.addButtonWithTitle(&NSString::from_str("Quit"));
+        if !question.ends_terminals.is_empty() {
+            alert.addButtonWithTitle(&NSString::from_str("Quit and End Terminals"));
+        }
         // An alert holds up a log out by default.
         alert
             .window()
@@ -310,15 +435,18 @@ mod tests {
 
     #[test]
     fn the_question_names_what_ends_and_says_what_goes_on() {
-        let (title, text) = question(&Running {
+        let asked = question(&Running {
             ends: vec!["cargo build (tab 1)".into(), "Codex in shop".into()],
             goes_on: vec!["npm run dev (tab 2)".into()],
             unseen: 1,
+            ..Running::default()
         })
         .expect("a question");
-        assert_eq!(title, "Quit Tervin?");
+        assert_eq!(asked.title, "Quit Tervin?");
+        // Nothing the third button would end.
+        assert!(asked.ends_terminals.is_empty());
         assert_eq!(
-            text,
+            asked.text,
             "Quitting ends:\n• cargo build (tab 1)\n• Codex in shop\n\n\
              Quitting ends 1 pane without shell integration. Tervin cannot see whether \
              anything runs in it.\n\n\
@@ -327,13 +455,45 @@ mod tests {
     }
 
     #[test]
+    fn terminals_that_keep_running_are_named_and_can_be_ended() {
+        let asked = question(&Running {
+            terminals: vec!["zsh in shop (tab 1)".into()],
+            terminal_ids: vec![PaneId::from_external("pane_1")],
+            ..Running::default()
+        })
+        .expect("a question");
+        assert_eq!(
+            asked.text,
+            "Terminals that keep running:\n• zsh in shop (tab 1)"
+        );
+        assert_eq!(asked.ends_terminals, [PaneId::from_external("pane_1")]);
+
+        // The third button ends every one of them, so every one is named.
+        let many = question(&Running {
+            terminals: (0..20).map(|n| format!("build-{n}")).collect(),
+            ..Running::default()
+        })
+        .expect("a question");
+        assert!((0..20).all(|n| many.text.contains(&format!("build-{n}"))));
+
+        // One that could not be asked about is said, and not taken for none.
+        let unread = question(&Running {
+            terminals_unread: true,
+            ..Running::default()
+        })
+        .expect("a question");
+        assert!(unread.text.contains("there may be more"));
+    }
+
+    #[test]
     fn a_long_list_is_cut_and_says_how_many_it_left_out() {
         let ends = (0..11).map(|n| format!("job {n}")).collect();
-        let (_, text) = question(&Running {
+        let text = question(&Running {
             ends,
             ..Running::default()
         })
-        .unwrap();
+        .unwrap()
+        .text;
         assert!(text.contains("job 7") && !text.contains("job 8"));
         assert!(text.ends_with("and 3 more"), "{text}");
     }

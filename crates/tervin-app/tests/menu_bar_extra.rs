@@ -361,8 +361,8 @@ mod menu_bar_extra {
             tervin_app::quit::running(&ws.state),
             tervin_app::quit::Running {
                 ends: vec!["cargo build (tab 2)".into(), agent],
-                goes_on: vec![],
                 unseen: 1,
+                ..Default::default()
             }
         );
     }

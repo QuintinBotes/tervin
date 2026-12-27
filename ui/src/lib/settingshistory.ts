@@ -105,6 +105,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   newButtonAction: "settings.changes.name.newButtonAction",
   keyHints: "settings.label.keyboardHintBar",
   inactivePaneDim: "settings.field.dimInactivePanes",
+  keepTerminals: "settings.keepTerminals",
 };
 
 export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {

@@ -4927,6 +4927,21 @@ export type DaemonStatus =
 
 export const daemonStatus = () => invoke<DaemonStatus>("daemon_status");
 
+/** One terminal the background process holds: what its shell is doing, read now (#992). */
+export interface KeptTerminal {
+  pane_id: string;
+  program: string | null;
+  cwd: string | null;
+  /** The tab this window shows it in, counted from 1. */
+  tab: number | null;
+  /** False where the process that holds it speaks another version. */
+  showable: boolean;
+}
+
+export const keptTerminals = () => invoke<KeptTerminal[]>("kept_terminals");
+
+export const keptTerminalEnd = (paneId: string) => invoke<void>("kept_terminal_end", { paneId });
+
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });
 

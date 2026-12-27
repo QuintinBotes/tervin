@@ -321,6 +321,7 @@ export interface SnapshotSource {
       profileId?: string;
       remote?: boolean;
       backendId?: string;
+      attachId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
       launchCwd?: string;
@@ -423,7 +424,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       if (pane.variableSet) saved.variableSet = pane.variableSet;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
-      if (pane.backendId) saved.backendId = pane.backendId;
+      // A pane in a tab nobody has opened since the launch has not asked for its session yet.
+      // Saving nothing would lose a shell that still runs (#992).
+      const session = pane.backendId ?? pane.attachId;
+      if (session) saved.backendId = session;
       const thread = pane.threadId ? state.threads?.[pane.threadId] : undefined;
       const agent = thread ? agentSessionOf(thread.runtimeId, thread.resumeId) : null;
       if (agent) saved.agentSession = agent;

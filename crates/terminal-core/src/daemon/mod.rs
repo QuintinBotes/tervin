@@ -25,13 +25,14 @@
 //! that would have to come first is unwritten. Stopping here was the decision, not
 //! an omission.
 //!
-//! Whether a daemon is running at all is the user's decision — `tervin daemon
-//! start`, never Tervin on their behalf — so a session restored on a machine with
-//! no daemon has nothing to attach to and comes back replayed, saying so. The
-//! session-restore banner keeps saying plainly that processes are not revived for
-//! every pane that was not observed attaching.
+//! Tervin starts a daemon itself, unless a switch in Settings says not to (#992,
+//! `tervin-app`'s `kept` module), and `tervin daemon start` starts the same one. A
+//! session restored where there was none has nothing to attach to and comes back
+//! replayed, saying so: the session-restore banner says plainly that processes are
+//! not revived for every pane that was not observed attaching.
 
 pub mod client;
+pub mod inquiry;
 pub mod protocol;
 mod screen;
 pub mod server;
@@ -39,6 +40,7 @@ pub mod server;
 mod vt;
 
 pub use client::{ClientError, DaemonClient, Disconnect, Replay};
+pub use inquiry::{Held, Inquiry};
 pub use protocol::{
     control_name, encode_chunk, encode_control, encode_input, ControlMessage, Decoder, Message,
     PaneStatus, ProtocolError, Request, SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,

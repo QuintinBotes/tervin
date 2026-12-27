@@ -24,6 +24,7 @@
 
 pub mod agent_blocks;
 pub mod argument_choices;
+pub mod attach;
 pub mod block_watch;
 pub mod checkpoints;
 pub mod circuit_breaker;
@@ -58,6 +59,7 @@ pub mod hotkey;
 pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
+pub mod kept;
 pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
@@ -1092,6 +1094,25 @@ fn alert_before_quitting(message: &str) {
     let _ = message;
 }
 
+/// Whether to end a supervisor of another version, asked before there is a window.
+///
+/// Keeping it is the first button, so Return ends nothing.
+fn ask_to_replace(question: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        use objc2_foundation::NSString;
+        objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let alert = objc2_app_kit::NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Close the terminals that still run?"));
+        alert.setInformativeText(&NSString::from_str(question));
+        alert.addButtonWithTitle(&NSString::from_str("Keep Them Running"));
+        alert.addButtonWithTitle(&NSString::from_str("Close Them"));
+        return alert.runModal() == objc2_app_kit::NSAlertSecondButtonReturn;
+    }
+    let _ = question;
+    false
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1118,19 +1139,28 @@ pub fn run() -> anyhow::Result<()> {
 
     // Who owns the panes, decided here and nowhere else.
     //
-    // A daemon already listening is used; nothing else is. Tervin does not start one —
-    // `Terminals::connect` says why — and it does not fall back silently either: the
-    // reason it is this process instead reaches Settings on `ShellEnvironment`, so
-    // "panes end when this window does" is a sentence the user can read rather than a
-    // behaviour they discover on quitting.
-    let terminals = state::Terminals::connect(&state::daemon_socket());
-    tracing::info!("panes are supervised by {:?}", terminals.status().kind);
-    // Read before the state takes ownership. `Some` only when a daemon answered and
-    // could not be used, which is the case a person can act on — see
-    // `Terminals::connect`.
-    let supervisor_notice = terminals.startup_notice();
-    let state = state::AppState::with_terminals(terminals).map_err(refused)?;
-    if let Some(notice) = supervisor_notice {
+    // A supervisor already listening is used, and one is started where none is, unless the
+    // person switched that off (#992). Whatever could not be had is said: the reason panes
+    // are in this process instead reaches Settings on `ShellEnvironment`, and startup once.
+    let state = state::AppState::open(|store| {
+        let socket = state::daemon_socket();
+        if !kept::wanted(store) {
+            return state::Terminals::connect(&socket).keeping_no_more();
+        }
+        match std::env::current_exe() {
+            Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
+            Err(why) => state::Terminals::fallen_back(
+                &socket,
+                format!("Terminals end when Tervin quits, because it could not find its own program: {why}"),
+            ),
+        }
+    })
+    .map_err(refused)?;
+    tracing::info!(
+        "panes are supervised by {:?}",
+        state.terminals.status().kind
+    );
+    if let Some(notice) = state.terminals.startup_notice() {
         state.notice(notice);
     }
     if let Some(notice) = crash_notice {
@@ -1280,7 +1310,7 @@ pub fn run() -> anyhow::Result<()> {
             // than that answer the second script and lose the first.
             install_scripting(&handle, &scripting_state);
 
-            // Registered here rather than beside `Terminals::connect`, because there is
+            // Registered here rather than beside `kept::open`, because there is
             // nowhere to send the news until Tauri has a handle. A window that lost its
             // supervisor between those two points is still told: `on_disconnect` runs a
             // watcher registered after the fact immediately, so the gap costs the
@@ -1791,6 +1821,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::ui_log,
             commands::environment,
             commands::daemon_status,
+            commands::kept_terminals,
+            commands::kept_terminal_end,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::aliases_reload,
@@ -1911,6 +1943,8 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // After the hand-over above and with every window's session saved (#992).
+            quit::end_terminals(&link_state);
             let ended = connection_profiles::forwards_stop_all();
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");

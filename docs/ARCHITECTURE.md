@@ -957,12 +957,37 @@ pointer inside a pane and reports the tracking mode to the UI directly.
 them over a Unix socket; `crates/tervin-app/src/daemon.rs` is the process around it, `tervin daemon
 start|status|stop`. A pane can now outlive the window that drew it.
 
-It is opt-in, and the shape of the subsystem follows from that. **Tervin never starts a daemon on
-your behalf.** A window that finds one listening opens its panes through it; a window that finds
-none owns them itself and says which in Settings, in every pane it restores, and in the sentence the
-restore setting states in advance (`ui/src/lib/session.ts`). Auto-spawn was declined rather than
-deferred: starting a process that keeps a user's shells alive changes what their machine does after
-they close a window.
+**Tervin starts it at launch, by default** (#992, the owner's decision of 2026-12-27; it was opt-in
+until then). `crates/tervin-app/src/kept.rs` starts it, stops it and lists what it holds, for the window
+and for `tervin daemon` alike. `keepTerminals` in the appearance record switches it off from the next
+launch, and so does "Reopen last session" being off, because no pane would come back to what was kept.
+Panes already kept are then still shown again, and new ones are the window's own
+(`switched_off_a_kept_terminal_is_still_shown_and_a_new_one_ends_with_the_window`). It is no login item. Where it cannot be started, the window
+owns the panes itself and one line says so, as Settings does
+(`without_a_supervisor_terminals_open_in_the_app_and_one_line_says_so`). A build driven by the e2e
+harness starts none.
+
+- **It is started with almost no environment** and in `/`. A pane is sent the window's, so a shell
+  starts as it does in the window whoever started Tervin
+  (`a_shell_starts_as_it_does_today_when_finder_started_tervin`), and a later window's pane carries
+  nothing left over from an earlier one. A value that is not UTF-8 is not sent.
+- **What is kept is said, and can be ended.** `quit.rs` names it and its third button ends what was
+  named, by id; `kept_terminals` and `kept_terminal_end` are the list in Settings, Shell, read from the
+  supervisor, so it is the same after a relaunch.
+- **An update asks.** A supervisor of another version is asked what it holds
+  (`terminal-core/src/daemon/inquiry.rs`, four JSON messages every version so far has), and an alert
+  before the window opens names it. One that holds nothing is replaced; one whose list cannot be read
+  never is.
+- **The quick terminal is not kept.** No saved session names it, so nothing could come back to it.
+- **A supervisor that goes while Tervin runs is started again by the next new pane**, never by a pane
+  asking for its old session, which a new one has not heard of.
+
+`tervin attach` (`crates/tervin-app/src/attach.rs`) shows a kept pane in any terminal: one more client,
+which writes the replay and then the pane's bytes to its own terminal, and sends what is typed.
+Ctrl-Backslash and then `d` leaves. The terminal's settings and the modes terminal programs switch
+on are put back when it leaves, when the pane or the supervisor goes, on a panic and on the signals that ask
+a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
+time takes the size of whichever asked last.
 
 ### The registry did not move; it gained a second implementation
 
@@ -1096,7 +1121,8 @@ another daemon running?" a question about a live process rather than about a fil
 the lock however the holder died, so a socket left by a `kill -9` no longer looks like an incumbent.
 Detachment is `setsid` between `fork` and `exec`, and a `setsid` that fails is an error rather than
 something to carry on past, since a daemon that only looks detached dies with the terminal that
-started it. **Nothing kills a daemon to make room for a newer one:** version skew is refused by both
+started it. **Nothing kills a daemon that holds a terminal to make room for a newer one unless the
+person was shown what would end and said so:** version skew is refused by both
 halves with a sentence naming both protocol versions, and the incumbent keeps running, because it
 holds the user's builds.
 
@@ -4174,8 +4200,8 @@ way to tell one from the other.
 
 **Two sets of processes are outside that subtree and both are said rather than absorbed.** Panes
 held by the pane supervisor are children of the *daemon*, and the daemon's other clients' panes
-cannot be told apart from this window's — counting them over-claims, ignoring them silently
-under-claims, so `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
+cannot be told apart from this window's. Since #992 that is the ordinary case, so the daemon and what is
+under it are counted, and `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
 "at least 8% of 34%" instead of "8% of 34%". The same field carries the other way a walk falls
 short: a line `ps` printed that could not be parsed might have been one of Tervin's, so
 `parse_row` takes all four fields or none and the count of what it refused is what turns a total
@@ -4687,7 +4713,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,

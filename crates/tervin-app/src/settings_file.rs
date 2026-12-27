@@ -127,6 +127,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("newButtonAction", Kind::OneOf(&["tab", "pane", "window"])),
     ("keyHints", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
+    ("keepTerminals", Kind::Bool),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),
     ("terminalColours", Kind::OneOf(&["follow", "dark"])),
     (

@@ -909,7 +909,9 @@ pub fn lock_path(socket: &Path) -> PathBuf {
 pub fn running_daemon_pid(socket: &Path) -> Option<u32> {
     let path = lock_path(socket);
     let file = File::open(&path).ok()?;
-    if try_lock_exclusive(&file).is_ok() {
+    // Shared, so two askers at one moment do not take each other for a daemon.
+    // SAFETY: as `try_lock_exclusive`.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
         // Released at once. Closing the file would do it anyway, but a lock held for
         // even the length of this function is one a daemon starting alongside us
         // would be refused by, and this call is supposed to observe the daemon rather

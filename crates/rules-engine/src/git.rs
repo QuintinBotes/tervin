@@ -1258,6 +1258,17 @@ fn names_tervin_ctl(form: &str) -> bool {
     })
 }
 
+/// `tervin attach`, which types into a terminal as directly as `ctl send-text` does (#992).
+///
+/// Next to each other and not anywhere after: `attach` is an ordinary word, and a folder named
+/// `tervin` is where Tervin itself is worked on.
+fn names_tervin_attach(form: &str) -> bool {
+    let words: Vec<&str> = form.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        named(pair[0], "tervin") && pair[0].ends_with("tervin") && named(pair[1], "attach")
+    })
+}
+
 /// FR-037 (D40): whether the line's text names a way into a terminal session. It reads the
 /// text, twice, as typed and with every `'`, `"` and `\` removed, each lowercased, and reads
 /// no program's options. A `tervin ctl` read verb is excepted only where it is the whole
@@ -1279,6 +1290,7 @@ pub(crate) fn names_a_route(text: &str, segments: &[Segment]) -> bool {
     forms.iter().any(|form| {
         ROUTE_NAMES.iter().any(|name| named(form, name))
             || (names_tervin_ctl(form) && !a_read_alone)
+            || names_tervin_attach(form)
             || form.contains(DAEMON_SOCKET)
             || names_the_run_directory(form)
     })

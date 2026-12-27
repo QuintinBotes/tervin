@@ -84,5 +84,22 @@ scrollback, no file contents, no environment. It is not sent anywhere; attach it
 yourself if you want it read. A crash in native code that is not a panic leaves no report of
 Tervin's; macOS keeps its own in Console.
 
-The panes themselves can outlive the window: `tervin daemon start` moves them into a process of
-their own, so a window that stops leaves the shells running for the next one to reattach.
+### Terminals keep running
+
+Your terminals go on when you quit Tervin, when you update it and when it crashes. The next launch shows
+them again as they are, and says which sessions are live. A process of Tervin's own holds
+them. It starts with Tervin and never at login, it ends five minutes after nothing uses it, and if
+nothing connects to it for seven days it ends with the terminals in it. Agents Tervin started still end when it quits.
+
+- **Quitting** names the terminals that go on. "Quit and End Terminals" ends them all.
+- **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
+  running when Tervin quits" is there too, and applies from the next launch:
+  off, new terminals end with Tervin and ones already kept stay until you stop them.
+- **`tervin attach`** lists them in any other terminal, and `tervin attach <id>` shows one there; the
+  first letters of the id are enough. Press Ctrl-\ and then `d` to leave it running. It does not
+  run in one of Tervin's own terminals, because Tervin would record what the other one prints. Commands you
+  type there make cards only if Tervin shows the same terminal, and then both share one size.
+- **After an update** that cannot use the process an older Tervin started, Tervin names the terminals it
+  holds and asks before it closes any. If you keep them, Settings can stop them but not show them.
+- If the process cannot be started, terminals open in the app as before and a line says so.
+- The quick terminal is not kept.

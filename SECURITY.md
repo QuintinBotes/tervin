@@ -318,10 +318,24 @@ or in a private one in the temporary folder where the home folder is too deep fo
 explicitly rather than left to the umask. Anything running as your user can reach it, so the
 payload is bounded and input Tervin cannot parse is *refused* rather than allowed.
 
-**The pane daemon, which exists only because you started one.** `tervin daemon start` leaves a
-second long-lived process running as you, holding the pseudo-terminals of every pane a window
-opens while it is connected, so a build survives a reload, a crash and a quit. Nothing starts one
-on your behalf. A window that finds no daemon owns its own pseudo-terminals and says so.
+**The pane daemon, which Tervin starts itself.** Since #992 a launch starts a second long-lived
+process running as you, unless Settings, Shell says otherwise. It holds the pseudo-terminals of the
+panes a window opens, so a build survives a reload, a crash, an update and a quit. It is not a login
+item: it starts with Tervin or with `tervin daemon start`, and nothing starts it at a login. Quitting
+names the terminals that go on and can end them all, and Settings lists them and can stop each one.
+Where it cannot be used, the window owns its own pseudo-terminals and says so.
+
+**It is given no secret of yours to keep.** It starts with seven variables, its home, account and
+folders, and not with the window's environment. Each pane is sent the window's environment when it
+opens, over the socket, and that is written nowhere. The list of what runs names a program and its
+folder and never its arguments, which can hold a password
+(`a_shell_starts_as_it_does_today_when_finder_started_tervin`,
+`a_secret_in_a_command_line_is_in_no_listing_and_in_no_file`).
+
+**`tervin attach` adds no way in.** It is one more client of the same `0600` socket, so what can run it
+could already reach every pane. It shows a kept terminal in another one, puts that one back when it
+leaves, and records nothing. It refuses to run in one of Tervin's own panes, whose Block would keep what the
+other one prints (`attach_does_not_run_where_tervin_would_record_what_the_other_terminal_prints`). An agent's own command that names it is classified as `tervin ctl` is.
 
 Its socket is `0600` inside the `0700` directory `tervin_core::paths::socket_dir()` returns, both
 set explicitly, and that has to be the whole of it, because a message on this socket *spawns a
@@ -349,7 +363,12 @@ on past, since a daemon still in the starting terminal's process group dies with
 Its output goes to a log file, `0600`, holding nothing a pane printed; a log an earlier build left
 behind is *narrowed* rather than left at its old width, because a mode passed to `open` applies
 only on create (`a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited`). On a protocol
-disagreement **both halves refuse and name both versions, and the incumbent is left running**.
+disagreement **both halves refuse and name both versions, and the incumbent is left running**. A launch
+after an update then names every terminal the older one holds and asks: the ones named are closed by their
+ids, one opened meanwhile is asked about in turn, and only then is it replaced. Keeping them leaves it
+alone. One that holds nothing is replaced, and one whose list cannot be read is
+never replaced (`an_update_names_the_terminals_it_would_close_and_closes_none_unless_told_to`,
+`an_older_supervisor_whose_list_cannot_be_read_is_left_alone`).
 
 **What it holds, and for how long.** Each live pane keeps its screen, at least its last 1,000 lines
 and its most recent 256 KiB of output in memory, replayed with a stated boundary between replayed and
@@ -359,7 +378,8 @@ None of its callbacks is installed, so it answers no program and types into no p
 answers nothing it reads in a replay. A fault in the library would end the daemon and the panes it
 holds. One attach is sent at most 3 MiB. A pane's unechoed-read state crosses the socket too, in the
 answer to the attach, so a window attaching mid-`sudo` is told the pane is holding one before anything
-typed is sent. A daemon nothing has attached to for seven days exits
+typed is sent. A process is signalled only where the lock and the socket name the same one
+(`a_supervisor_is_not_signalled_by_a_number_left_in_the_lock_file`). A daemon nothing has attached to for seven days exits
 and writes down what it ended; an idle one, no client and no live pane, exits after five minutes.
 
 **A pane says its session is live only where a supervisor handed that pane back.** Restoring a workspace is not

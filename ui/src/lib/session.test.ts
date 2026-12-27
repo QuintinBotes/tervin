@@ -499,6 +499,14 @@ describe("planRestore", () => {
     expect(plan.panes.find((p) => p.restoreKey === "p3")!.backendId).toBeUndefined();
   });
 
+  it("saves_the_session_of_a_pane_whose_tab_nobody_has_opened_since_the_launch", () => {
+    // It holds only the question, and a snapshot without it would lose a shell that runs (#992).
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", { attachId: "pane_not_asked_for_yet" });
+    const plan = planRestore(snapshotOf(state), fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p1")!.backendId).toBe("pane_not_asked_for_yet");
+  });
+
   it("reads a file written before supervisor ids existed as having nothing to reattach to", () => {
     // `SESSION_VERSION` deliberately did not move for `backendId`, on the same reading
     // `titlePinned` was added under. The absence of the field is not a gap to guess at:

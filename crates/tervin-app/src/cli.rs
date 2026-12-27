@@ -31,6 +31,9 @@ pub const VERB_START: &str = "start";
 pub const VERB_STATUS: &str = "status";
 pub const VERB_STOP: &str = "stop";
 
+/// The word that shows a kept terminal in this one; `attach.rs` dispatches on it.
+pub const WORD_ATTACH: &str = "attach";
+
 /// The option that moves the idle timeout, on `daemon start` and on the daemon itself.
 pub const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
 
@@ -342,6 +345,16 @@ pub static DAEMON: WordSpec = WordSpec {
             sentence: "stop the running daemon; the panes it owns end with it",
         },
     ],
+};
+
+/// `tervin attach`, whose dispatch lives in `attach.rs`.
+///
+/// No verbs: what follows it is the start of a terminal's id, which no table can list.
+pub static ATTACH: WordSpec = WordSpec {
+    word: WORD_ATTACH,
+    sentence: "list the terminals that keep running, or show the one whose id starts with \
+               what follows in this terminal; Ctrl-Backslash and then d leaves it running",
+    verbs: &[],
 };
 
 /// `--pane <pane-id>`, as the pane and tab verbs take it.
@@ -1121,6 +1134,7 @@ pub static EXTENSION: WordSpec = WordSpec {
 /// Every word the binary answers before the app starts. The one list.
 pub static SURFACE: &[&WordSpec] = &[
     &DAEMON,
+    &ATTACH,
     &CTL,
     &MCP,
     &PREVIEW,
@@ -2077,6 +2091,7 @@ mod tests {
             words,
             vec![
                 WORD_DAEMON,
+                WORD_ATTACH,
                 WORD_CTL,
                 WORD_MCP,
                 WORD_PREVIEW,

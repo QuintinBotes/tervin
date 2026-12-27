@@ -42,6 +42,16 @@ marked superseded. Each entry below says what a person who used one of them does
   sooner for a bright picture on the dark terminal, and for a dark one on the light terminal.
 - Tervin keeps its own copy, so you can move or delete the original. "Remove the copy" deletes it.
 
+### Terminals keep running after you quit or update
+
+- Your terminals now go on when you quit Tervin, update it, or it crashes, and the next launch shows them again.
+  Before, that needed `tervin daemon start`. A switch in Settings, Shell turns it off from the next launch.
+- Quitting names the terminals that go on, also ones at a prompt, and "Quit and End Terminals" ends them all.
+- Settings, Shell lists what is still running, with a Stop on each. `tervin attach` shows one in any other
+  terminal; Ctrl-\ and then `d` leaves it running.
+- An update that cannot use the process holding them names them and asks before it closes any.
+- Agents Tervin started, and the quick terminal, still end when it quits.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;
