@@ -2569,6 +2569,18 @@ candidate the shell would read as more than one plain word is not offered, becau
 belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
 `suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
 
+**Completions open on ⌘E, and by a setting on Tab or while typing** (#993, `Appearance.completions`).
+Both ask with `while_typing`, so there is no network and no `--help`. `ui/src/terminal/heldtab.ts` holds
+one Tab for at most a second while the shell is asked, and sends it on unless at least two answers came
+that can all be typed as they stand. The next key, a paste or a fill sends the held Tab first, so the
+shell reads them in the order they were pressed, and an answer after that is dropped. A Tab right after
+one the shell got is the shell's too, and so is one in the open menu: the shell that is asked starts
+without the person's configuration, and theirs may know more. `ui/src/terminal/typedmenu.ts` draws
+`shellsuggest`'s answer under the line. It takes ↓ and Escape, and ↑, Return and Tab only once a row is
+marked; and no key at all until the echo of the last one is on the screen, because until then a row
+would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
+says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
+
 ### A mistyped command is put right from names on this machine
 
 `shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it

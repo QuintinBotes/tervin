@@ -882,6 +882,20 @@ export function KeysSection() {
         />
       </Group>
 
+      <Group label="Completions" hint={t("settings.completions.where")}>
+        <ChoiceRow
+          label="Show completions"
+          options={[
+            { id: "key" as const, label: "⌘E only" },
+            { id: "tab" as const, label: "On Tab" },
+            { id: "typing" as const, label: "While typing" },
+          ]}
+          value={s.appearance.completions}
+          onChange={(completions) => s.setAppearance({ completions })}
+          why={t(`settings.completions.${s.appearance.completions}`)}
+        />
+      </Group>
+
       {/* #567. Here rather than in the tables below because the accept key is a bare key,
           which the binding editor refuses in a pane: it is taken only while a suggestion is
           drawn, at the end of the line, where it would otherwise move nothing. */}

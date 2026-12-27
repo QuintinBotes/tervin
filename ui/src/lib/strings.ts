@@ -3184,6 +3184,7 @@ export const STRINGS = {
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
   "settings.changes.name.commandColours": "Command colours",
   "settings.changes.name.shellSuggestions": "Suggestions from the shell's completions",
+  "settings.changes.name.completions": "When completions are shown",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
   "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
   "settings.changes.name.blocksEnabled": "Blocks",
@@ -3372,6 +3373,14 @@ export const STRINGS = {
     "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one through Tervin: you do that in Diagnostics, and no agent is shown a note before you have. An agent launched in a Worktree runs as you and could mark one approved in Tervin's own files, so that promise holds against agents in a Container or gVisor, as long as no mount you saved for the project reaches Tervin's data folder. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.passages.hint":
     "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
+  "settings.completions.key":
+    "Tervin asks a shell what completes the line when you press ⌘E, and at no other time. Every Tab is your shell's.",
+  "settings.completions.tab":
+    "Tab waits up to a second while Tervin asks a shell it starts in this folder, with no network. Two answers or more open the menu; otherwise your shell gets the Tab. Tab again in the menu gives it to your shell, whose own configuration can know more. Your completion scripts run at each such Tab, and once more when your shell gets it.",
+  "settings.completions.typing":
+    "When you stop typing inside a word, Tervin asks a shell it starts in this folder, with no network, and lists the answers under the line. Your completion scripts run without a key press, and can run programs there. ↓ goes into the list and Escape closes it; Return runs your line unless you marked a row.",
+  "settings.completions.where":
+    "Tab and typing are left alone in full-screen programs, at password questions, on another machine, and where text follows the cursor or your shell drew something below the line.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
   "settings.mcpSessions.hint":
     "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",
@@ -3928,6 +3937,14 @@ export const STRINGS = {
   "card.agent.someone": "The agent",
   "card.agent.excerpt": "As the agent reported it. It may be incomplete.",
   "card.group": "Commands {agent} ran in this pane, outside a command Tervin captured",
+  "typedCompletions.name": "Completions for the word being typed",
+  "typedCompletions.keys": "↓ to choose, esc to close",
+  "typedCompletions.keysMarked": "↵ types it with no Return, esc to close",
+  "typedCompletions.count": "{count} in all",
+  "typedCompletions.quoting": "{count} more need quoting",
+  "completionMenu.filter": "Filter completions",
+  "completionMenu.noMatch": "None of the {count} completions match what you typed here.",
+  "completionMenu.tab": "Tab again leaves it to your shell.",
   "card.correction": "Did you mean",
   "card.correction.title": "Types this at the prompt. No Return is sent with it; your shell's key bindings apply.",
   "card.correction.busy": "There is already text at this prompt, or a command is running, so nothing was typed. Clear the line and press it again.",

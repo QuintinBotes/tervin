@@ -2213,16 +2213,18 @@ function contextBoost(s: ReturnType<typeof useWorkspace.getState>): ReadonlySet<
  * letters in order can be found in almost any sentence, so a subsequence over one
  * answers a query about layouts with a row about agent modes. A hint is still matched as
  * a substring above, which is how "running", "⌘W" and an alias expansion are found.
+ *
+ * The completion menu filters its rows with it too (#993).
  */
-export function rank(
-  entries: Entry[],
+export function rank<T extends Pick<Entry, "label" | "category" | "hint" | "reason" | "keys">>(
+  entries: T[],
   query: string,
   boosted: ReadonlySet<string>,
-): Entry[] {
+): T[] {
   const q = query.trim().toLowerCase();
   if (!q) return entries;
 
-  const scored: { entry: Entry; score: number }[] = [];
+  const scored: { entry: T; score: number }[] = [];
   for (const entry of entries) {
     // `reason` is in here for `hint`'s reason: it is the row's right-hand column, and a
     // reader who saw a sentence on a row has only its words to come back with. The

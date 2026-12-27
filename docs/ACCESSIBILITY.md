@@ -358,6 +358,11 @@ names are asserted on the DOM, and how a zoom, a move or a mark is announced is 
   card shows while the keyboard is in that pane or on the card; no chord allows. The brief's
   ⌘⏎ on Allow once is not bound. The modal approval sheet keeps its own order,
   above. Nobody has answered one with VoiceOver.
+- **The completions listed while typing are not announced when they appear** (#993, off by
+  default). The keyboard stays in the terminal's text field; once ↓ marks a row,
+  `aria-activedescendant` names it, held by
+  `a_marked_row_is_typed_with_no_return_and_the_next_return_is_the_shells`. ⌘E's menu takes the
+  keyboard and has a named filter field. Nobody has listened to either.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.
 - **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does

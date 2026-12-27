@@ -401,7 +401,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
   // time and the same reason as Saved commands and the directory picker: zsh and fish
   // completion is better than anything Tervin would write for arbitrary commands, and
-  // taking Tab would replace something good with something worse. ⌘E is unclaimed by the
+  // taking Tab would replace something good with something worse. A person can choose that Tab
+  // opens the menu too (#993, `terminal/heldtab`), and it is off. ⌘E is unclaimed by the
   // other fifty-one bindings, and `terminal` scope keeps it from shadowing anything
   // outside a pane — there is nothing to complete anywhere else.
   { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },

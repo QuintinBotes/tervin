@@ -71,6 +71,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   inlineSuggestions: "settings.changes.name.inlineSuggestions",
   commandColours: "settings.changes.name.commandColours",
   shellSuggestions: "settings.changes.name.shellSuggestions",
+  completions: "settings.changes.name.completions",
   suggestionAcceptKey: "settings.changes.name.suggestionAcceptKey",
   graphemes: "settings.changes.name.graphemes",
   cursorStyle: "settings.field.cursorStyle",

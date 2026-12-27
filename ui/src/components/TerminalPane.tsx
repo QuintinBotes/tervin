@@ -81,7 +81,7 @@ import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
-import { shellSuggestion } from "../lib/shellsuggest";
+import { QUOTED, shellSuggestion, typeable } from "../lib/shellsuggest";
 import { inlineSuggestion, isAcceptKey, nextWord } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -207,7 +207,9 @@ import {
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { PaneDrawing } from "../terminal/drawing";
+import { HeldTab } from "../terminal/heldtab";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
+import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
 import { keepMouse, mouseKept } from "../terminal/mousereport";
@@ -607,6 +609,9 @@ interface Handles {
   suggestion: { line: string; rest: string } | null;
   /** The typed command's colours and the underline of a missing program (#971). */
   colours: PromptColours;
+  /** A Tab waiting for the shell's answer, and the completions under the typed line (#993). */
+  tab: HeldTab;
+  typedMenu: TypedMenu;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1702,6 +1707,7 @@ function submitStep(
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return undefined;
+  handles.tab.release();
   return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
 
@@ -3565,14 +3571,96 @@ function atItsPrompt(handles: Handles | undefined): handles is Handles {
  * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
  */
 function suggestibleLine(paneId: string, handles: Handles, term: Terminal): string | null {
-  if (!useWorkspace.getState().appearance.inlineSuggestions || !atItsPrompt(handles)) return null;
+  if (!useWorkspace.getState().appearance.inlineSuggestions) return null;
+  return afterCursor(term) === "" ? focusedLine(paneId, handles, term) : null;
+}
+
+/** The line at the focused pane's prompt, with no command running and scrolled to the bottom. */
+function focusedLine(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!atItsPrompt(handles)) return null;
   if (!term.textarea || document.activeElement !== term.textarea) return null;
-  const line = currentLine(paneId);
-  if (!line) return null;
   const buffer = term.buffer.active;
-  if (buffer.viewportY !== buffer.baseY) return null;
-  const row = buffer.getLine(buffer.baseY + buffer.cursorY);
-  return row && row.translateToString(true, buffer.cursorX) === "" ? line : null;
+  return buffer.viewportY === buffer.baseY ? currentLine(paneId) || null : null;
+}
+
+/** What is on the cursor's row from the cursor on. */
+function afterCursor(term: Terminal): string {
+  const buffer = term.buffer.active;
+  return buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true, buffer.cursorX) ?? "";
+}
+
+/**
+ * Whether nothing but a right prompt is after the cursor. Text at the right edge with a gap
+ * before it is taken for one: zsh leaves the last column empty after it, unless told not to.
+ */
+function atLineEnd(term: Terminal): boolean {
+  const after = afterCursor(term);
+  return (
+    after === "" ||
+    (after.startsWith("  ") && term.buffer.active.cursorX + after.length >= term.cols - 1)
+  );
+}
+
+/**
+ * The line at the prompt where the shell may be asked about it without ⌘E (#993), or null
+ * wherever that is not certain, and then every key is the shell's.
+ *
+ * Not where the shell drew something below its prompt: that is a listing or a picker of its own,
+ * which Tab and the arrows then belong to. Not in a pane opened on another program than the login
+ * shell, which is the one that would answer. Not under a broadcast, where a key is for every pane.
+ */
+function promptLine(paneId: string, when: Appearance["completions"]): PromptLine | null {
+  const state = useWorkspace.getState();
+  if (state.appearance.completions !== when) return null;
+  const handles = handlesByPane.get(paneId);
+  const pane = state.panes[paneId];
+  if (!pane || !handles?.prompt || !writableBackendId(handles) || handles.takingBack) return null;
+  if (pane.remote || pane.tmuxCc || pane.secureInput) return null;
+  if (state.environment?.completion || state.broadcast?.paneIds.includes(paneId)) return null;
+  const name = (program?: string | null) => program?.split("/").pop();
+  if (pane.program && name(pane.program) !== name(state.environment?.shell)) return null;
+  if (overlayOpen(state) || paneHoldsApproval(state, paneId)) return null;
+  const { term } = handles;
+  const line = focusedLine(paneId, handles, term);
+  if (!line?.trim() || QUOTED.test(line) || !atLineEnd(term)) return null;
+  const buffer = term.buffer.active;
+  for (let y = buffer.cursorY + 1; y < term.rows; y++) {
+    if (buffer.getLine(buffer.baseY + y)?.translateToString(true)) return null;
+  }
+  return { line, cwd: pane.cwd ?? null, prompt: handles.prompt };
+}
+
+/**
+ * Ask what completes the line a Tab was pressed at, or null where it is the shell's to answer.
+ *
+ * As a question nobody pressed ⌘E for: no network and no `--help`, whatever Settings says. The
+ * shell the Tab goes on to is the one that may do more. The menu opens on two answers or more,
+ * and only when each of them can be typed as it stands, so that none is left out of it.
+ */
+function askForTab(paneId: string): Promise<() => boolean> | null {
+  const asked = promptLine(paneId, "tab");
+  if (!asked) return null;
+  return api.shellComplete(asked.line, asked.cwd, true).then((answer) => () => {
+    const now = promptLine(paneId, "tab");
+    if (now?.line !== asked.line || now.prompt !== asked.prompt) return false;
+    const { rows } = typeable(asked.line, answer.candidates);
+    if (rows.length < 2 || rows.length !== answer.candidates.length) return false;
+    useWorkspace
+      .getState()
+      .setCompletionMenu({ paneId, line: asked.line, cwd: asked.cwd, answer });
+    return true;
+  });
+}
+
+/** The line for a menu ⌘E opens. It stands in for a Tab still waiting for its own. */
+export function lineToComplete(paneId: string): string | null {
+  handlesByPane.get(paneId)?.tab.drop();
+  return currentLine(paneId);
+}
+
+/** Give the pane's shell a Tab, for the second press with Tab's menu open. */
+export function giveTab(paneId: string): void {
+  handlesByPane.get(paneId)?.tab.give();
 }
 
 /**
@@ -3639,10 +3727,7 @@ function atEmptyPrompt(paneId: string): boolean {
   const { term } = handles;
   const buffer = term.buffer.active;
   const row = buffer.baseY + buffer.cursorY;
-  if (buffer.getLine(row + 1)?.isWrapped) return false;
-  const after = buffer.getLine(row)?.translateToString(true, buffer.cursorX) ?? "";
-  // zsh leaves the last column empty after a right prompt, unless told not to.
-  return after === "" || (after.startsWith("  ") && buffer.cursorX + after.length >= term.cols - 1);
+  return !buffer.getLine(row + 1)?.isWrapped && atLineEnd(term);
 }
 
 /**
@@ -4228,8 +4313,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       const optionHeld: OptionHeld = { left: false, right: false };
       // Its parser hooks go when the terminal is disposed, so nothing holds the disposable.
       const kitty = attachKittyKeyboard(term).flags;
+      // Not where the program asked for a Tab in another form than `\t`: it goes as it came.
+      const tab = new HeldTab(
+        (event) =>
+          encodeKey(event, kitty.current, false) === null ? askForTab(paneId) : null,
+        () => !handles.disposed && term.input("\t"),
+      );
+      const typedMenu = new TypedMenu(
+        term,
+        () => promptLine(paneId, "typing"),
+        (text) => typeAtPrompt(paneId, text),
+      );
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
+        // First, because a Tab still waiting goes to the shell before whatever this key sends.
+        if (tab.takes(event) || typedMenu.takes(event)) return false;
         // An inline suggestion is typed only on its accept key, and only while it is drawn;
         // otherwise the key goes on to the shell exactly as before (#567).
         const suggested = isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
@@ -4335,6 +4433,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         markedCommandOpen: false,
         suggestion: null,
         colours: new PromptColours(term, () => promptContext(paneId)),
+        tab,
+        typedMenu,
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -5682,6 +5782,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (handles.disposed) return;
       refreshPaths(term);
       refreshSuggestion();
+      handles.typedMenu.refresh();
       handles.colours.refresh();
     });
 
@@ -5703,6 +5804,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       // Read and cleared together: one `triggerDataEvent` is one answer, and a flag left
       // standing would make the next reply look like something somebody typed.
       const byUser = handles.userInput;
+      // Text that no key brought, a paste for one, is after a Tab that is still waiting.
+      handles.tab.release();
       const typed = byUser && !handles.pointerGesture;
       handles.userInput = false;
       // xterm answers a question wherever it reads one, and a replay is full of questions
@@ -6541,6 +6644,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       ghost.remove();
       // Nothing is drawn while the pane is moving, so nothing answers a key.
       handles.suggestion = null;
+      handles.typedMenu.hide();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
