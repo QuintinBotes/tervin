@@ -37,6 +37,16 @@ function formatAge(hours: number): string {
   return `${Math.floor(days / 30)}mo`;
 }
 
+/** Three lines show that a command has more than one; a whole heredoc would push the list away. */
+const LINES_DRAWN = 3;
+
+function drawnLines(command: string): string {
+  const lines = command.trimEnd().split("\n");
+  const more = lines.length - LINES_DRAWN;
+  if (more <= 0) return lines.join("\n");
+  return [...lines.slice(0, LINES_DRAWN), `… ${more} more ${more === 1 ? "line" : "lines"}`].join("\n");
+}
+
 export function CommandHistory() {
   const s = useWorkspace();
   const [query, setQuery] = useState("");
@@ -164,14 +174,15 @@ export function CommandHistory() {
                 data-testid="command-history-result"
                 tabIndex={-1}
                 selected={i === selected}
+                className="h-auto min-h-8 py-1.5"
                 onMouseEnter={() => setSelected(i)}
                 onClick={() => accept(hit)}
               >
                 <span
-                  className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap text-foreground"
+                  className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-pre text-foreground"
                   title={hit.command}
                 >
-                  {hit.command}
+                  {drawnLines(hit.command)}
                 </span>
                 {hit.failed_last_time && (
                   // The thing a shell cannot tell you, and the thing most worth knowing

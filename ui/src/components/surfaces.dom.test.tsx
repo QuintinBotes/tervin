@@ -1510,6 +1510,19 @@ describe("CommandHistory", () => {
     await waitFor(() => expect(document.body.textContent).toContain("failed last time"));
   });
 
+  it("draws_each_line_of_a_command_and_counts_the_ones_it_leaves_out", async () => {
+    vi.spyOn(api, "commandHistory").mockResolvedValue([
+      hit({ command: "git add .\ngit commit" }),
+      hit({ command: "a\nb\nc\nd" }),
+    ]);
+    render(<CommandHistory />);
+    await waitFor(() => expect(document.body.textContent).toContain("git add ."));
+    const lines = [...document.querySelectorAll('[data-testid="command-history-result"] > span:first-child')];
+    expect(lines.map((el) => el.textContent)).toEqual(["git add .\ngit commit", "a\nb\nc\n… 1 more line"]);
+    // `pre`, or the browser folds the line break back into a space.
+    expect(lines[0]!.className).toContain("whitespace-pre");
+  });
+
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
     render(<CommandHistory />);
