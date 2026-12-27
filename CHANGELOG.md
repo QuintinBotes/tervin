@@ -22,6 +22,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - Open terminals are now searched in full, finished commands included, newest line first. A pane that is reading a
   password is left out, and the group says so. Terminals are searched for plain text only.
 
+### A project's ignore files can no longer hang the window
+
+- A `.gitignore`, `.ignore` or `.git/info/exclude` that is a link, not a regular file, or larger than 256 KiB is not
+  read. The rest of the project is still listed, without that file's rules. Before, one that never ended could fill
+  the memory as soon as the folder was opened.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

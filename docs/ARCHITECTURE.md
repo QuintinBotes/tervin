@@ -3948,6 +3948,12 @@ every card, newest first, in slices of 8 ms so that a keystroke is not held up. 
 it does not echo, or that comes to one during the scan, is left out and counted, and a regular expression is refused there, because
 JavaScript's engine can hang the window on one.
 
+**An ignore file is read by Tervin and matched by the `ignore` crate** (#996). `file-index/src/rules.rs` opens
+`.gitignore`, `.ignore` and `.git/info/exclude` itself, because the crate's walker follows a link there and reads
+to the end: one that named `/dev/zero` filled the memory as the folder was opened, and a FIFO never answered. One
+that is a link, not a regular file, or over 256 KiB is not read, and the rest of the project is still listed. The
+list of names, the search of text and the explorer all ask it, and its tests hold it to the crate's own listing.
+
 **The text of the project's files is read when it is asked for, and kept nowhere** (#983).
 `file-index/src/grep.rs` walks the tree the name index walks, through the same `walker`, and opens each
 file without following a link, so what git ignores, every hidden file (one an ignore file lets in included) and anything outside the project is

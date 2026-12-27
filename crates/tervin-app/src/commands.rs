@@ -12708,7 +12708,7 @@ pub fn list_project_directory(
     // the flag is a claim about something observed rather than about a name missing
     // from a second listing. Outside a repository nothing is claimed and every entry
     // reads unignored.
-    let mut ignores = file_index::GitIgnores::for_directory(&target);
+    let ignores = file_index::GitIgnores::for_directory(&target);
 
     let mut entries: Vec<DirEntry> = Vec::new();
     for item in read.flatten() {

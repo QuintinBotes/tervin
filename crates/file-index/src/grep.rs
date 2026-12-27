@@ -201,7 +201,7 @@ fn search_within(
             report.unreadable += 1;
             continue;
         };
-        let bytes = match read(root, path) {
+        let bytes = match read(root, path, MAX_FILE_BYTES) {
             Ok(bytes) => bytes,
             Err(Unread::TooLarge) => {
                 report.too_large += 1;
@@ -281,22 +281,23 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-enum Unread {
+pub(crate) enum Unread {
     TooLarge,
     Failed,
 }
 
-fn read(root: &Path, path: &str) -> Result<Vec<u8>, Unread> {
+/// A regular file below `root` of at most `most` bytes, reached through no link.
+pub(crate) fn read(root: &Path, path: &str, most: u64) -> Result<Vec<u8>, Unread> {
     let (file, size, _) = store::open(root, path).ok_or(Unread::Failed)?;
-    if size as u64 > MAX_FILE_BYTES {
+    if size as u64 > most {
         return Err(Unread::TooLarge);
     }
     let mut bytes = Vec::with_capacity(size as usize);
     // It may have grown since it was measured.
-    file.take(MAX_FILE_BYTES + 1)
+    file.take(most + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Unread::Failed)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > most {
         return Err(Unread::TooLarge);
     }
     Ok(bytes)
@@ -457,11 +458,11 @@ mod tests {
         assert_eq!(places(&hits), [("a.txt", 1)]);
         // Swapped for a link between the walk and the read.
         assert!(matches!(
-            read(dir.path(), "linked.txt"),
+            read(dir.path(), "linked.txt", MAX_FILE_BYTES),
             Err(Unread::Failed)
         ));
         assert!(matches!(
-            read(dir.path(), "linked/other.txt"),
+            read(dir.path(), "linked/other.txt", MAX_FILE_BYTES),
             Err(Unread::Failed)
         ));
     }

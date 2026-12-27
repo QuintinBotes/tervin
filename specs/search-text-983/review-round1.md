@@ -10,9 +10,9 @@ written after it. The fixes are in the commit that adds this file. No second rev
 2. **Hidden files that an ignore file lets in.** Fixed: the search leaves out every path with a hidden part, whatever
    the walk yields. `a_hidden_file_an_ignore_file_lets_in_is_still_not_read`. A `.ignore` that lets in a file git
    ignores is still honoured, as the file-name search and ripgrep do: a person wrote that line to say so.
-3. **Ignore files are read without a bound.** Not fixed here. The walk that builds the list of names does the same when
-   a project is opened, so a project that can do this has done it before anybody searches. It needs its own change in
-   `walker`, which both use. Reported to the coordinator.
+3. **Ignore files are read without a bound.** The walk that builds the list of names did the same when a project was
+   opened. Reported, filed as #996, and fixed in a commit of its own on this branch: `file-index/src/rules.rs` reads
+   them, with tests for a FIFO, a link and a file over the bound at every place one is read from.
 4. **The project's own folder swapped for a link.** Not a fault of this change. The root is the host's own open project,
    and opening a project through a link is allowed; every command that reads the project resolves it the same way.
 5. **A pane that comes to a password during the scan.** Fixed: asked after every pause and before a pane's lines are
