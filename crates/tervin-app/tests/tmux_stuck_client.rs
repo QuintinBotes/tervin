@@ -289,6 +289,13 @@ fn a_followed_session_catches_up_with_what_its_full_queue_refused() {
         "{refused:?}"
     );
 
+    // The last few hundred bytes of room, which one size would still fit in.
+    for _ in 0..40 {
+        let (state, connection) = (Arc::clone(&stuck.state), stuck.connection.clone());
+        std::thread::spawn(move || state.tmux_cc.command(&connection, "display-message"));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+
     // A divider dragged here, and a window opened in another client.
     stuck.state.pane_resize(&stuck.pane, 70, 20).unwrap();
     std::fs::write(stuck.dir.path().join("say"), "").unwrap();
