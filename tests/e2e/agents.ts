@@ -196,9 +196,9 @@ async function paletteRows(): Promise<string[]> {
  * the route used here.
  *
  * The query is asserted to match exactly one entry before Return is pressed, because
- * the palette runs whichever row is highlighted.
+ * the palette runs whichever row is highlighted. `id` is for a profile Settings did not add.
  */
-export async function selectAgentProfile(name: string): Promise<void> {
+export async function selectAgentProfile(name: string, id = profileIdFor(name)): Promise<void> {
   const entry = `Agent: ${name}`;
   await browser.keys(chordFor("palette.open"));
   const input = await $('[data-testid="palette-input"]');
@@ -232,7 +232,7 @@ export async function selectAgentProfile(name: string): Promise<void> {
   // out loud which agent a Thread will be. Asserted rather than assumed: this is
   // exactly the step that failed silently before.
   await expect($('[data-testid="thread-profile-line"]')).toHaveText(
-    expect.stringContaining(profileIdFor(name)),
+    expect.stringContaining(id),
   );
 }
 
