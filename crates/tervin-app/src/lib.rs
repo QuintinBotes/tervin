@@ -101,6 +101,7 @@ pub mod state;
 pub mod system_load;
 pub mod tasks;
 pub mod terminfo;
+pub mod text_search;
 pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
@@ -1717,6 +1718,8 @@ pub fn run() -> anyhow::Result<()> {
             knowledge::knowledge_status,
             knowledge::knowledge_reindex,
             knowledge::knowledge_search,
+            text_search::text_search,
+            text_search::text_search_stop,
             knowledge::knowledge_settings_save,
             work::role_save,
             work::board_rule_list,

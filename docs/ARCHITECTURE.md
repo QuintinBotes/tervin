@@ -4015,7 +4015,24 @@ session record to search. `nothing_claims_a_session_source` and
 convenience: a pane's buffer lives inside its xterm instance and never crosses IPC, so the host
 cannot be asked about it. The search box scans the panes in this process and merges the group in,
 five lines per pane against the twenty a host source gets, because this group is divided between
-panes and the others are not.
+panes and the others are not. `ui/src/components/terminalsearch.ts` reads every row of the grid and
+every card, newest first, in slices of 8 ms so that a keystroke is not held up. A pane reading input
+it does not echo, or that comes to one during the scan, is left out and counted, and a regular expression is refused there, because
+JavaScript's engine can hang the window on one.
+
+**An ignore file is read by Tervin and matched by the `ignore` crate** (#996). `file-index/src/rules.rs` opens
+`.gitignore`, `.ignore` and `.git/info/exclude` itself, because the crate's walker follows a link there and reads
+to the end: one that named `/dev/zero` filled the memory as the folder was opened, and a FIFO never answered. One
+that is a link, not a regular file, or over 256 KiB is not read, and the rest of the project is still listed. The
+list of names, the search of text and the explorer all ask it, and its tests hold it to the crate's own listing.
+
+**The text of the project's files is read when it is asked for, and kept nowhere** (#983).
+`file-index/src/grep.rs` walks the tree the name index walks, through the same `walker`, and opens each
+file without following a link, so what git ignores, every hidden file (one an ignore file lets in included) and anything outside the project is
+left out. An index would be faster and would be a second copy of a project's text, which is what a person
+is asked about before `knowledge.sqlite3` is made. `tervin-app/src/text_search.rs` sends what is found over a
+channel as it comes and holds the flag that stops it. Every bound that was reached, on size, line length, number,
+depth or time, is a count in the `Report` and a sentence under the group.
 
 ## Tasks have a count, and no denominator
 

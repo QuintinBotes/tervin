@@ -2507,6 +2507,8 @@ interface WorkspaceState {
    * `App`'s mount both read, and a non-null path is still the one file on screen.
    */
   markdownFile: string | null;
+  /** The line of that file it was opened at, from a search result, or null. */
+  markdownLine: { path: string; line: number } | null;
   /**
    * Every file the panel has open, in the order they were opened.
    *
@@ -3630,7 +3632,7 @@ interface WorkspaceActions {
    * the set. A path that is already open is selected rather than added twice, so
    * following a link back to a file leaves the tabs where they were.
    */
-  setMarkdownFile: (path: string | null) => void;
+  setMarkdownFile: (path: string | null, line?: number) => void;
   /**
    * Close one file, leaving the others open.
    *
@@ -5854,6 +5856,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   notebooksOpen: false,
   notebookFocus: null,
   markdownFile: null,
+  markdownLine: null,
   openFiles: [],
   commandHistoryOpen: false,
   describeCommandOpen: false,
@@ -6166,13 +6169,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ workflowsOpen, workflowFocus: workflowsOpen ? focus : null }),
   setNotebooksOpen: (notebooksOpen, focus = null) =>
     set({ notebooksOpen, notebookFocus: notebooksOpen ? focus : null }),
-  setMarkdownFile: (path) =>
+  setMarkdownFile: (path, line) =>
     set((state) => {
       // Closing takes the set with it, for the reason `openFiles` carries: an open file
       // nobody is looking at is a file the host would go on watching.
-      if (path === null) return { markdownFile: null, openFiles: [] };
+      if (path === null) return { markdownFile: null, markdownLine: null, openFiles: [] };
       return {
         markdownFile: path,
+        // A new object each time, so opening the same line again goes there again.
+        markdownLine: line === undefined ? null : { path, line },
         openFiles: state.openFiles.includes(path) ? state.openFiles : [...state.openFiles, path],
       };
     }),

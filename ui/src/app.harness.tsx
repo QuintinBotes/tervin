@@ -21,6 +21,7 @@
 
 import { act, render, type RenderResult } from "@testing-library/react";
 import App from "./App";
+import type * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
 
@@ -320,6 +321,22 @@ function releaseSheetsOfTornDownTerminals(): void {
     if (owner instanceof HTMLStyleElement && !owner.isConnected) owner.textContent = "";
   }
 }
+
+/** `api.textSearch` over a project whose files hold none of it: Search everywhere always asks. */
+export const noTextMatches: typeof api.textSearch = () => ({
+  done: Promise.resolve({
+    files: 0,
+    matches: 0,
+    stopped: null,
+    too_large: 0,
+    not_text: 0,
+    unreadable: 0,
+    long_lines: 0,
+    cut_files: 0,
+    too_deep: 0,
+  }),
+  stop: () => {},
+});
 
 /**
  * Mount `App` and wait for startup to finish.

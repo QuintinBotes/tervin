@@ -17,6 +17,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { noTextMatches } from "../app.harness";
 import * as api from "../lib/api";
 import { dropFilesAt } from "../lib/filedrop";
 import { clear as clearPasteHistory, record as recordPaste } from "../lib/pasteboard";
@@ -453,6 +454,7 @@ describe("a refused picker stays where it was", () => {
   });
 
   it("a_search_result_refused_for_a_control_character_leaves_the_search_open_and_the_surface_alone", async () => {
+    vi.spyOn(api, "textSearch").mockImplementation(noTextMatches);
     vi.spyOn(api, "searchAll").mockResolvedValue({
       hits: [{ kind: "block", block: block("x\x0f") }],
       sources: [{ source: "blocks", matches: 1, unavailable: null, partial: null }],

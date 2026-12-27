@@ -32,6 +32,22 @@ marked superseded. Each entry below says what a person who used one of them does
   nothing tells two close names apart.
 - Only the first word of a line, or git's subcommand, is looked at, and git's message only in English.
 
+### Search the text of every file, and of every open terminal
+
+- Search everywhere (⇧⌘F) has a new group, Text in files: lines of the files in the open project, read as they are
+  now and kept nowhere. Press a line and its file opens there. Files git ignores and hidden files, such as `.env`,
+  are left out.
+- Match case and Regular expression are beside the search field. Results are drawn as they come, Stop ends a search,
+  and the group says when it ended early and what it left out.
+- Open terminals are now searched in full, finished commands included, newest line first. A pane that is reading a
+  password is left out, and the group says so. Terminals are searched for plain text only.
+
+### A project's ignore files can no longer hang the window
+
+- A `.gitignore`, `.ignore` or `.git/info/exclude` that is a link, not a regular file, or larger than 256 KiB is not
+  read. The rest of the project is still listed, without that file's rules. Before, one that never ended could fill
+  the memory as soon as the folder was opened.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

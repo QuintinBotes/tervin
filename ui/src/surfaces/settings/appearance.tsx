@@ -17,7 +17,7 @@ import { MAX_INACTIVE_PANE_DIM, terminalIsDark, useWorkspace } from "../../lib/s
 import { PASTE_HISTORY_CAP } from "../../lib/pasteboard";
 import { restoreClaim } from "../../lib/session";
 import { t } from "../../lib/strings";
-import { SCROLLBACK_SEARCH_LINES, attachedRenderers } from "../../components/TerminalPane";
+import { attachedRenderers } from "../../components/TerminalPane";
 import {
   forceRenderer,
   pinnedRenderer,
@@ -483,12 +483,7 @@ export function AppearanceSection() {
           reasoning at their declarations above. */}
       <Group
         label={`Scrollback · ${a.scrollback.toLocaleString()} lines`}
-        // Two facts and no reasoning: what this costs, and the ceiling it does not lift.
-        // The second is the one that had to survive a trim: a slider raised to 100,000
-        // rows that quietly left search reading 10,000 of them would be a limit nobody
-        // was told about. Where the older output does go, and that the same query still
-        // searches it, is the Block index's own claim and is made where that is drawn.
-        hint={`Rows each pane keeps in memory for its lifetime; search across panes still reads only the most recent ${SCROLLBACK_SEARCH_LINES.toLocaleString()} of each.`}
+        hint="Rows each pane keeps in memory for its lifetime. Find and Search everywhere read all of them."
       >
         <input
           type="range"
