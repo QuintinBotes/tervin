@@ -9,7 +9,7 @@
 mod throwaway_home;
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -402,15 +402,13 @@ fn helper_older() {
     write!(lock, "{}", std::process::id()).unwrap();
 
     let registry = TerminalRegistry::new();
-    if answers == "one shell" {
-        let sink = Said::default().sink();
-        let config = PtyConfig::command(
-            PaneId::from_external("pane_older"),
-            "/bin/sleep",
-            vec!["600".into()],
-            Some("/usr".into()),
-        );
-        registry.spawn(config, sink).unwrap();
+    let open = |id: PaneId| {
+        let args = vec!["600".to_string()];
+        let config = PtyConfig::command(id, "/bin/sleep", args, Some("/usr".into()));
+        registry.spawn(config, Said::default().sink()).unwrap();
+    };
+    if answers != "nonsense" {
+        open(PaneId::from_external("pane_older"));
     }
     let _ = std::fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
@@ -448,6 +446,9 @@ fn helper_older() {
                 "close" => {
                     let id = PaneId::from_external(said["pane_id"].as_str().unwrap());
                     registry.close(&id).unwrap();
+                    if answers == "one more each time" {
+                        open(PaneId::new());
+                    }
                 }
                 "hello" if said["protocol"] != PROTOCOL_VERSION - 1 => break,
                 _ => {}
@@ -486,6 +487,76 @@ fn an_update_names_the_terminals_it_would_close_and_closes_none_unless_told_to()
     assert_eq!(asked.lock().unwrap().len(), 1);
     assert_eq!(replaced.status().kind, SupervisorKind::Daemon);
     assert!(!older.alive());
+}
+
+#[test]
+fn a_terminal_opened_while_the_question_is_up_is_asked_about_and_not_ended_unnamed() {
+    let sandbox = Sandbox::new();
+    let mut older = Older::start(&sandbox.socket, "one more each time");
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let terminals = kept::open(&sandbox.socket, tervin(), &|_| {
+        asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0
+    });
+    // Asked again, about the one that came after, and told no.
+    assert_eq!(asked.into_inner(), 2);
+    assert_eq!(terminals.status().kind, SupervisorKind::Window);
+    assert!(older.alive());
+    assert!(!kept::list(&sandbox.socket).unwrap().is_empty());
+}
+
+#[test]
+fn quitting_and_ending_the_terminals_ends_the_ones_named_and_no_other() {
+    use tervin_app::quit::{agreed, end_terminals, question, running, Answer};
+    let sandbox = Sandbox::new();
+    let state = tervin_app::state::AppState::with_terminals(sandbox.open()).unwrap();
+    let (first, _) = sandbox.shell(&state.terminals);
+    let (second, _) = sandbox.shell(&state.terminals);
+    let asked = question(&running(&state)).expect("two terminals go on");
+    let (after, _) = sandbox.shell(&state.terminals);
+
+    agreed(Answer::Quit, &asked);
+    end_terminals(&state);
+    assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 3);
+
+    agreed(Answer::QuitAndEndTerminals, &asked);
+    end_terminals(&state);
+    let left = kept::list(&sandbox.socket).unwrap();
+    assert_eq!(left.len(), 1, "{first} {second} {left:?}");
+    assert_eq!(left[0].pane_id, after.as_str());
+}
+
+#[test]
+fn switched_off_a_kept_terminal_is_still_shown_and_a_new_one_ends_with_the_window() {
+    let sandbox = Sandbox::new();
+    let (before, _) = sandbox.shell(&sandbox.open());
+    let off = Terminals::connect(&sandbox.socket).keeping_no_more();
+    let (new, _) = sandbox.shell(&off);
+    assert!(off.keeps(&before) && !off.keeps(&new));
+    let kept = kept::list(&sandbox.socket).unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+
+    // A caller in the new one can be told from a stranger with the supervisor gone.
+    signal(sandbox.pid(), libc::SIGKILL);
+    until("it has gone", || {
+        running_daemon_pid(&sandbox.socket).is_none()
+    });
+    assert_eq!(off.pane_children().unwrap().len(), 1);
+}
+
+#[test]
+fn a_supervisor_is_not_signalled_by_a_number_left_in_the_lock_file() {
+    let sandbox = Sandbox::new();
+    let _terminals = sandbox.open();
+    let pid = sandbox.pid();
+    let mut bystander = Command::new("/bin/sleep").arg("600").spawn().unwrap();
+    std::fs::write(lock_path(&sandbox.socket), bystander.id().to_string()).unwrap();
+    let refused = kept::stop(&sandbox.socket).unwrap_err();
+    assert!(refused.contains("neither was stopped"), "{refused}");
+    let spared = bystander.try_wait().unwrap().is_none();
+    std::fs::write(lock_path(&sandbox.socket), pid.to_string()).unwrap();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(spared && running(pid));
 }
 
 #[test]
@@ -574,6 +645,7 @@ impl<'a> Attached<'a> {
             "\x1b[?25h",
             "\x1b[0m",
             "\x1b[<99u",
+            "\x1b[?5l",
         ] {
             assert!(text.contains(put_back), "{put_back:?} is not in {text:?}");
         }
@@ -655,4 +727,86 @@ fn attach_refuses_what_it_cannot_show_and_touches_no_terminal() {
     };
     assert!(attach("nothing-like-it", "").contains("no terminal"));
     assert!(attach(pane.as_str(), "").contains("needs a terminal"));
+}
+
+#[test]
+fn attach_does_not_run_where_tervin_would_record_what_the_other_terminal_prints() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (kept, said) = sandbox.shell(&terminals);
+    let line = format!("echo {SECRET}\n");
+    terminals.write(&kept, line.as_bytes()).unwrap();
+    said.wait_for(&format!("\n{SECRET}"));
+
+    // A pane of Tervin's own, which has what Tervin gives every one.
+    let (inside, said) = sandbox.shell(&terminals);
+    let command = format!("{} attach {}\n", tervin().display(), kept.as_str());
+    terminals.write(&inside, command.as_bytes()).unwrap();
+    let text = said.wait_for("Run it in another terminal");
+    assert!(!text.contains(SECRET), "{text}");
+}
+
+#[test]
+fn attach_ends_on_a_signal_while_its_terminal_reads_nothing() {
+    let sandbox = Sandbox::new();
+    let terminals = sandbox.open();
+    let (pane, _) = sandbox.shell(&terminals);
+
+    // A terminal nobody reads: `openpty` here, and its other end left alone.
+    let (mut ours, mut theirs) = (0, 0);
+    let mut size = libc::winsize {
+        ws_row: 24,
+        ws_col: 80,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: fills two descriptors; the rest is optional or one live `winsize`.
+    let opened = unsafe {
+        libc::openpty(
+            &raw mut ours,
+            &raw mut theirs,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut size,
+        )
+    };
+    assert_eq!(opened, 0);
+    // SAFETY: both were just opened and are owned here from now on.
+    let (_ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    let settings = || {
+        // SAFETY: fills one `termios`.
+        let mut now: libc::termios = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { libc::tcgetattr(theirs.as_raw_fd(), &raw mut now) },
+            0
+        );
+        (now.c_iflag, now.c_oflag, now.c_lflag, now.c_cflag)
+    };
+    let before = settings();
+    let mut attached = Command::new(tervin())
+        .args(["attach", pane.as_str()])
+        .env("TERVIN_PANE", "")
+        .stdin(theirs.try_clone().unwrap())
+        .stdout(theirs.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    until("it is attached", || settings() != before);
+    // More than any terminal holds unread.
+    terminals.write(&pane, b"yes | head -c 300000\n").unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    // More resizes than a pipe holds, and then the end.
+    for _ in 0..100 {
+        signal(attached.id(), libc::SIGWINCH);
+    }
+    signal(attached.id(), libc::SIGUSR1);
+    let deadline = Instant::now() + PATIENCE;
+    while matches!(attached.try_wait(), Ok(None)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let ended = matches!(attached.try_wait(), Ok(Some(_)));
+    let _ = attached.kill();
+    let _ = attached.wait();
+    assert!(ended, "it did not end");
+    assert_eq!(settings(), before);
+    assert_eq!(kept::list(&sandbox.socket).unwrap().len(), 1);
 }

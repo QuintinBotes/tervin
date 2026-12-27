@@ -700,8 +700,14 @@ pub struct DaemonSupervisor {
     /// The program to start a supervisor with when a new pane finds the last one gone, or
     /// `None` where Tervin may not start one (#992).
     restart: Option<PathBuf>,
+    /// Whether a new pane is kept. False where the person switched that off and a supervisor
+    /// still holds panes from before: those are shown again, and new ones end with the window.
+    keeps_new: bool,
+    /// Held while a lost connection is replaced: two panes opening at once would otherwise
+    /// each make one, and the pane on the one that lost would never be heard from again.
+    reconnecting: Mutex<()>,
     /// The panes this window holds itself: the quick terminal's, which nothing would pick up
-    /// again, and any opened while no supervisor could be started.
+    /// again, and any opened while new ones are not kept or no supervisor could be started.
     here: TerminalRegistry,
 }
 
@@ -730,12 +736,19 @@ impl DaemonSupervisor {
         if held.connection_ended().is_none() {
             return Ok(held);
         }
+        let one_at_a_time = self.reconnecting.lock();
+        let held = self.current();
+        if held.connection_ended().is_none() {
+            return Ok(held);
+        }
         let fresh = DaemonClient::connect(&self.socket)?;
-        self.watch_with(&fresh);
         // Swapped under the write lock, and the old client is dropped with it: its
         // socket is already shut and its sinks belong to panes this window has been
         // told it lost.
         *self.client.write() = Arc::clone(&fresh);
+        // Before the watcher, which may call back in here.
+        drop(one_at_a_time);
+        self.watch_with(&fresh);
         Ok(fresh)
     }
 
@@ -887,6 +900,27 @@ impl Terminals {
         }
     }
 
+    /// Panes owned by the supervisor `client` is connected to.
+    pub fn over(socket: &Path, client: Arc<DaemonClient>) -> Self {
+        Self::Daemon(DaemonSupervisor {
+            socket: socket.to_path_buf(),
+            client: RwLock::new(client),
+            watcher: RwLock::new(None),
+            restart: None,
+            keeps_new: true,
+            reconnecting: Mutex::new(()),
+            here: TerminalRegistry::new(),
+        })
+    }
+
+    /// Hold new panes in this process, and go on showing what a supervisor already has.
+    pub fn keeping_no_more(mut self) -> Self {
+        if let Self::Daemon(daemon) = &mut self {
+            daemon.keeps_new = false;
+        }
+        self
+    }
+
     /// Let a new pane start a supervisor again with `exe`, should this one end.
     pub fn restarted_with(mut self, exe: &Path) -> Self {
         if let Self::Daemon(daemon) = &mut self {
@@ -917,13 +951,7 @@ impl Terminals {
     /// through unless the person switched it off (#992).
     pub fn connect(socket: &Path) -> Self {
         match DaemonClient::connect(socket) {
-            Ok(client) => Self::Daemon(DaemonSupervisor {
-                socket: socket.to_path_buf(),
-                client: RwLock::new(client),
-                watcher: RwLock::new(None),
-                restart: None,
-                here: TerminalRegistry::new(),
-            }),
+            Ok(client) => Self::over(socket, client),
             // Two wordings, because they are two different situations and the fallback
             // reads identically otherwise. Nothing listening is the ordinary case and
             // deserves no alarm; a daemon that answered and could not be used is the
@@ -970,17 +998,21 @@ impl Terminals {
     pub fn pane_children(&self) -> Result<Vec<crate::peer::PaneChild>, String> {
         match self {
             Self::InProcess { registry, .. } => Ok(children_of(registry)),
-            Self::Daemon(daemon) => DaemonClient::connect(&daemon.socket)
-                .and_then(|client| client.list())
-                .map(|panes| {
-                    panes
+            Self::Daemon(daemon) => {
+                let here = children_of(&daemon.here);
+                let listed = DaemonClient::connect(&daemon.socket).and_then(|client| client.list());
+                match listed {
+                    Ok(panes) => Ok(panes
                         .into_iter()
                         .filter(|pane| pane.alive)
                         .map(|pane| (pane.pane_id.to_string(), pane.child))
-                        .chain(children_of(&daemon.here))
-                        .collect()
-                })
-                .map_err(|e| format!("Tervin's daemon did not list its panes: {e}")),
+                        .chain(here)
+                        .collect()),
+                    // This window's own are known whether or not the daemon answers.
+                    Err(_) if !here.is_empty() => Ok(here),
+                    Err(e) => Err(format!("Tervin's daemon did not list its panes: {e}")),
+                }
+            }
         }
     }
 
@@ -1021,6 +1053,10 @@ impl Terminals {
         match self {
             Self::InProcess { registry, .. } => {
                 registry.spawn(config, sink)?;
+                Ok(None)
+            }
+            Self::Daemon(daemon) if !daemon.keeps_new => {
+                daemon.here.spawn(config, sink)?;
                 Ok(None)
             }
             Self::Daemon(daemon) => {

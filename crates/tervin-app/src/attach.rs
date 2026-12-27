@@ -2,7 +2,8 @@
 //!
 //! It is one more client of the supervisor: the pane is sent as it is, then what it says next,
 //! and what is typed here goes to it. Leaving hangs up and sends the shell nothing, so it goes
-//! on. No Block is recorded from here; that is the window's work.
+//! on. No Block is recorded from here; that is the window's work. It does not run in one of
+//! Tervin's own panes, because Tervin records what a command there prints.
 //!
 //! The terminal it runs in is put back on every way out this process can see: leaving, the
 //! pane ending, the supervisor going, a signal, a panic. `SIGKILL` is the one it cannot.
@@ -11,21 +12,18 @@
 //! answered by this one. With the pane open in Tervin at the same time both answer, and the
 //! pane has the size of whichever asked last.
 
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use terminal_core::{DaemonClient, PtyEvent, Replay};
 use tervin_core::PaneId;
 
 use crate::cli::{self, EXIT_FAILED, EXIT_OK, EXIT_USAGE};
-use crate::kept::Kept;
-
-/// How many characters of an id are enough to type: as many as `git` shows of a commit.
-const SHORT_ID: usize = 8;
+use crate::kept::{bare_id, Kept};
 
 /// Handle `tervin attach …`, or hand the arguments back.
 pub fn run_subcommand(args: &[String]) -> Option<i32> {
@@ -37,7 +35,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         [] => list(),
         [wanted] => find(wanted).and_then(|kept| show(&kept)),
         _ => {
-            eprintln!("{}", cli::word_usage(&cli::ATTACH));
+            eprintln!("{} [id]", cli::word_usage(&cli::ATTACH).trim_end());
             return Some(EXIT_USAGE);
         }
     };
@@ -48,11 +46,6 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             EXIT_FAILED
         }
     })
-}
-
-/// The part of a pane's id a person types.
-fn bare(id: &str) -> &str {
-    id.strip_prefix("pane_").unwrap_or(id)
 }
 
 fn described(kept: &Kept) -> String {
@@ -70,13 +63,12 @@ fn list() -> Result<(), String> {
         return Ok(());
     }
     for terminal in &kept {
-        let short: String = bare(&terminal.pane_id).chars().take(SHORT_ID).collect();
         let other = if terminal.showable {
             ""
         } else {
             "  (from another version of Tervin, which this one cannot show)"
         };
-        println!("{short:SHORT_ID$}  {}{other}", described(terminal));
+        println!("{}  {}{other}", terminal.short_id(), described(terminal));
     }
     println!("\nShow one with: tervin attach <id>");
     Ok(())
@@ -85,7 +77,9 @@ fn list() -> Result<(), String> {
 fn find(wanted: &str) -> Result<Kept, String> {
     let mut found: Vec<Kept> = crate::kept::list(&crate::state::daemon_socket())?
         .into_iter()
-        .filter(|kept| !bare(wanted).is_empty() && bare(&kept.pane_id).starts_with(bare(wanted)))
+        .filter(|kept| {
+            !bare_id(wanted).is_empty() && bare_id(&kept.pane_id).starts_with(bare_id(wanted))
+        })
         .collect();
     match (found.pop(), found.len()) {
         (Some(kept), 0) => Ok(kept),
@@ -108,15 +102,18 @@ static BEFORE: OnceLock<libc::termios> = OnceLock::new();
 static SHOWING: Mutex<bool> = Mutex::new(false);
 /// Whether the pane is on the alternate screen, which only then has to be left.
 static ALTERNATE: AtomicBool = AtomicBool::new(false);
+/// Set as this ends, so that output waiting for a terminal that stopped reading gives up.
+static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Where a signal handler and the client's thread wake the loop.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 
 /// Before the pane: the title is saved, and its keyboard mode starts from none.
 const ENTER: &[u8] = b"\x1b[22;0t\x1b[>u";
 
-/// What a program may have switched on, switched off. Each is a mode a shell sets again at its
-/// next prompt if it wants it. The margins move the cursor, so they are inside a save of it.
-const LEAVE: &[u8] = b"\x1b[?2026l\x1b[<99u\x1b[>4m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\
+/// What terminal programs switch on, switched off. Each is a mode a shell sets again at its
+/// next prompt if it wants it. The first two end a sequence that was cut short. The margins
+/// move the cursor, so they are inside a save of it.
+const LEAVE: &[u8] = b"\x1b\\\x1b[?5l\x1b[?9l\x1b[?69l\x1b[?66l\x1b[20l\x1b[?2026l\x1b[<99u\x1b[>4m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\
 \x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l\x1b[?2004l\x1b[?2031l\x1b[?2048l\x1b[?1l\x1b>\x1b[4l\
 \x1b7\x1b[?6l\x1b[r\x1b8\x1b[?7h\x1b[?25h\x1b[0 q\x1b]8;;\x1b\\\x1b]104\x07\x1b]110\x07\x1b]111\x07\
 \x1b]112\x07\x1b(B\x0f\x1b[0m\x1b[23;0t";
@@ -124,26 +121,78 @@ const LEAVE: &[u8] = b"\x1b[?2026l\x1b[<99u\x1b[>4m\x1b[?1000l\x1b[?1002l\x1b[?1
 /// Put the terminal back. Safe to call more than once and from any thread.
 fn put_back() {
     let Some(before) = BEFORE.get() else { return };
-    // SAFETY: `tcsetattr` reads one `termios`, which `tcgetattr` filled.
-    unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, before) };
-    // Bounded: output held up by a terminal that stopped reading must not keep this process.
-    let Some(mut showing) = SHOWING.try_lock_for(Duration::from_millis(500)) else {
+    LEAVING.store(true, Ordering::Release);
+    set_terminal(before);
+    // Output lets go of this within `A_MOMENT` of `LEAVING`; only a panic inside it does not.
+    let Some(mut showing) = SHOWING.try_lock_for(4 * A_MOMENT) else {
         return;
     };
     if !std::mem::take(&mut *showing) {
         return;
     }
-    let mut out = std::io::stdout().lock();
+    let deadline = Instant::now() + 5 * A_MOMENT;
+    let given_up = || Instant::now() >= deadline;
     if ALTERNATE.load(Ordering::Acquire) {
         // The keyboard modes are kept per screen, so this one's are cleared before it is left.
-        let _ = out.write_all(b"\x1b[<99u\x1b[?1049l");
+        write_out(b"\x1b\\\x1b[<99u\x1b[?1049l", given_up);
     }
-    let _ = out.write_all(LEAVE);
-    let _ = out.write_all(b"\r\n");
-    let _ = out.flush();
+    write_out(LEAVE, given_up);
+    write_out(b"\r\n", given_up);
     // An answer to a question the pane asked would otherwise be typed at the next prompt.
     // SAFETY: `tcflush` takes a descriptor and a flag.
     unsafe { libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH) };
+}
+
+/// Give the terminal these settings, and say whether it took them.
+fn set_terminal(to: &libc::termios) -> bool {
+    loop {
+        // SAFETY: `tcsetattr` reads one `termios`.
+        if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, to) } == 0 {
+            return true;
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return false;
+        }
+    }
+}
+
+/// How long output waits for the terminal before it looks whether to give up.
+const A_MOMENT: Duration = Duration::from_millis(100);
+
+/// Write to the terminal, unless it stops reading and `given_up` says that is enough.
+///
+/// Never a plain write: one that blocks cannot be called back, and this process would then
+/// ignore every signal but `SIGKILL`. A piece this small fits once the terminal says it has
+/// room, which it says well before it is full.
+fn write_out(mut bytes: &[u8], given_up: impl Fn() -> bool) {
+    while !bytes.is_empty() {
+        let mut ready = libc::pollfd {
+            fd: libc::STDOUT_FILENO,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: one `pollfd`, and its count.
+        let answered =
+            unsafe { libc::poll(&raw mut ready, 1, A_MOMENT.as_millis() as libc::c_int) };
+        if ready.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return;
+        }
+        if answered <= 0 || ready.revents & libc::POLLOUT == 0 {
+            if given_up() {
+                return;
+            }
+            continue;
+        }
+        let piece = &bytes[..bytes.len().min(256)];
+        // SAFETY: a live slice and its length.
+        let wrote = unsafe { libc::write(libc::STDOUT_FILENO, piece.as_ptr().cast(), piece.len()) };
+        match usize::try_from(wrote) {
+            Ok(wrote) => bytes = &bytes[wrote..],
+            Err(_) if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+            }
+            Err(_) => return,
+        }
+    }
 }
 
 struct PutBack;
@@ -160,8 +209,7 @@ fn draw(bytes: &[u8], alternate: bool) {
         return;
     }
     ALTERNATE.store(alternate, Ordering::Release);
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(bytes).and_then(|()| out.flush());
+    write_out(bytes, || LEAVING.load(Ordering::Acquire));
 }
 
 fn wake(with: u8) {
@@ -171,6 +219,10 @@ fn wake(with: u8) {
 }
 
 extern "C" fn on_signal(signal: libc::c_int) {
+    if signal != libc::SIGWINCH {
+        // Not only the pipe, which can be full of resizes.
+        LEAVING.store(true, Ordering::Release);
+    }
     wake(if signal == libc::SIGWINCH {
         RESIZED
     } else {
@@ -204,8 +256,12 @@ fn show(kept: &Kept) -> Result<(), String> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err("this needs a terminal to show it in".to_string());
     }
-    if std::env::var("TERVIN_PANE").is_ok_and(|here| here == kept.pane_id) {
-        return Err("that is this terminal".to_string());
+    if std::env::var_os("TERVIN_PANE").is_some_and(|pane| !pane.is_empty()) {
+        return Err(
+            "this is a terminal in Tervin, which would record what the other one \
+                    prints. Run it in another terminal"
+                .to_string(),
+        );
     }
     let pane = PaneId::from_external(kept.pane_id.clone());
     let client =
@@ -218,6 +274,11 @@ fn show(kept: &Kept) -> Result<(), String> {
     }
     // SAFETY: both were just made and nothing else has them.
     let (woken, waker) = unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) };
+    // A signal handler writes to it, and one that waited for room could wait for itself.
+    // SAFETY: sets one flag on a descriptor this function owns.
+    if unsafe { libc::fcntl(waker.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
     WAKE.store(waker.as_raw_fd(), Ordering::Release);
 
     // SAFETY: `tcgetattr` fills one `termios`.
@@ -237,6 +298,9 @@ fn show(kept: &Kept) -> Result<(), String> {
         libc::SIGHUP,
         libc::SIGINT,
         libc::SIGQUIT,
+        libc::SIGUSR1,
+        libc::SIGUSR2,
+        libc::SIGALRM,
         libc::SIGWINCH,
     ] {
         let handler = on_signal as *const () as libc::sighandler_t;
@@ -248,10 +312,10 @@ fn show(kept: &Kept) -> Result<(), String> {
     unsafe { libc::signal(libc::SIGTSTP, libc::SIG_IGN) };
 
     let mut raw = before;
-    // SAFETY: both read or write one `termios`.
-    unsafe {
-        libc::cfmakeraw(&raw mut raw);
-        libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw const raw);
+    // SAFETY: changes one `termios`.
+    unsafe { libc::cfmakeraw(&raw mut raw) };
+    if !set_terminal(&raw) {
+        return Err(std::io::Error::last_os_error().to_string());
     }
     *SHOWING.lock() = true;
     draw(ENTER, false);
@@ -281,18 +345,20 @@ fn show(kept: &Kept) -> Result<(), String> {
     };
     put_back();
     let name = kept.name();
-    match why {
+    let said = match why {
         ENDED => match *exit.lock() {
-            Some(code) => println!("tervin: {name} ended with status {code}"),
-            None => println!("tervin: {name} ended"),
+            Some(code) => format!("tervin: {name} ended with status {code}\n"),
+            None => format!("tervin: {name} ended\n"),
         },
         LOST => {
             return Err(format!(
                 "lost the process that holds {name}. It cannot say whether that is still running"
             ))
         }
-        _ => println!("tervin: left {name}, which goes on"),
-    }
+        _ => format!("tervin: left {name}, which goes on\n"),
+    };
+    let deadline = Instant::now() + 5 * A_MOMENT;
+    write_out(said.as_bytes(), || Instant::now() >= deadline);
     Ok(())
 }
 
@@ -302,6 +368,9 @@ fn carry(client: &DaemonClient, pane: &PaneId, woken: OwnedFd) -> Result<u8, Str
     let mut typed = Typed::default();
     let mut buffer = [0; 4096];
     loop {
+        if LEAVING.load(Ordering::Acquire) {
+            return Ok(LEFT);
+        }
         let mut ready = [libc::STDIN_FILENO, woken.as_raw_fd()].map(|fd| libc::pollfd {
             fd,
             events: libc::POLLIN,
@@ -355,7 +424,12 @@ fn carry(client: &DaemonClient, pane: &PaneId, woken: OwnedFd) -> Result<u8, Str
 #[derive(Default)]
 struct Typed {
     held: Vec<u8>,
+    /// The start of a spelled-out key whose end has not been read yet.
+    cut: Vec<u8>,
 }
+
+/// The longest key a terminal spells out is well under this.
+const LONGEST_KEY: usize = 64;
 
 #[derive(PartialEq)]
 enum Key {
@@ -368,10 +442,19 @@ enum Key {
 
 impl Typed {
     /// What to send to the pane, and whether to leave.
-    fn next(&mut self, mut bytes: &[u8]) -> (Vec<u8>, bool) {
+    fn next(&mut self, read: &[u8]) -> (Vec<u8>, bool) {
+        let mut all = std::mem::take(&mut self.cut);
+        all.extend_from_slice(read);
+        let mut bytes = all.as_slice();
         let mut send = Vec::with_capacity(bytes.len());
         while !bytes.is_empty() {
-            let (key, rest) = bytes.split_at(key_length(bytes));
+            let length = key_length(bytes);
+            // Longer than its start alone, which is also what Alt and `[` sends.
+            if length > bytes.len() && (3..LONGEST_KEY).contains(&bytes.len()) {
+                self.cut = bytes.to_vec();
+                break;
+            }
+            let (key, rest) = bytes.split_at(length.min(bytes.len()));
             bytes = rest;
             match (key_of(key), self.held.is_empty()) {
                 (Key::Prefix, true) | (Key::Between, false) => self.held.extend(key),
@@ -386,13 +469,14 @@ impl Typed {
     }
 }
 
-/// How many bytes the first key takes: a whole `ESC [ …` sequence, or one.
+/// How many bytes the first key takes: a whole `ESC [ …` sequence, or one. More than there are
+/// where the sequence has not ended.
 fn key_length(bytes: &[u8]) -> usize {
     if !bytes.starts_with(b"\x1b[") {
         return 1;
     }
     let end = bytes[2..].iter().position(|b| (0x40..=0x7e).contains(b));
-    end.map_or(bytes.len(), |at| at + 3)
+    end.map_or(bytes.len() + 1, |at| at + 3)
 }
 
 fn key_of(key: &[u8]) -> Key {
@@ -460,6 +544,8 @@ mod tests {
             "\x1b[57442;5u|\x1b[92;5u|\x1b[92;5:3u|\x1b[57442;1:3u|\x1b[100;1u",
             "\x1b[92;5:1u|\x1b[92;5:2u|d",
             "\x1b[92;69u|\x1b[100u",
+            // Read in pieces: a read ends anywhere.
+            "\x1b[92;|5u|\x1b[10|0u",
             // modifyOtherKeys.
             "\x1b[27;5;92~|d",
         ] {

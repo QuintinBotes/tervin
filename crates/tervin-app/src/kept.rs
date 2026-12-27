@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -107,6 +108,11 @@ pub fn wanted(store: &block_engine::Store) -> bool {
     keep && crate::window::restore_enabled(store)
 }
 
+/// A pane's id without the word every one of them starts with.
+pub fn bare_id(id: &str) -> &str {
+    id.strip_prefix("pane_").unwrap_or(id)
+}
+
 /// One terminal that goes on without the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Kept {
@@ -133,9 +139,16 @@ impl Kept {
         }
     }
 
+    /// As much of the id as a person has to read or type: what `git` shows of a commit.
+    pub fn short_id(&self) -> &str {
+        let id = bare_id(&self.pane_id);
+        id.get(..8).unwrap_or(id)
+    }
+
     /// `npm in shop`, for a question that has one line for it.
     pub fn name(&self) -> String {
-        let program = self.program.as_deref().unwrap_or("a terminal");
+        let unnamed = format!("terminal {}", self.short_id());
+        let program = self.program.as_deref().unwrap_or(&unnamed);
         let folder = self.cwd.as_deref().map(Path::new).and_then(Path::file_name);
         match folder {
             Some(folder) => format!("{program} in {}", folder.to_string_lossy()),
@@ -189,35 +202,58 @@ pub type AsksToReplace<'a> = &'a dyn Fn(&str) -> bool;
 /// `replace` is asked before a supervisor of another version is ended, with the sentence that
 /// names what ends with it. What cannot be had falls back to this process, and says so.
 pub fn open(socket: &Path, exe: &Path, replace: AsksToReplace) -> Terminals {
-    let ready = match DaemonClient::connect(socket) {
-        Ok(_) => Ok(()),
-        Err(ClientError::Connect { .. }) => start(exe, socket, DEFAULT_IDLE_TIMEOUT)
-            .map_err(|why| format!("Tervin could not start the process that keeps terminals running, so they end when Tervin quits: {why}")),
+    let used = match DaemonClient::connect(socket) {
+        Ok(client) => Ok(client),
+        Err(ClientError::Connect { .. }) => started(exe, socket),
         Err(ClientError::VersionSkew { daemon, client }) => {
-            make_way(socket, daemon, client, replace).and_then(|()| {
-                start(exe, socket, DEFAULT_IDLE_TIMEOUT).map_err(|why| {
-                    format!("Tervin could not start the process that keeps terminals running, so they end when Tervin quits: {why}")
-                })
-            })
+            make_way(socket, daemon, client, replace).and_then(|()| started(exe, socket))
         }
         Err(e) => Err(format!(
-            "The process that keeps terminals running could not be used, so new terminals end when Tervin quits: {e}"
+            "The process that keeps terminals running could not be used, so new terminals end \
+             when Tervin quits: {e}"
         )),
     };
-    match ready {
-        Ok(()) => Terminals::connect(socket).restarted_with(exe),
+    match used {
+        // The connection that was made and not a second one: a supervisor that ended in
+        // between would otherwise be a window that keeps nothing and does not say so.
+        Ok(client) => Terminals::over(socket, client).restarted_with(exe),
         Err(why) => Terminals::fallen_back(socket, why),
     }
 }
 
+fn started(exe: &Path, socket: &Path) -> Result<Arc<DaemonClient>, String> {
+    start(exe, socket, DEFAULT_IDLE_TIMEOUT)
+        .and_then(|()| DaemonClient::connect(socket).map_err(|e| e.to_string()))
+        .map_err(|why| {
+            format!(
+                "Tervin could not start the process that keeps terminals running, so they end \
+                 when Tervin quits: {why}"
+            )
+        })
+}
+
+/// Most terminals one question names. An alert does not scroll, and past this its buttons could
+/// be off a small screen. More than this are left alone, for Settings to list.
+const MOST_ASKED_ABOUT: usize = 40;
+
 /// End a supervisor of another version, if nothing runs in it or the person says to.
+///
+/// What was agreed to is the terminals that were named, so those are ended one by one, by id, and
+/// one that was opened while the question was up is asked about in its turn. Only an empty
+/// supervisor is stopped.
 fn make_way(socket: &Path, theirs: u32, ours: u32, replace: AsksToReplace) -> Result<(), String> {
     let stays = "New terminals open in this window and end when Tervin quits.";
-    // Never on a list that could not be read: what it would end could not be named.
-    let running = list(socket).map_err(|why| {
-        format!("Terminals from another version of Tervin may still be running, and {why}. They were left as they are. {stays}")
-    })?;
-    if !running.is_empty() {
+    loop {
+        // Never on a list that could not be read: what it would end could not be named.
+        let running = list(socket).map_err(|why| {
+            format!(
+                "Terminals from another version of Tervin may still be running, and {why}. They \
+                 were left as they are. {stays}"
+            )
+        })?;
+        if running.is_empty() {
+            return stop(socket);
+        }
         let names: Vec<String> = running.iter().map(Kept::name).collect();
         let count = match running.len() {
             1 => "1 terminal".to_string(),
@@ -228,16 +264,20 @@ fn make_way(socket: &Path, theirs: u32, ours: u32, replace: AsksToReplace) -> Re
              it was made for version {ours} of the way the two talk, and theirs is {theirs}.\n\n{}\n\n\
              If you keep them, they go on where you cannot see them, and new terminals end when \
              Tervin quits. Settings, Shell lists them and can stop each one.",
-            crate::quit::listed("Closing them ends:", &names)
+            crate::quit::all_listed("Closing them ends:", &names)
         );
-        if !replace(&question) {
+        if running.len() > MOST_ASKED_ABOUT || !replace(&question) {
             return Err(format!(
                 "{count} from another version of Tervin still run, and this one cannot show them. \
                  Settings, Shell lists them. {stays}"
             ));
         }
+        for one in &running {
+            end(socket, &PaneId::from_external(one.pane_id.clone())).map_err(|why| {
+                format!("A terminal from another version of Tervin was not closed: {why}. {stays}")
+            })?;
+        }
     }
-    stop(socket)
 }
 
 /// Start a daemon on `socket`, and answer once it does. One already there is the answer too.
@@ -291,6 +331,21 @@ pub fn stop(socket: &Path) -> Result<(), String> {
     let Some(pid) = running_daemon_pid(socket) else {
         return Ok(());
     };
+    // The lock's file outlives whoever wrote it, and one taken over a moment ago can still hold
+    // the last holder's number. So the process that serves the socket has to say it too, and the
+    // connection is held until the signal has gone out.
+    let serving = std::os::unix::net::UnixStream::connect(socket).map_err(unanswered)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        let peer = crate::peer::peer_pid(serving.as_raw_fd())?;
+        if peer != pid {
+            return Err(format!(
+                "pid {pid} holds the lock on {} and pid {peer} serves it, so neither was stopped",
+                socket.display()
+            ));
+        }
+    }
     let Ok(pid_t) = libc::pid_t::try_from(pid) else {
         return Err(format!(
             "{pid} is not a process id this system could have issued"
@@ -302,6 +357,7 @@ pub fn stop(socket: &Path) -> Result<(), String> {
         let err = std::io::Error::last_os_error();
         return Err(format!("could not signal the daemon at pid {pid}: {err}"));
     }
+    drop(serving);
 
     // Waited for rather than assumed. The lock going is the daemon's process ending,
     // which is the only evidence that the panes it owned have actually gone with it.

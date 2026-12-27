@@ -9562,11 +9562,16 @@ mod tests {
 
     #[test]
     fn the_socket_names_fr_037_reads_are_tervin_s_own() {
-        let daemon = include_str!("../../tervin-app/src/daemon.rs");
-        let name = daemon
+        let state = include_str!("../../tervin-app/src/state.rs");
+        let name = state
             .lines()
-            .find_map(|l| l.trim().strip_prefix("const SOCKET_NAME: &str = \""))
-            .and_then(|l| l.strip_suffix("\";"));
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("tervin_core::paths::socket_dir().join(\"daemon")
+            })
+            .and_then(|l| l.strip_suffix("\")"))
+            .map(|l| format!("daemon{l}"));
+        let name = name.as_deref();
         assert_eq!(name, Some(crate::git::DAEMON_SOCKET));
         let short = tervin_core::paths::socket_dir_for(std::path::Path::new("/x/tervin"));
         let parts: Vec<String> = short

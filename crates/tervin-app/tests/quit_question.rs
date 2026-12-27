@@ -81,7 +81,10 @@ mod child {
         let question = |title: &str| Question {
             title: title.to_string(),
             text: String::new(),
-            ends_terminals: title == "keys with terminals",
+            ends_terminals: match title {
+                "keys with terminals" => vec![tervin_core::PaneId::new()],
+                _ => vec![],
+            },
         };
         if mode.starts_with("keys") {
             for button in platform::alert(mtm, &question(mode)).buttons().iter() {

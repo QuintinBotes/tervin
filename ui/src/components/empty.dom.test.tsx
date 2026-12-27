@@ -1421,6 +1421,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/terminallook.tsx": { sites: false, because: "Pickers, sliders and switches; it draws no list." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/keptterminals.tsx": {
+    sites: false,
+    because: "The terminals that keep running: with none, a sentence beside the button that reads again says so.",
+  },
   "surfaces/settings/bodyparts.tsx": {
     sites: false,
     because: "The framed list, input, mark and picker three section files share; it draws no list of its own.",

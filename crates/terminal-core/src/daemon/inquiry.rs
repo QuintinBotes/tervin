@@ -11,14 +11,14 @@
 //! never an empty list.
 
 use crate::process::ChildProcess;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tervin_core::PaneId;
 
 /// Longest answer read. A pane is about 200 bytes in a list, so this is thousands of them.
-const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
+const MAX_ANSWER_BYTES: usize = 1024 * 1024;
 
 /// How often [`Inquiry::end`] looks whether the pane is gone.
 const POLL: Duration = Duration::from_millis(50);
@@ -34,17 +34,18 @@ pub struct Held {
 pub struct Inquiry {
     stream: BufReader<UnixStream>,
     protocol: u32,
+    patience: Duration,
 }
 
 impl Inquiry {
-    /// Connect and agree to speak whatever the supervisor speaks. `patience` bounds each read.
+    /// Connect and agree to speak whatever the supervisor speaks. `patience` bounds each answer.
     pub fn open(socket: &Path, patience: Duration) -> io::Result<Self> {
         let stream = UnixStream::connect(socket)?;
-        stream.set_read_timeout(Some(patience))?;
         stream.set_write_timeout(Some(patience))?;
         let mut inquiry = Self {
             stream: BufReader::new(stream),
             protocol: 0,
+            patience,
         };
         let hello = inquiry.answer("hello")?;
         inquiry.protocol = hello["protocol"]
@@ -109,12 +110,11 @@ impl Inquiry {
     /// ended, unless the connection then ends too: that one is the reason.
     fn answer(&mut self, kind: &str) -> io::Result<serde_json::Value> {
         let mut refused = None;
+        // For the whole answer: one that dribbles, or talks about something else, must not hold
+        // up a launch or a quit.
+        let deadline = Instant::now() + self.patience;
         loop {
-            let mut line = Vec::new();
-            self.stream
-                .by_ref()
-                .take(MAX_ANSWER_BYTES)
-                .read_until(b'\n', &mut line)?;
+            let line = self.line(deadline)?;
             if line.last() != Some(&b'\n') {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -128,6 +128,32 @@ impl Inquiry {
             }
             if message["control"] == "refused" {
                 refused = message["reason"].as_str().map(str::to_string);
+            }
+        }
+    }
+}
+
+impl Inquiry {
+    /// The next line, or as much of it as came before the connection ended.
+    fn line(&mut self, deadline: Instant) -> io::Result<Vec<u8>> {
+        let mut line = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.get_ref().set_read_timeout(Some(left))?;
+            let ready = self.stream.fill_buf()?;
+            let end = ready.iter().position(|b| *b == b'\n');
+            let used = end.map_or(ready.len(), |at| at + 1);
+            line.extend_from_slice(&ready[..used]);
+            let ended = used == 0 || end.is_some();
+            self.stream.consume(used);
+            if ended {
+                return Ok(line);
+            }
+            if line.len() > MAX_ANSWER_BYTES {
+                return Err(unreadable("it is too long"));
             }
         }
     }

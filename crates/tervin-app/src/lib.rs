@@ -1137,9 +1137,15 @@ pub fn run() -> anyhow::Result<()> {
     // are in this process instead reaches Settings on `ShellEnvironment`, and startup once.
     let state = state::AppState::open(|store| {
         let socket = state::daemon_socket();
+        if !kept::wanted(store) {
+            return state::Terminals::connect(&socket).keeping_no_more();
+        }
         match std::env::current_exe() {
-            Ok(exe) if kept::wanted(store) => kept::open(&socket, &exe, &ask_to_replace),
-            _ => state::Terminals::connect(&socket),
+            Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
+            Err(why) => state::Terminals::fallen_back(
+                &socket,
+                format!("Terminals end when Tervin quits, because it could not find its own program: {why}"),
+            ),
         }
     })
     .map_err(refused)?;

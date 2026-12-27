@@ -3445,8 +3445,8 @@ export const STRINGS = {
   "settings.keepTerminals": "Terminals that keep running",
   "settings.label.keepTerminals": "Keep terminals running when Tervin quits",
   "settings.keepTerminals.hint":
-    "A process of Tervin's own holds your terminals, so they go on when you quit, when you update and when the window crashes. It starts with Tervin and never at login, and it ends five minutes after nothing uses it. Terminals nobody shows for seven days are ended.",
-  "settings.keepTerminals.next": "Applies at the next launch. Terminals already kept stay until you stop them.",
+    "A process of Tervin's own holds them, so they go on when you quit, update or crash. It starts with Tervin and never at login. If nothing connects to it for seven days, it ends with the terminals in it.",
+  "settings.keepTerminals.next": "Applies at the next launch. Off, new terminals end with Tervin, and ones already kept stay until you stop them.",
   "settings.keepTerminals.needsRestore": "Reopen last session is off, so no pane would come back to them.",
   "settings.keepTerminals.none": "No terminal is being kept.",
   "settings.keepTerminals.attach": "Any other terminal can show one: tervin attach.",

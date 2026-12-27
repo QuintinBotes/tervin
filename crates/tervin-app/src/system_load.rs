@@ -528,7 +528,7 @@ mod tests {
         if !readable() {
             return;
         }
-        let load = read(std::process::id(), None);
+        let load = read(&[std::process::id()], None);
         let Reading::Observed { percent, .. } = load.cpu else {
             panic!("this machine refused a CPU reading it can give");
         };
@@ -618,7 +618,7 @@ mod tests {
         // A pid nothing is descended from, which is the state of a window with no pane
         // open and no agent running.
         let orphan = u32::MAX;
-        let load = read(orphan, None);
+        let load = read(&[orphan], None);
         let Reading::Observed { share, .. } = load.cpu else {
             panic!("this machine refused a CPU reading it can give");
         };
@@ -713,7 +713,7 @@ mod tests {
         if readable() {
             return;
         }
-        let load = read(std::process::id(), None);
+        let load = read(&[std::process::id()], None);
         assert!(matches!(load.cpu, Reading::Refused { .. }));
         assert!(matches!(load.memory, Reading::Refused { .. }));
     }

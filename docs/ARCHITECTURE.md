@@ -940,7 +940,8 @@ start|status|stop`. A pane can now outlive the window that drew it.
 until then). `crates/tervin-app/src/kept.rs` starts it, stops it and lists what it holds, for the window
 and for `tervin daemon` alike. `keepTerminals` in the appearance record switches it off from the next
 launch, and so does "Reopen last session" being off, because no pane would come back to what was kept.
-One already listening is used either way. It is no login item. Where it cannot be started, the window
+Panes already kept are then still shown again, and new ones are the window's own
+(`switched_off_a_kept_terminal_is_still_shown_and_a_new_one_ends_with_the_window`). It is no login item. Where it cannot be started, the window
 owns the panes itself and one line says so, as Settings does
 (`without_a_supervisor_terminals_open_in_the_app_and_one_line_says_so`). A build driven by the e2e
 harness starts none.
@@ -949,8 +950,8 @@ harness starts none.
   starts as it does in the window whoever started Tervin
   (`a_shell_starts_as_it_does_today_when_finder_started_tervin`), and a later window's pane carries
   nothing left over from an earlier one. A value that is not UTF-8 is not sent.
-- **What is kept is said, and can be ended.** `quit.rs` names it and its third button stops the
-  supervisor; `kept_terminals` and `kept_terminal_end` are the list in Settings, Shell, read from the
+- **What is kept is said, and can be ended.** `quit.rs` names it and its third button ends what was
+  named, by id; `kept_terminals` and `kept_terminal_end` are the list in Settings, Shell, read from the
   supervisor, so it is the same after a relaunch.
 - **An update asks.** A supervisor of another version is asked what it holds
   (`terminal-core/src/daemon/inquiry.rs`, four JSON messages every version so far has), and an alert
@@ -962,8 +963,9 @@ harness starts none.
 
 `tervin attach` (`crates/tervin-app/src/attach.rs`) shows a kept pane in any terminal: one more client,
 which writes the replay and then the pane's bytes to its own terminal, and sends what is typed.
-Ctrl-Backslash and then `d` leaves. The terminal's settings and every mode a program may have switched
-on are put back on every way out but `SIGKILL`. It records no Block, and a pane Tervin shows at the same
+Ctrl-Backslash and then `d` leaves. The terminal's settings and the modes terminal programs switch
+on are put back when it leaves, when the pane or the supervisor goes, on a panic and on the signals that ask
+a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
 time takes the size of whichever asked last.
 
 ### The registry did not move; it gained a second implementation

@@ -8,7 +8,8 @@
 //! Closing the last window does not come here on macOS, because it ends nothing: it hides
 //! Tervin (`crate::window`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use parking_lot::Mutex;
+use tervin_core::PaneId;
 
 use crate::state::AppState;
 
@@ -19,6 +20,8 @@ pub struct Running {
     pub goes_on: Vec<String>,
     /// Terminals the supervisor keeps, at a prompt or not: what the third button ends.
     pub terminals: Vec<String>,
+    /// Which those are, in the same order.
+    pub terminal_ids: Vec<PaneId>,
     /// The supervisor did not say what it holds, so `terminals` is only what this window knows.
     pub terminals_unread: bool,
     /// Panes that would end and whose shell reports no commands, so nothing seen there is not
@@ -35,7 +38,8 @@ const MOST_NAMED: usize = 8;
 pub struct Question {
     pub title: String,
     pub text: String,
-    pub ends_terminals: bool,
+    /// The terminals the third button ends: the ones named, and no other.
+    pub ends_terminals: Vec<PaneId>,
 }
 
 /// What the person pressed.
@@ -65,7 +69,10 @@ pub fn question(running: &Running) -> Option<Question> {
         )),
     }
     if !running.terminals.is_empty() {
-        parts.push(listed("Terminals that keep running:", &running.terminals));
+        parts.push(all_listed(
+            "Terminals that keep running:",
+            &running.terminals,
+        ));
     }
     if running.terminals_unread {
         parts.push(
@@ -78,11 +85,19 @@ pub fn question(running: &Running) -> Option<Question> {
     (!parts.is_empty()).then(|| Question {
         title: "Quit Tervin?".to_string(),
         text: parts.join("\n\n"),
-        ends_terminals: !running.terminals.is_empty(),
+        ends_terminals: running.terminal_ids.clone(),
     })
 }
 
-pub(crate) fn listed(heading: &str, names: &[String]) -> String {
+/// Every name, for what a button ends: none may be left out. Past `MOST_NAMED` they share lines.
+pub(crate) fn all_listed(heading: &str, names: &[String]) -> String {
+    if names.len() <= MOST_NAMED {
+        return listed(heading, names);
+    }
+    format!("{heading}\n{}", names.join(", "))
+}
+
+fn listed(heading: &str, names: &[String]) -> String {
     let mut lines = vec![heading.to_string()];
     lines.extend(
         names
@@ -143,11 +158,13 @@ pub fn running(state: &AppState) -> Running {
                     if let Some(kept) = kept.iter().find(|kept| kept.pane_id == id.as_str()) {
                         let name = command.unwrap_or_else(|| kept.name());
                         found.terminals.push(placed(name));
+                        found.terminal_ids.push(id.clone());
                     }
                 }
                 Err(_) => {
                     let name = command.unwrap_or_else(|| "a terminal".to_string());
                     found.terminals.push(placed(name));
+                    found.terminal_ids.push(id.clone());
                 }
             }
             shown.push(id);
@@ -158,11 +175,16 @@ pub fn running(state: &AppState) -> Running {
         }
     }
     match listed {
-        Ok(kept) => found.terminals.extend(
-            kept.iter()
-                .filter(|kept| !shown.iter().any(|id| id.as_str() == kept.pane_id))
-                .map(|kept| format!("{} (not on screen)", kept.name())),
-        ),
+        Ok(kept) => {
+            for kept in kept {
+                if shown.iter().any(|id| id.as_str() == kept.pane_id) {
+                    continue;
+                }
+                let name = format!("{} (not on screen)", kept.name());
+                found.terminals.push(name);
+                found.terminal_ids.push(PaneId::from_external(kept.pane_id));
+            }
+        }
         Err(why) => {
             tracing::warn!("what keeps running could not be listed: {why}");
             found.terminals_unread = true;
@@ -200,19 +222,29 @@ pub fn running(state: &AppState) -> Running {
     found
 }
 
-/// Whether the person said the terminals end too.
-static ENDS_TERMINALS: AtomicBool = AtomicBool::new(false);
+/// The terminals the person said end too.
+static ENDS_TERMINALS: Mutex<Vec<PaneId>> = Mutex::new(Vec::new());
+
+/// Keep what the answer ends until Tervin exits.
+pub fn agreed(answer: Answer, question: &Question) {
+    *ENDS_TERMINALS.lock() = match answer {
+        Answer::QuitAndEndTerminals => question.ends_terminals.clone(),
+        Answer::Stay | Answer::Quit => Vec::new(),
+    };
+}
 
 /// End the terminals that would go on, where the person said so. Called as Tervin exits, so
 /// each window's session is saved with its tabs in it, and nothing sees them end.
 pub fn end_terminals(state: &AppState) {
-    if !ENDS_TERMINALS.load(Ordering::Acquire) {
+    let Some(socket) = state.terminals.kept_socket() else {
         return;
-    }
-    if let Some(socket) = state.terminals.kept_socket() {
-        if let Err(why) = crate::kept::stop(&socket) {
-            // Nobody is left to tell; the next launch lists them.
-            tracing::warn!("the terminals were not ended: {why}");
+    };
+    // One by one and not the supervisor: it may hold one opened since the question, and with
+    // nothing in it, it ends by itself.
+    for id in std::mem::take(&mut *ENDS_TERMINALS.lock()) {
+        if let Err(why) = crate::kept::end(&socket, &id) {
+            // Nobody is left to tell; the next launch lists it.
+            tracing::warn!("{id} was not ended: {why}");
         }
     }
 }
@@ -290,7 +322,7 @@ pub mod platform {
         let ask = RcBlock::new(move || {
             let answer = ask(&question);
             ASKING.store(false, Ordering::Release);
-            super::ENDS_TERMINALS.store(answer == Answer::QuitAndEndTerminals, Ordering::Release);
+            super::agreed(answer, &question);
             if answer != Answer::Stay {
                 CONFIRMED.store(true, Ordering::Release);
                 if let Some(mtm) = MainThreadMarker::new() {
@@ -381,7 +413,7 @@ pub mod platform {
         // First, so Return is never Quit's: ⌘Q and then Return must not end a build.
         alert.addButtonWithTitle(&NSString::from_str("Cancel"));
         alert.addButtonWithTitle(&NSString::from_str("Quit"));
-        if question.ends_terminals {
+        if !question.ends_terminals.is_empty() {
             alert.addButtonWithTitle(&NSString::from_str("Quit and End Terminals"));
         }
         // An alert holds up a log out by default.
@@ -412,7 +444,7 @@ mod tests {
         .expect("a question");
         assert_eq!(asked.title, "Quit Tervin?");
         // Nothing the third button would end.
-        assert!(!asked.ends_terminals);
+        assert!(asked.ends_terminals.is_empty());
         assert_eq!(
             asked.text,
             "Quitting ends:\n• cargo build (tab 1)\n• Codex in shop\n\n\
@@ -426,6 +458,7 @@ mod tests {
     fn terminals_that_keep_running_are_named_and_can_be_ended() {
         let asked = question(&Running {
             terminals: vec!["zsh in shop (tab 1)".into()],
+            terminal_ids: vec![PaneId::from_external("pane_1")],
             ..Running::default()
         })
         .expect("a question");
@@ -433,7 +466,15 @@ mod tests {
             asked.text,
             "Terminals that keep running:\n• zsh in shop (tab 1)"
         );
-        assert!(asked.ends_terminals);
+        assert_eq!(asked.ends_terminals, [PaneId::from_external("pane_1")]);
+
+        // The third button ends every one of them, so every one is named.
+        let many = question(&Running {
+            terminals: (0..20).map(|n| format!("build-{n}")).collect(),
+            ..Running::default()
+        })
+        .expect("a question");
+        assert!((0..20).all(|n| many.text.contains(&format!("build-{n}"))));
 
         // One that could not be asked about is said, and not taken for none.
         let unread = question(&Running {
