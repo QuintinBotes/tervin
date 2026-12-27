@@ -29,6 +29,9 @@ What Tervin can know of one call, by its `tool_use_id`:
 - The hook can reach Tervin before the assistant line is read, so what is known is kept by call id and
   not on the call's own record.
 - A call no hook ever asked about is started at its result, or observed when the session ends.
+- Each yes has a number, and a start names the yes it waited on, so the wait after the hook's answer cannot
+  say the start of a later answer that is still being written. The end of a turn takes back every start not yet
+  said; a call that did run is then started by its result.
 - The Block, the ledger Run and the audit row are found by call id as before; nothing in their code changes.
   A refused call had no Run and has none; its refusal is still the arbiter's own row.
 
@@ -37,7 +40,9 @@ What Tervin can know of one call, by its `tool_use_id`:
 `Answer` carries how the call ended beside what is recorded of it. `record` writes it to the existing
 `outcome` column: `ok`, `failed` or `refused`. A refusal is `gate: enforced_deny`: Tervin held the call, and
 a switch, a limit or the answer to its form stopped it. The reason is in `intent`, where it was. A call that
-failed, or was refused with no line of its own, wrote no row, and now writes one. No schema step, and the seal is untouched.
+failed, or was refused with no line of its own, wrote no row, and now writes one. A failure's row leaves out
+the error's own words, which can carry what a database held. A switch that cannot be read serves nothing and is
+a failure, not a refusal. No schema step, and the seal is untouched.
 
 Unchanged: an unknown tool and a JSON-RPC error write no row.
 
@@ -50,3 +55,16 @@ the real arbiter and `tests/e2e/fixtures/claude-code.py` over a real pipe. Unit 
 
 Codex (app-server) and Claude Code sessions read from a transcript in a pane say a start as early. Codex sends
 `item/started` before its approval request, so it needs the same waiting in another adapter.
+
+## The review
+
+`review-round1.md`, one round. What was done about each finding:
+
+- P1, a question later than `START_GRACE`: known when this was planned and not closed. Nothing in the protocol
+  says a call has begun. The changelog now says so.
+- P2, a delayed start after the turn ended: fixed, `a_turn_that_ended_is_not_put_back_to_work_by_a_call_that_never_began`.
+- P2, the first timer and a second answer: fixed, `the_wait_after_a_first_yes_does_not_say_the_start_of_a_second_one`.
+- P2, unreadable switches: fixed, `a_switch_tervin_cannot_read_serves_nothing_and_is_not_recorded_as_a_refusal`.
+- P3, error text in a ledger row: fixed in `intent_of`, held by the test of the three outcomes.
+- P2, the date of a call a fail-open runtime ran, and P2, two background calls exchanging results: both older
+  than this branch, and not changed.

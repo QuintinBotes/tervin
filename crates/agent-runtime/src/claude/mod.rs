@@ -286,11 +286,11 @@ impl Calls {
 
     /// Say `call` started, unless something asks about it again within [`START_GRACE`].
     fn start_soon(&self, call: &str) {
-        self.normalizer.lock().allowed(call);
+        let yes = self.normalizer.lock().allowed(call);
         let (calls, call) = (self.clone(), call.to_string());
         tokio::spawn(async move {
             tokio::time::sleep(START_GRACE).await;
-            calls.publish(|n| n.start(&call));
+            calls.publish(|n| n.start(&call, yes));
         });
     }
 }
@@ -1868,13 +1868,10 @@ async fn handle_inbound_control(
     }
     let mut report = Some(report);
     let call = request.get("tool_use_id").and_then(Value::as_str);
-    let mut starts = None;
+    let mut yes = None;
     if let Some((tool, (allowed, reason, role))) = decided {
-        starts = call.filter(|_| allowed);
         shared.publish(|n| {
-            if let Some(call) = starts {
-                n.allowed(call);
-            }
+            yes = call.filter(|_| allowed).map(|call| n.allowed(call));
             // Before the write, which the call's result can follow at once.
             if let (false, Some(call)) = (allowed, call) {
                 if let Some(report) = report.take() {
@@ -1885,8 +1882,8 @@ async fn handle_inbound_control(
         });
     }
     let written = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok();
-    if let (Some(call), true) = (starts, written) {
-        shared.publish(|n| n.start(call));
+    if let (Some(call), Some(yes), true) = (call, yes, written) {
+        shared.publish(|n| n.start(call, yes));
     }
     match (report, call) {
         (Some(report), _) if written => {

@@ -66,6 +66,8 @@ struct Asked {
     /// When the last question about it was answered with a yes, or its line came where only
     /// the prompt can ask.
     allowed_at: Option<tervin_core::Timestamp>,
+    /// Which yes that was, while its start may still be said. Gone once the turn is over.
+    yes: Option<u64>,
     /// Nothing more is expected to ask, so it starts as soon as its line is here.
     due: bool,
 }
@@ -88,6 +90,8 @@ pub struct Normalizer {
     asks: Asks,
     /// Calls with no result yet that Tervin was or may be asked about.
     asked: HashMap<String, Asked>,
+    /// How many yeses there have been, which names each one.
+    yeses: u64,
     /// Calls waiting for an answer now, and the state to return to once none is.
     held: std::collections::HashSet<String>,
     after_hold: Option<ThreadState>,
@@ -240,6 +244,7 @@ impl Normalizer {
             pending_tools: HashMap::new(),
             asks: Asks::Nobody,
             asked: HashMap::new(),
+            yeses: 0,
             held: std::collections::HashSet::new(),
             after_hold: None,
             to_start: Vec::new(),
@@ -368,20 +373,33 @@ impl Normalizer {
     }
 
     /// Tervin's answer about call `id` was yes. Not yet a start: the runtime may ask again.
-    pub fn allowed(&mut self, id: &str) {
+    /// Returns which yes this is, for [`Self::start`].
+    pub fn allowed(&mut self, id: &str) -> u64 {
         let now = tervin_core::now();
-        self.asked.entry(id.to_string()).or_default().allowed_at = Some(now);
+        self.yeses += 1;
+        let asked = self.asked.entry(id.to_string()).or_default();
+        asked.allowed_at = Some(now);
+        asked.yes = Some(self.yeses);
         // How long it runs is counted from here and not from before the wait.
         if let Some(call) = self.pending_tools.get_mut(id) {
             call.started_at = now;
         }
+        self.yeses
     }
 
-    /// Nothing is expected to ask about call `id` again. Does nothing where something has
-    /// since asked, or the call is over.
-    pub fn start(&mut self, id: &str) -> Vec<TervinEvent> {
+    /// The turn is over, so a start not said yet is left to the call's result.
+    fn turn_over(&mut self) {
+        for asked in self.asked.values_mut() {
+            asked.yes = None;
+            asked.due = false;
+        }
+    }
+
+    /// Nothing is expected to ask about call `id` again after that `yes`. Does nothing where
+    /// something has since asked, or the call or its turn is over.
+    pub fn start(&mut self, id: &str, yes: u64) -> Vec<TervinEvent> {
         let mut out = Vec::new();
-        if let Some(asked) = self.asked.get_mut(id).filter(|a| a.allowed_at.is_some()) {
+        if let Some(asked) = self.asked.get_mut(id).filter(|a| a.yes == Some(yes)) {
             asked.due = true;
             self.begin(id, &mut out);
         }
@@ -1914,6 +1932,7 @@ impl Normalizer {
     }
 
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
+        self.turn_over();
         // A snapshot is the session's running total, which the window's last-turn figure is
         // the difference of. `modelUsage` is that total, subagents included; `usage` is this
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
@@ -2180,6 +2199,7 @@ impl Normalizer {
 
     /// Record an interruption requested from Tervin.
     pub fn interrupted(&mut self) -> Vec<TervinEvent> {
+        self.turn_over();
         self.state = ThreadState::Interrupted;
         vec![self.event(
             "Stopped by user",
@@ -2797,6 +2817,14 @@ mod tests {
         .collect()
     }
 
+    /// The start the last yes about `id` waits to say.
+    fn start(n: &mut Normalizer, id: &str) -> Vec<TervinEvent> {
+        match n.asked.get(id).and_then(|a| a.yes) {
+            Some(yes) => n.start(id, yes),
+            None => Vec::new(),
+        }
+    }
+
     #[test]
     fn a_call_the_hook_asks_about_before_its_line_is_read_is_still_held_and_then_started() {
         let mut n = normalizer();
@@ -2806,14 +2834,14 @@ mod tests {
         assert_eq!(commands(&line), ["command.proposed"]);
         assert_eq!(stoppable(&line), [true]);
         n.allowed("t1");
-        assert_eq!(commands(&n.start("t1")), ["command.started"]);
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
         // Once, whatever else says it.
-        assert!(n.start("t1").is_empty());
+        assert!(start(&mut n, "t1").is_empty());
 
         // And where the whole wait was over before the line came.
         n.asked("t2");
         n.allowed("t2");
-        assert!(n.start("t2").is_empty());
+        assert!(start(&mut n, "t2").is_empty());
         let line = n.ingest(&shell_line("t2", "ls"));
         assert_eq!(commands(&line), ["command.proposed", "command.started"]);
     }
@@ -2826,9 +2854,57 @@ mod tests {
         n.asked("t1");
         n.allowed("t1");
         n.asked("t1");
-        assert!(n.start("t1").is_empty(), "started under an open question");
+        assert!(
+            start(&mut n, "t1").is_empty(),
+            "started under an open question"
+        );
         n.allowed("t1");
-        assert_eq!(commands(&n.start("t1")), ["command.started"]);
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
+    }
+
+    #[test]
+    fn the_wait_after_a_first_yes_does_not_say_the_start_of_a_second_one() {
+        // The second yes may still be on its way to a runtime that has stopped reading.
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n.ingest(&shell_line("t1", "ls"));
+        n.asked("t1");
+        let first = n.allowed("t1");
+        n.asked("t1");
+        let second = n.allowed("t1");
+        assert!(n.start("t1", first).is_empty(), "started by the first yes");
+        assert_eq!(commands(&n.start("t1", second)), ["command.started"]);
+    }
+
+    #[test]
+    fn a_turn_that_ended_is_not_put_back_to_work_by_a_call_that_never_began() {
+        let deferred = serde_json::json!({"type": "result", "subtype": "success",
+            "is_error": false, "stop_reason": "tool_deferred"});
+        type End = Box<dyn Fn(&mut Normalizer) -> Vec<TervinEvent>>;
+        let ends: [(End, ThreadState); 2] = [
+            (
+                Box::new(move |n| n.ingest(&deferred)),
+                ThreadState::Completed,
+            ),
+            (Box::new(|n| n.interrupted()), ThreadState::Interrupted),
+        ];
+        for (end, state) in ends {
+            let mut n = normalizer();
+            n.asked_by(Asks::Hook);
+            n.ingest(&shell_line("t1", "ls"));
+            n.asked("t1");
+            let yes = n.allowed("t1");
+            end(&mut n);
+            assert!(n.start("t1", yes).is_empty(), "started after {state:?}");
+            assert_eq!(n.state(), state);
+            // A call that did run is still said to have, by its result.
+            let ran = n.ingest(&shell_result(
+                "t1",
+                false,
+                serde_json::json!({"tool_use_result": {"stdout": "a", "stderr": ""}}),
+            ));
+            assert!(commands(&ran).contains(&"command.started"));
+        }
     }
 
     #[test]
@@ -2858,7 +2934,7 @@ mod tests {
         n.ingest(&shell_line("t2", "make"));
         let over = n.disconnected("gone");
         assert_eq!(commands(&over), ["command.proposed"]);
-        assert!(n.start("t2").is_empty());
+        assert!(start(&mut n, "t2").is_empty());
     }
 
     #[test]
@@ -2878,7 +2954,7 @@ mod tests {
         ));
         assert!(commands(&refused).is_empty(), "{:?}", kinds(&refused));
         assert!(kinds(&refused).contains(&"tool.completed"));
-        assert!(n.start("t1").is_empty());
+        assert!(start(&mut n, "t1").is_empty());
     }
 
     #[test]
