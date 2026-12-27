@@ -79,6 +79,18 @@ import { splitBeside } from "./lib/ctlsplit";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
+import {
+  endsSpace,
+  focusBeside,
+  moveTabsToSpace,
+  newSpace,
+  nudge,
+  stepOut,
+  stepSpace,
+  toggleDock,
+  toggleFloat,
+} from "./lib/asides";
+import { frontTab, panesWith, spaceHere, stripTabs, type DockSide } from "./lib/spaces";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
 import {
@@ -936,6 +948,17 @@ export default function App() {
           s.setExternalStatus(paneId, p.actor, p.name ?? "");
           return;
         }
+        // Which space is on screen is the person's: nothing outside changes it (#930).
+        const elsewhere = tab.space !== spaceHere(s);
+        if (
+          p.verb === "focus-pane" || p.verb === "focus-tab"
+            ? elsewhere
+            : (p.verb === "close-pane" || p.verb === "close-tab") &&
+              endsSpace(s, tab, p.verb === "close-pane" ? [paneId] : listPanes(tab.root!))
+        ) {
+          s.pushNotice(t("app.notice.ctlSpaceRefused", { actor: p.actor, verb: p.verb }));
+          return;
+        }
         if (p.verb === "split-pane") {
           const opened = p.split && splitBeside(useWorkspace, paneId, p.split, makePane);
           s.pushNotice(
@@ -1146,6 +1169,8 @@ export default function App() {
   const layoutKey = useWorkspace((st) =>
     JSON.stringify([
       st.activeTabId,
+      st.spaces,
+      st.fronts,
       // `titlePinned` is watched as well as `title`: dropping a pin leaves the title
       // string untouched, so without it the one change that matters would not be saved.
       st.tabs.map((t) => [
@@ -1158,6 +1183,8 @@ export default function App() {
         t.group,
         t.groupCollapsed,
         t.pinned,
+        t.space,
+        t.aside,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -2243,6 +2270,13 @@ function statusGlyph(status: api.BlockStatus): string {
  * has to move with the selection. The default is the plain one the Terminal surface
  * wants, because there it is already where the panes are.
  */
+/** Mark the space a carried tab would go to. Written to the element, as a pane's drop zone is. */
+function showSpaceDrop(space: string | null): void {
+  for (const el of document.querySelectorAll("[data-space]")) {
+    el.toggleAttribute("data-drop", el.getAttribute("data-space") === space);
+  }
+}
+
 export function TabStrip({
   trailing,
   onSelectTab,
@@ -2254,6 +2288,10 @@ export function TabStrip({
 } = {}) {
   const masked = useMasked();
   const s = useWorkspace();
+  // The strip is the space on screen's, and the tab in front of it stays selected while a pane
+  // floating over it or docked beside it has the keyboard (#930).
+  const tabs = stripTabs(s);
+  const frontId = frontTab(s)?.id ?? null;
   const keymap = useKeymap();
   // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
   // Local state rather than CSS, because these styles are inline and a hover rule cannot
@@ -2399,20 +2437,20 @@ export function TabStrip({
   // something: the Debug surface's log tab is there whether or not a shell is open, and
   // a log that vanished with the last pane would be the record disappearing with the
   // thing it recorded.
-  if (s.tabs.length === 0 && !trailing) return null;
+  if (tabs.length === 0 && !trailing) return null;
 
   const opens = NEW_TERMINAL[s.appearance.newButtonAction];
   // Null when the tab closed, or a restore replaced the workspace, with the menu still up.
-  const menuTab = menu && s.tabs.find((t) => t.id === menu.tabId);
+  const menuTab = menu && tabs.find((t) => t.id === menu.tabId);
   const acting = menuTab ? actingOn(menuTab.id) : [];
   // The folder a colour is for: the one whose colour the tab wears, else the pane's own.
   const menuFolder = menuTab ? folderOf(menuTab) : null;
 
-  const rows = vertical ? new Map(s.tabs.map((tab) => [tab.id, sideTabRow(tab, s, facts)])) : null;
+  const rows = vertical ? new Map(tabs.map((tab) => [tab.id, sideTabRow(tab, s, facts)])) : null;
   const matches = (tab: Tab) => !query || tabMatches(tab, rows!.get(tab.id)!, s, query);
-  const found = s.tabs.filter(matches);
+  const found = tabs.filter(matches);
   const unseen = query
-    ? s.tabs.filter((t) => !found.includes(t) && t.root && listPanes(t.root).some((id) => paneWantsYou(s, id)))
+    ? tabs.filter((t) => !found.includes(t) && panesWith(s, t).some((id) => paneWantsYou(s, id)))
     : [];
 
   const strip = (
@@ -2446,12 +2484,13 @@ export function TabStrip({
           : { flex: "none" }
       }
     >
-      {s.tabs.map((tab, index) => {
+      {tabs.map((tab, index) => {
         // The active tab is still the active tab while the trailing entry is showing —
         // the panes are where they were — but only one entry in a tablist may be
         // selected, and the selected one is what is on screen.
-        const selected = tab.id === s.activeTabId && !trailing?.selected;
-        const panes = tab.root ? listPanes(tab.root) : [];
+        const selected = tab.id === frontId && !trailing?.selected;
+        // What floats over a tab goes out of sight with it, so the tab speaks for it.
+        const panes = panesWith(s, tab);
         const anyExited = panes.some((id) => s.panes[id]?.exited);
         const anyBell = panes.some((id) => s.panes[id]?.bell);
         // One of the other two sources in `paneWantsYou`. The chord goes to a pane holding a waiting
@@ -2563,13 +2602,13 @@ export function TabStrip({
         const full = masked(tabFullTitle(tab, s.panes));
         // A group's name opens each run of its tabs and is the control that collapses it
         // (#572). Collapsed, it never hides the tab on screen or one that wants you.
-        const members = tab.group ? s.tabs.filter((t) => t.group === tab.group).length : 0;
+        const members = tab.group ? tabs.filter((t) => t.group === tab.group).length : 0;
         // Read from the group's first tab, so a file whose tabs disagree draws one state.
         const inFront = panes.length > 0 ? s.panes[tab.activePaneId ?? ""] : undefined;
         const folderColour = tab.colour || inFront?.remote ? null : folderColourAt(folderColours, inFront?.cwd ?? null);
-        const collapsed = !!tab.group && !!s.tabs.find((t) => t.group === tab.group)!.groupCollapsed;
+        const collapsed = !!tab.group && !!tabs.find((t) => t.group === tab.group)!.groupCollapsed;
         // A search is through every tab, so it takes no notice of a collapse and draws no heads.
-        const chip = !query && tab.group && s.tabs[index - 1]?.group !== tab.group && (
+        const chip = !query && tab.group && tabs[index - 1]?.group !== tab.group && (
           <button
             className="tv-tab"
             data-tab-group={tab.group}
@@ -2591,7 +2630,7 @@ export function TabStrip({
         );
         const hidden = query ? !found.includes(tab) :
           collapsed &&
-          tab.id !== s.activeTabId &&
+          tab.id !== frontId &&
           !anyBell &&
           !anyThreadWaiting &&
           !anyPassword &&
@@ -2708,8 +2747,8 @@ export function TabStrip({
               if (dragged.current) return;
               // ⌘ adds one tab to the picked and ⇧ every tab up to it, as in a list in Finder;
               // neither moves you. ⌃ is ⌘ elsewhere, and on macOS never gets here.
-              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, found.some((f) => f.id === s.activeTabId) ? s.activeTabId : null, tab.id));
-              if (e.shiftKey) return pickTabs(rangeTo(found.map((t) => t.id), s.activeTabId, tab.id));
+              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, found.some((f) => f.id === frontId) ? frontId : null, tab.id));
+              if (e.shiftKey) return pickTabs(rangeTo(found.map((t) => t.id), frontId, tab.id));
               pickTabs([]);
               if (onSelectTab) onSelectTab(tab.id);
               else s.setActiveTab(tab.id);
@@ -2731,6 +2770,11 @@ export function TabStrip({
                 container: stripRef.current ?? e.currentTarget,
                 attribute: "data-tab",
                 vertical,
+                outside: {
+                  attribute: "data-space",
+                  onOver: showSpaceDrop,
+                  onDrop: (space) => moveTabsToSpace(useWorkspace, actingOn(tab.id), space),
+                },
                 onStart: () => {
                   dragging.current = tab.id;
                   dragged.current = true;
@@ -3068,7 +3112,7 @@ export function TabStrip({
             setMenu(null);
           }}
           group={menuTab.group}
-          groups={[...new Set(s.tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
+          groups={[...new Set(tabs.flatMap((t) => (t.group ? [t.group] : [])))]}
           onGroup={(group) => {
             if (group === null) beginRename(menuTab.id, menuTab.group ?? "", true);
             else for (const id of acting) s.setTabGroup(id, group);
@@ -3109,7 +3153,7 @@ export function TabStrip({
         note={
           query
             ? [
-                t("sideTab.shown", { shown: found.length, n: s.tabs.length }),
+                t("sideTab.shown", { shown: found.length, n: tabs.length }),
                 ...(unseen.length > 0 ? [t("sideTab.hiddenWaiting", { n: unseen.length })] : []),
               ].join(" · ")
             : null
@@ -3866,13 +3910,13 @@ export function colourFolder(folder: string, colour: TabColour | null): void {
 
 /** The tabs Close others closes: all but the ones named and the ones pinned (#975). */
 function otherTabs(kept: string[]): string[] {
-  return useWorkspace.getState().tabs.flatMap((t) => (t.pinned || kept.includes(t.id) ? [] : [t.id]));
+  return stripTabs(useWorkspace.getState()).flatMap((t) => (t.pinned || kept.includes(t.id) ? [] : [t.id]));
 }
 
 export function closeOtherTabs(kept: string[]): void {
   const s = useWorkspace.getState();
   // First, or closing the tab in front would bring the strip's first one forward instead.
-  if (!kept.includes(s.activeTabId ?? "")) s.setActiveTab(kept[0]!);
+  if (!kept.includes(frontTab(s)?.id ?? "")) s.setActiveTab(kept[0]!);
   requestCloseTabs(otherTabs(kept));
 }
 
@@ -3905,7 +3949,7 @@ function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
  */
 export function requestReplaceTab(config: LaunchConfiguration): void {
   const s = useWorkspace.getState();
-  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  const tab = frontTab(s);
   if (!tab?.root) {
     s.openLayout(config);
     return;
@@ -4033,6 +4077,19 @@ function dispatchBinding(binding: KeyBinding, pane: string | null): boolean {
   return performable ? outcome === "done" : outcome !== "unhandled";
 }
 
+/** The tree's own move or resize first; where it has none that way, the box it stands in (#930). */
+function reshapeOrNudge(act: "move" | "resize", dir: PaneDirection): void {
+  const root = () => {
+    const s = useWorkspace.getState();
+    return s.tabs.find((tab) => tab.id === s.activeTabId)?.root;
+  };
+  const before = root();
+  const s = useWorkspace.getState();
+  if (act === "move") s.movePaneToward(dir);
+  else s.resizeFocusedToward(dir);
+  if (root() === before) nudge(useWorkspace, act, dir);
+}
+
 /**
  * The one dispatcher, distinguishing `held` where a performable binding can ask.
  *
@@ -4140,18 +4197,20 @@ export function dispatchAction(
     // the whole answer — so `performable` decides nothing extra here.
     case "tab.move.prev":
     case "tab.move.next": {
-      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const strip = stripTabs(s);
+      const front = frontTab(s)?.id;
+      const index = strip.findIndex((t) => t.id === front);
       // The tabs picked with it go as one block, one place past the end of it nearest the way they
       // are going (#975).
-      const together = s.activeTabId ? actingOn(s.activeTabId) : [];
+      const together = front ? actingOn(front) : [];
       if (together.length > 1) {
         const at = together.map((id) => s.tabs.findIndex((t) => t.id === id));
         s.moveTabs(together, action === "tab.move.next" ? Math.max(...at) + 2 : Math.min(...at) - 1);
         return "done";
       }
       const target = index + (action === "tab.move.next" ? 1 : -1);
-      if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
-      s.moveTab(s.tabs[index]!.id, target);
+      if (index < 0 || !strip[target]) return "held";
+      s.moveTab(front!, s.tabs.indexOf(strip[target]));
       return "done";
     }
     // The tab beside the selected one, wrapping at either end as iTerm2's, Ghostty's and
@@ -4159,13 +4218,15 @@ export function dispatchAction(
     // strip lives there and `tab.goto` below switches for the same reason.
     case "tab.next":
     case "tab.prev": {
-      const count = s.tabs.length;
+      const strip = stripTabs(s);
+      const count = strip.length;
       if (count === 0) return "done";
-      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const front = frontTab(s)?.id;
+      const index = strip.findIndex((t) => t.id === front);
       const step = action === "tab.next" ? 1 : -1;
       const from = index < 0 ? (step > 0 ? -1 : 0) : index;
       s.setSurface("terminal");
-      s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
+      s.setActiveTab(strip[(from + step + count) % count]!.id);
       return "done";
     }
     case "tab.cycle.next":
@@ -4177,11 +4238,12 @@ export function dispatchAction(
     // own ⌘1–7, so without this no tab has a numbered chord at all.
     case "tab.goto": {
       const position = Number(arg);
-      const tab = Number.isInteger(position) && position >= 1 ? s.tabs[position - 1] : undefined;
+      const strip = stripTabs(s);
+      const tab = Number.isInteger(position) && position >= 1 ? strip[position - 1] : undefined;
       if (!tab) {
         if (!performable) {
           s.pushNotice(
-            `No tab ${arg ?? ""} to go to; the strip has ${s.tabs.length}.`,
+            `No tab ${arg ?? ""} to go to; the strip has ${strip.length}.`,
           );
         }
         return "held";
@@ -4241,15 +4303,38 @@ export function dispatchAction(
     case "pane.focus.left":
     case "pane.focus.right":
     case "pane.focus.up":
-    case "pane.focus.down":
-      s.focusPaneToward(action.slice("pane.focus.".length) as PaneDirection);
+    case "pane.focus.down": {
+      const dir = action.slice("pane.focus.".length) as PaneDirection;
+      const from = s.tabs;
+      s.focusPaneToward(dir);
+      // Past the edge of the tab is what is docked there.
+      if (useWorkspace.getState().tabs === from) stepOut(useWorkspace, dir);
+      return "done";
+    }
+    case "pane.focus.beside":
+      focusBeside(useWorkspace);
+      return "done";
+    case "pane.float":
+      if (pane) toggleFloat(useWorkspace, pane);
+      return "done";
+    case "pane.dock.left":
+    case "pane.dock.right":
+    case "pane.dock.bottom":
+      if (pane) toggleDock(useWorkspace, pane, action.slice("pane.dock.".length) as DockSide);
+      return "done";
+    case "space.new":
+      newSpace(useWorkspace, makePane());
+      return "done";
+    case "space.next":
+    case "space.prev":
+      stepSpace(useWorkspace, action === "space.next" ? 1 : -1);
       return "done";
     // Consumed when no divider runs that way too, and for the same reason.
     case "pane.resize.left":
     case "pane.resize.right":
     case "pane.resize.up":
     case "pane.resize.down":
-      s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      reshapeOrNudge("resize", action.slice("pane.resize.".length) as PaneDirection);
       return "done";
     // Held when there is nothing to step to, and said: the chord is bound, and the shell reads no ⌘Z.
     case "pane.undo":
@@ -4264,7 +4349,7 @@ export function dispatchAction(
     case "pane.move.right":
     case "pane.move.up":
     case "pane.move.down":
-      s.movePaneToward(action.slice("pane.move.".length) as PaneDirection);
+      reshapeOrNudge("move", action.slice("pane.move.".length) as PaneDirection);
       return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);

@@ -2260,8 +2260,8 @@ pub mod notify {
 
         /// Where a pane sits, as the window last said it.
         ///
-        /// Two positions and the name of the SSH profile the pane was launched from.
-        /// None of it can be set by the program in the pane, and that is why there is no
+        /// Two positions, words for a pane they do not place, and the name of the SSH profile
+        /// the pane was launched from. None of it can be set by the program in the pane, and that is why there is no
         /// title here: a pane's title and a tab's are the program's own words, through
         /// OSC 0 and 2.
         #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -2272,9 +2272,21 @@ pub mod notify {
             /// Counted from 1, as "Go to tab 2" and a pane's "pane 1" count them.
             pub tab: u32,
             pub pane: u32,
+            /// Where it is in the window's words, for a pane the two numbers do not place:
+            /// floating, docked, or in a space (#930). It can hold a space's name.
+            #[serde(default)]
+            pub at: Option<String>,
             /// The profile Tervin launched the pane's `ssh` from, and only that: absent says
             /// nothing about where the pane's program runs.
             pub ssh_profile: Option<String>,
+        }
+
+        impl Place {
+            /// Where the pane is, on one line and bounded, since a space's name is typed.
+            pub fn words(&self) -> String {
+                let at = self.at.as_deref().map(clean).filter(|at| !at.is_empty());
+                at.unwrap_or_else(|| format!("tab {}, pane {}", self.tab, self.pane))
+            }
         }
 
         /// Take back what is still held about a pane that is gone.
@@ -2290,10 +2302,7 @@ pub mod notify {
         /// "A pane" where the window has not said, which is the quick terminal's and any
         /// pane's first moment.
         pub fn provenance(place: Option<&Place>) -> String {
-            let at = place.map_or_else(
-                || "a pane".to_string(),
-                |p| format!("tab {}, pane {}", p.tab, p.pane),
-            );
+            let at = place.map_or_else(|| "a pane".to_string(), Place::words);
             let launched = place
                 .and_then(|p| p.ssh_profile.as_deref())
                 .map(clean)

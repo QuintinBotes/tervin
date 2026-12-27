@@ -1662,6 +1662,8 @@ export interface PanePlace {
   paneId: string;
   tab: number;
   pane: number;
+  /** Where it is in words, for a pane `tab` and `pane` do not place: floating, docked, in a space. */
+  at?: string;
   sshProfile?: string;
 }
 

@@ -160,10 +160,7 @@ pub fn password_banner(
     let who = command
         .and_then(program_of)
         .map_or_else(|| "A command".to_string(), |name| format!("`{name}`"));
-    let at = place.map_or_else(
-        || "a pane".to_string(),
-        |p| format!("tab {}, pane {}", p.tab, p.pane),
-    );
+    let at = place.map_or_else(|| "a pane".to_string(), program::Place::words);
     Notification {
         title: "A command asks for a password".to_string(),
         body: format!("{who} is waiting in {at}. Clicking this goes to that pane."),

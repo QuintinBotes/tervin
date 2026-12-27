@@ -6,21 +6,22 @@
  */
 
 import { create } from "zustand";
+import { stripTabs } from "../../lib/spaces";
 import { useWorkspace } from "../../lib/store";
 
 const usePicked = create<string[]>()(() => []);
 
 export const pickTabs = (ids: string[]): void => usePicked.setState(ids, true);
 
-/** The picked tabs still open, in the strip's order. */
+/** The picked tabs still open in the space on screen, in the strip's order. */
 export function usePickedTabs(): string[] {
   const picked = usePicked();
-  return useWorkspace.getState().tabs.flatMap((t) => (picked.includes(t.id) ? [t.id] : []));
+  return stripTabs(useWorkspace.getState()).flatMap((t) => (picked.includes(t.id) ? [t.id] : []));
 }
 
 /** What an act on one tab is about: every tab picked where it is one of several, else itself. */
 export function actingOn(id: string): string[] {
   const picked = usePicked.getState();
-  const open = useWorkspace.getState().tabs.flatMap((t) => (picked.includes(t.id) ? [t.id] : []));
+  const open = stripTabs(useWorkspace.getState()).flatMap((t) => (picked.includes(t.id) ? [t.id] : []));
   return open.length > 1 && open.includes(id) ? open : [id];
 }

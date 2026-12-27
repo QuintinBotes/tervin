@@ -193,6 +193,15 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
+  // Docked and floating panes, and spaces (#930). ⌥⌘ and ⌃⌘ chords are never sent to a program.
+  { id: "pane.float", label: "Float pane, or put it back", keys: "mod+alt+f", when: "global" },
+  { id: "pane.dock.left", label: "Dock pane at the left, or put it back", keys: "", when: "global" },
+  { id: "pane.dock.right", label: "Dock pane at the right, or put it back", keys: "", when: "global" },
+  { id: "pane.dock.bottom", label: "Dock pane at the bottom, or put it back", keys: "", when: "global" },
+  { id: "pane.focus.beside", label: "Focus the floating or docked pane", keys: "mod+alt+o", when: "global" },
+  { id: "space.new", label: "New space", keys: "mod+ctrl+n", when: "global" },
+  { id: "space.next", label: "Next space", keys: "mod+ctrl+]", when: "global" },
+  { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
   // A terminal where Settings, Layout says: a tab unless it was changed. ⌘N opened a window
   // until the owner asked that new mean a terminal (#951).
@@ -566,6 +575,14 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
+  "pane.float": { where: "window" },
+  "pane.dock.left": { where: "window" },
+  "pane.dock.right": { where: "window" },
+  "pane.dock.bottom": { where: "window" },
+  "pane.focus.beside": { where: "window" },
+  "space.new": { where: "window" },
+  "space.next": { where: "window" },
+  "space.prev": { where: "window" },
   "tab.new": { where: "window" },
   "terminal.new": { where: "window" },
   "window.new": { where: "window" },

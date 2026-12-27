@@ -149,6 +149,7 @@ import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
+import { stripTabs } from "../lib/spaces";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -8416,6 +8417,8 @@ const PANE_MENU_ACTIONS = [
   "pane.split.down",
   "pane.zoom",
   "pane.detach",
+  "pane.float",
+  "pane.dock.right",
   "pane.close",
 ];
 
@@ -8586,7 +8589,7 @@ function ContextMenu({
     // The keyboard and pointer twin of dropping this pane on a tab in the strip (spec 051,
     // US5 AS4 and US6): one row per other tab, under the name the strip shows it by.
     const home = s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
-    for (const tab of s.tabs) {
+    for (const tab of stripTabs(s)) {
       if (tab.id === home?.id || !tab.root) continue;
       items.push({
         label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,

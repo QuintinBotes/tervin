@@ -2018,7 +2018,9 @@ impl AppState {
         let mut kept = crate::kept::list(&socket)?;
         for terminal in &mut kept {
             let id = PaneId::from_external(terminal.pane_id.clone());
-            terminal.tab = self.pane_place(&id).map(|place| place.tab);
+            // No number for a pane the strip on screen does not count (#930).
+            let place = self.pane_place(&id).filter(|place| place.at.is_none());
+            terminal.tab = place.map(|place| place.tab);
         }
         kept.sort_by_key(|terminal| terminal.tab.unwrap_or(u32::MAX));
         Ok(kept)

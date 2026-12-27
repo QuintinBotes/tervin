@@ -138,7 +138,14 @@ export function fromWorkspace(
   },
 ): LaunchConfiguration {
   const scoped = meta.tabId
-    ? { ...source, tabs: source.tabs.filter((t) => t.id === meta.tabId), activeTabId: meta.tabId }
+    ? {
+        ...source,
+        // With what floats over it, which is part of how it stands.
+        tabs: source.tabs.filter(
+          (t) => t.id === meta.tabId || (t.aside?.kind === "float" && t.aside.over === meta.tabId),
+        ),
+        activeTabId: meta.tabId,
+      }
     : source;
   // Without the Threads: which agent session was seen in a pane is about the pane before a
   // restart (spec 055), and a layout opened next week has no such pane to say it about.

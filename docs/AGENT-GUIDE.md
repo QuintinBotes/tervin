@@ -185,7 +185,9 @@ send to it: in a tab that follows a tmux session the window opens none, and tell
 
 `send-key` takes named keys only (`ctrl-c`, `enter`, `up` and the rest `capabilities` lists).
 `ctrl-c` and `ctrl-z` are sent at once; `enter` and `ctrl-d` are put to the person, as a command
-needing approval is, because Tervin cannot read the line they would answer. `focus-pane`,
+needing approval is, because Tervin cannot read the line they would answer. Where the person keeps
+tabs in more than one space, `focus-pane` and `focus-tab` reach only the space on screen, and the
+window refuses a close that would end it, with a notice to the person. `focus-pane`,
 `focus-tab`, `rename-pane`, `rename-tab`, `group-tab`, `collapse-group` and `expand-group` are let
 through and audited. `close-pane` and
 `close-tab` close only where Tervin saw nothing running; otherwise they are refused unless the
@@ -279,9 +281,10 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Open a tab | `tervin ctl open-tab` |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
 | Split a pane, or open one beside another | `tervin ctl split-pane (only beside its own pane)` |
-| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |
+| Resize, zoom, swap, move, float or dock panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |
 | Focus a pane | `tervin ctl focus-pane` |
 | Focus a tab | `tervin ctl focus-tab` |
+| Make a space, or go to another one | refused: Which space is on screen is the person's, so nothing outside makes one or changes it: focus-pane and focus-tab reach only the space on screen. |
 | Close a pane | `tervin ctl close-pane` |
 | Close a tab | `tervin ctl close-tab` |
 | Rename a pane | `tervin ctl rename-pane` |
