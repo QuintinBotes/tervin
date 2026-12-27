@@ -4855,6 +4855,11 @@ pub(crate) fn remove_thread_worktree(
 ) -> std::result::Result<(), String> {
     // A checkout a container may still be writing is never retired (008, A1 part 7).
     crate::containers::worktree_quarantine(records, path)?;
+    // Nor one an agent that is kept running may still be writing (#911).
+    let thread = path.file_name().and_then(|n| n.to_str());
+    if let Some(why) = thread.and_then(|t| crate::holds::holding(&ThreadId::from_external(t))) {
+        return Err(why);
+    }
     git.remove_worktree(repo, path, false)
         .map_err(|e| e.to_string())?;
     // The directory is named by its Thread, by `place_thread` and by a Task's launch alike.
@@ -11888,7 +11893,7 @@ pub async fn launch_prepared(
         launched,
         Some(attempt.task_hold),
         true,
-        false,
+        crate::commands::Start::New,
     )
     .await;
     if let (Some((packet, text)), true) = (attempt.handoff, registration.is_ok()) {

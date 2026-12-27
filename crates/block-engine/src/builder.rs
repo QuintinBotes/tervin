@@ -355,6 +355,8 @@ pub struct BlockBuilder {
     unsigned_prompt: bool,
     /// See [`BlockBuilder::line_clearing`].
     clear_key: Option<String>,
+    /// See [`BlockBuilder::line_taken`].
+    taken: Option<String>,
     cleared: u64,
     cwd: String,
     /// Whether the shell has reported `cwd` since its last prompt began.
@@ -464,6 +466,7 @@ impl BlockBuilder {
             expand: None,
             unsigned_prompt: false,
             clear_key: None,
+            taken: None,
             cleared: 0,
             cwd,
             told_cwd: false,
@@ -590,6 +593,13 @@ impl BlockBuilder {
     /// times the shell has answered at this prompt that one did (#936).
     pub fn line_clearing(&self) -> (Option<&str>, u64) {
         (self.clear_key.as_deref(), self.cleared)
+    }
+
+    /// The shell's last answer to a command Tervin gave it to run: `ran.` or `refused.`, and the
+    /// token the command was sent with (#942). Kept past the prompt after it, which a fast command
+    /// is back at before anybody asks.
+    pub fn line_taken(&self) -> Option<&str> {
+        self.taken.as_deref()
     }
 
     /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
@@ -922,6 +932,7 @@ impl BlockBuilder {
             ShellSignal::Meta { meta } => {
                 match meta.clear.as_deref() {
                     Some("done") => self.cleared += 1,
+                    Some(answer) if answer.contains('.') => self.taken = Some(answer.to_string()),
                     Some(key) => self.clear_key = Some(key.to_string()),
                     None => {}
                 }

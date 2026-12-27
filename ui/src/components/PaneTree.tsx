@@ -46,6 +46,8 @@ interface Props {
   activePaneId: string | null;
   /** Set when one pane is zoomed; the rest of the tab is hidden, not unmounted. */
   zoomedPaneId: string | null;
+  /** False while this tree is hidden: another tab, another surface, or another pane's zoom. */
+  shown?: boolean;
   onFocus: (paneId: string) => void;
   /** A keyboard nudge: a step relative to where the divider is now. */
   onResize: (splitId: string, dividerIndex: number, delta: number) => void;
@@ -64,6 +66,7 @@ export function PaneTree({
   node,
   activePaneId,
   zoomedPaneId,
+  shown = true,
   onFocus,
   onResize,
   onMoveDivider,
@@ -77,6 +80,7 @@ export function PaneTree({
       <PaneLeaf
         paneId={node.paneId}
         active={activePaneId === node.paneId}
+        shown={shown}
         onFocus={onFocus}
       />
     );
@@ -108,6 +112,7 @@ export function PaneTree({
         // The one branch that leads to the zoomed pane takes the whole split; the rest
         // are hidden rather than removed, so their shells keep running.
         const holdsZoom = zoomed !== null && listPanes(child).includes(zoomed);
+        const hidden = zoomed !== null && !holdsZoom;
         return (
           <div key={child.id} style={{ display: "contents" }}>
             {/* Nothing to drag while one pane fills the split. */}
@@ -128,7 +133,7 @@ export function PaneTree({
                 flexBasis: holdsZoom
                   ? "auto"
                   : `${(node.sizes[index] ?? 1 / node.children.length) * 100}%`,
-                display: zoomed !== null && !holdsZoom ? "none" : "flex",
+                display: hidden ? "none" : "flex",
                 minWidth: 0,
                 minHeight: 0,
                 overflow: "hidden",
@@ -138,6 +143,7 @@ export function PaneTree({
                 node={child}
                 activePaneId={activePaneId}
                 zoomedPaneId={zoomed}
+                shown={shown && !hidden}
                 onFocus={onFocus}
                 onResize={onResize}
                 onMoveDivider={onMoveDivider}
@@ -153,10 +159,12 @@ export function PaneTree({
 function PaneLeaf({
   paneId,
   active,
+  shown,
   onFocus,
 }: {
   paneId: string;
   active: boolean;
+  shown: boolean;
   onFocus: (paneId: string) => void;
 }) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
@@ -247,7 +255,7 @@ function PaneLeaf({
           <span className="text-xs font-medium text-muted-foreground">remote</span>
         </div>
       )}
-      <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
+      <TerminalPane paneId={paneId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       {exited && (
         <div
           data-slot="pane-bar"

@@ -177,6 +177,9 @@ pub const WORD_MCP: &str = "mcp";
 /// dispatches on it.
 pub const WORD_PREVIEW: &str = "preview";
 pub const VERB_PREVIEW_OPEN: &str = "open";
+/// The person's internet window (#940). In no usage text, because only the app may run it:
+/// anything else that does is refused with that sentence.
+pub const VERB_PREVIEW_INTERNET: &str = "internet";
 /// One more address the page may reach, for that window only.
 pub const ALSO_FLAG: &str = "--also";
 /// The descriptor the main app's channel arrives on (spec 044). Not in the usage: only the

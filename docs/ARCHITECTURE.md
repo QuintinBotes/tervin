@@ -1703,6 +1703,53 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
+### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+
+Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
+`Partial` until a real Codex turn is seen to do it. The process that holds the agent is
+`agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
+`AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
+`tervin-app/src/holds.rs`.
+
+- `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
+  before a window or database exists. It is the agent's parent, so an exit status is read and never
+  guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
+  open nothing can answer a question.
+- **Only a `Detach` leaves an agent running.** An owner's connection that ends any other way, a crash
+  included, makes the holder end the agent. One nobody comes back to is ended after 24 hours. A line
+  still on its way to the agent holds a `Detach` up, and Codex's half refuses one while anything it was
+  sent has no answer or a turn that was told to stop still runs.
+- Output is numbered by byte. An owner says how far it handled it, and the next one is sent the rest,
+  with the time the holder read each piece. Past 64 MiB unhandled the holder stops reading and the agent
+  waits on its own pipe. A single line past 32 MiB is discarded, and said.
+- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`. A
+  frozen one is lost after 10 s, and its agent may be running.
+- Ending an agent is a closed stdin, 3 s, then a kill of its process group. What is left in the group is
+  reported and `shutdown_and_wait` is then an error; a command that left the group is not seen. Output
+  something else still held open 1 s after the exit is reported as cut, not as complete.
+- Who may attach is read from the kernel for every message: the path of Tervin's own program file, not
+  now descended from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
+  and is not a boundary.** A program running as the same person can get inside Tervin's own process.
+- The adapter's state and the output are in the holder's memory only. On disk there is a socket, an
+  empty lock file and one record, all `0600`. The record (`holds/<thread>.json` in the data folder) has
+  ids, paths and the two processes' ids with start times, and no title, prompt, output or environment.
+- **At a quit an agent is let go whole or ended** (`holds::quit`, five seconds in all, before anything
+  else ends). An answer already given is sent first and none is taken after; every event, Block, Run and
+  audit row must have been stored since the Thread began (`recorder::Rows::not_stored`); a request nobody
+  answered is recorded as `left_waiting`, which is no refusal. The launch record then leaves the Thread's
+  row, so a Tervin that knows nothing of this cannot resume it. If any step fails the agent is ended, as
+  every agent was before, and the next window says why.
+- **It is taken back by the same build, once** (`threads_take_back`). The worktree is checked as a Resume
+  checks it, and the rules are read again strictly, from the store and from each project's file. One that
+  cannot be read leaves the agent where it is, unanswered. What was asked is then asked again under those
+  rules; no approval or grant from before the quit is carried. An approval of a held Thread's request
+  reads them again too, so a deny another Tervin saved is met.
+- **`holds::refuse` is asked by every path that could touch a held agent's session, worktree or record**:
+  start, resume, fork, forget, prune, checkpoint restore and worktree removal. A process is looked for by
+  its id and start time together, and none that Tervin no longer holds is signalled. "Could not check"
+  refuses as "still running" does.
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
@@ -4215,7 +4262,7 @@ defines `window.ipc` only for a view with a handler (`wry-0.57.4/src/wkwebview/m
 the preview registers none. `wry` lets every view fill the screen since 0.56, which would cover the
 preview's title and bar, so the preview turns that off again.
 
-Its menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
+A local preview's menu bar is three menus of the system's own actions (034 T032): Hide and Quit; Undo, Redo, Cut,
 Copy, Paste and Select All; Minimise and Close. They reach this process and the page and nothing of
 Tervin's, so Quit ends the preview alone. macOS adds items of its own to an Edit and a Window menu,
 among them an AutoFill that offers the page the person's passwords, contacts and cards, so the menu is
@@ -4280,6 +4327,18 @@ grants every camera and opens every file chooser), and only then loads an addres
 not go up is no window, and a guard that stops ends the process from its own thread, not through
 the event loop. Below macOS 14 a view takes no proxy, so the window is unguarded and its title says
 the page may load from the internet; from 14 on, a guard that cannot be put up is no window.
+
+**An internet window is the person's, and the app forgets it** (#940, step B of that design).
+`preview::Reach` is `Local` or `Internet`, chosen at opening. The palette's Open internet page calls
+`internet_open`, and `Previews::open_internet` starts `tervin preview internet --control-fd <n>`: the
+address goes over the channel, since `ps` shows arguments, and the process opens a window only if its
+parent holds the channel and runs the same binary. It says `ready` and closes the channel, having read the address and nothing after it, and
+`drive.rs` keeps a count and no row, so `browser-act`, `browser-read`, a grant and `drive_list` have
+nothing to name. The guard's `Lets::Internet` resolves, checks every answer and dials what it checked,
+for each connection. `carry_tls` holds a server's close back until the client's first TLS record of
+type 23, and `Delegate::sign_in` never answers for a certificate it does not accept: a handshake that
+fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
+to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
 
 ### Workspace windows are webviews of one process (#330)
 
@@ -4382,7 +4441,11 @@ something that never ran. The default keys clear nothing in vi mode or when they
 Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
 the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
 plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
-because zsh 5.9 dies when a widget shortens the line under a vi operator. The other shells
+because zsh 5.9 dies when a widget shortens the line under a vi operator. Those two are not sent the command as typing either (#942):
+a second key's hook reads it from the terminal, with its length and a token, accepts it, and answers `clear=ran.<token>` or `refused.<token>`,
+which `taken` waits for. zsh accepts through the person's `accept-line`, because plugins hang on it, and compares the line in a
+`zle-line-finish` of its own, the last place a widget can change it. bash 3.2 lets no bound command write the line, so there the command is
+made readline's `comment-begin` and `insert-comment` accepts it. The other shells
 get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell
 reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
@@ -4656,6 +4719,13 @@ loss costs a machine with a hostile driver one step instead of two and costs the
 A record written by an older build can still name that rung, and `lib/renderer.ts`'s `RETIRED_RUNGS`
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
+
+**A pane out of sight for a minute lets go of its WebGL context, and only of that** (#927).
+`ui/src/terminal/drawing.ts` disposes the addon and makes another when the layout shows the pane
+again, in a layout effect and drawn at once, so its first frame is the whole one. xterm stays: it
+parses, answers a program's questions and holds the scrollback, which is why nothing asks what is
+running first. Each new context is marked as an attempt like the first one was, and a context
+WebKit took is asked for again only when its pane is next shown.
 
 ### The command card is decorations, and what a decoration cannot do
 

@@ -284,8 +284,9 @@ pub struct CommandMeta {
     /// Duration the shell itself measured, in milliseconds.
     pub duration_ms: Option<u64>,
     pub exit_code: Option<i32>,
-    /// Which of Tervin's own keys empties this shell's line (`zsh`, `bash`, `no`), said at each
-    /// prompt, or `done` when one has (#936).
+    /// Which of Tervin's own keys this shell has (`zsh-takes`, `bash-takes`, `no`), said at each
+    /// prompt; `done` when one has emptied the line (#936); and `ran.` or `refused.` with the token of
+    /// the command one was given (#942).
     pub clear: Option<String>,
 }
 

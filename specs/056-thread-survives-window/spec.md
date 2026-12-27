@@ -2,9 +2,9 @@
 
 **Feature Branch**: `spec-thread-daemon-911` (cut from `origin/gate-115` at `8b5968e2`)
 **Created**: 2026-12-26
-**Status**: Draft. Documents only; nothing is built. One design review
-(`reviews/round1.md`): NO-GO on the first draft. Every P1 and P2 is answered here, and the answers have
-not been reviewed.
+**Status**: T001 to T004 are built and nothing uses them yet; `tasks.md` says what is left. One design
+review (`reviews/round1.md`) and one of what was built (`reviews/round2.md`), both NO-GO on what they
+read. The answers to them have not been reviewed.
 **Input**: issue #911: "a Thread survives the window, as cmux 2 keeps agent sessions in a daemon."
 What cmux does is read from its own documentation, not tried, and none of its code was read.
 
@@ -13,8 +13,8 @@ Companions: [plan.md](plan.md), [tasks.md](tasks.md).
 ## In short
 
 Each Thread's agent gets a small process of its own, the **holder**. It owns the agent and its three
-pipes and nothing else. It cannot read what the agent says, has no rules, answers nothing and never
-opens the database. When Tervin quits, the holder keeps the agent running and keeps what it prints.
+pipes and nothing else. It keeps what the agent says as bytes and never parses it, has no rules, answers
+nothing and never opens the database. When Tervin quits, the holder keeps the agent running and keeps what it prints.
 When Tervin opens again it reads the current rules, takes the agent back, records what it missed and
 puts any waiting request to the person.
 
@@ -84,7 +84,7 @@ is there, and no process with old rules can decide, because the holder has none.
 ### D3. The app is the only writer, and hands over at a known byte
 
 The holder keeps the agent's output in memory as bytes with the time each piece arrived. It writes no
-event, no audit row and no file. **So there is no second writer on the database.**
+event and no audit row, and on disk it makes only its socket and an empty lock. **So there is no second writer on the database.**
 
 At quit, for each held Thread the app:
 
@@ -99,7 +99,8 @@ The next app starts at that byte. Nothing before it is read twice and nothing af
 request that was already on the timeline is asked again without a second timeline row. Events from the
 time away carry the time the bytes arrived, not the time they were read.
 
-**If any step fails or takes too long, there is no detach.** That includes one failed write of an event,
+**If any step fails or takes too long, there is no detach**, except that a `Detach` the holder read
+stands even if its answer was lost: the next app asks it. That includes one failed write of an event,
 Block, Run or audit row at any time since the Thread started: today those are logged and passed over
 (`agent_blocks.rs:432-438`), and a queue that is empty does not prove its rows were written. The
 connection just ends, the holder ends the agent, and the Thread reads as interrupted, as today.
@@ -133,9 +134,11 @@ so, as Claude Code's does (`claude/mod.rs:130`).
   the agent's. They are never sent on the socket, written to disk or logged.
 - **Output and adapter state**: in memory only, and gone when the holder ends. They can hold whatever
   the agent printed.
-- **On disk**: a socket, and a **hold record** in the data folder, both `0600` in `0700` folders. The
+- **On disk**: a socket, an empty lock file beside it, and a **hold record** in the data folder, all
+  `0600` in `0700` folders. The
   record has the Thread, its session id, worktree and launch record, and the two processes' ids and
-  start times. No key, output or request. The holder keeps a lock on it for life.
+  start times. No key, output or request. The holder keeps the lock file locked for life, so the record
+  can be replaced whole.
 - **What the agent prints can be a secret.** It crosses the holder's socket and is stored as it is
   today. The agent's arguments show in the process list for the holder too.
 - **Who may attach.** The holder reads the peer from the kernel and accepts only Tervin's own program

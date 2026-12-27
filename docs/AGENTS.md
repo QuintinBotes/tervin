@@ -195,6 +195,30 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
+### Keeping a Codex Thread when Tervin closes
+
+Settings, Agent tools, "Keep running when Tervin closes" is a switch per profile (`keep_on_quit = true`
+in `agents.toml`), off. A new Thread you start in the composer under such a profile, in a worktree of its
+own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
+profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
+a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
+Tervin. No real Codex turn has been seen to go on this way, so the capability is Partial.
+
+- **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
+  with no Tervin it is ended.
+- **When you open Tervin** the Thread is live again, its output from meanwhile is on the timeline at the
+  time it happened, and what it asked is asked again under the rules as they are now. An "allow for this
+  task" from before the quit is gone.
+- **Letting go takes at most five seconds of a quit.** A Thread with an event, Block, Run or audit row that was not
+  stored, or one that does not let go in time, is ended, and the next window says why.
+- **Lost** means the process that held the agent is gone and nobody saw the agent end. If the agent still
+  runs, Tervin names its process and does not end it; Resume and removing its worktree are refused until
+  it is gone.
+- **Another build of Tervin** leaves the agent alone and can only stop it, so do not update Tervin while
+  one is kept. A second Tervin beside the one that has it can do nothing to it, Stop included.
+- A preview the agent was given is refused after Tervin is opened again: its token was the old
+  window's.
+
 ## With circuit-breaker
 
 [circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
@@ -1917,15 +1941,16 @@ project or your home, nothing else.
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text is sent with a Return. The allowed command is written after
+`--submit` is the one way outside text is run. The allowed command is written after
 the shell's own keys for clearing its line, so what the shell runs is the line the rules read rather than that line
 joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
 there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
 not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In zsh and bash this holds in vi mode and with
 your clearing keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
 not sent and the answer says why. In fish, Nushell and PowerShell in vi mode a line left
-there can still run with the one sent. In any shell your bindings on printable characters, such as `jj` in vi mode, act on the line sent as they do on
-your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
+there can still run with the one sent. In zsh and bash the line is handed to Tervin's shell integration and not typed, so your key bindings, `jj` in vi mode or
+Return among them, and `!!` do not change it; if a widget of yours does, nothing runs and the answer says so. In the other three your bindings
+act on the line as they do on your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval
@@ -1935,7 +1960,7 @@ is put to you, below.
 answer for that directory. Where a command is running, or the shell has not said where its prompt is
 (no integration, or no prompt since Tervin restarted), nothing is sent and the refusal says so. It is
 checked again immediately before the line is written. A prompt still being drawn is waited for, three
-seconds at most. A submit Tervin never answers exits 1 and prints `"submitted": null`: the line may
+seconds at most. A submit Tervin never answers, or whose shell did not say that it took the line, exits 1 and prints `"submitted": null`: the line may
 have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
 
@@ -2033,7 +2058,7 @@ $ tervin ctl run-command --pane "$pane" --timeout 300 "cargo test"
   sent, and how it ended cannot be told.
 - If the wait fails after the line was sent, it exits 1, says so, and still prints the `block_id`, so
   the line is not sent twice.
-- If Tervin does not answer the submit, it exits 1 and prints `"submitted": null`: the line may have
+- If Tervin does not answer the submit, or the shell did not say that it took the line, it exits 1 and prints `"submitted": null`: the line may have
   run. Exit 1 with nothing on stdout is the only one that says it has not.
 
 It returns nothing the command printed. It is a word of the command line only: a program that speaks

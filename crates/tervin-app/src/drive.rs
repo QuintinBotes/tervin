@@ -310,6 +310,9 @@ struct Shared {
     next_session: u64,
     /// Previews started and not yet heard from, counted against [`MOST_PREVIEWS`].
     starting: usize,
+    /// Internet windows open now, counted against the same four and known by nothing else
+    /// (#940): what is not listed cannot be read, driven or granted.
+    internet: usize,
     open: BTreeMap<u64, Open>,
     /// Why each preview's last session ended, so the next action is told who ended it.
     ended: BTreeMap<u64, String>,
@@ -428,16 +431,9 @@ impl Previews {
     pub fn open_with(&self, typed: &str, stderr: Stdio) -> Result<PreviewRow, String> {
         let url = crate::preview::address(typed)?;
         let site = crate::preview::Site::of(&url).ok_or("that address is not on this machine")?;
-        {
-            let mut shared = lock(&self.shared);
-            if shared.open.len() + shared.starting >= MOST_PREVIEWS {
-                return Err(format!(
-                    "{MOST_PREVIEWS} previews are open, the most Tervin keeps at once. Close one first."
-                ));
-            }
-            shared.starting += 1;
-        }
-        let started = self.start(&url, stderr);
+        self.room_for_one()?;
+        let page = [crate::cli::VERB_PREVIEW_OPEN, url.as_str()];
+        let started = self.start(&page, None, stderr);
         let mut shared = lock(&self.shared);
         shared.starting -= 1;
         let Started {
@@ -538,24 +534,66 @@ impl Previews {
         Ok(listed)
     }
 
+    /// Count one more window as starting, if there is room for it.
+    fn room_for_one(&self) -> Result<(), String> {
+        let mut shared = lock(&self.shared);
+        if shared.open.len() + shared.internet + shared.starting >= MOST_PREVIEWS {
+            return Err(format!(
+                "{MOST_PREVIEWS} previews are open, the most Tervin keeps at once. Close one first."
+            ));
+        }
+        shared.starting += 1;
+        Ok(())
+    }
+
+    /// Open an internet window on what the person typed, and forget it (#940).
+    ///
+    /// The person's act alone, called by the `internet_open` command and nothing else. The
+    /// window is not among [`Self::list`]'s and its channel is let go here, so there is no
+    /// number an agent could name and nowhere to send what it asked. Nothing is recorded: a
+    /// record of where the person went is one an agent can read. Answers with the process's
+    /// id, for the tests that close it as a person would.
+    pub fn open_internet(&self, typed: &str) -> Result<u32, String> {
+        let url = crate::preview::internet_address(typed)?;
+        self.room_for_one()?;
+        // Its stderr would be this app's own, and so perhaps a terminal an agent reads.
+        let started = self.start(
+            &[crate::cli::VERB_PREVIEW_INTERNET],
+            Some(url.as_str()),
+            Stdio::null(),
+        );
+        let mut shared = lock(&self.shared);
+        shared.starting -= 1;
+        let Started { mut child, .. } = started?;
+        shared.internet += 1;
+        drop(shared);
+        let (pid, shared) = (child.id(), Arc::clone(&self.shared));
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            lock(&shared).internet -= 1;
+        });
+        Ok(pid)
+    }
+
     /// Start the preview and wait for it to say it opened, or why it could not.
-    fn start(&self, url: &tauri::Url, stderr: Stdio) -> Result<Started, String> {
-        let (ours, theirs) =
+    /// `first` is a line it reads before anything else, for what must not be in its arguments.
+    fn start(&self, words: &[&str], first: Option<&str>, stderr: Stdio) -> Result<Started, String> {
+        let (mut ours, theirs) =
             UnixStream::pair().map_err(|e| format!("could not make the channel: {e}"))?;
         // Set while the host still holds the child's end: macOS refuses `setsockopt` with
         // EINVAL once the other end has closed, which a preview that fails at once has.
         ours.set_read_timeout(Some(READY_WAIT))
             .map_err(|e| format!("could not make the channel: {e}"))?;
+        if let Some(first) = first {
+            // Far below what the socket holds, so this does not wait for the child.
+            writeln!(ours, "{first}").map_err(|e| format!("could not use the channel: {e}"))?;
+        }
         let fd = theirs.as_raw_fd();
         let mut command = Command::new(&self.exe);
         command
-            .args([
-                crate::cli::WORD_PREVIEW,
-                crate::cli::VERB_PREVIEW_OPEN,
-                url.as_str(),
-                crate::cli::CONTROL_FD_FLAG,
-                &fd.to_string(),
-            ])
+            .arg(crate::cli::WORD_PREVIEW)
+            .args(words)
+            .args([crate::cli::CONTROL_FD_FLAG, &fd.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr);
@@ -583,7 +621,7 @@ impl Previews {
             .map_err(|e| format!("could not start the preview: {e}"))?;
         drop(theirs);
 
-        match hear(&ours) {
+        match hear(&ours, first.is_none()) {
             Ok(reading) => Ok(Started {
                 child,
                 channel: ours,
@@ -1059,12 +1097,14 @@ fn row(id: u64, open: &Open) -> PreviewRow {
     }
 }
 
-/// The preview's first word on `ours`: ready, or why it could not open.
-fn hear(ours: &UnixStream) -> Result<BufReader<UnixStream>, String> {
+/// The preview's first word on `ours`: ready, or why it could not open. An internet window lets
+/// the channel go once it has said so, and is not `kept`.
+fn hear(ours: &UnixStream, kept: bool) -> Result<BufReader<UnixStream>, String> {
     let mut reading = BufReader::new(ours.try_clone().map_err(|e| e.to_string())?);
     let mut first = String::new();
     let read = reading.read_line(&mut first);
     match (read, serde_json::from_str::<Said>(&first)) {
+        (Ok(_), Ok(Said::Ready)) if !kept => Ok(reading),
         // Cleared only for a preview still there: on one that has gone it fails (EINVAL),
         // and would hide the reason it gave.
         (Ok(_), Ok(Said::Ready)) => match ours.set_read_timeout(None) {
@@ -1168,7 +1208,7 @@ mod tests {
         // Gone before the host reads: what a preview that fails at once looks like.
         drop(theirs);
         assert_eq!(
-            hear(&ours).err().as_deref(),
+            hear(&ours, true).err().as_deref(),
             Some("WebKit would not take the rules")
         );
     }

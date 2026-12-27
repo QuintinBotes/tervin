@@ -37,8 +37,10 @@
 //! and the Block in memory goes with the app: nothing persisted says it is running, since
 //! a Block is written only when it completes.
 
+use crate::recorder::Rows;
 use block_engine::{Block, BlockOutput, BlockStatus, BlockSummary, Store};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tervin_core::{BlockId, EventPayload, PaneId, SessionId, ThreadId};
 
@@ -68,6 +70,8 @@ struct Open {
     by_call: HashMap<(ThreadId, String), InFlight>,
 }
 
+/// Serialised for a held Thread's hand-over and read back by the same build (#911).
+#[derive(Serialize, Deserialize)]
 struct InFlight {
     block: Block,
     output: String,
@@ -78,6 +82,13 @@ struct InFlight {
     allowed: bool,
     /// The person ran it in the agent's session (`CommandStarted::by_person`).
     by_person: bool,
+}
+
+/// One Thread's commands in flight, handed from one window to the next (#911).
+#[derive(Serialize, Deserialize, Default)]
+pub struct Carried {
+    plain: Option<InFlight>,
+    calls: Vec<(String, InFlight)>,
 }
 
 /// What the caller should do with one event.
@@ -128,7 +139,8 @@ impl AgentBlocks {
                 if block_id.is_none() && call_id.is_none() {
                     if let Some(stale) = open.by_thread.remove(thread_id) {
                         update.finished_allowed = stale.allowed;
-                        update.finished = Some(finish(stale, None, BlockStatus::Unknown, 0));
+                        update.finished =
+                            Some(finish(stale, None, BlockStatus::Unknown, 0, event.ts));
                     }
                 }
 
@@ -154,6 +166,8 @@ impl AgentBlocks {
                 // rc files and aliases applied when they may not have.
                 block.shell = None;
                 block.status = BlockStatus::Running;
+                // When it happened, which for an agent that was held is not when it is read.
+                block.started_at = event.ts;
 
                 update.started = Some(block.clone());
                 let flight = InFlight {
@@ -221,7 +235,7 @@ impl AgentBlocks {
                 };
                 if let Some(flight) = open.by_block.remove(id) {
                     update.finished_allowed = flight.allowed;
-                    update.finished = Some(finish(flight, code, status, *duration_ms));
+                    update.finished = Some(finish(flight, code, status, *duration_ms, event.ts));
                 }
             }
 
@@ -258,7 +272,7 @@ impl AgentBlocks {
                         (None, BlockStatus::Failed)
                     };
                     update.finished_allowed = flight.allowed;
-                    update.finished = Some(finish(flight, code, status, *duration_ms));
+                    update.finished = Some(finish(flight, code, status, *duration_ms, event.ts));
                 }
             }
 
@@ -266,7 +280,7 @@ impl AgentBlocks {
             // for it (Codex's declined command, say), so it is closed and says nothing ran.
             EventPayload::ThreadState {
                 state: tervin_core::ThreadState::Idle,
-            } => update.abandoned = open.abandon_calls(thread_id),
+            } => update.abandoned = open.abandon_calls(thread_id, event.ts),
 
             // A Thread that ends mid-command leaves a Block that would otherwise say
             // "running" forever.
@@ -281,9 +295,9 @@ impl AgentBlocks {
             } => {
                 if let Some(flight) = open.by_thread.remove(thread_id) {
                     update.finished_allowed = flight.allowed;
-                    update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
+                    update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0, event.ts));
                 }
-                update.abandoned = open.abandon_calls(thread_id);
+                update.abandoned = open.abandon_calls(thread_id, event.ts);
             }
 
             _ => {}
@@ -295,7 +309,7 @@ impl AgentBlocks {
     /// Close the calls a turn left open, for a host whose turn's end is not an event (#303).
     pub fn turn_ended(&self, thread_id: &ThreadId) -> BlockUpdate {
         BlockUpdate {
-            abandoned: self.open.lock().abandon_calls(thread_id),
+            abandoned: (self.open.lock()).abandon_calls(thread_id, tervin_core::now()),
             ..BlockUpdate::default()
         }
     }
@@ -303,7 +317,40 @@ impl AgentBlocks {
     /// Close anything still open for a Thread, for a session that ended abruptly.
     pub fn close_thread(&self, thread_id: &ThreadId) -> Option<Block> {
         let flight = self.open.lock().by_thread.remove(thread_id)?;
-        Some(finish(flight, None, BlockStatus::Unknown, 0))
+        Some(finish(
+            flight,
+            None,
+            BlockStatus::Unknown,
+            0,
+            tervin_core::now(),
+        ))
+    }
+
+    /// Take what `thread_id` has in flight, for the window that takes its agent back (#911). A
+    /// terminal Tervin hosts is left: it is this process's own and does not outlive it.
+    pub fn carry(&self, thread_id: &ThreadId) -> Carried {
+        let mut open = self.open.lock();
+        let plain = open.by_thread.remove(thread_id);
+        let mut calls = Vec::new();
+        for (key, flight) in std::mem::take(&mut open.by_call) {
+            if &key.0 == thread_id {
+                calls.push((key.1, flight));
+            } else {
+                open.by_call.insert(key, flight);
+            }
+        }
+        Carried { plain, calls }
+    }
+
+    /// Put back what [`Self::carry`] took, before the first event of the agent taken back.
+    pub fn restore(&self, thread_id: &ThreadId, carried: Carried) {
+        let mut open = self.open.lock();
+        if let Some(flight) = carried.plain {
+            open.by_thread.insert(thread_id.clone(), flight);
+        }
+        for (call, flight) in carried.calls {
+            open.by_call.insert((thread_id.clone(), call), flight);
+        }
     }
 
     /// How many commands are open. Exposed so a leak is observable rather than inferred.
@@ -315,7 +362,7 @@ impl AgentBlocks {
 
 impl Open {
     /// Close every call `thread_id` still has open, as Unknown.
-    fn abandon_calls(&mut self, thread_id: &ThreadId) -> Vec<Block> {
+    fn abandon_calls(&mut self, thread_id: &ThreadId, at: tervin_core::Timestamp) -> Vec<Block> {
         let keys: Vec<_> = self
             .by_call
             .keys()
@@ -324,7 +371,7 @@ impl Open {
             .collect();
         keys.into_iter()
             .filter_map(|key| self.by_call.remove(&key))
-            .map(|flight| finish(flight, None, BlockStatus::Unknown, 0))
+            .map(|flight| finish(flight, None, BlockStatus::Unknown, 0, at))
             .collect()
     }
 }
@@ -352,6 +399,7 @@ fn finish(
     exit_code: Option<i32>,
     status: BlockStatus,
     duration_ms: u64,
+    at: tervin_core::Timestamp,
 ) -> Block {
     let InFlight {
         mut block,
@@ -377,14 +425,14 @@ fn finish(
     block.exit_code = exit_code;
     block.status = status;
     block.duration_ms = Some(duration_ms).filter(|d| *d > 0);
-    block.ended_at = Some(tervin_core::now());
+    block.ended_at = Some(at);
     block
 }
 
 /// Persist and announce Block activity from an agent. The answer is the command that finished
 /// just now, if one did: not one the host refused to run, nor one read again from a transcript.
 pub fn apply(
-    store: &Store,
+    rows: &Rows,
     watch: &crate::block_watch::BlockWatch,
     app: &tauri::AppHandle,
     update: BlockUpdate,
@@ -399,15 +447,8 @@ pub fn apply(
     let new = update
         .finished
         .as_ref()
-        .is_some_and(|b| b.status != BlockStatus::Unknown && !replayed(store, b));
-    persist_finished(store, &update);
-    for block in &update.abandoned {
-        if replayed(store, block) {
-            continue;
-        }
-        if let Err(e) = store.upsert_block(block) {
-            tracing::warn!("could not persist an agent Block: {e}");
-        }
+        .is_some_and(|b| b.status != BlockStatus::Unknown && !replayed(&rows.store, b));
+    for block in persist(rows, &update) {
         watch.finished(block);
         let _ = app.emit("block://finished", BlockSummary::from(block));
     }
@@ -417,25 +458,49 @@ pub fn apply(
     (new && !update.finished_refused).then_some(block)
 }
 
-/// Persist a finished agent Block, then its ledger row (#303).
+/// Write what `update` finished, and hand back the Blocks it abandoned that are new. A row that
+/// could not be written is noted against its Thread ([`Rows::not_stored`]).
+pub fn persist<'a>(rows: &Rows, update: &'a BlockUpdate) -> Vec<&'a Block> {
+    let mut stored = persist_finished(&rows.store, update);
+    let mut abandoned = Vec::new();
+    for block in &update.abandoned {
+        if replayed(&rows.store, block) {
+            continue;
+        }
+        if let Err(e) = rows.store.upsert_block(block) {
+            tracing::warn!("could not persist an agent Block: {e}");
+            stored = false;
+        }
+        abandoned.push(block);
+    }
+    let of = update.finished.iter().chain(&update.abandoned);
+    if let (false, Some(thread)) = (stored, of.filter_map(|b| b.thread_id.as_ref()).next()) {
+        rows.not_stored(thread);
+    }
+    abandoned
+}
+
+/// Persist a finished agent Block, then its ledger row (#303), and say whether both were written.
 ///
 /// The row after the Block, as the pane path orders them: a Run naming a Block that was
 /// never written would point at nothing, and a Block with no Run is a gap the ledger can
-/// survive. Both failures are logged, because nothing here has a caller to return to.
-fn persist_finished(store: &Store, update: &BlockUpdate) {
+/// survive.
+fn persist_finished(store: &Store, update: &BlockUpdate) -> bool {
     let Some(block) = &update.finished else {
-        return;
+        return true;
     };
     if replayed(store, block) {
-        return;
+        return true;
     }
     if let Err(e) = store.upsert_block(block) {
         tracing::warn!("could not persist an agent Block: {e}");
-        return;
+        return false;
     }
     if let Err(e) = crate::ledger::record_agent_block(store, block, update) {
         tracing::warn!("could not record an agent's command in the ledger: {e}");
+        return false;
     }
+    true
 }
 
 #[cfg(test)]

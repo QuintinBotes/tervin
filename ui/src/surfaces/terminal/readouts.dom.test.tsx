@@ -66,7 +66,7 @@ function capabilities(cost: api.CapabilityLevel): api.Capabilities {
     tier: "structured",
     plan_mode: unknown,
     resume: unknown,
-    fork: { level: "unknown" },
+    fork: { level: "unknown" }, hold: { level: "unknown" },
     tool_events: unknown,
     file_edits: unknown,
     native_permission_bridge: unknown,

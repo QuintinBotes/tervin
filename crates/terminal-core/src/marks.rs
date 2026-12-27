@@ -24,8 +24,13 @@ const PRINTED_TOGETHER: usize = 4096;
 /// The smallest half: ten digits always, so a half is never a number a build log prints.
 const SMALLEST_HALF: u32 = 1_000_000_000;
 
-/// What a hook prints when Tervin's own key has emptied the line.
-const LINE_EMPTIED: &[u8] = b"7373;clear=done";
+/// What a hook answers a key of Tervin's own with: the line is empty (#936), or the command was
+/// taken or was not (#942).
+const ANSWERS: [&[u8]; 3] = [
+    b"7373;clear=done",
+    b"7373;clear=ran.",
+    b"7373;clear=refused.",
+];
 
 /// The secret file, removed when this is dropped.
 struct KeyFile(PathBuf);
@@ -144,9 +149,9 @@ impl Marks {
             return unsigned;
         }
         self.last = self.last.max(count);
-        // bash redraws its prompt after it answers that the line is empty (#936). Nothing else has
-        // run by then, so the prompt end is still the shell's.
-        if body != LINE_EMPTIED {
+        // bash redraws its prompt after an answer. Nothing else has run by then, so the prompt end is
+        // still the shell's.
+        if !ANSWERS.iter().any(|answer| body.starts_with(answer)) {
             self.prompt_end = (kind == b'B').then_some(count);
         }
         // Read by its shell, so nothing else needs it.
@@ -314,7 +319,10 @@ mod tests {
             "the prompt after an answer lost it"
         );
         assert!(!marks.read(&signed("7373;clear=done", 5)).signed);
-        assert!(marks.read(&signed("133;C", 6)).signed);
+        // #942: and after it answers that it took the command.
+        assert!(marks.read(&signed("7373;clear=ran.0a", 6)).signed);
+        assert!(marks.read(&end).signed);
+        assert!(marks.read(&signed("133;C", 7)).signed);
         assert!(!marks.read(&end).signed);
     }
 

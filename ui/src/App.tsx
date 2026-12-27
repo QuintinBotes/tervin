@@ -647,7 +647,8 @@ export default function App() {
       // costs nothing on screen until it lands, and a window should not hold its first
       // pane back for it. Not part of `restoreSession` either — that is gated on a
       // setting about panes.
-      void s.loadRecentThreads();
+      // Then the agents that went on while Tervin was closed, whose rows those are (#911).
+      void s.loadRecentThreads().then(() => s.takeBackThreads());
       // Agent discovery, which is not waited on either, and this line is the one with a
       // measurement behind it. It spawns a subprocess per configured agent and probes
       // four local model endpoints over HTTP, and inside the `Promise.all` above it
@@ -759,6 +760,8 @@ export default function App() {
           void store().refreshApprovals();
         }
       }, threadFeedLost),
+      // What held an agent went away while this window had it (#911).
+      api.on<api.HeldThread>("thread://held", (kept) => store().noteKept(kept)),
       api.on<{ threadId: string | null; eventId: string }>("thread://unstored", (p) => {
         if (p.threadId) store().noteEventUnstored(p.threadId, p.eventId);
       }),

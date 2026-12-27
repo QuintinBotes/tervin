@@ -91,7 +91,38 @@ pub struct CodexNormalizer {
     pub(crate) tokens: Option<u64>,
 }
 
+/// What a later line depends on, for a Codex that outlives the window that read it (#911).
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Saved {
+    codex_session: Option<String>,
+    cost_model: Option<String>,
+    unrecognised: usize,
+    hook_runs: Vec<(Option<String>, crate::runtime::HookRun)>,
+    raw_seq: u64,
+    tokens: Option<u64>,
+}
+
 impl CodexNormalizer {
+    pub(super) fn saved(&self) -> Saved {
+        Saved {
+            codex_session: self.codex_session.clone(),
+            cost_model: self.app_server_cost_model.clone(),
+            unrecognised: self.unrecognised,
+            hook_runs: self.hook_runs.clone(),
+            raw_seq: self.raw_seq,
+            tokens: self.tokens,
+        }
+    }
+
+    pub(super) fn restore(&mut self, saved: Saved) {
+        self.codex_session = saved.codex_session;
+        self.app_server_cost_model = saved.cost_model;
+        self.unrecognised = saved.unrecognised;
+        self.hook_runs = saved.hook_runs;
+        self.raw_seq = saved.raw_seq;
+        self.tokens = saved.tokens;
+    }
+
     pub fn new(
         agent: AgentIdentity,
         tervin_thread: tervin_core::ThreadId,

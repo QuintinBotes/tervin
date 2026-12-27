@@ -143,8 +143,84 @@ __tervin_clear() {
   [[ -n "$BUFFER" ]] || __tervin_mark "7373;clear=done" 77
 }
 
-# Bind the key for that, and say at every prompt whether it is in place: a plugin can throw it
-# away, or make the vi command keymap `main`. A binding of yours is left alone.
+typeset -gH +x __tervin_line="" __tervin_token="" __tervin_histchars="" __tervin_finishing=""
+
+# Read `<token> <bytes> <command>` from the terminal, where no binding of yours sees it. Not with
+# zsh's own `.bracketed-paste`, which was seen to end early when the bytes paused.
+__tervin_read_line() {
+  emulate -L zsh
+  setopt no_multibyte
+  local __tervin_text=""
+  __tervin_token="" __tervin_line=""
+  IFS= builtin read -r -s -d $'\036' __tervin_text < "$TTY" || return 1
+  case "${__tervin_text%% *}" in
+    ''|*[!0-9a-f]*) return 1 ;;
+  esac
+  __tervin_token="${__tervin_text%% *}"
+  __tervin_text="${__tervin_text#* }"
+  __tervin_line="${__tervin_text#* }"
+  [[ "$CONTEXT" == start && "${#__tervin_line}" == "${__tervin_text%% *}" ]] || return 1
+  # `!!` in it would become another line. zsh has read `banghist` for this line already, so it is
+  # the characters that go, for two that no command Tervin sends has in it. Unset, zsh uses `!^#`.
+  [[ "${(t)histchars}" != *readonly* ]] || return 1
+  __tervin_histchars="${histchars+set}.${histchars-}"
+  histchars=$'\1\1'"${${histchars-!^#}[3]}"
+}
+
+# Run the one command that was decided on, and say whether it is what was accepted (#942). Typed,
+# it would go through your key bindings. No `emulate`, here or below: your own widgets run in it.
+__tervin_take() {
+  if ! __tervin_read_line; then
+    [[ -z "$__tervin_token" ]] || __tervin_mark "7373;clear=refused.$__tervin_token" 77
+    __tervin_line="" __tervin_token=""
+    return 0
+  fi
+  BUFFER="$__tervin_line"
+  CURSOR=${#BUFFER}
+  builtin zle -A zle-line-finish __tervin_your_finish 2>/dev/null || :
+  builtin zle -N zle-line-finish __tervin_finish
+  __tervin_finishing=1
+  # Yours first, which plugins wrap. Then zsh's own, in case yours did not accept it. One of yours
+  # that breaks off has not accepted this line, so an empty one goes.
+  { builtin zle accept-line || : } always {
+    (( TRY_BLOCK_ERROR )) && BUFFER=""
+    TRY_BLOCK_ERROR=0 TRY_BLOCK_INTERRUPT=0
+  }
+  builtin zle .accept-line
+}
+
+# The last thing that runs before the line is read, so that nothing of yours can still change it.
+__tervin_finish() {
+  if __tervin_give_back_finish; then
+    { builtin zle zle-line-finish || : } always { TRY_BLOCK_ERROR=0 TRY_BLOCK_INTERRUPT=0 }
+  fi
+  if [[ "$BUFFER" == "$__tervin_line" ]]; then
+    __tervin_mark "7373;clear=ran.$__tervin_token" 77
+  else
+    BUFFER=""
+    __tervin_mark "7373;clear=refused.$__tervin_token" 77
+  fi
+  __tervin_line="" __tervin_token=""
+}
+
+# Whether you had one.
+__tervin_give_back_finish() {
+  [[ -n "$__tervin_finishing" ]] || return 1
+  __tervin_finishing=""
+  builtin zle -D zle-line-finish || :
+  builtin zle -A __tervin_your_finish zle-line-finish 2>/dev/null || return 1
+  builtin zle -D __tervin_your_finish
+}
+__tervin_give_back_histchars() {
+  case "$__tervin_histchars" in
+    set.*) histchars="${__tervin_histchars#set.}" ;;
+    .) unset histchars ;;
+  esac
+  __tervin_histchars=""
+}
+
+# Bind the keys for those two, and say at every prompt whether they are in place: a plugin can throw
+# them away, or make the vi command keymap `main`. A binding of yours is left alone.
 __tervin_report_clear() {
   emulate -L zsh
   local __tervin_map __tervin_line __tervin_found="" __tervin_state=no __tervin_free=""
@@ -152,21 +228,27 @@ __tervin_report_clear() {
     __tervin_found=$({ builtin bindkey -lL main
       for __tervin_map in main emacs viins vicmd; do
         builtin bindkey -M $__tervin_map $'\033[7373~'
+        builtin bindkey -M $__tervin_map $'\033[7374~'
+        # And a longer sequence that begins with one, for which zsh would wait.
+        builtin bindkey -M $__tervin_map -p $'\033[7373~'
+        builtin bindkey -M $__tervin_map -p $'\033[7374~'
       done } 2>/dev/null)
-    [[ -n "$__tervin_found" ]] && __tervin_state=zsh
+    [[ -n "$__tervin_found" ]] && __tervin_state=zsh-takes
     for __tervin_line in ${(f)__tervin_found}; do
       case "$__tervin_line" in
         *'" undefined-key') __tervin_free=1 ;;
-        *'" __tervin_clear') ;;
+        *'[7373~" __tervin_clear'|*'[7374~" __tervin_take') ;;
         'bindkey -A vicmd main') __tervin_state=no; break ;;
         bindkey\ *) ;;
         *) __tervin_state=no; break ;;
       esac
     done
-    if [[ -n "$__tervin_free" && "$__tervin_state" == zsh ]]; then
+    if [[ -n "$__tervin_free" && "$__tervin_state" != no ]]; then
       builtin zle -N __tervin_clear
+      builtin zle -N __tervin_take
       for __tervin_map in main emacs viins vicmd; do
         builtin bindkey -M $__tervin_map $'\033[7373~' __tervin_clear || __tervin_state=no
+        builtin bindkey -M $__tervin_map $'\033[7374~' __tervin_take || __tervin_state=no
       done
     fi
   fi
@@ -176,6 +258,7 @@ __tervin_report_clear() {
 # Runs after a command is accepted, before it executes. $1 is the command line.
 __tervin_preexec() {
   __tervin_executing=1
+  __tervin_give_back_histchars
   __tervin_mark "7373;cmd=$(__tervin_b64 "$1");shell=zsh" 77
   __tervin_mark "133;C" 67
 }
@@ -188,6 +271,9 @@ __tervin_precmd() {
     __tervin_mark "133;D;${exit_code}" 68
     __tervin_executing=""
   fi
+  __tervin_give_back_histchars
+  # Still ours where the line was broken off before it was accepted.
+  __tervin_give_back_finish || :
   __tervin_report_cwd
   __tervin_report_git
   __tervin_report_clear

@@ -88,7 +88,7 @@ The mark lasts for the Thread, is stored with it so a restart does not clear it,
 | Step | What | Ships when |
 |---|---|---|
 | A | D1's refusals on today's local preview, and the guard in local mode | S1, S2 |
-| B | Internet windows, opened by the person from a press in the main window | A, and S1 clean |
+| B | Internet windows, opened by the person from a press in the main window. Built 2026-12-26 (#940, `specs/browser-internet-940/plan.md`) | A, and S1 clean |
 | C | 034 US3: an agent reads a page the person attaches, once; D5, D6, D10 | A |
 | D | 044: a drive session in a local window; D8, D9, D11 | C, S3, S4 |
 | E | A drive session in an internet window; D3, D4 | B and D |

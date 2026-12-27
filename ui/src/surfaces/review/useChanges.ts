@@ -476,8 +476,9 @@ export function useChanges() {
       return {
         key, title: set.title, selected: key === selectedKey && !verdict.candidate,
         meta: [set.agent, t("review.files", { n: whole.length }), lineCounts(whole)].filter(Boolean).join(" · "),
-        // A verdict is about one Task's tree; choosing another tree lets go of that Task.
-        onSelect: () => { verdict.clearSelection(); select(key); },
+        // A verdict is about one Task's tree; choosing another tree lets go of that Task. Its own
+        // does too while Orbit's candidate is drawn in its place, or no press would show it.
+        onSelect: () => { if (key !== taskTree || verdict.candidate) verdict.clearSelection(); select(key); },
       };
     }),
     detail: name && tree ? {

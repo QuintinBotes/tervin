@@ -594,7 +594,7 @@ pub async fn check_run(
         started.launched,
         None,
         true,
-        false,
+        crate::commands::Start::New,
     )
     .await?;
     Ok(id)

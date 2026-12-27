@@ -70,7 +70,7 @@
  * `docs/ARCHITECTURE.md`'s terminal-well section argues it where a reader will look.
  */
 
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
@@ -111,7 +111,6 @@ import { FitAddon } from "@xterm/addon-fit";
 import type { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebglAddon } from "@xterm/addon-webgl";
 
 import * as api from "../lib/api";
 import {
@@ -183,6 +182,7 @@ import { BlockHeader } from "../terminal/BlockHeader";
 import {
   agentBlocks,
   attachHistory,
+  clearGrid,
   historyCards,
   setCurrentFind,
   subscribeHistory,
@@ -202,6 +202,7 @@ import {
 } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
+import { PaneDrawing } from "../terminal/drawing";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
@@ -227,6 +228,8 @@ import { heldCommandLine, runsSsh, type AgentSession, type HeldCommand } from ".
 interface Props {
   paneId: string;
   active: boolean;
+  /** Whether the pane is on screen, which an unfocused half of a split is. */
+  shown?: boolean;
   onFocus: () => void;
 }
 
@@ -637,20 +640,18 @@ interface Handles {
    */
   unplacedBlocksReason: string | null;
   /**
-   * The renderer this pane attached — not the one `chooseRenderer` asked for.
+   * What this pane is drawn with, and when it lets go of it. See `terminal/drawing.ts`.
    *
-   * The two differ whenever addon activation throws, which is what happens on a machine
-   * with no usable GPU, and they stop agreeing again later when a WebGL context is lost
-   * and the pane drops to xterm's built-in DOM renderer. Settings reports this rather
-   * than the choice, because "WebGL is selected" and "WebGL is drawing" are different
-   * claims and only the second is worth showing.
+   * Settings reports `drawing.renderer` rather than the choice, because "WebGL is
+   * selected" and "WebGL is drawing" are different claims and only the second is worth
+   * showing.
    *
    * "Attached" is as far as this goes: the addon took the terminal without throwing. It
    * is not a claim that a frame was painted — that is what the attempt marker is for,
    * and it is deliberately a separate mechanism because a driver can take the process
    * down with no exception for anything here to catch.
    */
-  renderer: RendererMode;
+  drawing: PaneDrawing;
   backendPaneId: string | null;
   /**
    * Why this window can no longer reach the supervisor holding this pane's session.
@@ -997,6 +998,19 @@ function safeFit(handles: Handles, host: HTMLElement): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Tell a pane's drawing whether the pane is on screen.
+ *
+ * Not while its terminal is in another host: a pane being moved to another tab reaches here
+ * before its mount effect has brought the element over, and that effect calls this again.
+ */
+function followSight(paneId: string, host: HTMLElement, shown: boolean): void {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed || !host.contains(handles.term.element ?? null)) return;
+  if (shown) handles.drawing.show(() => safeFit(handles, host));
+  else handles.drawing.hide();
 }
 
 // ------------------------------------------------------------- lazy addons
@@ -2329,7 +2343,7 @@ export function clearPane(paneId: string): void {
   // which is what makes doing it here rather than at the disposal the only answer.
   // `draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of` holds it.
   disposeCardsOn(handles.term);
-  handles.term.clear();
+  clearGrid(handles.term);
   // ⌘K takes the finished commands' cards with it. The Blocks stay in History.
   handles.history.removeCards();
 }
@@ -2806,7 +2820,7 @@ function noBlocksSentence(event: api.PaneNestedEvent): string {
 export function attachedRenderers(): RendererMode[] {
   const seen = new Set<RendererMode>();
   for (const handles of handlesByPane.values()) {
-    if (!handles.disposed) seen.add(handles.renderer);
+    if (!handles.disposed) seen.add(handles.drawing.renderer);
   }
   return [...seen];
 }
@@ -3732,7 +3746,7 @@ interface LinkActions {
   notice: (message: string) => void;
 }
 
-export function TerminalPane({ paneId, active, onFocus }: Props) {
+export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
   // host: marking the host would put the line inside the padding, across the output.
@@ -3978,6 +3992,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   onFocusRef.current = onFocus;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
 
   // The answer to the dialog, carried out. Through `deliverPaste` rather than
   // `term.paste` so that a confirmed paste is framed by each pane that receives it, the
@@ -4205,31 +4221,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
       markRendererAttempt(rendererMode);
 
-      // What is drawing, as opposed to what was asked for. Starts at the renderer that
-      // needs no addon, so a failure on every branch below leaves it stating the truth
-      // rather than the intent.
-      let attached: RendererMode = "dom";
-
-      if (rendererMode === "webgl") {
-        try {
-          const webgl = new WebglAddon();
-          // Context loss is recoverable and distinct from a crash: drop the addon
-          // and let the DOM renderer take over for this pane.
-          webgl.onContextLoss(() => {
-            webgl.dispose();
-            // The pane keeps drawing, through xterm's built-in renderer — so what it is
-            // using has changed and Settings must stop saying WebGL. Read back out of
-            // the map rather than closed over, because `handles` is built below this.
-            const live = handlesByPane.get(paneId);
-            if (live) live.renderer = "dom";
-          });
-          term.loadAddon(webgl);
-          attached = "webgl";
-        } catch {
-          // The DOM renderer stays active: slower, still correct. There is no rung
-          // between the two since xterm.js 6.0.0, which published no canvas addon.
-        }
-      }
+      const drawing = new PaneDrawing(term, rendererMode === "webgl");
       // "dom" needs no addon; it is xterm's built-in renderer.
 
       if (rendererReason) {
@@ -4242,7 +4234,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // `clearPane`'s order: form A's decorations go before the rows they are anchored to.
         history: attachHistory(paneId, term, () => {
           disposeCardsOn(term);
-          term.clear();
+          clearGrid(term);
         }),
         // Attached by the first search to touch this pane; see the lazy-addons section.
         search: null,
@@ -4267,7 +4259,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         blockOpenedOnPrompt: null,
         noBlocksReason: null,
         unplacedBlocksReason: null,
-        renderer: attached,
+        drawing,
         backendPaneId: null,
         supervisorLost: null,
         signedMarks: new Map(),
@@ -6378,6 +6370,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // has a header and a distance to draw, and this component's state starts empty.
     // Computed once rather than waiting for a scroll that may never come.
     if (readopted) viewportMoved();
+    // The layout effect below ran before there was a terminal in this host to tell.
+    followSight(paneId, host, shownRef.current);
 
     return () => {
       /**
@@ -6492,6 +6486,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Held image-gate bytes go with the pane: an addon fetch resolving after this
       // must find nothing to write into a disposed terminal.
       handles.images.dispose();
+      handles.drawing.dispose();
       // The mark has nothing left to protect once the pane is gone.
       endPaneMove(paneId);
       if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
@@ -6507,6 +6502,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // re-creating the terminal on a font change would kill the shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneId]);
+
+  // A layout effect, so a pane coming back is drawn before the browser paints it.
+  useLayoutEffect(() => {
+    if (hostRef.current) followSight(paneId, hostRef.current, shown);
+  }, [paneId, shown]);
 
   // Apply appearance in place, so a theme or font change is instant and does not
   // disturb the running session.

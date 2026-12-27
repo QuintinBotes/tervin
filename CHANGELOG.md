@@ -12,6 +12,33 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Review lists what a Task has changed while it is still working
+
+- What a Task started from Board has changed in its copy of the repo, and not committed, is now in Review's list
+  and in the sidebar's count while the Task is in progress. Before, it was not listed until the Task was up for its
+  verdict and you had chosen it there.
+- Opening the change of the Task you have chosen no longer lets go of that Task or of the note you had begun.
+
+### A pane you cannot see gives memory back
+
+- A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to
+  it. Its program runs on, its output is still read, and its screen, scrollback and Blocks stay as they were.
+- With more than sixteen panes open, one could be left on the slower DOM renderer until it was closed. It is
+  now given WebGL again when you go back to it.
+- The lines of a finished command are no longer kept a second time once its card holds them.
+
+### A Codex Thread can go on when Tervin closes
+
+- Settings, Agent tools has a switch per Codex profile, not on until you turn it on, "Keep running when Tervin
+  closes". A new Thread you then start in a worktree of its own goes on after you quit. Open Tervin within a day
+  to go on with it. This has been seen with a stand-in for Codex and not with a real turn.
+- **Nothing is answered while Tervin is closed.** What the agent asks waits, and is put to you under the rules
+  as they are when you open Tervin again. An approval from before the quit does not carry over.
+- **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.
+  `SECURITY.md` says why, and it is why this is off.
+- A resumed or forked Thread, a Task's, one in your own files and every other agent end with Tervin, as before.
+  So does a kept one whose record could not be stored whole. Do not update Tervin while one is kept.
+
 ### Settings lists Muse's plugins too
 
 - Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the
@@ -56,6 +83,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - Files, Git and Review say they show this Mac while such a pane, or a Task's pane on a host, has focus.
 - Not yet: the machine's files, Git, search or Blocks. Tools, triggers and workflow steps run nothing in such a
   pane. It has been tried only against an `ssh` server on the same Mac.
+
+### Open an internet site in a window only you can use
+
+- **Open internet page** in the palette opens a public `https` site in a window of its own. Tervin gives no
+  agent, trigger or `tervin ctl` command a way to open, list, read or drive one, and it cannot reach this Mac or
+  your network.
+- It keeps nothing when it closes, and Tervin writes down neither the address nor that you opened it. Back,
+  Forward and Reload are in its Page menu. File choosers, downloads, new windows and passkeys are refused. It needs macOS 14.
+- A site whose certificate this Mac does not trust stays blank, and the window's title says why. The same is
+  now true of a local preview: refusing one had macOS fetch from an address the certificate named.
 
 ### What you type into a new tab at once is not lost
 
@@ -148,6 +185,9 @@ marked superseded. Each entry below says what a person who used one of them does
   is so in vi mode and with the clearing keys rebound too; if the shell does not confirm that its line is empty, the command is not sent and Tervin says
   why. In fish, Nushell and PowerShell in vi mode a line left there can still run. Panes opened before the update
   need a new shell for this.
+- **In zsh and bash your key bindings no longer change a line sent with `send-text --submit` or `run-command`.** Before, with `jj` bound
+  in vi mode, `echo jjabc` ran as `echo bc`, and with Return rebound the line stayed at the prompt and Tervin said it was submitted. `!!` in such a
+  line is now text too. If a widget of yours changes the line, it is not run and Tervin says so.
 - `--key` names one acting request, so that asking again after a lost answer gives that answer and does not act
   twice. Keys last an hour and do not survive a restart.
 - `tervin ctl capabilities` gives a contract number, which moves when an answer loses or changes a field.

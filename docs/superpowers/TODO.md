@@ -958,3 +958,9 @@ each task's own line is in `specs/002-agent-routing/tasks.md`.
       Thread has no pane, so the sheet is right; the spec promised otherwise and is corrected (#851).
 - [x] 048: hint mode cannot label a link inside a finished command's card. It labels them where the card draws
       them (#851); a nested agent card's lines are not links and are not labelled.
+
+## Spec 037: what was not verified in a real window (2026-12-26)
+
+- [ ] 037: a preview with the network off. open (T107).
+- [ ] 037: the rest of T107 was seen in the e2e build's own window with WebDriver input, not in `pnpm app` by a
+      person's hand. open (T107).

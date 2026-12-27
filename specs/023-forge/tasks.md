@@ -130,7 +130,7 @@ US2 comes before US1 because the rows are built from what this grammar reads.
 
 - [ ] T037 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
 - [ ] T038 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T009, `ipc.registered.test.ts` and `exports.reachable.test.ts` for T007, T011, T020, T023).
-- [ ] T039 Real window, after 048 phases 4 and 6: open a Spec with `R1`, `R2` and `C1 (for: R1)`, see two rows and one finding; link a Task criterion and tick it, see `Met`; copy a Run as a statement and paste it into a JSON parser. Write what was and was not seen.
+- [ ] T039 [PARTLY SEEN: the e2e build in its own window, scratch profile, WebDriver input rather than a person's, on an unlocked screen, 2026-12-26. Seen: two rows, R1 and R2, and one traceability finding, "R2 has no criterion naming it", beside a note that the frontmatter has no id; R1 reading "Met" once a Task criterion was linked and ticked; a Run copied as an unsigned in-toto statement, which `JSON.parse` reads and whose subject digest is the Run's hash. NOT SEEN: linking and ticking by hand, which were sent as commands, because no control in the window calls `task_criteria_set`; the real clipboard, as the copy was caught in the page. LEFT: those two.] Real window, after 048 phases 4 and 6: open a Spec with `R1`, `R2` and `C1 (for: R1)`, see two rows and one finding; link a Task criterion and tick it, see `Met`; copy a Run as a statement and paste it into a JSON parser. Write what was and was not seen.
 
 ---
 

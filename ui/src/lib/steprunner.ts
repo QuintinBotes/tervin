@@ -1167,9 +1167,9 @@ function beginWait<T>(settle: (result: T) => void): Wait<T> {
 
 /**
  * Answers that decided nothing: the request is still pending, and the person can answer it
- * again (#667). `commands.rs`'s `UNCONFIRMED`, `UNAVAILABLE` and `ONCE_ONLY`.
+ * again (#667). `commands.rs`'s `UNCONFIRMED`, `UNAVAILABLE`, `ONCE_ONLY` and `NOT_NOW`.
  */
-const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only"]);
+const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only", "not_now"]);
 
 /**
  * How long `unknown` waits for the answer that beat it. That answer is told once its audit row
