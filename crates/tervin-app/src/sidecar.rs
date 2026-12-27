@@ -302,8 +302,8 @@ pub struct Sidecars {
     /// Shorter waits, for a test: the first restart wait and the recheck interval.
     timing: Mutex<Option<(Duration, Duration)>>,
     tell: Mutex<Option<Tell>>,
-    /// Two socket workers must not send an older snapshot after a newer one.
-    publishing: Mutex<()>,
+    /// What was sent last, held while the next is read and sent. The same one is not sent twice.
+    publishing: Mutex<Snapshot>,
     /// Entries a new start replaced while their group was still ending: quit must reach them too.
     retiring: Mutex<Vec<Arc<Shared>>>,
     /// Whether a process was ever spawned from this table.
@@ -1219,9 +1219,7 @@ fn replace(state: &AppState, shared: Arc<Shared>) {
         retiring.retain(|r| *r.group.lock() != 0);
         retiring.push(Arc::clone(&old));
         drop(retiring);
-        if old.session.lock().group.is_some() {
-            all.publish(|| state.project_root());
-        }
+        all.publish(|| state.project_root());
     }
 }
 
@@ -1687,6 +1685,31 @@ fn without(line: &mut Vec<u8>, token: &[u8]) {
 
 /// Each event replaces the whole list, so an exit removes even the last item on screen.
 pub const CONTRIBUTIONS_EVENT: &str = "sidecar://contributions";
+/// The same for what the person's extensions put on panes, and nothing else they show.
+pub const EXTENSION_CONTRIBUTIONS_EVENT: &str = "extension://contributions";
+
+/// How a word opens that says something was approved or allowed, or that something waits. Those
+/// are Tervin's to say beside a pane or on a Task (#956).
+const CLAIMS: &[&str] = &["approv", "allow", "permi", "authori", "wait", "await"];
+/// And the words that turn a line to the person, as "needs you" and "your turn" do.
+const TO_YOU: &[&str] = &["you", "your"];
+
+/// Refuse what is drawn beside Tervin's own words if it uses one of them. A rule about words and
+/// not about meaning: another language, a synonym or a look-alike letter is not caught, which is
+/// why the program's name always stands before it.
+fn no_claim(text: &str) -> Result<(), String> {
+    let claims = |word: &&str| {
+        let word = word.to_lowercase();
+        TO_YOU.contains(&word.as_str()) || CLAIMS.iter().any(|open| word.starts_with(open))
+    };
+    match text.split(|c: char| !c.is_alphanumeric()).find(claims) {
+        Some(word) => Err(format!(
+            "“{word}” is not a word a program can put on a pane or a Task: Tervin says there what \
+             was approved and what waits for an answer."
+        )),
+        None => Ok(()),
+    }
+}
 
 /// One status segment, including the word that goes with a count (FR-007).
 const STATUS_CHARS: usize = 80;
@@ -1710,6 +1733,14 @@ const KEPT_ANSWERS: usize = 16;
 const PATH_CHARS: usize = 1024;
 /// Leave at least half the log for other lines even if a quoted key is all four-byte characters.
 const REFUSAL_CHARS: usize = LOG_RING_BYTES / 8;
+
+/// Everything one table shows, numbered in the order it was read. A worker's send and the main
+/// thread's can reach a window the other way round, so a window keeps the highest number.
+#[derive(Clone, Default, Serialize)]
+pub struct Snapshot {
+    seq: u64,
+    groups: Value,
+}
 
 /// Only the data Tervin draws leaves for the window. A submitted answer never appears here.
 #[derive(Clone, Default, Serialize)]
@@ -1740,6 +1771,8 @@ struct Badge {
 struct Row {
     list: String,
     id: String,
+    /// The Task it is about, by id, when it is about one.
+    target: Option<String>,
     main: String,
     sub: Option<String>,
     tag: Option<String>,
@@ -1819,16 +1852,7 @@ impl Finding {
         name: &str,
         run: &tervin_core::RunId,
     ) -> Result<KeptFinding, String> {
-        let filter = tervin_work::TaskFilter {
-            project_root: Some(crate::work::project_key(root)),
-            ..Default::default()
-        };
-        let task = state
-            .work
-            .tasks(&filter)
-            .map_err(|e| format!("The board could not be read: {e}"))?
-            .into_iter()
-            .find(|task| task.id.as_str() == self.task || task.key == self.task)
+        let task = task_named(state, root, &self.task)?
             .filter(|task| !matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled))
             .ok_or_else(|| format!("There is no unfinished Task “{}”.", self.task))?;
         let patch = task.worktree.as_deref().and_then(|tree| {
@@ -1994,7 +2018,11 @@ impl Form {
 }
 
 impl ContributionKind {
-    fn read(input: &Fields<'_>, target_exists: impl FnOnce(&str) -> bool) -> Result<Self, String> {
+    /// `place` answers the id of what a badge or a row names, or why nothing can be put on it.
+    fn read(
+        input: &Fields<'_>,
+        place: impl Fn(On, &str) -> Result<String, String>,
+    ) -> Result<Self, String> {
         match input.word("kind")? {
             "status" => {
                 input.only(&["kind", "text", "done", "unit"])?;
@@ -2022,26 +2050,30 @@ impl ContributionKind {
                         "The badge tone “{tone}” must be neutral, info or warn."
                     ));
                 }
-                if !target_exists(&target) {
-                    return Err(format!(
-                        "There is nothing here named “{target}” to put it on."
-                    ));
-                }
+                no_claim(&text)?;
                 Ok(Self::Badge(Badge {
-                    target,
+                    target: place(On::Any, &target)?,
                     text,
                     tone: tone.to_string(),
                 }))
             }
             "row" => {
-                input.only(&["kind", "list", "id", "main", "sub", "tag"])?;
-                Ok(Self::Row(Row {
+                input.only(&["kind", "list", "id", "target", "main", "sub", "tag"])?;
+                let target = input.optional("target", ROW_CHARS)?;
+                let row = Row {
                     list: input.text("list", ROW_CHARS)?,
                     id: input.text("id", ROW_CHARS)?,
                     main: input.text("main", ROW_CHARS)?,
                     sub: input.optional("sub", ROW_CHARS)?,
                     tag: input.optional("tag", ROW_CHARS)?,
-                }))
+                    target: target.map(|target| place(On::Task, &target)).transpose()?,
+                };
+                if row.target.is_some() {
+                    for text in [Some(&row.main), row.sub.as_ref(), row.tag.as_ref()] {
+                        no_claim(text.map_or("", String::as_str))?;
+                    }
+                }
+                Ok(Self::Row(row))
             }
             "form" => Form::read(input).map(Self::Form),
             other => Err(format!(
@@ -2051,25 +2083,97 @@ impl ContributionKind {
     }
 }
 
-/// A badge must have somewhere to go now. Never hold it for a future pane or card.
-fn target_exists(state: &AppState, target: &str) -> bool {
-    state.ctl_pane_rows().iter().any(|pane| pane.id == target)
-        || state
+impl ContributionKind {
+    /// What it is about, where it is about something.
+    fn target(&self) -> Option<(On, &str)> {
+        match self {
+            Self::Badge(badge) => Some((On::Any, &badge.target)),
+            Self::Row(row) => Some((On::Task, row.target.as_deref()?)),
+            Self::Status(_) | Self::Form(_) => None,
+        }
+    }
+}
+
+/// What a contribution may be put on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum On {
+    /// A pane, a Task, a Thread or background work.
+    Any,
+    Task,
+}
+
+fn nothing_there(target: &str) -> String {
+    format!("There is nothing here named “{target}” to put it on.")
+}
+
+/// The Task on the board of the project at `root` with that id or key.
+fn task_named(
+    state: &AppState,
+    root: &Path,
+    named: &str,
+) -> Result<Option<tervin_work::Task>, String> {
+    let filter = tervin_work::TaskFilter {
+        project_root: Some(crate::work::project_key(root)),
+        ..Default::default()
+    };
+    // As the board reads it: one card nobody can read does not take the others with it.
+    let (tasks, _) = state
+        .work
+        .tasks_naming_unreadable(&filter)
+        .map_err(|e| format!("The board could not be read: {e}"))?;
+    Ok(tasks
+        .into_iter()
+        .find(|task| task.id.as_str() == named || task.key == named))
+}
+
+/// The id of what `target` names now, for `shared` to put something on. Never held for a future
+/// pane or card.
+fn place(state: &AppState, shared: &Shared, on: On, target: &str) -> Result<String, String> {
+    // One whose session ended keeps its record for what it printed. The window has dropped its id.
+    let pane = || {
+        let id = tervin_core::PaneId::from_external(target);
+        state.panes.read().get(&id).is_some_and(|pane| !pane.exited)
+    };
+    if shared.owner == Owner::Person {
+        // Nothing an extension can ask for names a Task, so one is not told whether it is there.
+        return (on == On::Any && pane())
+            .then(|| target.to_string())
+            .ok_or_else(|| nothing_there(target));
+    }
+    let other = || {
+        state
             .tasks
             .get(&tervin_core::BackgroundTaskId::from_external(target))
             .is_some()
-        || crate::work::task_row(
-            &state.work,
-            &crate::work::project_key(&state.project_root()),
-            &tervin_work::TaskId::from_external(target),
-        )
-        .is_ok()
-        || matches!(
-            state
-                .store
-                .get_thread(&tervin_core::ThreadId::from_external(target)),
-            Ok(Some(_))
-        )
+            || matches!(
+                state
+                    .store
+                    .get_thread(&tervin_core::ThreadId::from_external(target)),
+                Ok(Some(_))
+            )
+    };
+    if on == On::Any && (pane() || other()) {
+        return Ok(target.to_string());
+    }
+    match task_named(state, &shared.root, target)? {
+        Some(task) => Ok(task.id.to_string()),
+        None => Err(nothing_there(target)),
+    }
+}
+
+/// Take away what every program put on `target`, a pane that ended or a Task that was deleted.
+pub fn target_gone(state: &AppState, target: &str) {
+    for all in [&state.sidecars, &state.programs] {
+        for shared in all.all() {
+            if let Some(group) = &mut shared.session.lock().group {
+                group.badges.retain(|badge| badge.target != target);
+                group
+                    .rows
+                    .retain(|row| row.target.as_deref() != Some(target));
+            }
+        }
+        all.publish(|| state.project_root());
+    }
 }
 
 /// Replacing a kept key changes neither its place nor how many the sidecar has used.
@@ -2190,6 +2294,16 @@ impl Session {
         self.group.clone()
     }
 
+    /// What it has on panes, and nothing else it shows.
+    fn on_panes(&self, name: &str) -> Option<Group> {
+        let badges = self.group.as_ref()?.badges.clone();
+        (!badges.is_empty()).then(|| Group {
+            sidecar: name.to_string(),
+            badges,
+            ..Group::default()
+        })
+    }
+
     /// Take away what was shown under an ask the person has withdrawn.
     pub(crate) fn take_back(&mut self, ask: Ask) {
         let Some(group) = &mut self.group else {
@@ -2259,31 +2373,46 @@ impl Sidecars {
             .table
             .lock()
             .values()
-            .filter(|s| s.root == root)
-            .filter_map(|s| s.session.lock().group.clone())
+            .filter_map(|s| match self.owner {
+                Owner::Project => (s.root == root).then(|| s.session.lock().group.clone())?,
+                Owner::Person => s.session.lock().on_panes(&s.name),
+            })
             .collect();
         groups.sort_by(|a, b| a.sidecar.cmp(&b.sidecar));
         groups
     }
 
-    fn publish(&self, project: impl FnOnce() -> PathBuf) {
-        // The Extensions page reads its rows again while it is open, and no other surface draws
-        // what a program there shows.
-        if self.owner == Owner::Person {
-            return;
-        }
-        let _publishing = self.publishing.lock();
+    /// Send what is shown now if it is not what was sent last, and answer it. A window's own read
+    /// is this too: were it told of a list nobody was sent, taking that list back to the last one
+    /// sent would look like no change, and the window would keep it.
+    pub(crate) fn publish(&self, project: impl FnOnce() -> PathBuf) -> Snapshot {
+        let mut sent = self.publishing.lock();
         // A socket worker waiting to publish may have outlived the project it started in.
-        self.tell(
-            CONTRIBUTIONS_EVENT,
-            json!(self.groups(&canonical(&project()))),
-        );
+        let groups = json!(self.groups(&canonical(&project())));
+        if sent.groups == groups {
+            return sent.clone();
+        }
+        *sent = Snapshot {
+            seq: sent.seq + 1,
+            groups,
+        };
+        let event = match self.owner {
+            Owner::Project => CONTRIBUTIONS_EVENT,
+            Owner::Person => EXTENSION_CONTRIBUTIONS_EVENT,
+        };
+        self.tell(event, json!(*sent));
+        sent.clone()
     }
 }
 
 /// What the window draws for the open project, including one line for each exit.
-pub fn contributions(state: &AppState) -> Vec<Group> {
-    state.sidecars.groups(&canonical(&state.project_root()))
+pub fn contributions(state: &AppState) -> Snapshot {
+    state.sidecars.publish(|| state.project_root())
+}
+
+/// What the person's extensions have on panes, whichever project is open.
+pub fn extension_contributions(state: &AppState) -> Snapshot {
+    state.programs.publish(|| state.project_root())
 }
 
 /// The socket has attributed the line. Check the same nonce again under the lock that
@@ -2362,11 +2491,14 @@ pub(crate) fn serve(
                 Err(e) => Err(format!("The finding could not be kept: {e}")),
             };
         }
-        let item = ContributionKind::read(&fields, |target| match shared.owner {
-            Owner::Project => target_exists(state, target),
-            Owner::Person => state.ctl_pane_rows().iter().any(|pane| pane.id == target),
-        })?;
+        let there = |on, target: &str| place(state, shared, on, target);
+        let item = ContributionKind::read(&fields, there)?;
         let mut session = live()?;
+        // Asked again with the lock [`target_gone`] takes: a pane that closed since then would
+        // leave a badge nothing removes.
+        if let Some((on, target)) = item.target() {
+            there(on, target)?;
+        }
         let before = session.group.clone();
         let reply = session.contribute(name, item)?;
         if let Err(why) = commit() {
@@ -2441,8 +2573,10 @@ mod tests {
     }
 
     fn offer(session: &mut Session, fields: Value) -> Result<Value, String> {
-        let item = ContributionKind::read(&Fields(fields.as_object().unwrap()), |id| {
-            id.starts_with("pane-")
+        let item = ContributionKind::read(&Fields(fields.as_object().unwrap()), |on, id| {
+            (on == On::Task || id.starts_with("pane-"))
+                .then(|| id.to_string())
+                .ok_or_else(|| nothing_there(id))
         })?;
         session.contribute("indexer", item)
     }
@@ -2510,6 +2644,91 @@ mod tests {
         assert!(session.read_form(&ids[1]).is_err());
         assert_eq!(session.read_form(pending).unwrap()["state"], "cancelled");
         assert!(session.answer(pending, FormAnswer::Declined).is_err());
+    }
+
+    /// A program with a badge on a pane that nobody was told of yet, in the table of extensions.
+    fn with_a_badge() -> (Sidecars, Arc<Shared>, Arc<Mutex<Vec<Value>>>) {
+        let all = Sidecars::of_extensions();
+        let listing = Listing {
+            owner: Owner::Person,
+            root: PathBuf::new(),
+            digest: String::new(),
+            consent: Consent::Unasked,
+            declared: Err(String::new()),
+            asks: Vec::new(),
+            views: Vec::new(),
+        };
+        let declared = Sidecar {
+            name: "dev.cluster".into(),
+            command: "x".into(),
+            args: Vec::new(),
+            cwd: None,
+            restart: Restart::Never,
+        };
+        let shared = Shared::new(&listing, &declared, &[], Life::Running);
+        all.table
+            .lock()
+            .insert(declared.name.clone(), Arc::clone(&shared));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&told);
+        all.set_tell(Arc::new(move |_, sent| kept.lock().push(sent)));
+        all.publish(PathBuf::new);
+        let badge = json!({"kind": "badge", "target": "pane-1", "text": "dev", "tone": "info"});
+        offer(&mut shared.session.lock(), badge).unwrap();
+        (all, shared, told)
+    }
+
+    // #956, review: a window that opens between a contribution and the word of it.
+    #[test]
+    fn a_window_that_read_a_badge_nobody_was_told_of_yet_is_told_when_it_goes() {
+        let (all, shared, told) = with_a_badge();
+        let read = all.publish(PathBuf::new);
+        assert_eq!(read.groups[0]["badges"][0]["text"], "dev");
+        shared.session.lock().take_back(Ask::ShowPaneStatus);
+        all.publish(PathBuf::new);
+        let told = told.lock();
+        let last = told.last().unwrap();
+        assert_eq!(last["groups"], json!([]));
+        assert!(last["seq"].as_u64().unwrap() > read.seq, "{last}");
+    }
+
+    #[test]
+    fn what_goes_on_a_pane_or_a_task_cannot_say_approved_or_that_something_waits() {
+        let badge = |text: &str| {
+            offer(
+                &mut Session::default(),
+                json!({"kind": "badge", "target": "pane-1", "text": text, "tone": "info"}),
+            )
+        };
+        for text in [
+            "approved",
+            "✓ APPROVED",
+            "pre-approved",
+            "Allowed",
+            "permitted",
+            "authorised",
+            "waiting",
+            "awaits CI",
+            "needs you",
+            "your-turn",
+        ] {
+            let said = badge(text).unwrap_err();
+            assert!(
+                said.contains("not a word a program can put"),
+                "{text}: {said}"
+            );
+        }
+        for text in ["dev", "3 todo", "shallow", "2 failed", "young"] {
+            assert!(badge(text).is_ok(), "{text}");
+        }
+        // Every text of a row on a Task, and none of one that stays in Settings.
+        for field in ["main", "sub", "tag"] {
+            let mut row = json!({"kind": "row", "list": "l", "id": "a", "main": "m"});
+            row[field] = json!("Wait for the build");
+            assert!(offer(&mut Session::default(), row.clone()).is_ok());
+            row["target"] = json!("tsk_1");
+            assert!(offer(&mut Session::default(), row).is_err(), "{field}");
+        }
     }
 
     #[test]

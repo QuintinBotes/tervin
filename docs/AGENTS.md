@@ -1903,7 +1903,10 @@ tervin ctl read-form <form-id>
 ```
 
 `contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
-from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A finding names an unfinished Task by its key or
+from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A badge whose `target` is a
+pane's id is drawn in that pane's header, and one whose `target` is a Task's id or key on its card on Board, as is a row
+with a Task as its `target`; the rest is in Settings. A badge, and a row on a Task, cannot use words such as "approved",
+"allowed", "waiting" or "you": those are Tervin's to say there. A finding names an unfinished Task by its key or
 id, a path and a line, and is kept on that Task under From reviewers in Review as `sidecar “<name>”`'s
 claim, a candidate until you verify or drop it. It is also written on its hunk while that hunk is drawn, and the
 sidecar's own Run names it once the sidecar has exited. It stays after that, one you dropped does not

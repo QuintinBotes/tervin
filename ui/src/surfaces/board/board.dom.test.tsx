@@ -97,6 +97,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("what a sidecar put on a Task", () => {
+  it("is_drawn_on_that_tasks_card_and_no_other", async () => {
+    const badge = { target: "1", text: "3 todo", tone: "neutral" as const };
+    const from = { sidecar: "indexer", status: null, badges: [badge], rows: [], forms: [], ended: null };
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    vi.spyOn(api, "sidecarContributions").mockResolvedValue({ seq: 1, groups: [from] });
+    await open([card("1", "ready"), card("2", "ready")]);
+    const drawn = await screen.findAllByTestId("board-card-contributed");
+    expect(drawn.map((el) => el.closest("[data-task-id]")!.getAttribute("data-task-id"))).toEqual(["1"]);
+    expect(drawn[0]!.textContent).toContain("From sidecar indexer: 3 todo");
+  });
+});
+
 describe("the four columns", () => {
   it("draws_the_design_s_four_columns_in_its_order_and_none_of_its_own", async () => {
     // With a card on it: an empty board draws its own way in rather than empty columns.
@@ -1590,6 +1603,25 @@ describe("a click on a card's body (spec 016 C7)", () => {
     fireEvent.click(body.querySelector("span")!);
     expect(useWorkspace.getState().surface).toBe("board");
     expect(document.activeElement).toBe(body);
+  });
+
+  // Spec 041: an outsider's row does nothing when pressed, wherever it is drawn (#956).
+  it("what_a_sidecar_put_on_a_card_neither_opens_its_thread_nor_moves_it", async () => {
+    const row = { list: "l", id: "1", target: "a", main: "first", sub: null, tag: null };
+    const from = { sidecar: "indexer", status: null, badges: [], rows: [row], forms: [], ended: null };
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    vi.spyOn(api, "sidecarContributions").mockResolvedValue({ seq: 1, groups: [from] });
+    const moved = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_progress"));
+    useWorkspace.setState({ surface: "board", activeThreadId: null, threads: { thr: { ...held } } });
+    await open([card("a", "in_progress", { thread_id: "thr" })]);
+    dragBoxes();
+    const text = await screen.findByText("first");
+    fireEvent.click(text);
+    expect(useWorkspace.getState().surface).toBe("board");
+    boardPointer("pointerdown", 150, text);
+    boardPointer("pointermove", 50);
+    boardPointer("pointerup", 50);
+    expect(moved).not.toHaveBeenCalled();
   });
 
   it("a_drag_or_the_menu_does_not_count_as_a_click", async () => {

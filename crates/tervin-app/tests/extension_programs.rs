@@ -513,6 +513,118 @@ fn a_form_is_answered_by_the_person_and_a_withdrawn_one_is_cancelled() {
     assert_eq!(read["state"], "cancelled", "{read}");
 }
 
+/// Everything the window was told an extension has on panes, in the order it was told.
+fn told(ext: &Fixture) -> Arc<Mutex<Vec<Value>>> {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&told);
+    ext.state.programs.set_tell(Arc::new(move |event, groups| {
+        assert_eq!(event, tervin_app::sidecar::EXTENSION_CONTRIBUTIONS_EVENT);
+        kept.lock().unwrap().push(groups);
+    }));
+    told
+}
+
+// #956: no poll, so each of these has to be told.
+#[test]
+fn a_badge_reaches_the_window_and_goes_with_its_ask_its_pane_its_program_and_its_files() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let told = told(&ext);
+    let last = || told.lock().unwrap().last().cloned().unwrap_or_default();
+    let (one, two) = (ext.pane("one"), ext.pane("two"));
+    let mut voice = ext.voice().hello();
+    let badge = |pane: &str, text: &str| json!({ "verb": "contribute", "kind": "badge", "target": pane, "text": text, "tone": "info" });
+    assert_eq!(voice.call(badge(&one, "dev"))["ok"], true);
+    assert_eq!(voice.call(badge(&two, "prod"))["ok"], true);
+    let on = |pane: &str, text: &str| json!({ "target": pane, "text": text, "tone": "info" });
+    assert_eq!(last()["groups"][0]["sidecar"], ID);
+    assert_eq!(
+        last()["groups"][0]["badges"],
+        json!([on(&one, "dev"), on(&two, "prod")])
+    );
+
+    // What is drawn on the Extensions page alone, and the same badge again, tell the window nothing.
+    let sent = told.lock().unwrap().len();
+    let status = json!({ "verb": "contribute", "kind": "status", "text": "a line of its own" });
+    assert_eq!(voice.call(status)["ok"], true);
+    assert_eq!(voice.call(badge(&two, "prod"))["ok"], true);
+    assert_eq!(told.lock().unwrap().len(), sent);
+
+    // Its session ended, with the pane still there to be read.
+    let ended = ext.pane("ended");
+    assert_eq!(voice.call(badge(&ended, "old"))["ok"], true);
+    ext.state
+        .end_pane(&tervin_core::PaneId::from_external(ended.clone()), Some(0));
+    assert_eq!(
+        last()["groups"][0]["badges"].as_array().map(Vec::len),
+        Some(2)
+    );
+    refused(&voice.call(badge(&ended, "old")), "request");
+    // Its pane closed.
+    ext.state
+        .forget_pane(&tervin_core::PaneId::from_external(two.clone()));
+    assert_eq!(last()["groups"][0]["badges"], json!([on(&one, "dev")]));
+    refused(&voice.call(badge(&two, "prod")), "request");
+    // Its ask withdrawn.
+    program::set_ask(&ext.state, ID, "show pane.status", false).unwrap();
+    assert_eq!(last()["groups"], json!([]));
+    program::set_ask(&ext.state, ID, "show pane.status", true).unwrap();
+    // Its program stopped, by the person and then by Remove.
+    let shows = |voice: &mut Client| {
+        assert_eq!(voice.call(badge(&one, "dev"))["ok"], true);
+        assert_eq!(last()["groups"][0]["badges"], json!([on(&one, "dev")]));
+    };
+    shows(&mut voice);
+    program::stop(&ext.state, ID);
+    until("the badge to go", || last()["groups"] == json!([]));
+    ext.stopped();
+    for file in ["token", "relay.sock"] {
+        std::fs::remove_file(ext.out.path().join(file)).unwrap();
+    }
+    assert_eq!(ext.press(), Ok(Started::Running));
+    shows(&mut ext.voice().hello());
+    program::remove(&ext.state, &extensions::dir(), ID).unwrap();
+    until("the badge to go", || last()["groups"] == json!([]));
+}
+
+#[test]
+fn it_cannot_say_approved_on_a_pane_nor_put_anything_on_a_task_or_learn_that_one_is_there() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let pane = ext.pane("one");
+    let key = tervin_app::work::project_key(&ext.state.project_root());
+    let draft = tervin_app::work::TaskDraft {
+        spec_id: None,
+        title: "A title of the person's".into(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let task = tervin_app::work::create_task(&ext.state.work, &key, &draft)
+        .unwrap()
+        .task;
+    let mut voice = ext.voice().hello();
+    for text in ["Approved", "needs you", "waiting"] {
+        let reply = voice.call(json!({ "verb": "contribute", "kind": "badge", "target": pane, "text": text, "tone": "info" }));
+        refused(&reply, "request");
+        assert_eq!(ext.audited("show pane.status").as_deref(), Some("denied"));
+    }
+    // One that is there is refused in the words of one that is not.
+    let mut put = |target: &str| {
+        let badge = json!({ "verb": "contribute", "kind": "badge", "target": target, "text": "x", "tone": "info" });
+        let row = json!({ "verb": "contribute", "kind": "row", "list": "l", "id": "a", "main": "m", "target": target });
+        [badge, row].map(|request| {
+            let reply = voice.call(request);
+            refused(&reply, "request");
+            reply["error"].as_str().unwrap().replace(target, "")
+        })
+    };
+    let missing = put("NONE-1");
+    assert_eq!(put(task.id.as_str()), missing);
+    assert_eq!(put(&task.key), missing);
+}
+
 // FR-005. The manifest half is `an_ask_tervin_does_not_know_is_refused_by_name_…` in block-engine.
 #[test]
 fn answering_an_approval_and_reading_a_panes_output_are_not_operations_it_has() {

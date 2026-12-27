@@ -688,16 +688,8 @@ fn pane_sink(
             }
         }
         PtyEvent::Exited { pane_id, exit_code } => {
-            let events = match state.panes.write().get_mut(&pane_id) {
-                Some(pane) => {
-                    // The record stays — the scrollback is still being read — so the
-                    // exit is written onto it. `list-panes` on the control socket is
-                    // what reads this back.
-                    pane.exited = true;
-                    pane.builder.on_session_end(exit_code)
-                }
-                None => Vec::new(),
-            };
+            // Written onto the record, which `list-panes` on the control socket reads back.
+            let events = state.end_pane(&pane_id, exit_code);
             handle_block_events(&state, &app, events);
             // A pane that has ended is reading nothing. Cleared without an event of its
             // own, because an `active: false` racing this one would be a claim about a
@@ -877,14 +869,14 @@ pub async fn pty_attach(
                 &e,
                 TerminalError::Daemon(terminal_core::ClientError::AlreadyAttaching(_))
             ) {
-                state.panes.write().remove(&id);
+                state.forget_pane(&id);
             }
             return Err(CommandError::new("pty_attach", e));
         }
     };
 
     if !status.alive {
-        state.panes.write().remove(&id);
+        state.forget_pane(&id);
     }
 
     Ok(AttachResponse {
@@ -2327,7 +2319,7 @@ pub fn pty_resize(
 #[tauri::command]
 pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
     let id = PaneId::from_external(pane_id);
-    state.panes.write().remove(&id);
+    state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
     state
@@ -3739,9 +3731,18 @@ pub async fn sidecar_log(state: State<'_, Arc<AppState>>, name: String) -> Resul
 #[tauri::command]
 pub async fn sidecar_contributions(
     state: State<'_, Arc<AppState>>,
-) -> Result<Vec<crate::sidecar::Group>> {
+) -> Result<crate::sidecar::Snapshot> {
     let app = Arc::clone(&state);
     blocking(move || Ok(crate::sidecar::contributions(&app))).await
+}
+
+/// What the person's extensions have on panes, for a window that opened after it was sent.
+#[tauri::command]
+pub async fn extension_contributions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::sidecar::Snapshot> {
+    let app = Arc::clone(&state);
+    blocking(move || Ok(crate::sidecar::extension_contributions(&app))).await
 }
 
 /// A press answers only the form that was on the sheet, even if its sidecar restarted.

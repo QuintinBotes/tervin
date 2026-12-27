@@ -100,7 +100,8 @@ impl Ask {
                 "Ask you a question with fields to fill in. It is given what you send."
             }
             Ask::ShowPaneStatus => {
-                "Show up to 12 characters about a pane it has the id of, on this page."
+                "Show up to 12 characters about a pane it has the id of, in that pane's header under its \
+                 name, and on this page."
             }
             Ask::ReadPaneCwd => {
                 "Read the id and the folder of every open pane, whichever project it is in."

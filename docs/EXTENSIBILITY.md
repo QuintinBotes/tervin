@@ -89,7 +89,10 @@ already arrives from outside the binary along five routes:
   and belongs to the person, so a change of project leaves it running. It speaks over the control
   socket at `TERVIN_CTL_SOCKET`, one JSON object a line, each with its `TERVIN_EXTENSION_TOKEN` as
   `nonce`. `{"verb":"hello","api":0}` comes first on a connection and answers which asks are on; then
-  `contribute` (`status`, `row`, `form`, or a `badge` on a pane), `read-form` and `list-panes`. A
+  `contribute` (`status`, `row`, `form`, or a `badge` on a pane), `read-form` and `list-panes`. The badge
+  is drawn in the pane's header under the extension's name and the rest on its row in Settings (#956). It
+  cannot say that something was approved or waits, and it has no slot on a Task, because nothing it may
+  ask for names one. A
   refusal has `refused`, one word to branch on, beside its sentence. It is given no more than that,
   and Tervin does not stop what it does on its own ([SECURITY.md](../SECURITY.md)). It must not write
   into its own folder, which would change the files that were agreed to and stop it, and each file is
