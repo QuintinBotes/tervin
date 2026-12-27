@@ -109,6 +109,7 @@ import {
   formatUsd,
   railCost,
   requestCloseTabs,
+  stepPaneLayout,
   requestReplaceTab,
   runAction,
   SURFACES,
@@ -1013,6 +1014,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("pane.split.down"),
       run: () => s.splitFocusedPane("column", freshPane()),
     });
+    for (const [id, label, forward] of [
+      ["pane.undo", "Undo layout change", false],
+      ["pane.redo", "Redo layout change", true],
+    ] as const) {
+      out.push({ id, label, category: "Workspace", hint: chord(id), run: () => stepPaneLayout(forward) });
+    }
     out.push({
       id: "pane.zoom",
       label: "Zoom pane",

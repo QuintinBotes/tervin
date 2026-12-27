@@ -125,6 +125,17 @@ pub(super) fn blocked(deps: &CtlDeps, pane: &PaneRow, act: &Act) -> Option<Strin
             if let Some(why) = not_in_a_tab(pane, act) {
                 return Some(why);
             }
+            if let WindowAct::SplitPane { cwd, .. } = act {
+                // Again, because a question to the person can stand for minutes, and what is
+                // opened is the folder the rules and the audit were told.
+                return match super::open_folder(deps, &cwd.display().to_string(), "pane") {
+                    Ok(now) if now == *cwd => deps
+                        .splits
+                        .full(&pane.id, || super::splits::open_panes(deps)),
+                    Ok(_) => Some(format!("{} is another folder now.", cwd.display())),
+                    Err(why) => Some(why),
+                };
+            }
             let now = (deps.tab_of)(&pane.id);
             if let WindowAct::CloseTab { panes, .. } = act {
                 if now.as_ref().map(|now| same_panes(now, panes)) != Some(true) {
@@ -154,6 +165,9 @@ pub(super) fn unfit(
     host: &str,
     act: &Act,
 ) -> Option<String> {
+    if let Some(why) = deps.off() {
+        return Some(why);
+    }
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return Some(format!("pane {pane_id} is no longer open"));
     };
@@ -214,6 +228,23 @@ pub(super) fn carry_out(
 ) -> anyhow::Result<()> {
     match act {
         Act::Keys { bytes, .. } => (deps.pane_write)(pane_id, bytes),
+        // The place is taken here, where it is done, so one held for the person holds none.
+        Act::Window {
+            act: WindowAct::SplitPane { down, cwd, .. },
+            ..
+        } => {
+            let token = deps
+                .splits
+                .reserve(pane_id, || super::splits::open_panes(deps))
+                .map_err(anyhow::Error::msg)?;
+            let act = WindowAct::SplitPane {
+                down: *down,
+                cwd: cwd.clone(),
+                token,
+            };
+            (deps.window)(pane_id, &deps.context(tool, "").actor, &act);
+            Ok(())
+        }
         Act::Window { act, .. } => {
             (deps.window)(pane_id, &deps.context(tool, "").actor, act);
             Ok(())

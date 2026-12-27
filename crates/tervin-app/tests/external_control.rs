@@ -4356,6 +4356,7 @@ fn switching_external_control_off_withdraws_what_is_waiting() {
             .push(match news {
                 ctl::News::Asked(_) => None,
                 ctl::News::Ended(said) => Some(said.to_string()),
+                ctl::News::Watching { .. } => panic!("nobody asked for a wait"),
             })
     }));
     ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
@@ -5399,6 +5400,326 @@ fn tervin_ctl_read_screen_prints_the_attached_screen_from_the_real_binary() {
     assert_eq!(reply["screen"]["lines"][0], json!("$ echo 漢字"), "{reply}");
 }
 
+// ----------------------------------------------------------------------- wait-text (#986)
+
+fn drawn(line: &str) -> ctl::screen::Screen {
+    ctl::screen::Screen {
+        lines: vec!["$ make".to_string(), line.to_string()],
+        ..screen()
+    }
+}
+
+/// Ask for `pattern` on `pane_id` and, once the wait is looking, do what `while_waiting` does.
+fn wait_text(
+    ws: &Workspace,
+    client: &mut Client,
+    pane_id: &PaneId,
+    pattern: &str,
+    timeout_s: u64,
+    while_waiting: impl FnOnce(),
+) -> Value {
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| {
+            client.call(json!({
+                "verb": "wait-text", "pane_id": pane_id.as_str(), "pattern": pattern,
+                "timeout_s": timeout_s, "tool": "agent-x",
+            }))
+        });
+        let deadline = Instant::now() + TIMEOUT;
+        while !ws.state.screens.watches.watching(pane_id.as_str()) && !asked.is_finished() {
+            assert!(Instant::now() < deadline, "no wait began");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while_waiting();
+        asked.join().expect("the caller failed")
+    })
+}
+
+/// What the window sends for the wait looking at the pane now, or for the first there ever was.
+fn show(ws: &Workspace, pane_id: &PaneId, line: &str) -> bool {
+    let wait = ws.state.screens.watches.on(pane_id.as_str()).unwrap_or(1);
+    tervin_app::commands::watched_screen(&ws.state, pane_id.as_str(), wait, drawn(line))
+}
+
+#[test]
+fn a_wait_sees_text_drawn_after_the_attach_and_answers_only_that_it_came() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    // What the window sends with nobody waiting is kept nowhere.
+    assert!(!show(&ws, &pane_id, "test result: ok"));
+    attach(&ws, &pane_id);
+
+    let reply = wait_text(&ws, &mut client, &pane_id, "^test result: ", 60, || {
+        assert!(show(&ws, &pane_id, "running 12 tests"));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(show(&ws, &pane_id, "test result: ok"));
+    });
+    assert_eq!(
+        reply,
+        json!({ "ok": true, "pane_id": pane_id.as_str(), "matched": true }),
+        "anything more is text the caller was not given"
+    );
+    assert_eq!(
+        rows_for(&ws, "wait-text"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+    assert!(!show(&ws, &pane_id, "x"), "the window was not told to stop");
+
+    // One attach is one read or one wait.
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(false), "{read}");
+    let again = wait_text(&ws, &mut client, &pane_id, "x", 60, || {});
+    assert_eq!(again["ok"], json!(false), "{again}");
+    assert!(again["error"].as_str().unwrap().contains("not attached"));
+}
+
+#[test]
+fn a_wait_ends_when_the_person_takes_the_screen_back() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "never", 60, || {
+        show(&ws, &pane_id, "running");
+        assert!(ws.state.screens.take_back(pane_id.as_str()));
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+    assert_eq!(reply["ended"], json!("withdrawn"), "{reply}");
+
+    // One taken back before it was used is not there to use, and one there is not is said to be.
+    attach(&ws, &pane_id);
+    assert!(ws.state.screens.take_back(pane_id.as_str()));
+    assert!(!ws.state.screens.take_back(pane_id.as_str()));
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(false), "{read}");
+}
+
+#[test]
+fn a_wait_ends_when_external_control_goes_off() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let _client = ws.serve();
+    attach(&ws, &pane_id);
+    let deps = ws.deps();
+    std::thread::scope(|scope| {
+        // Over a socket of its own, since the one it asked on goes with the switch.
+        let asked = scope.spawn(|| {
+            let (_, stdout, _) = run_ctl(
+                ws.home(),
+                &["wait-text", "--pane", pane_id.as_str(), "never"],
+            );
+            stdout
+        });
+        let deadline = Instant::now() + TIMEOUT;
+        while !ws.state.screens.watches.watching(pane_id.as_str()) {
+            assert!(Instant::now() < deadline, "no wait began");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ctl::apply(&ws.state, deps, false).expect("could not switch it off");
+        while ws.state.screens.watches.watching(pane_id.as_str()) {
+            assert!(Instant::now() < deadline, "the wait outlived the switch");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!asked.join().unwrap().contains("\"matched\":true"));
+    });
+}
+
+#[test]
+fn a_wait_ends_when_the_pane_starts_to_read_a_password() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(&format!("read _go; {PASSWORD_PROMPT}"));
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "Password", 60, || {
+        ws.state
+            .pane_write(&pane_id, b"\n")
+            .expect("could not start the prompt");
+        wait_for_secure_input(&ws.state, &pane_id, true, &output);
+        // On the screen by then, and still not asked about.
+        show(&ws, &pane_id, "Password: ");
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+    assert_eq!(reply["ended"], json!("secure_input"), "{reply}");
+}
+
+/// A prompt answered between two of the wait's own looks still ends it.
+#[test]
+fn a_password_read_too_briefly_to_be_seen_waiting_still_ends_a_wait() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.set_secure_input(&pane_id, true);
+        ws.state.set_secure_input(&pane_id, false);
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ended"], json!("secure_input"), "{reply}");
+}
+
+#[test]
+fn a_wait_ends_with_the_program_it_looked_at_and_never_answers_for_the_next_one() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.end_pane(&pane_id, Some(0));
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ended"], json!("pane_closed"), "{reply}");
+}
+
+/// Two waits on one pane, the first ended by the person: a screen sent for it is not the second's.
+#[test]
+fn a_screen_sent_for_an_earlier_wait_is_not_read_by_the_next() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let watches = &ws.state.screens.watches;
+    attach(&ws, &pane_id);
+    let mut first = 0;
+    wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        first = watches.on(pane_id.as_str()).expect("a wait is looking");
+        ws.state.screens.take_back(pane_id.as_str());
+    });
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 1, || {
+        let id = pane_id.as_str();
+        assert!(!tervin_app::commands::watched_screen(
+            &ws.state,
+            id,
+            first,
+            drawn("ok")
+        ));
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+}
+
+/// The rules are asked again where the shell is by then, not where it was when the wait began.
+#[test]
+fn a_wait_meets_the_rules_of_the_folder_its_shell_moved_to() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let folder = tempfile::tempdir().unwrap();
+    let there = folder.path().canonicalize().unwrap();
+    let mut rule = rules_engine::PolicyRule::new(
+        "No screens in there",
+        rules_engine::Pattern::Program {
+            program: "wait-text".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    rule.within = Some(there.display().to_string());
+    ws.state.rules.add_rule(rule);
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        ws.state.panes.write().get_mut(&pane_id).unwrap().builder = BlockBuilder::new(
+            pane_id.clone(),
+            SessionId::new(),
+            there.display().to_string(),
+            ws.state.spill_dir.clone(),
+        );
+        show(&ws, &pane_id, "ok");
+    });
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+}
+
+#[test]
+fn a_wait_that_runs_out_says_whether_it_saw_a_screen() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let seen = wait_text(&ws, &mut client, &pane_id, "never", 1, || {
+        show(&ws, &pane_id, "running");
+    });
+    assert_eq!(seen["ended"], json!("timed_out"), "{seen}");
+    attach(&ws, &pane_id);
+    let unseen = wait_text(&ws, &mut client, &pane_id, "never", 1, || {});
+    assert_eq!(unseen["ended"], json!("no_screen"), "{unseen}");
+}
+
+/// The caller's own mistakes do not cost the person their attach.
+#[test]
+fn a_wait_asked_for_wrongly_spends_no_attach() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let long = "a".repeat(ctl::screen_wait::MOST_PATTERN + 1);
+    for (pattern, timeout_s) in [("(", 5), (r"(\w{99}){99}", 5), (&long, 5), ("ok", 301)] {
+        let reply = wait_text(&ws, &mut client, &pane_id, pattern, timeout_s, || {});
+        assert_eq!(reply["ok"], json!(false), "{pattern}: {reply}");
+    }
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(true), "{read}");
+}
+
+#[test]
+fn a_deny_on_reading_a_screen_refuses_a_wait_on_it_even_one_written_while_it_waited() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let deny = || {
+        ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+            "No screens from outside",
+            rules_engine::Pattern::Program {
+                program: "read-screen".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+    };
+    attach(&ws, &pane_id);
+    let during = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        deny();
+        show(&ws, &pane_id, "ok");
+    });
+    attach(&ws, &pane_id);
+    let after = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {});
+    for reply in [during, after] {
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(reply.get("matched").is_none(), "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|why| why.contains("No screens from outside")),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn tmuxs_words_reach_the_same_verbs_from_the_real_binary() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let _client = ws.serve();
+    attach(&ws, &pane_id);
+    let (code, stdout, stderr) =
+        run_ctl(ws.home(), &["capture-pane", "-p", "-t", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["screen"]["lines"], json!(screen().lines), "{reply}");
+
+    let (code, _, stderr) = run_ctl(ws.home(), &["resize-pane", "-t", pane_id.as_str(), "-Z"]);
+    assert_eq!(code, Some(cli::EXIT_USAGE));
+    assert!(stderr.contains("`resize-pane`"), "{stderr}");
+}
+
 // ------------------------------------------------------------- who the socket answers
 //
 // Spec 040 Part A (`specs/040-gated-control-surface/replan-part-a.md`): by default the socket
@@ -5528,6 +5849,252 @@ fn a_caller_started_in_a_pane_is_answered_and_the_audit_row_names_the_pane() {
         detail.contains(&format!("from pane {pane_id}'s process")),
         "{detail}"
     );
+}
+
+// ------------------------------------------------------------------ split-pane (#924)
+
+/// Run `lines`, each `tervin ctl <args>`, from inside a pane, and give that pane and each answer.
+fn from_a_pane(ws: &Workspace, lines: &[&str]) -> (PaneId, Vec<String>) {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let outs: Vec<_> = (0..lines.len())
+        .map(|n| scratch.path().join(n.to_string()))
+        .collect();
+    let script: Vec<String> = lines
+        .iter()
+        .zip(&outs)
+        .map(|(args, out)| ctl_line(ws, args, out))
+        .collect();
+    let (pane_id, _) = ws.open_shell_running(&format!("{}; sleep 30", script.join("; ")));
+    let answers = outs.iter().map(|out| wait_for_file(out)).collect();
+    (pane_id, answers)
+}
+
+/// What the window was asked to split: the pane, and the act.
+fn splits(handed: &Handed) -> Vec<(String, bool, std::path::PathBuf, String)> {
+    let handed = handed.lock().unwrap_or_else(|e| e.into_inner());
+    handed
+        .iter()
+        .filter_map(|(pane, _, act)| match act {
+            ctl::WindowAct::SplitPane { down, cwd, token } => {
+                Some((pane.clone(), *down, cwd.clone(), token.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_split_opens_beside_the_callers_own_pane_in_a_folder_that_was_checked_and_audited() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    // Another pane is open, so "the only pane" is not what makes this pass.
+    let (other, _) = ws.open_shell();
+    let folder = ws.home().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let asked = format!("split-pane down '{}'", folder.display());
+    let (caller, answers) = from_a_pane(&ws, &[&asked]);
+
+    let reply: Value = serde_json::from_str(answers[0].trim()).expect("JSON");
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    let split = splits(&handed);
+    assert_eq!(split.len(), 1, "{split:?}");
+    assert_eq!(split[0].0, caller.as_str());
+    assert_ne!(split[0].0, other.as_str());
+    assert!(split[0].1, "it asked for down");
+    assert_eq!(split[0].2, folder);
+    let action = format!("split-pane down {}", folder.display());
+    assert_eq!(
+        rows_for(&ws, &action),
+        vec![
+            (
+                "external tool “tervin ctl”".to_string(),
+                "requested".to_string(),
+                None
+            ),
+            by_tervin("allowed")
+        ]
+    );
+}
+
+#[test]
+fn a_split_from_a_caller_in_no_pane_is_refused_whatever_pane_it_names() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (mut client, handed) = ws.serve_windowed();
+    let (pane_id, _) = ws.open_shell();
+    let home = ws.home().display().to_string();
+
+    let ask = json!({ "verb": "split-pane", "direction": "right", "cwd": home });
+    let reply = client.call(ask.clone());
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|why| why.contains("could not trace")),
+        "{reply}"
+    );
+    // An id, a text and a submit are refused by name rather than ignored.
+    for (field, value) in [
+        ("pane_id", json!(pane_id.as_str())),
+        ("text", json!("ls")),
+        ("submit", json!(true)),
+    ] {
+        let mut ask = ask.clone();
+        ask[field] = value;
+        let reply = client.call(ask);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|why| why.contains(field)),
+            "{reply}"
+        );
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+#[test]
+fn a_split_outside_the_project_and_home_is_refused_as_open_tab_refuses_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    let (_, answers) = from_a_pane(&ws, &["split-pane right /etc", "open-tab /etc"]);
+    for answer in &answers {
+        assert!(
+            answer.contains("is outside the open project and your home directory"),
+            "{answer}"
+        );
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+#[test]
+fn a_split_a_rule_denies_does_not_happen_and_says_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    ws.rule(
+        "No panes from outside",
+        rules_engine::Pattern::Program {
+            program: "split-pane".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (_, answers) = from_a_pane(&ws, &[&asked]);
+    assert!(answers[0].contains("No panes from outside"), "{answers:?}");
+    assert!(splits(&handed).is_empty());
+}
+
+/// The one that was already being answered when the person switched external control off.
+#[test]
+fn a_split_still_being_answered_when_control_goes_off_opens_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let handed: Handed = Arc::default();
+    let (seen, state) = (Arc::clone(&handed), Arc::clone(&ws.state));
+    let mut deps = ws.deps().windowed(Arc::new(move |pane, actor, act| {
+        seen.lock()
+            .unwrap()
+            .push((pane.to_string(), actor.to_string(), act.clone()))
+    }));
+    // The last thing read before an act is recorded and done, so the switch goes off after the
+    // request was admitted and before it is carried out.
+    let (panes, off) = (Arc::clone(&deps.panes), ws.deps());
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    deps.panes = Arc::new(move || {
+        if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            ctl::apply(&state, off.clone(), false).expect("could not switch it off");
+        }
+        panes()
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    let folder = ws.home().display().to_string();
+    let scratch = tempfile::tempdir().unwrap();
+    let out = scratch.path().join("out");
+    let line = ctl_line(&ws, &format!("split-pane right '{folder}'"), &out);
+    let _pane = ws.open_shell_running(&format!(
+        "{line}; echo done >> '{}'; sleep 30",
+        out.display()
+    ));
+    wait_for_file(&out);
+    let action = format!(
+        "split-pane right {}",
+        std::path::Path::new(&folder)
+            .canonicalize()
+            .unwrap()
+            .display()
+    );
+    let deadline = Instant::now() + TIMEOUT;
+    while !rows_for(&ws, &action).contains(&by_tervin("denied")) {
+        assert!(Instant::now() < deadline, "{:?}", rows_for(&ws, &action));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+/// A split the person was asked about, whose folder went while the question stood.
+#[test]
+fn a_split_approved_after_its_folder_went_opens_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    ws.rule(
+        "Ask about panes",
+        rules_engine::Pattern::Program {
+            program: "split-pane".to_string(),
+        },
+        rules_engine::Effect::RequireApproval,
+    );
+    let folder = ws.home().join("going");
+    std::fs::create_dir_all(&folder).unwrap();
+    let (_, answers) = from_a_pane(&ws, &[&format!("split-pane right '{}'", folder.display())]);
+    let reply: Value = serde_json::from_str(answers[0].trim()).expect("JSON");
+    let id = reply["request_id"]
+        .as_str()
+        .expect("it was not asked about");
+    std::fs::remove_dir(&folder).unwrap();
+    approve(&ws, id);
+    assert!(splits(&handed).is_empty());
+}
+
+/// The fifth is refused, and a pane it made does not have four of its own.
+#[test]
+fn a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (first, answers) = from_a_pane(&ws, &[&asked, &asked, &asked, &asked, &asked]);
+    for answer in &answers[..4] {
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+    }
+    assert!(answers[4].contains("4 panes"), "{answers:?}");
+    let made = splits(&handed);
+    assert_eq!(made.len(), 4);
+    assert!(made.iter().all(|split| split.0 == first.as_str()));
+
+    // One of the four opened, and asks for a pane of its own from inside.
+    let (child, late) = {
+        let scratch = tempfile::tempdir().unwrap();
+        let (go, out) = (scratch.path().join("go"), scratch.path().join("out"));
+        let (child, _) = ws.open_shell_running(&format!(
+            "while [ ! -e '{}' ]; do sleep 0.05; done; {}; sleep 30",
+            go.display(),
+            ctl_line(&ws, &asked, &out)
+        ));
+        ws.state
+            .ctl_splits
+            .opened(&made[0].3, child.as_str(), "/")
+            .expect("its place was held");
+        std::fs::write(&go, "").unwrap();
+        (child, wait_for_file(&out))
+    };
+    assert_ne!(child, first);
+    assert!(late.contains("4 panes"), "{late}");
+    assert_eq!(splits(&handed).len(), 4);
 }
 
 #[test]
@@ -7855,6 +8422,14 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
     answers.add("ctl send-key", send_key(client, &pane_id, &["ctrl-c"]));
     attach(ws, &pane_id);
     answers.add("ctl read-screen", on_pane(client, "read-screen", &pane_id));
+    for (line, name) in [("ready", "ctl wait-text"), ("busy", "ctl wait-text, ended")] {
+        attach(ws, &pane_id);
+        let waited = wait_text(ws, client, &pane_id, "ready", 1, || {
+            show(ws, &pane_id, line);
+        });
+        assert_eq!(waited["matched"], json!(line == "ready"), "{waited}");
+        answers.add(name, waited);
+    }
     answers.add("ctl open-tab", client.call(json!({ "verb": "open-tab" })));
     let refused = on_pane(client, "list-blocks", &PaneId::new());
     assert_eq!(refused["ok"], json!(false), "{refused}");
@@ -7986,6 +8561,16 @@ fn window_answers(answers: &mut contract::Answers) {
         assert_eq!(reply["ok"], json!(true), "{verb}: {reply}");
         answers.add(&format!("ctl {verb}"), reply);
     }
+    drop(ws);
+
+    // Asked from inside a pane, which is the only place it is answered.
+    let ws = Workspace::open().narrow();
+    let _window = ws.serve_windowed();
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (_, split) = from_a_pane(&ws, &[&asked]);
+    let split: Value = serde_json::from_str(split[0].trim()).expect("JSON");
+    assert_eq!(split["ok"], json!(true), "{split}");
+    answers.add("ctl split-pane", split);
     drop(ws);
 
     let ws = Workspace::open();

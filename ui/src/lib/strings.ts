@@ -111,6 +111,12 @@ export const STRINGS = {
   "tmux.host.lost": "Attach again from Connections, with the tmux button beside the host.",
   "tmux.ended":
     "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
+  "layout.nothingToUndo": "There is no split, move, resize or close left to undo.",
+  "layout.nothingToRedo": "There is no layout change to redo.",
+  "layout.changedSince":
+    "The panes have changed since, so that layout change cannot be stepped to and was dropped.",
+  "layout.closeIsGone":
+    "That close cannot be undone. Its process has ended, and what a closed pane showed is kept for one minute, for the last one closed.",
   "tmux.arranges":
     "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
@@ -589,6 +595,8 @@ export const STRINGS = {
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
   "app.notice.ctlActed": "{actor} did {verb} over external control.",
+  "app.notice.ctlSplitRefused":
+    "No pane was opened: {actor} asked for {verb} in a tab that tmux arranges. tmux splits that one.",
   "app.notice.ctlCloseRefused":
     "Nothing was closed: {actor} asked for {verb}, and something started running or the tab changed after Tervin looked.",
   "app.notice.noPaneToSelect": "No pane is focused, so there is no terminal to select in.",
@@ -2368,10 +2376,15 @@ export const STRINGS = {
     "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
   "pane.link.remoteFile":
     "That file is on the pane's host. Tervin opened nothing, since the same path on this machine is another file.",
-  "pane.attachScreen": "Let an agent read this screen once",
+  "pane.attachScreen": "Let an agent read or watch this screen once",
   "pane.attachScreen.noTerminal": "This pane has no live terminal to read.",
   "pane.attachScreen.done":
-    "The next tervin ctl read-screen for this pane gets this screen once if it runs within five minutes.",
+    "Within five minutes, an agent can get this screen once with tervin ctl read-screen, or watch the pane once for text with wait-text, which is told only yes or no.",
+  "pane.watchScreen.began":
+    "An agent is watching a pane you attached for some text. Its menu has Take this screen back.",
+  "pane.takeScreenBack": "Take this screen back",
+  "pane.takeScreenBack.done": "No agent can read or watch that screen now.",
+  "pane.takeScreenBack.late": "There was nothing to take back: an agent had used it already, or five minutes had passed.",
   "explorer.copyPath": "Copy path",
   /* The row menu. Replaced two buttons that sat in the row and spent about 130px of a
      column that floors at 180. */
@@ -2821,6 +2834,12 @@ export const STRINGS = {
   "settings.label.focusFollowsMouse": "The pane under the pointer takes the keyboard",
   "settings.focusFollowsMouse.hint":
     "When the pointer moves into it, and not while anything is open over the panes, a button is held or you are typing in a text box.",
+  "settings.label.tmuxKeys": "tmux keys",
+  "settings.tmuxKeys.switch": "Use tmux's default keys behind Ctrl-b",
+  "settings.tmuxKeys.hint":
+    "In a terminal pane, Ctrl-b waits for a second key, as tmux does. Ctrl-b twice sends one to the program. Your own bindings come first, and a tab's number counts from 1.",
+  "settings.tmuxKeys.absent":
+    "Tervin has no action for these tmux keys. After Ctrl-b, tmux would act on them and Tervin sends the key to the program: {keys}",
   "settings.label.pasteOnClick": "Paste with a click",
   "settings.pasteOnClick.off": "Right-click opens the pane's menu.",
   "settings.pasteOnClick.middle": "Middle-click pastes as Command-V does, unless the program in the pane uses the mouse.",
@@ -4828,6 +4847,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noBlockBoundaries",
   "pane.attachScreen.noTerminal",
   "pane.attachScreen.done",
+  "pane.watchScreen.began",
+  "pane.takeScreenBack.done",
+  "pane.takeScreenBack.late",
   // The two losses the window reports about itself. Each names what is missing from a
   // timeline, and the clause naming it is the whole sentence's reason for existing.
   "thread.held.overCap",
