@@ -57,13 +57,14 @@ also when the command failed. When it exits 1, read stdout:
 - `"submitted": true` and a `block_id`: it was sent, and only the wait failed. Do not send it again.
 - `"submitted": null`: Tervin did not answer, so the line may have run. Look in the pane first.
 
-A submit refused for its pane says which of these it was, and to try again is safe:
+A submit refused for its pane says which of these it was, and nothing ran:
 
 | The pane | Do this |
 | --- | --- |
 | A command is running in it, yours included | Wait for that command, or use `open-tab` for a shell of your own. In your own pane, run the command yourself, as you run any other |
 | Its shell has not said which directory it is in: it lacks Tervin's integration, or has drawn no prompt since Tervin restarted. Or it is waiting for the rest of an unfinished line, such as one ending in `&&` | Use another pane |
 | It moved after the rules answered | Submit it again: it is decided for the new directory |
+| Its shell is zsh and the line is over about 32,000 characters, which can crash zsh | Put the line in a script and submit that |
 
 To answer a program that is reading input, send the text without `--submit`, then `send-key enter`,
 which is put to the person unless a rule of theirs decides it.
