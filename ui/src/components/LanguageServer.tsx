@@ -123,43 +123,71 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
   now.current = { path, text, open, draw };
   const row = held !== null && held.path === path ? held.row : null;
 
-  const take = useCallback((of: string, next: api.LanguageRow) => {
-    if (now.current.path === of) setHeld({ path: of, row: next });
+  /** This stay on this file: a new object at each arrival, null after the panel left. An answer
+      that comes back to another stay is for a file, or a panel, that is no longer there. */
+  const stay = useRef<object | null>(null);
+  /** Rows are drawn in the order they were asked for, whatever order they come back in. */
+  const order = useRef({ asked: 0, drawn: 0 });
+
+  /** Ask for a row and draw it, or null when a later one is already drawn or the file was left. */
+  const take = useCallback(async (of: string, asked: Promise<api.LanguageRow>) => {
+    const here = stay.current;
+    const turn = ++order.current.asked;
+    const next = await asked;
+    if (here === null || stay.current !== here) return null;
+    if (turn < order.current.drawn) {
+      // Drawn again all the same: the later row can be about the text this call handed over.
+      setHeld((held) => held && { ...held });
+      return null;
+    }
+    order.current.drawn = turn;
+    setHeld({ path: of, row: next });
+    return next;
   }, []);
 
-  /** Hand the newest text over, unless the server has it. */
+  /** Hand the newest text over, unless the server has it. `saved` is the text now on disk. */
   const hand = useCallback(
-    (saved = false) =>
+    (saved: string | null = null) => {
+      const here = stay.current;
       inTurn(async () => {
         const { path, text } = now.current;
-        if (path === null) return;
-        if (!saved && sent.current?.path === path && sent.current.text === text) return;
+        if (path === null || here === null || stay.current !== here) return;
+        // A save of what has been typed over since is not a save of this text.
+        const onDisk = saved === text;
+        if (!onDisk && sent.current?.path === path && sent.current.text === text) return;
         try {
-          const next = await api.lspSync(path, text, saved);
-          sent.current = next.version === null ? null : { path, text, version: next.version };
-          take(path, next);
+          const handing = api.lspSync(path, text, onDisk).then((next) => {
+            // Before the row is drawn, which compares the two.
+            const { version } = next;
+            if (stay.current === here) sent.current = version === null ? null : { path, text, version };
+            return next;
+          });
+          await take(path, handing);
         } catch (e) {
+          if (stay.current !== here) return;
           sent.current = null;
-          if (now.current.path === path) setNote(describeError(e));
+          setNote(describeError(e));
         }
-      }),
+      });
+    },
     [take],
   );
 
   const look = useCallback(
     async (of: string, press = false) => {
+      const here = stay.current;
       try {
-        const next = await api.lspState(of, press);
-        take(of, next);
+        const next = await take(of, api.lspState(of, press));
+        if (next === null) return;
         // Agreed to and not running: it was stopped for another project, or not started yet.
         // Or it runs and has let go of this file, which another window can have caused.
         const lost = next.version === null && (next.state === "starting" || next.state === "running");
-        if ((next.state === "idle" || (lost && sent.current?.path === of)) && now.current.path === of) {
+        if (next.state === "idle" || (lost && sent.current?.path === of)) {
           sent.current = null;
           hand();
         }
       } catch (e) {
-        if (now.current.path === of) setNote(describeError(e));
+        if (here !== null && stay.current === here) setNote(describeError(e));
       }
     },
     [hand, take],
@@ -167,6 +195,7 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
 
   useEffect(() => {
     if (path === null) return;
+    stay.current = {};
     setNote(null);
     setDescribed(null);
     setFound(null);
@@ -174,8 +203,9 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
     setListed(false);
     void look(path);
     return () => {
+      stay.current = null;
+      sent.current = null;
       inTurn(async () => {
-        if (sent.current?.path === path) sent.current = null;
         await api.lspSync(path, null, false);
       });
     };
@@ -218,12 +248,13 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
   /** Ask about `pos`, or say why it cannot be asked. */
   const ask = useCallback(async (what: "hover" | "definition", pos: number, on: EditorView) => {
     const about = sent.current;
+    const here = stay.current;
     const { path, text } = now.current;
     if (about === null || about.path !== path || about.text !== text) throw new Error(t("lsp.notRead"));
     const doc = on.state.doc;
     const answer = await api.lspAsk(about.path, about.version, what, position(on, pos));
     // The answer is about a place, and the places moved.
-    if (on.state.doc !== doc) throw new Error(t("lsp.moved"));
+    if (on.state.doc !== doc || stay.current !== here) throw new Error(t("lsp.moved"));
     return answer;
   }, []);
 
@@ -231,6 +262,7 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
     async (on: EditorView) => {
       setNote(null);
       setFound(null);
+      const here = stay.current;
       const text = now.current.text;
       try {
         const { places } = await ask("definition", on.state.selection.main.head, on);
@@ -239,7 +271,7 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
         else if (only && only.closed === null) now.current.open(only.path, only.at.line + 1);
         else setFound({ text, places });
       } catch (e) {
-        setNote(describeError(e));
+        if (stay.current === here) setNote(describeError(e));
       }
     },
     [ask],
@@ -293,13 +325,19 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
   ]);
 
   const press = (work: () => Promise<void>) => {
+    const here = stay.current;
     setNote(null);
-    void work().catch((e) => setNote(describeError(e)));
+    void work().catch((e) => {
+      if (stay.current === here) setNote(describeError(e));
+    });
   };
   const turnOn = (offer: api.LanguageOffer) =>
     press(async () => {
       if (path === null) return;
-      take(path, await api.lspSwitch(path, { program: offer.program, args: offer.args, folder: offer.folder }));
+      const { program, args, folder } = offer;
+      const here = stay.current;
+      await take(path, api.lspSwitch(path, { program, args, folder }));
+      if (stay.current !== here) return;
       setAsking(false);
       sent.current = null;
       hand();
@@ -381,8 +419,12 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
               title={t("lsp.turnOff.why")}
               onClick={() =>
                 press(async () => {
-                  take(path, await api.lspSwitch(path, null));
+                  const here = stay.current;
+                  const next = await take(path, api.lspSwitch(path, null));
+                  if (stay.current !== here) return;
                   sent.current = null;
+                  // A look that began meanwhile can have been answered from before it was off.
+                  if (next === null) await look(path);
                 })
               }
             >
@@ -456,9 +498,9 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
     extension,
     onView: setView,
     bar,
-    /** The file on disk now holds `text`: some servers check again only then. */
-    saved: () => {
-      if (serving) hand(true);
+    /** The file on disk now holds `written`: some servers check again only then. */
+    saved: (written: string) => {
+      if (serving) hand(written);
     },
   };
 }
@@ -474,6 +516,7 @@ function sentence(row: api.LanguageRow, fresh: api.LanguageReport | null): strin
     case "off":
       return `${t("lsp.off", { server })}${row.why ? ` ${row.why}` : ""}`;
     case "idle":
+      return t("lsp.idle", { server });
     case "starting":
       return t("lsp.starting", { server });
     case "stopped":
@@ -489,8 +532,10 @@ function sentence(row: api.LanguageRow, fresh: api.LanguageReport | null): strin
       const said =
         fresh.problems.length === 0
           ? // While it is still reading the project, an empty list is not an answer yet.
-            t(row.busy === null ? "lsp.nothing" : "lsp.nothingYet", { server })
-          : t("lsp.counts", { server, errors, warnings, notes });
+            // Nor is one that may be about an earlier text.
+            t(row.busy === null && !fresh.unnumbered ? "lsp.nothing" : "lsp.nothingYet", { server })
+          : t("lsp.counts", { server, errors, warnings, notes }) +
+            (fresh.more > 0 ? ` ${t("lsp.list.more", { n: fresh.more })}` : "");
       return said + busy + (fresh.unnumbered ? ` ${t("lsp.unnumbered")}` : "");
     }
   }

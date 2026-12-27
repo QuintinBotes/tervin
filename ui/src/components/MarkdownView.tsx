@@ -709,7 +709,7 @@ export function MarkdownView() {
         // panel's copy of the same fact, which the next Save sends as `expected`.
         BASELINES.set(path, text);
         setReloaded(null);
-        if (shown()) language.saved();
+        if (shown()) language.saved(text);
         s.pushNotice(
           `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
         );

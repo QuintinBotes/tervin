@@ -215,6 +215,8 @@ fn the_server_the_tests_start() {
     if is("child") {
         // As rust-analyzer starts cargo: in a group of its own.
         use std::os::unix::process::CommandExt;
+        // Never waited for: ending it is what the test is about.
+        #[allow(clippy::zombie_processes)]
         let child = std::process::Command::new("/bin/sleep")
             .arg("60")
             .process_group(0)
@@ -266,6 +268,18 @@ fn the_server_the_tests_start() {
             Some("initialized") if is("stuck") => loop {
                 std::thread::sleep(Duration::from_secs(60));
             },
+            Some("initialized") if is("shuts") => {
+                // SAFETY: closes this process's own standard input, which it does not read again.
+                unsafe { libc::close(0) };
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            Some("initialized") if is("ids") => {
+                let id = "x".repeat(4 * 1024 * 1024);
+                for _ in 0..20 {
+                    say(json!({"id": id, "method": "workspace/diagnostic/refresh"}));
+                }
+                std::thread::sleep(Duration::from_secs(60));
+            }
             Some("initialized") if is("edits") => {
                 say(json!({"id": 1, "method": "workspace/applyEdit", "params": {"edit": {}}}));
                 say(
@@ -292,6 +306,12 @@ fn the_server_the_tests_start() {
                 }
                 let mut report = json!({"method": "textDocument/publishDiagnostics", "params":
                     {"uri": doc["uri"], "version": version, "diagnostics": bad(text)}});
+                if is("twice") {
+                    // This text's report, and then an older one that was late.
+                    say(report.clone());
+                    report["params"]["version"] = json!(version - 1);
+                    report["params"]["diagnostics"] = json!([]);
+                }
                 if is("unnumbered") {
                     report["params"].as_object_mut().unwrap().remove("version");
                 }
@@ -310,6 +330,7 @@ fn the_server_the_tests_start() {
                 say(json!({"id": id, "result": {"kind": "full", "items": bad(&text)}}));
             }
             Some("textDocument/hover") if is("slow") => {}
+            Some("textDocument/hover") if is("empty") => say(json!({ "id": id })),
             Some("textDocument/hover") => say(json!({"id": id, "result": {"contents":
                 {"kind": "markdown", "value": format!("**é** {}", params["position"])}}})),
             Some("textDocument/definition") => say(json!({"id": id, "result": [
@@ -409,6 +430,164 @@ fn a_program_inside_the_project_is_never_the_server() {
     assert_eq!(row.state, "absent");
     assert!(row.why.unwrap().contains("inside this project"));
     assert!(row.offer.is_none());
+}
+
+#[test]
+fn a_rustup_inside_the_project_is_not_run_to_find_the_server() {
+    let project = Project::new("");
+    let bin = project.root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ran = project.tools.join("ran");
+    for (name, body) in [
+        ("rustup", format!("#!/bin/sh\ntouch '{}'\n", ran.display())),
+        ("rust-analyzer", "#!/bin/sh\nexec rustup\n".to_string()),
+    ] {
+        std::fs::write(bin.join(name), body).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var("PATH").unwrap();
+    std::env::set_var("PATH", format!("{}:{path}", bin.display()));
+    assert_eq!(project.state("a.rs").state, "absent");
+    // And a stand-in outside it, whose `rustup` leads back in.
+    std::fs::write(
+        project.tools.join("rust-analyzer"),
+        "#!/bin/sh\nexec rustup\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(bin.join("rustup"), project.tools.join("rustup")).unwrap();
+    std::env::set_var("PATH", &path);
+    let row = project.state("a.rs");
+    assert!(row.why.unwrap().contains("inside this project"));
+    assert!(!ran.exists(), "the project's rustup was run");
+}
+
+#[test]
+fn the_yes_is_written_by_its_own_command_and_never_by_settings_set() {
+    let project = Project::new("");
+    let offer = project.state("a.rs").offer.unwrap();
+    let refused = tervin_app::commands::write_setting(
+        &project.state.store,
+        &format!("language_server.agreed:rust-analyzer:{}", offer.folder),
+        &json!({"program": offer.program, "args": offer.args}).to_string(),
+    );
+    assert!(refused.unwrap_err().message.contains("lsp_switch"));
+    assert_eq!(project.sync("a.rs", "bad").state, "off");
+    assert!(project.pids().is_empty());
+}
+
+#[test]
+fn a_file_that_has_gone_does_not_stop_the_person_turning_it_off() {
+    let (project, _) = Project::running("", "good");
+    let pid = project.pids()[0];
+    std::fs::remove_file(project.root.join("a.rs")).unwrap();
+    let row = lsp::switch(&project.state, &project.at("a.rs"), None).unwrap();
+    assert_eq!((row.state, row.on), ("off", false));
+    let deadline = Instant::now() + TIMEOUT;
+    while alive(pid) {
+        assert!(Instant::now() < deadline, "it still runs");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::write(project.root.join("a.rs"), "").unwrap();
+    assert_eq!(project.sync("a.rs", "bad").state, "off");
+}
+
+#[test]
+fn a_number_is_one_text_whichever_window_sent_it_and_whichever_server_read_it() {
+    let (project, _) = Project::running("", "good");
+    let other = |text: &str| {
+        lsp::sync(
+            &project.state,
+            "second",
+            &project.at("a.rs"),
+            Some(text.into()),
+            false,
+        )
+        .unwrap()
+        .version
+        .unwrap()
+    };
+    // Two windows with one file, at the same moment: each is told its own text's number.
+    let mut seen = std::collections::HashSet::new();
+    std::thread::scope(|scope| {
+        let theirs = scope.spawn(|| (0..200).map(|_| other("bad")).collect::<Vec<_>>());
+        for _ in 0..200 {
+            assert!(seen.insert(project.sync("a.rs", "good").version.unwrap()));
+        }
+        for n in theirs.join().unwrap() {
+            assert!(seen.insert(n), "{n} was given to two texts");
+        }
+    });
+    let mine = project.sync("a.rs", "good").version.unwrap();
+    assert!(other("bad") > mine);
+    assert!(project
+        .ask(mine, Ask::Hover, Position::default())
+        .is_err_and(|e| e.contains("not read this text")));
+    // A new server does not begin the count again.
+    lsp::switch(&project.state, &project.at("a.rs"), None).unwrap();
+    project.agree("a.rs");
+    assert!(project.sync("a.rs", "good").version.unwrap() > mine);
+}
+
+#[test]
+fn a_late_report_about_older_text_does_not_take_the_newer_ones_place() {
+    let (project, _) = Project::running("twice", "bad");
+    project.until("a.rs", "a report", |r| r.report.is_some());
+    std::thread::sleep(Duration::from_millis(300));
+    let report = project.state("a.rs").report.expect("it was thrown away");
+    assert_eq!(report.problems.len(), 1);
+}
+
+#[test]
+fn a_reply_with_no_result_is_not_an_answer_of_nothing() {
+    let (project, row) = Project::running("empty", "good");
+    let said = project.ask(row.version.unwrap(), Ask::Hover, Position::default());
+    assert!(said.unwrap_err().contains("without a result"));
+}
+
+#[test]
+fn a_server_that_closes_its_input_or_floods_its_queue_is_not_called_running() {
+    for (mode, reason) in [
+        ("shuts", "closed its input"),
+        ("ids", "stopped reading what Tervin sends"),
+    ] {
+        let (project, _) = Project::running(mode, "good");
+        let deadline = Instant::now() + TIMEOUT;
+        let why = loop {
+            let row = project.sync("a.rs", "bad");
+            if row.state == "stopped" {
+                break row.why.unwrap();
+            }
+            assert!(Instant::now() < deadline, "{mode}: {row:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(why.contains(reason), "{mode}: {why}");
+    }
+}
+
+#[test]
+fn a_full_server_refuses_one_more_window_and_a_closed_window_makes_room() {
+    let (project, _) = Project::running("", "good");
+    let from = |window: usize| {
+        let name = format!("w{window}.rs");
+        std::fs::write(project.root.join(&name), "").unwrap();
+        lsp::sync(
+            &project.state,
+            &window.to_string(),
+            &project.at(&name),
+            Some("good".into()),
+            false,
+        )
+    };
+    for window in 1..32 {
+        from(window).unwrap();
+    }
+    assert!(from(32).unwrap_err().contains("already reads 32"));
+    assert!(project.state("a.rs").version.is_some(), "a file was traded");
+    project.state.language_servers.left("1");
+    from(32).unwrap();
+    // A window has one file: the next takes the place of its last.
+    project.sync("b.rs", "good");
+    assert!(project.state("a.rs").version.is_none());
 }
 
 #[test]

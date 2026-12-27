@@ -1164,7 +1164,7 @@ server starts by itself when a file it reads is opened, until it is turned off.
 
 **The project chooses none of it.** The programs and their arguments are a table in Tervin. One found inside the
 project, in a Thread's checkout or through a relative PATH entry is refused, and `rustup`'s stand-in is resolved outside
-the project, where no `rust-toolchain.toml` is read. Tervin Rules reads the command line: a deny starts nothing, and a
+the project, where no `rust-toolchain.toml` is read, by a `rustup` held to the same rule before it is run. Tervin Rules reads the command line: a deny starts nothing, and a
 rule that would ask is answered by the yes. Every start is in the audit. Tervin downloads and installs nothing.
 
 **What is not held.** The server runs with your rights and is not confined. What it reads, runs and sends is its own,
@@ -1176,7 +1176,8 @@ out, and hover text goes through the panel's own renderer: no HTML, no image is 
 it is pressed. It cannot change a file or open anything through Tervin: `workspace/applyEdit` and `window/showDocument` are
 answered no and the bar says so, and Tervin never sends `workspace/executeCommand`. A definition outside the project is
 named and not opened. Turning it off, opening another project and quitting end its process group and the processes seen
-under it. One that detached itself from its parent before Tervin looked, which it does once a second, is not found.
+under it. One that detached itself from its parent before Tervin looked, which it does once a second, is not found. macOS signals a
+process by its id alone: Tervin checks the start time right before, and the moment between the two is not closed.
 
 ### Sidecars, which a project's `.tervin/` asks Tervin to start
 

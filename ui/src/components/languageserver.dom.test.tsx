@@ -214,6 +214,73 @@ describe("what it says", () => {
   });
 });
 
+/** A call that is answered when the test says so. */
+function later<T>() {
+  let answer!: (value: T) => void;
+  const promise = new Promise<T>((done) => (answer = done));
+  return { promise, answer: (value: T) => act(async () => answer(value)) };
+}
+
+describe("an answer that comes late", () => {
+  it("does not put the text of a closed panel back", async () => {
+    const first = later<api.LanguageRow>();
+    vi.spyOn(api, "lspState").mockImplementationOnce(() => first.promise);
+    useWorkspace.getState().setMarkdownFile("/repo/a.rs");
+    const { unmount } = render(<MarkdownView />);
+    await editorMounted("/repo/a.rs");
+    unmount();
+    await waitFor(() => expect(handed).toEqual([null]));
+    handed = [];
+    await running();
+    typeInEditor("new");
+    await waitFor(() => expect(handed.at(-1)).toBe("new"));
+    const before = [...handed];
+    await first.answer({ ...BLANK, state: "idle", on: true });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(handed).toEqual(before);
+  });
+
+  it("does not draw a running server after it was turned off", async () => {
+    await running();
+    const old = { ...row };
+    const slow = later<api.LanguageRow>();
+    vi.spyOn(api, "lspState").mockImplementationOnce(() => slow.promise);
+    await act(async () => nudge());
+    fireEvent.click(screen.getByTestId("lsp-turn-off"));
+    await waitFor(() => expect(said()).toContain("are off"));
+    await slow.answer(old);
+    expect(said()).toContain("are off");
+  });
+
+  it("does not open a definition asked for in a file that was left", async () => {
+    await running();
+    const slow = later<{ parts: api.LanguagePart[]; places: api.LanguagePlace[] }>();
+    vi.spyOn(api, "lspAsk").mockImplementation(() => slow.promise);
+    fireEvent.click(screen.getByTestId("lsp-define"));
+    await waitFor(() => expect(api.lspAsk).toHaveBeenCalled());
+    act(() => useWorkspace.getState().setMarkdownFile("/repo/b.rs"));
+    await editorMounted("/repo/b.rs");
+    await slow.answer({ parts: [], places: [{ path: "/repo/c.rs", at: { line: 0, character: 0 }, closed: null }] });
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/b.rs");
+    expect(screen.queryByTestId("lsp-note")).toBeNull();
+  });
+
+  it("does not draw the errors of another window's text, or of a server started again, on this one", async () => {
+    await running();
+    await says({ version: 7, report: report(problem(0, 4, 5)) });
+    expect(marks()).toEqual([]);
+    expect(said()).toContain("has not answered");
+  });
+
+  it("does not say an unnumbered empty report is about this text", async () => {
+    await running();
+    await says({ report: { problems: [], more: 0, unnumbered: true } });
+    expect(said()).toBe(
+      "rust-analyzer has reported nothing about this text so far. It does not say which edit its reports are about, so they can be about an earlier one.",
+    );
+  });
+});
+
 describe("the definition", () => {
   it("opens one inside the project, and names one outside it", async () => {
     await running();

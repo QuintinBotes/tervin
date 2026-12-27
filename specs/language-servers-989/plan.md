@@ -41,7 +41,7 @@ Threads, as the other long-lived programs have. A process group of its own, PATH
 
 - **Reader.** Header over 4 KiB, body over 8 MiB, or text that is not the protocol: the server is stopped and
   that is the reason shown.
-- **Writer.** A thread of its own behind a queue of 256 messages. A file's text joins it only while less than
+- **Writer.** A thread of its own behind a queue of 256 messages and 32 MiB. A file's text joins it only while less than
   1 MiB waits; otherwise the newest text is held and sent when the queue is empty. A write that is stuck for
   30 s stops the server. Nothing in the window waits on a pipe.
 - **Requests.** 5 s, then `$/cancelRequest` and a sentence. A newer hover cancels the older one. 60 s for the
@@ -50,9 +50,12 @@ Threads, as the other long-lived programs have. A process group of its own, PATH
   `success: false`, configuration nulls, and anything else "method not found". The first two are said on the
   bar. Tervin never sends `workspace/executeCommand` and advertises none of them.
 - **Positions** are UTF-16; a server that answers with another encoding is stopped.
-- **Versions.** The host numbers every text it hands over. A report for another number is dropped, and the
+- **Versions.** The host numbers every text it hands over, with one count for every window and server. A report
+  for another number is dropped, and the
   window draws a report only on the very text it sent. An edit takes the marks off at once. Where the server
   offers `textDocument/diagnostic` it is asked for each text, because some do not repeat an unchanged set.
+- **Files.** One per window, 32 per server. One more is refused; nothing is traded for it, or the two windows would
+  take it from each other for ever.
 - **Stop.** The switch, another project, and quitting. SIGTERM to the group, SIGKILL after 2 s, and then the
   processes it had started in groups of their own, matched by id and start time. A server that ends by itself is said
   and not restarted.
@@ -82,6 +85,14 @@ button go to the definition; Describe draws the hover text in the bar without a 
 
 Completion, rename, formatting, fixes, a Ledger Run per server, a row in Settings, servers for a Thread's
 checkout, and telling a server of changes made outside the panel.
+
+## After the review
+
+`review-round1.md` is the verdict as it came. Each finding rated P1 or P2 was fixed with a test where one can hold it.
+Narrowed: a report without a number can still be about any earlier text, and the bar now says that; a signal to a
+process outside the group still goes by id a moment after its start time was checked, since macOS has no other way.
+Left: the audit helper starts a program when only its second row was written, as it does for sidecars; a definition in
+a Thread's checkout opens, as the file editor opens it.
 
 ## Tests
 

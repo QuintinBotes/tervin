@@ -1242,6 +1242,12 @@ pub fn run() -> anyhow::Result<()> {
         // the two lines that carry it out.
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .state::<Arc<state::AppState>>()
+                    .language_servers
+                    .left(window.label());
+            }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };

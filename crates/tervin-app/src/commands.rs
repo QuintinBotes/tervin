@@ -14423,6 +14423,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
     (crate::extensions::OFF_PREFIX, "extension_switch"),
+    (crate::language_server::AGREED_PREFIX, "lsp_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -14970,7 +14971,9 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     let moved = *state.project_root.lock() != path;
-    *state.project_root.lock() = path.to_path_buf();
+    state
+        .language_servers
+        .between_starts(|| *state.project_root.lock() = path.to_path_buf());
     // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
     if moved {
         state

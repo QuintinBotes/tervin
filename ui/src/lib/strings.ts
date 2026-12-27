@@ -2499,6 +2499,7 @@ export const STRINGS = {
   "lsp.label": "Language server",
   "lsp.off": "Errors, hover and go to definition from {server} are off for this project.",
   "lsp.absent": "No errors, hover or definitions here: {why}",
+  "lsp.idle": "{server} is on for this project and is not running.",
   "lsp.starting": "{server} is starting.",
   "lsp.stopped": "{server} stopped, so nothing checks this file: {why}",
   "lsp.waiting": "{server} is running and has not answered about this text yet.",
@@ -2507,7 +2508,7 @@ export const STRINGS = {
   "lsp.nothingYet": "{server} has reported nothing about this text so far.",
   "lsp.counts":
     "{server}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}, {notes, plural, one {# note} other {# notes}} in this text.",
-  "lsp.unnumbered": "It does not say which edit its reports are about, so they can be one edit old.",
+  "lsp.unnumbered": "It does not say which edit its reports are about, so they can be about an earlier one.",
   "lsp.notRead": "The language server has not read this text yet. Try again in a moment.",
   "lsp.moved": "The text changed while the language server was answering.",
   "lsp.said": "{server} says: {words}",

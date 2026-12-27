@@ -14,11 +14,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,6 +45,9 @@ const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_QUEUED: usize = 256;
 /// A text joins the queue only under this, so a slow reader costs one text and not one per edit.
 const TEXT_WAITS_ABOVE: usize = 1024 * 1024;
+/// All that waits, answers to the server's own requests among it: each carries an id the server
+/// chose, so a count bounds nothing. Above the largest text, which JSON can write six times over.
+const MAX_WAITING: usize = 32 * 1024 * 1024;
 /// One write of a pipe takes milliseconds; a server busy with a large project still reads.
 const WRITE_FOR: Duration = Duration::from_secs(30);
 /// `initialize` starts a runtime and may read a project's settings.
@@ -122,6 +126,10 @@ const TABLE: &[Spec] = &[
     },
 ];
 
+/// One count for every file and every server, so a number a window still holds is never another
+/// text's, not after a file is opened again and not after a server is started again.
+static NEXT_VERSION: AtomicI64 = AtomicI64::new(1);
+
 fn spec_for(path: &str) -> Option<(&'static Spec, &'static str)> {
     let name = path.rsplit('/').next()?.to_ascii_lowercase();
     TABLE.iter().find_map(|spec| {
@@ -160,7 +168,7 @@ impl Agreed {
 }
 
 /// One thing a server says is wrong, at UTF-16 positions counted from zero.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Problem {
     pub from: Position,
     pub to: Position,
@@ -171,7 +179,7 @@ pub struct Problem {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub line: u32,
     pub character: u32,
@@ -183,7 +191,7 @@ pub struct Report {
     pub problems: Vec<Problem>,
     /// How many more there were than are listed.
     pub more: usize,
-    /// The server did not say which text this is about, so it is taken to be the newest.
+    /// The server did not say which text this is about, so it can be about any earlier one.
     pub unnumbered: bool,
 }
 
@@ -272,8 +280,6 @@ enum Waiting {
 struct Inner {
     ready: bool,
     next_id: i64,
-    /// One count for every file, so a file opened again never reuses a number.
-    next_version: i64,
     docs: HashMap<String, Doc>,
     waiting: HashMap<i64, Waiting>,
     hover: bool,
@@ -377,27 +383,33 @@ fn find(
         }
         binaries::Located::OnPath(p) | binaries::Located::OnLoginPath(p) => p.clone(),
     };
-    if program.is_absolute() {
-        if let Some(rustup) = rustup_behind(&program) {
-            program = rustup_which(&rustup, spec.program).map_err(absent)?;
+    // Where it leads, or why Tervin runs nothing there. Asked of each file before it is run, the
+    // `rustup` that is only asked a question among them: that happens before any yes.
+    let trusted = |program: &Path| -> Result<PathBuf, Absent> {
+        if !program.is_absolute() {
+            return Err(absent(format!(
+                "{} was found through a relative PATH entry ({}), so which file would run depends on the folder.",
+                spec.program,
+                program.display()
+            )));
         }
-    }
-    if !program.is_absolute() {
-        return Err(absent(format!(
-            "{} was found through a relative PATH entry ({}), so which file would run depends on the folder.",
-            spec.program,
-            program.display()
-        )));
-    }
-    let real = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
-    if [&program, &real]
-        .iter()
-        .any(|p| crate::commands::inside_project(p, root, worktrees))
-    {
-        return Err(absent(format!(
-            "{} is inside this project, so Tervin does not start it as a language server.",
-            program.display()
-        )));
+        let real = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+        if [program, &real]
+            .iter()
+            .any(|p| crate::commands::inside_project(p, root, worktrees))
+        {
+            return Err(absent(format!(
+                "{} is inside this project, so Tervin does not start it as a language server.",
+                program.display()
+            )));
+        }
+        Ok(real)
+    };
+    let mut real = trusted(&program)?;
+    if let Some(rustup) = rustup_behind(&program) {
+        trusted(&rustup)?;
+        program = rustup_which(&rustup, spec.program).map_err(absent)?;
+        real = trusted(&program)?;
     }
     Ok(Offer {
         real: (real != program).then(|| real.display().to_string()),
@@ -448,8 +460,11 @@ fn rustup_which(rustup: &Path, program: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Written by [`switch`] alone: a row under it lets a program start.
+pub const AGREED_PREFIX: &str = "language_server.agreed:";
+
 fn key(spec: &Spec, root: &Path) -> String {
-    format!("language_server.agreed:{}:{}", spec.program, root.display())
+    format!("{AGREED_PREFIX}{}:{}", spec.program, root.display())
 }
 
 fn agreed(state: &AppState, spec: &Spec, root: &Path) -> Option<Agreed> {
@@ -539,7 +554,19 @@ pub fn switch(
 ) -> Result<Row, String> {
     let (spec, _) =
         spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
-    let (target, root) = place(state, path)?;
+    let root = project(state);
+    let named = Path::new(path);
+    let target = match place(state, path) {
+        Ok((target, _)) => target,
+        // A no does not need the file: it can have gone while its editor was open.
+        Err(_)
+            if shown.is_none()
+                && (named.starts_with(&root) || named.starts_with(state.project_root())) =>
+        {
+            named.to_path_buf()
+        }
+        Err(why) => return Err(why),
+    };
     match shown {
         Some((program, args, folder)) => {
             if root.display().to_string() != folder {
@@ -564,7 +591,9 @@ pub fn switch(
             );
         }
         None => {
-            let forgotten = state.store.kv_delete(&key(spec, &root));
+            let forgotten = state
+                .language_servers
+                .between_starts(|| state.store.kv_delete(&key(spec, &root)));
             state
                 .language_servers
                 .retire(|s| std::ptr::eq(s.spec, spec), "you turned it off");
@@ -588,7 +617,7 @@ pub fn sync(
     let Some(text) = text else {
         // By the name it was opened under, since the file may be gone.
         for server in state.language_servers.slots.lock().iter() {
-            server.close(owner, path);
+            server.close(|d| d.owner == owner && d.asked == path);
         }
         return Ok(Row::default());
     };
@@ -620,12 +649,20 @@ pub fn sync(
         }
     }
     // Asked again here: the switch may have gone off since it started.
+    let mut mine = None;
     if agreed(state, spec, &root).is_some() {
         if let Some(server) = state.language_servers.get(spec, &root) {
-            server.open(owner, path, uri, language, text, saved);
+            mine = Some(server.open(owner, path, uri, language, text, saved)?);
         }
     }
-    Ok(row(state, spec, &root, &target, false))
+    let mut row = row(state, spec, &root, &target, false);
+    // The number of this very text. Another window can have handed over the same file since, and
+    // its number beside this window's text would put its errors there.
+    if row.version.is_some() && row.version != mine {
+        row.version = mine;
+        row.report = None;
+    }
+    Ok(row)
 }
 
 /// Ask about one place in the text numbered `version`. Blocks for [`ASK_FOR`] at most.
@@ -752,6 +789,20 @@ impl Servers {
             .iter()
             .find(|s| std::ptr::eq(s.spec, spec) && s.root == root)
             .cloned()
+    }
+
+    /// Do `change` while no start is between its last check and its spawn, so what a start reads
+    /// there still holds when the program runs.
+    pub fn between_starts<T>(&self, change: impl FnOnce() -> T) -> T {
+        let _slots = self.slots.lock();
+        change()
+    }
+
+    /// The window `owner` has gone, and with it the file it showed.
+    pub fn left(&self, owner: &str) {
+        for server in self.slots.lock().iter() {
+            server.close(|d| d.owner == owner);
+        }
     }
 
     /// Take the servers `which` names out of the table and end them.
@@ -890,6 +941,8 @@ impl Servers {
             // The thread that would reap it does not exist, so it is ended here; its id is not
             // reused before this process ends, because nothing reaps it.
             server.signal(libc::SIGKILL);
+            // SAFETY: reaps this module's own child, which was just killed.
+            unsafe { libc::waitpid(*server.group.lock(), std::ptr::null_mut(), 0) };
             return Err(format!("Tervin could not start a thread for it ({e})."));
         }
         let mut begun = Vec::new();
@@ -900,9 +953,9 @@ impl Servers {
                 Arc::clone(&server),
                 Arc::clone(&server),
             );
-            begun.push(thread().spawn(move || a.write(stdin, &queue)));
-            begun.push(thread().spawn(move || b.read(stdout)));
-            begun.push(thread().spawn(move || c.read_errors(stderr)));
+            begun.push(thread().spawn(move || a.write(Pipe::new(stdin, &a.stop), &queue)));
+            begun.push(thread().spawn(move || b.read(Pipe::new(stdout, &b.gone))));
+            begun.push(thread().spawn(move || c.read_errors(Pipe::new(stderr, &c.gone))));
         }
         if begun.len() != 3 || begun.iter().any(|t| t.is_err()) {
             server.end("Tervin could not start the threads that speak to it");
@@ -967,8 +1020,8 @@ impl Server {
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes();
         let size = frame.len();
-        self.queued.fetch_add(size, Ordering::SeqCst);
-        if self.out.try_send(frame).is_err() {
+        let before = self.queued.fetch_add(size, Ordering::SeqCst);
+        if before > MAX_WAITING || self.out.try_send(frame).is_err() {
             self.queued.fetch_sub(size, Ordering::SeqCst);
             self.end("it stopped reading what Tervin sends");
         }
@@ -1040,17 +1093,17 @@ impl Server {
         language: &'static str,
         text: String,
         saved: bool,
-    ) {
+    ) -> Result<i64, String> {
         let mut inner = self.inner.lock();
-        inner.next_version += 1;
-        let version = inner.next_version;
+        let version = NEXT_VERSION.fetch_add(1, Ordering::SeqCst);
+        // A window shows one file, so another of its own is one it left without saying so.
+        self.close_each(&mut inner, |other, d| d.owner == owner && other != uri);
+        // Refused, not traded for another window's file: that window would take it back.
         if !inner.docs.contains_key(&uri) && inner.docs.len() >= MAX_DOCS {
-            // A window that went away without saying so leaves its file here; the one longest
-            // untouched goes.
-            let oldest = inner.docs.iter().min_by_key(|(_, d)| d.version);
-            if let Some(oldest) = oldest.map(|(uri, _)| uri.clone()) {
-                self.forget(&mut inner, &oldest);
-            }
+            return Err(format!(
+                "{} already reads {MAX_DOCS} open files, so it was not given this one.",
+                self.spec.program
+            ));
         }
         let doc = inner.docs.entry(uri).or_insert_with(|| Doc {
             asked: String::new(),
@@ -1069,18 +1122,22 @@ impl Server {
         doc.text = Some(text);
         doc.saved |= saved;
         self.flush(&mut inner);
+        Ok(version)
     }
 
-    fn close(&self, owner: &str, asked: &str) {
-        let mut inner = self.inner.lock();
+    fn close(&self, which: impl Fn(&Doc) -> bool) {
+        self.close_each(&mut self.inner.lock(), |_, d| which(d));
+    }
+
+    fn close_each(&self, inner: &mut Inner, which: impl Fn(&str, &Doc) -> bool) {
         let uris: Vec<String> = inner
             .docs
             .iter()
-            .filter(|(_, d)| d.owner == owner && d.asked == asked)
+            .filter(|(uri, d)| which(uri, d))
             .map(|(uri, _)| uri.clone())
             .collect();
         for uri in uris {
-            self.forget(&mut inner, &uri);
+            self.forget(inner, &uri);
         }
     }
 
@@ -1143,12 +1200,18 @@ impl Server {
     }
 
     /// Ask for the errors of the text just sent, where the server answers that. Some servers do
-    /// not repeat a set that did not change, and a report about older text is not used here.
+    /// not repeat a set that did not change, and a report about older text is not used here. Not
+    /// while a newer text waits: the answer would be about the older one, under the newer number.
     fn pull(&self, inner: &mut Inner, uri: &str) {
         let Some(identifier) = inner.pull.clone() else {
             return;
         };
-        let Some(version) = inner.docs.get(uri).filter(|d| d.opened).map(|d| d.version) else {
+        let Some(version) = inner
+            .docs
+            .get(uri)
+            .filter(|d| d.opened && d.text.is_none())
+            .map(|d| d.version)
+        else {
             return;
         };
         self.cancel(
@@ -1248,8 +1311,10 @@ impl Server {
             let wrote = pipe.write_all(&frame).and_then(|()| pipe.flush());
             *self.writing.lock() = None;
             if wrote.is_err() {
-                // It closed its input, which it does by ending; `watch` says how it ended.
-                return;
+                // It closed its input, which it does by ending, and `watch` says how; this is for
+                // one that went on without it, and would be called running for good.
+                std::thread::sleep(Duration::from_millis(500));
+                return self.end("it closed its input");
             }
             if self.queued.fetch_sub(frame.len(), Ordering::SeqCst) == frame.len() {
                 self.flush(&mut self.inner.lock());
@@ -1348,11 +1413,14 @@ impl Server {
             *group = 0;
         }
         while let Some(one) = started.pop() {
+            let under = descendants(one.pid as i32);
+            // After the look and right before the signal. macOS has no way to signal a process
+            // by more than its id, so the moment between these two lines is not closed.
             if still_there(&one) {
-                started.extend(descendants(one.pid as i32));
                 // SAFETY: only sends a signal, to a process whose start time was just read as the
                 // one this server started.
                 unsafe { libc::kill(one.pid as i32, libc::SIGKILL) };
+                started.extend(under);
             }
         }
         let status = child.wait();
@@ -1455,7 +1523,14 @@ impl Server {
                 }) else {
                     return;
                 };
+                if !params["diagnostics"].is_array() {
+                    return;
+                }
                 let numbered = params["version"].as_i64();
+                // Late, about older text: it must not take the place of what is known of this one.
+                if numbered.is_some_and(|n| n != doc.version) {
+                    return;
+                }
                 // A text still waiting to be sent cannot be what this is about.
                 if numbered.is_none() && doc.text.is_some() {
                     return;
@@ -1536,7 +1611,11 @@ impl Server {
                         self.spec.program,
                         clean(error["message"].as_str().unwrap_or("no reason"), 300)
                     )),
-                    None => Ok(message["result"].clone()),
+                    // `null` is an answer; no `result` at all is not one.
+                    None => message
+                        .get("result")
+                        .cloned()
+                        .ok_or_else(|| format!("{} answered without a result.", self.spec.program)),
                 });
             }
             Waiting::Pull { uri, version } => {
@@ -1565,7 +1644,12 @@ impl Doc {
             .map(|(_, report)| report.clone());
         let mut whole = now.next()?;
         for also in now {
-            whole.problems.extend(also.problems);
+            // Some servers both answer and publish, and one error is not two.
+            for problem in also.problems {
+                if !whole.problems.contains(&problem) {
+                    whole.problems.push(problem);
+                }
+            }
             whole.more += also.more;
             whole.unnumbered |= also.unnumbered;
         }
@@ -1635,18 +1719,83 @@ fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
         .map_err(|_| not_it())
 }
 
+/// Tervin's end of a pipe, given up when `over` is set. A process the server left behind can hold
+/// the other end open for good, and a plain read or write would keep its thread with it.
+struct Pipe<'a, T> {
+    end: T,
+    over: &'a AtomicBool,
+}
+
+impl<'a, T: AsRawFd> Pipe<'a, T> {
+    fn new(end: T, over: &'a AtomicBool) -> Self {
+        let fd = end.as_raw_fd();
+        // SAFETY: fcntl on a descriptor `end` owns. The flag is this end's alone. If it is not
+        // taken, a read or a write waits as it otherwise would.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+        Self { end, over }
+    }
+
+    /// `work`, tried again each time the pipe is ready for `events`.
+    fn when_ready(
+        &mut self,
+        events: i16,
+        mut work: impl FnMut(&mut T) -> std::io::Result<usize>,
+    ) -> std::io::Result<usize> {
+        loop {
+            if self.over.load(Ordering::SeqCst) {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            match work(&mut self.end) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    let mut one = libc::pollfd {
+                        fd: self.end.as_raw_fd(),
+                        events,
+                        revents: 0,
+                    };
+                    // SAFETY: one valid pollfd, and a wait that ends to look at `over` again.
+                    unsafe { libc::poll(&mut one, 1, 200) };
+                }
+                done => return done,
+            }
+        }
+    }
+}
+
+impl<T: AsRawFd + Read> Read for Pipe<'_, T> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.when_ready(libc::POLLIN, |end| end.read(buf))
+    }
+}
+
+impl<T: AsRawFd + Write> Write for Pipe<'_, T> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.when_ready(libc::POLLOUT, |end| end.write(buf))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.end.flush()
+    }
+}
+
 // ------------------------------------------------------------------ what it started
 
 fn still_there(one: &ChildProcess) -> bool {
     process::read(one.pid).as_ref() == Some(one)
 }
 
-/// Every process under `pid` now. Bounded, because the kernel's answer is a moving thing.
+/// Every process under `pid` now, which the caller knows to be the one it means. A child counts
+/// only while it still names its parent and that parent is still the same process, since either id
+/// can be given away between two questions. Bounded, because the kernel's answer is a moving thing.
 #[cfg(target_os = "macos")]
 fn descendants(pid: i32) -> Vec<ChildProcess> {
     let mut found: Vec<ChildProcess> = Vec::new();
-    let mut parents = vec![pid];
-    while let Some(parent) = parents.pop() {
+    let mut parents = vec![(pid, None)];
+    while let Some((parent, known)) = parents.pop() {
         let mut children = [0i32; 512];
         // SAFETY: the kernel is given the buffer's own size in bytes and fills whole ids.
         let count = unsafe {
@@ -1660,11 +1809,17 @@ fn descendants(pid: i32) -> Vec<ChildProcess> {
             if found.len() >= 1024 {
                 return found;
             }
-            if let Some(one) = (child > 1).then(|| process::read(child as u32)).flatten() {
-                if !found.contains(&one) {
-                    found.push(one);
-                    parents.push(child);
-                }
+            let Some(one) = (child > 1)
+                .then(|| process::read_lineage(child as u32))
+                .flatten()
+                .filter(|l| l.parent == parent as u32)
+                .map(|l| l.process)
+            else {
+                continue;
+            };
+            if known.as_ref().is_none_or(still_there) && !found.contains(&one) {
+                found.push(one);
+                parents.push((child, Some(one)));
             }
         }
     }
@@ -1719,6 +1874,102 @@ mod tests {
         );
         assert!(hover_parts(&Value::Null).is_empty());
         assert_eq!(clean("åäö", 2), "åä…");
+    }
+
+    #[test]
+    fn a_pipe_a_stray_process_holds_open_does_not_keep_a_thread() {
+        for writes in [false, true] {
+            // Both ends stay open and nobody serves the other one.
+            let (reader, writer) = std::io::pipe().unwrap();
+            let over = &AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let (r, w) = (reader.try_clone().unwrap(), writer.try_clone().unwrap());
+                let stuck = scope.spawn(move || match writes {
+                    true => Pipe::new(w, over).write_all(&[0; 1 << 20]),
+                    false => Pipe::new(r, over).read_exact(&mut [0]),
+                });
+                std::thread::sleep(Duration::from_millis(100));
+                assert!(!stuck.is_finished());
+                over.store(true, Ordering::SeqCst);
+                assert!(stuck.join().unwrap().is_err());
+            });
+        }
+    }
+
+    #[test]
+    fn errors_are_not_asked_for_under_the_number_of_a_text_still_waiting_to_be_sent() {
+        let (out, sent) = sync_channel(8);
+        let server = Server {
+            spec: &TABLE[0],
+            root: "/".into(),
+            offer: Offer {
+                program: String::new(),
+                real: None,
+                args: Vec::new(),
+                folder: String::new(),
+                does: "",
+            },
+            group: Mutex::new(0),
+            stop: AtomicBool::new(false),
+            why: Mutex::new(None),
+            gone: AtomicBool::new(false),
+            changed: AtomicBool::new(false),
+            inner: Mutex::new(Inner {
+                ready: true,
+                pull: Some(None),
+                ..Inner::default()
+            }),
+            out,
+            // More than a text joins behind.
+            queued: AtomicUsize::new(TEXT_WAITS_ABOVE + 1),
+            writing: Mutex::new(None),
+            errors: Mutex::new(VecDeque::new()),
+        };
+        let open = |text: &str| {
+            server
+                .open(
+                    "w",
+                    "/a.rs",
+                    "file:///a.rs".into(),
+                    "rust",
+                    text.into(),
+                    false,
+                )
+                .unwrap()
+        };
+        open("one");
+        server
+            .inner
+            .lock()
+            .docs
+            .get_mut("file:///a.rs")
+            .unwrap()
+            .opened = true;
+        let version = open("two");
+        let refresh = || {
+            let id = json!("r");
+            server.requested(
+                &mut server.inner.lock(),
+                "workspace/diagnostic/refresh",
+                &id,
+                &json!({}),
+            );
+            let mut asked = 0;
+            while let Ok(frame) = sent.try_recv() {
+                asked += usize::from(
+                    String::from_utf8_lossy(&frame).contains("textDocument/diagnostic"),
+                );
+            }
+            asked
+        };
+        assert_eq!(refresh(), 0, "asked about the text before {version}");
+        server.queued.store(0, Ordering::SeqCst);
+        server.flush(&mut server.inner.lock());
+        assert_eq!(
+            refresh(),
+            2,
+            "once for the text sent and once for the refresh"
+        );
     }
 
     #[test]

@@ -2849,12 +2849,15 @@ code and the person's yes has to be about something the project did not choose. 
 `rustup`'s stand-in for `rust-analyzer` is resolved outside the project: inside it, `rust-toolchain.toml`
 would pick the program.
 
-The host numbers every text it hands over and keeps each report under its number. A report for another
+The host numbers every text it hands over, with one count for every window and every server, and keeps each
+report under its number. A report for another
 number is dropped, and the window draws one only on the very text it sent, so an edit takes the marks off
 until the server has answered again. That is stricter than most editors, which slide old marks along with
 the text, and it is why "nothing is marked" is never drawn as "nothing is wrong": the bar says which of
 "reported nothing", "has not answered", "is still loading" and "stopped" is true. Some servers do not
-repeat a set that did not change, so one that offers `textDocument/diagnostic` is asked for each text.
+repeat a set that did not change, so one that offers `textDocument/diagnostic` is asked for each text. A
+server that does not number its reports can be late by any number of edits; the bar says that instead of
+"about this text".
 
 One thread reads, one writes and one waits for the end. A text waits outside the queue while the server is
 behind, and only the newest is kept, so a server that stops reading costs one text and never a blocked
