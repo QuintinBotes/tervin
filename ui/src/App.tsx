@@ -73,6 +73,7 @@ import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import "./lib/passwordnotice";
 import { programStatusLabel, t } from "./lib/strings";
+import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
@@ -1550,6 +1551,10 @@ export function withChord(keymap: Keymap, label: string, action: string): string
 function CloseDialog({ pending }: { pending: PendingClose }) {
   const s = useWorkspace();
   const dismiss = () => s.setPendingClose(null);
+  const closing = pending.tabIds ?? [pending.tabId];
+  const inTmux = pending.paneId
+    ? followed(s, pending.paneId)
+    : s.tabs.some((tab) => closing.includes(tab.id) && followed(s, tab.activePaneId));
 
   return (
     <div
@@ -1650,7 +1655,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t("app.tabClose.ends")}</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t(inTmux ? "app.tabClose.endsInTmux" : "app.tabClose.ends")}</span>
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
@@ -1661,15 +1666,17 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             variant="destructive"
             data-testid="close-confirm"
             onClick={() => {
+              // Answered once, whenever tmux gets to it.
+              dismiss();
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
-                return s.removePane(pending.paneId);
+                return endPane(useWorkspace, pending.paneId);
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
-              for (const id of pending.tabIds ?? [pending.tabId]) {
+              for (const id of closing) {
                 s.rememberClosed("tab", id, serialisePane);
-                s.closeTab(id);
+                endTab(useWorkspace, id);
               }
             }}
           >
@@ -3747,7 +3754,7 @@ export function requestCloseTabs(tabIds: string[]): void {
   if (running.length === 0 && unobserved.length === 0) {
     for (const tab of tabs) {
       s.rememberClosed("tab", tab.id, serialisePane);
-      s.closeTab(tab.id);
+      endTab(useWorkspace, tab.id);
     }
     return;
   }
@@ -3869,7 +3876,7 @@ function requestClosePane(paneId: string): void {
 
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("pane", paneId, serialisePane);
-    s.removePane(paneId);
+    endPane(useWorkspace, paneId);
     return;
   }
 
@@ -3988,7 +3995,7 @@ export function dispatchAction(
       //
       // `newButtonAction` is not read here: this is the binding named "New tab", so it
       // makes a tab whatever `terminal.new` above is set to open.
-      {
+      if (!newTmuxTab(useWorkspace)) {
         const fresh = makePane();
         s.addTab();
         s.addPane(fresh);

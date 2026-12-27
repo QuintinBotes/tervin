@@ -44,6 +44,7 @@ pub mod ssh;
 pub mod sshd_fixture;
 pub mod terminal_profile;
 pub mod tmux_control;
+pub mod tmux_layout;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use probe::{probe, Reachability};
@@ -708,7 +709,7 @@ pub struct Connections {
     pub wsl: Vec<WslDistribution>,
     /// What attaching a tmux session as native tabs can and cannot do, carried on
     /// this payload because the row that offers the button is drawn from it. The
-    /// note is stage one's scope in full — see [`tmux_control::capability_for`] —
+    /// note is its scope in full — see [`tmux_control::capability_for`] —
     /// and the UI shows it verbatim rather than summarising it into a promise.
     #[serde(default = "capability_unknown")]
     pub tmux_control_mode: CapabilityLevel,

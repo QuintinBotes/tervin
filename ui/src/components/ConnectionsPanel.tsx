@@ -49,6 +49,7 @@ import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
+import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 import { Badge } from "@/components/ui/badge";
@@ -119,6 +120,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   const [forwardRuns, setForwardRuns] = useState<Record<string, api.ForwardRun>>({});
   // The host whose sheet for a shell that stays is open, and how often Open was pressed.
   const [keeping, setKeeping] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const [tried, setTried] = useState(0);
 
   async function refreshForwards() {
@@ -565,6 +567,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                     >
                       {t("keptShell.open")}
                     </Button>
+                    <Button
+                      size="xs" variant="ghost"
+                      title={t("tmux.host.button.why")}
+                      disabled={busy}
+                      onClick={() => setAsking(asking === host.alias ? null : host.alias)}
+                    >
+                      {t("tmux.host.button")}
+                    </Button>
                     {/* Two reasons to be dim and they are not the same one: this host is
                         being probed, or a connection is opening somewhere in the panel.
                         The label carries the first; the second is the row's condition
@@ -593,6 +603,17 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                   onTried={() => setTried((n) => n + 1)}
                   onOpened={() => {
                     setKeeping(null);
+                    if (editing) s.setSurface("terminal");
+                  }}
+                />
+              )}
+              {asking === host.alias && (
+                <HostTmuxSessions
+                  alias={host.alias}
+                  grid={drawnGrid}
+                  onClose={() => setAsking(null)}
+                  onOpened={() => {
+                    setAsking(null);
                     if (editing) s.setSurface("terminal");
                   }}
                 />
@@ -637,7 +658,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           arrives with an empty tmux list. Gating the group on the list alone is what
           made the sentence below unreachable: the machine it was written for is exactly
           the machine with no rows to hang it on. */}
-      {(c.multiplexers.length > 0 || c.tmux_control_mode?.level === "unsupported") && (
+      {(c.multiplexers.length > 0 ||
+        c.tmux_control_mode?.level === "unsupported" ||
+        c.tmux_control_mode?.level === "partial") && (
         <Group
           label={t("connections.label.tmux")}
           hint={t("connections.multiplexers.hint")}
@@ -660,9 +683,19 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
               {c.tmux_control_mode.reason}
             </div>
           )}
+          {c.tmux_control_mode?.level === "partial" && (
+            <NewTmuxSession
+              grid={drawnGrid}
+              onOpened={() => {
+                void s.refreshConnections();
+                if (editing) s.setSurface("terminal");
+              }}
+            />
+          )}
+          <HostTmuxAttached />
           {c.multiplexers.map((session) => {
             const live = Object.entries(s.tmuxConnections).find(
-              ([, held]) => held.session === session.name,
+              ([, held]) => held.session === session.name && !held.host,
             );
             return (
               <Row

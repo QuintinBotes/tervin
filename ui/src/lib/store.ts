@@ -120,6 +120,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 // about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
 import { hostLost } from "./hostpane";
 import { t } from "./strings";
+import { routeToTmux, tmuxPane } from "./tmuxtabs";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -590,6 +591,8 @@ export interface Pane {
     connectionId: string;
     /** The tmux session of a shell kept on a host (spec 057), which is what Reconnect names. */
     kept?: string;
+    /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
+    tmuxId?: string;
   };
 }
 
@@ -957,7 +960,7 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
  * Take back what switching broadcast on said, once `before`, the broadcast that said it,
  * has ended. Every route that can end one calls this after its `set`.
  */
-function withdrawBroadcastNotices(
+export function withdrawBroadcastNotices(
   state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
   before: Broadcast | null,
 ): void {
@@ -977,7 +980,7 @@ function withdrawBroadcastNotices(
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
  */
-function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
+export function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
   if (!broadcast) return null;
   const tab = tabs.find((t) => t.id === broadcast.tabId);
   if (!tab?.root) return null;
@@ -4735,7 +4738,7 @@ interface WorkspaceActions {
    * stream's `ended` arrives — never before, because the stream is the one thing
    * that knows.
    */
-  tmuxConnections: Record<string, { session: string }>;
+  tmuxConnections: Record<string, { session: string; host?: string }>;
   /** The kept shells being reached now, by session: one press is one connection. */
   reachingShells: readonly string[];
   /**
@@ -4767,8 +4770,8 @@ interface WorkspaceActions {
    * A rename follows the tmux window unless the user pinned a name; a close ends
    * the tab because tmux watched the window end; `ended` marks every mapped pane as
    * having lost its connection — the supervisor-lost claim, never an exit, because
-   * no exit was observed. A window added mid-session is a stated limit: stage one
-   * builds tabs at attach, and the notice says to detach and attach again.
+   * no exit was observed. `arranged` and the tabs it keeps in step are `tmuxtabs.ts`'s; in a
+   * tab that is not kept so, a window added mid-session is a notice.
    */
   handleTmuxCcEvent: (event: api.TmuxCcEvent) => void;
   /**
@@ -5828,7 +5831,7 @@ export function planReadyNotice(): string {
 }
 
 /** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
-const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
+export const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
@@ -9875,9 +9878,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     let activeTabId: string | null = null;
 
     for (const window of attached.windows) {
-      // Reading order: top to bottom, left to right. tmux's layout string could
-      // reconstruct the exact nesting; stage one deliberately does not parse it, and
-      // the capability note beside the attach button names that limit.
+      // Reading order: top to bottom, left to right. A session kept in step with tmux has the
+      // exact nesting and is drawn by `tmuxtabs.ts`; this is a Task's run or a kept shell, which
+      // is one pane unless somebody split it there.
       const members = [...(byWindow.get(window.id) ?? [])].sort(
         (a, b) => a.top - b.top || a.left - b.left,
       );
@@ -9893,27 +9896,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
 
       for (const member of members) {
-        panes[member.paneId] = {
-          id: member.paneId,
-          title: `${attached.session} · ${window.name}`,
-          cwd: member.path,
-          threadId: null,
-          exited: false,
-          exitCode: null,
-          bell: false,
-          tmuxCc: {
-            connectionId: attached.connectionId,
-            ...(kept ? { kept: attached.session } : {}),
-          },
-          // Its directory is the host's, whatever this machine keeps at the same path (#933).
-          ...(alias ? { remote: true, sshProfile: alias } : {}),
-          // Said at creation because it will never be said by a signal: nothing
-          // local brackets commands in a pane whose bytes come through tmux, so no
-          // `pane://integration` event will ever arrive to explain the silence.
-          noBlocksReason:
-            "Commands here are not captured as Blocks: this pane's bytes arrive " +
-            "through tmux control mode, which stage one does not bracket.",
-        };
+        panes[member.paneId] = tmuxPane(attached, window.name, member, alias, kept);
       }
 
       const active = members.find((m) => m.active) ?? members[0]!;
@@ -9956,6 +9939,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   handleTmuxCcEvent: (event) => {
     const session = get().tmuxConnections[event.connectionId]?.session ?? "a tmux session";
     switch (event.kind) {
+      case "arranged":
+        // `routeToTmux`'s, below: it never reaches here.
+        break;
       case "windowRenamed":
         set((s) => ({
           tabs: s.tabs.map((t) =>
@@ -9977,7 +9963,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         break;
       }
       case "windowAdd":
-        // A stated limit rather than a silent one: stage one builds tabs at attach.
+        // A stated limit rather than a silent one: these tabs are built at attach.
         get().pushNotice(
           `tmux added a window to ${session}, not shown here. Detach and attach again ` +
             "to see it as a tab.",
@@ -10012,8 +9998,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           break;
         }
         get().pushNotice(
-          `Control mode to ${session} ended. The session and everything in it keeps ` +
-            "running under tmux; attach again from Connections.",
+          `Control mode to ${session} ended. ${t("tmux.ended")}`,
         );
         break;
       }
@@ -10075,6 +10060,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       };
     }),
 }));
+
+routeToTmux(useWorkspace);
 
 /**
  * The pane with focus, or null when the window has no tab or the tab has no pane.

@@ -461,7 +461,8 @@ const OUTBOUND: &[Site] = &[
                   Never at startup, on a preview, on a card being drawn or on a timer. \
                   And for `remote/shell.rs` (spec 057), from a host's row in Connections, once \
                   per press of Open, Reconnect or End on a shell kept there, on a connection \
-                  of its own with every forwarding off. \
+                  of its own with every forwarding off. And for `remote/sessions.rs` (#967), \
+                  on that kind of connection, once per press of Ask on such a row. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
                   machine's known-hosts files.",
@@ -476,7 +477,8 @@ const OUTBOUND: &[Site] = &[
                   --porcelain --ignored` and `git worktree remove` (never `--force`) on that \
                   worktree. For a kept shell: at Open, `'sh' '-s'` and the script its sheet \
                   showed, holding the folder and session name; then, and at Reconnect, the \
-                  control-mode attach; at End, `tmux kill-session` on that name. \
+                  control-mode attach; at End, `tmux kill-session` on that name. At Ask, \
+                  `tmux list-sessions`. \
                   Before every connection after a launch or an Open, the host keys held here \
                   are compared with those recorded, which is local. \
                   No key, no environment variable, no file from this machine.",

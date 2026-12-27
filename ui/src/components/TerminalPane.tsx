@@ -2456,8 +2456,7 @@ export function controlModeEndedBanner(reason: string): string {
   return (
     `\r\n${paneNote(reason)}` +
     paneNote(
-      "nothing above is updating; the session and everything in it keeps running " +
-        "under tmux, and Connections is where it is attached again",
+      `nothing above is updating. ${t("tmux.ended")}`,
     ) +
     "\x1b[?25l"
   );
@@ -2622,6 +2621,11 @@ export type PaneObservability =
  * been on screen. None of those can be running a command the user typed.
  */
 export function paneObservability(paneId: string): PaneObservability {
+  // tmux runs it whether or not this window has opened it yet, and closing it ends it there.
+  const pane = useWorkspace.getState().panes[paneId];
+  if (pane?.tmuxCc?.tmuxId && !pane.supervisorLost) {
+    return { kind: "unobserved", reason: pane.noBlocksReason ?? "" };
+  }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
   return handles.noBlocksReason
@@ -5115,6 +5119,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
      * is what lets the ordinary write and resize paths reach tmux unchanged.
      */
     const startTmuxCc = () => {
+      // Said first where tmux follows it, so the capture is taken at the size it is drawn at.
+      if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) {
+        void api.ptyResize(paneId, term.cols, term.rows);
+      }
       void api
         .tmuxCcOpenPane(paneId, (bytes) => {
           if (!handles.disposed) handles.images.write(bytes);
@@ -7984,9 +7992,7 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
         <span className="text-[12px]" style={{ textWrap: "pretty" }}>
-          {`${reason} Nothing above is updating. The session and everything in it keeps ` +
-            "running under tmux, so nothing is reported as exited; attach again from " +
-            "Connections."}
+          {`${reason} Nothing above is updating. ${t("tmux.ended")}`}
         </span>
       </div>
       <Button variant="outline" size="sm" className={WELL_BUTTON} onClick={() => setConnections(true)}>
@@ -8006,6 +8012,9 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
 function HostLostStrip({ paneId, host, lost }: { paneId: string; host: string; lost: string }) {
   const kept = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.kept ?? null);
   const reaching = useWorkspace((s) => kept !== null && s.reachingShells.includes(kept));
+  const again = useWorkspace((s) =>
+    s.panes[paneId]?.tmuxCc?.tmuxId ? "tmux.host.lost" : "host.lost.task",
+  );
   return (
     <div
       className="well-strip flex min-w-0 items-center gap-2"
@@ -8025,7 +8034,7 @@ function HostLostStrip({ paneId, host, lost }: { paneId: string; host: string; l
     >
       <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 text-[12px]" style={{ textWrap: "pretty" }}>
-        {kept ? lost : `${lost} ${t("host.lost.task")}`}
+        {kept ? lost : `${lost} ${t(again)}`}
       </span>
       {kept && (
         <Button

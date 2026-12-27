@@ -1428,6 +1428,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::window_new,
             // tmux control mode
             commands::tmux_cc_attach,
+            commands::tmux_cc_run,
+            commands::tmux_host_sessions,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
             // a shell kept on a host
