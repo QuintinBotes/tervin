@@ -7866,11 +7866,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setAppearance: (patch) => {
     const before = ownAppearance(get());
     const unused = get().ghostty.kept === null;
-    const appearance = withinLook({ ...before, ...patch }, before);
-    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath.
+    const asked = { ...before, ...patch };
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath. Before the
+    // bounds, which would put back what was set here for a number that is not there.
     for (const field of GHOSTTY_FIELDS) {
-      if (appearance[field] === undefined) Object.assign(appearance, { [field]: DEFAULT_APPEARANCE[field] });
+      if (asked[field] === undefined) Object.assign(asked, { [field]: DEFAULT_APPEARANCE[field] });
     }
+    const appearance = withinLook(asked, before);
     set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
     if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to

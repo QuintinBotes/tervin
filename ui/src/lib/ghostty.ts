@@ -36,6 +36,7 @@ import {
   type Keymap,
 } from "./keymap";
 import type { Appearance } from "./store";
+import { LOOK_BOUNDS } from "./terminallook";
 import { TMUX_KEYS } from "./tmuxkeys";
 
 /** The settings a Ghostty config can give a value to. */
@@ -46,6 +47,8 @@ export const GHOSTTY_FIELDS = [
   "cursorStyle",
   "cursorBlink",
   "scrollback",
+  "minimumContrast",
+  "focusFollowsMouse",
 ] as const;
 export type GhosttyField = (typeof GHOSTTY_FIELDS)[number];
 export const isGhosttyField = (field: string): field is GhosttyField =>
@@ -168,6 +171,11 @@ function valueOf(key: string, value: string): { value: string | number | boolean
       const [lines, note] = within(value === "unlimited" ? Infinity : Number(digits), SCROLLBACK);
       return { value: lines, note };
     }
+    case "minimum-contrast": {
+      if (!/^\d+(\.\d*)?$/.test(value)) return { why: "It is not a contrast ratio." };
+      const [ratio, note] = within(Number(value), LOOK_BOUNDS.minimumContrast);
+      return { value: ratio, note };
+    }
     case "cursor-style":
       return ["block", "bar", "underline"].includes(value)
         ? { value, note: "" }
@@ -182,6 +190,8 @@ const FIELD_OF: Record<string, Exclude<GhosttyField, "themeId" | "fontFamily">> 
   "cursor-style": "cursorStyle",
   "cursor-style-blink": "cursorBlink",
   "scrollback-limit-lines": "scrollback",
+  "minimum-contrast": "minimumContrast",
+  "focus-follows-mouse": "focusFollowsMouse",
 };
 
 function noteOf(config: api.GhosttyConfig, { file, line, key, value, action }: api.GhosttyLine): GhosttyNote {
