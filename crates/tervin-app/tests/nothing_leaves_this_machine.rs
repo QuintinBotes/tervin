@@ -275,6 +275,8 @@ struct Site {
 /// day while a switch that starts off is on, and on a press of Check now.
 /// The twenty-ninth is #916's address that adds a secret: it listens on loopback for the agent the
 /// person started, and sends a read to the one site they named.
+/// The thirtieth is #954's fetch of an extension: the person's own `git`, asked for one commit at
+/// the address they typed, on the press that names it.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/embeddings.rs",
@@ -630,6 +632,18 @@ const OUTBOUND: &[Site] = &[
                   does not hold the launch's stand-in is refused.",
         carries: "the secret, in `Authorization`, and what the agent chose: the path, the query, \
                   and five headers by name (`PASSED_ON`). No other header and no body.",
+    },
+    Site {
+        path: "crates/tervin-app/src/extension_git.rs",
+        constructs: &["\"fetch\"", "\"ls-remote\""],
+        reaches: "the public https address the person typed under Settings, Extensions, on port \
+                  443, on the press of Install from a Git address and never otherwise. Tervin \
+                  looks the name up once, refuses it if any answer is not public, and holds the \
+                  person's own `git` to those answers. No redirect is followed, no proxy is used \
+                  and no submodule is fetched.",
+        carries: "the address's path, the name of the branch or tag or the commit, and Git's own \
+                  headers, which name its version. No sign-in, cookie or token, and nothing of \
+                  any project: the person's Git configuration and environment do not reach it.",
     },
     Site {
         path: "crates/tervin-app/src/preview_guard.rs",
@@ -1109,7 +1123,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 30] = [
+    const NUMERAL: [&str; 31] = [
         "Zero",
         "One",
         "Two",
@@ -1140,6 +1154,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Twenty-seven",
         "Twenty-eight",
         "Twenty-nine",
+        "Thirty",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

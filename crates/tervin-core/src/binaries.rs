@@ -815,6 +815,16 @@ pub fn run_bounded_whole(
     run_bounded_with(command, limit, u64::MAX, Some(u64::MAX), true)
 }
 
+/// [`run_bounded_whole`], holding at most `max_bytes` of the answer and the first
+/// [`STDERR_KEPT`] of standard error: for a program somebody else decides the output of.
+pub fn run_bounded_whole_within(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), RunFailure> {
+    run_bounded_with(command, limit, max_bytes, Some(STDERR_KEPT), true)
+}
+
 fn run_bounded_with(
     command: &mut std::process::Command,
     limit: std::time::Duration,
@@ -2096,6 +2106,24 @@ mod tests {
             run("sleep 5 >/dev/null & echo 1").unwrap_err(),
             RunFailure::TimedOut,
             "standard error is part of it"
+        );
+        let within = |script: &str, most| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", script]);
+            run_bounded_whole_within(&mut command, Duration::from_secs(1), most)
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(
+            within("sleep 0.7; sleep 5 & echo 1", 64).unwrap_err(),
+            RunFailure::TimedOut
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "a second limit"
+        );
+        assert_eq!(
+            within("yes", 64).unwrap_err(),
+            RunFailure::Overflow { limit: 64 }
         );
         let (_, stdout, stderr) = run("echo 1; head -c 102400 /dev/zero >&2").unwrap();
         assert_eq!((stdout.as_slice(), stderr.len()), (&b"1\n"[..], 102_400));

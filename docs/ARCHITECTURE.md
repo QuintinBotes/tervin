@@ -2841,7 +2841,7 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
 
-**An extension is the same kind of text, installed for the person** (spec 058, #952). A folder with
+**An extension is the same kind of text, installed for the person** (spec 058, #952, #954). A folder with
 an `extension.toml` carries terminal palettes, workflows and saved commands.
 `block-engine/src/extension.rs` reads one whole, through `workspace_dir.rs`'s opener and parsers, and
 is in the route scan above; it refuses a link, a special file, a key it does not know and a manifest
@@ -2852,6 +2852,11 @@ the bytes it hashed under Tervin's data directory, reads that copy back, records
 `extensions/<id>/`. A folder there with no such record is somebody's own: listed, never used, replaced
 or deleted. Every
 later read hashes again, and a copy whose digest is not the recorded one is listed and not used.
+`tervin-app/src/extension_git.rs` reads one from a Git address and hands that installer the files in memory:
+`preview_guard.rs`'s lookup decides which addresses are public, the person's `git` is pinned to them
+and fetches one commit into a bare repository, and `ls-tree` and `cat-file` print it, so there is no
+checkout for a repository's own files to act in. The address and commit are kept under
+`extension.origin:<id>`, beside the digest they are about.
 Nothing on that path is given a project's directory, so a clone cannot install, answer for or
 configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
 source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`

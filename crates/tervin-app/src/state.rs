@@ -1112,6 +1112,8 @@ pub struct AppState {
     pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
     /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
     pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
+    /// Spec 058: what was read from a Git address, until it is installed.
+    pub fetched_extensions: crate::extension_git::Held,
     /// The `proofmesh mcp` each project's questions go to (#341). Empty until one is asked.
     pub proofmesh: crate::proofmesh::Proofmesh,
     /// `proofmesh watch` for the open project, once the person starts it (#343).
@@ -1604,6 +1606,7 @@ impl AppState {
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
+            fetched_extensions: Default::default(),
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),

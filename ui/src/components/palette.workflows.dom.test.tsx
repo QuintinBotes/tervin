@@ -358,7 +358,7 @@ describe("workflows and notebooks in the command palette", () => {
       commands: [{ name: null, command: "git tag {{version}}" }],
     };
     const row: api.ExtensionRow = {
-      id: "example-dev.tag", folder: "/x", version: "1.0.0", ours: true, problem: null, files: [file], palettes: [],
+      id: "example-dev.tag", folder: "/x", version: "1.0.0", ours: true, problem: null, files: [file], palettes: [], origin: null,
     };
     act(() => useWorkspace.getState().setExtensions([row]));
     search(view, "Tag a build");

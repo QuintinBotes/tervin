@@ -81,7 +81,9 @@ already arrives from outside the binary along five routes:
   have. The person is shown every file and what it adds, and agrees to a digest over all of
   them; a changed byte puts the whole extension out of use until they are asked again. Everything
   it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
-  does. A manifest that names a program is refused, because this Tervin runs none.
+  does. A manifest that names a program is refused, because this Tervin runs none. It comes from a
+  folder, or from a public Git address at one commit (#954), which the row keeps saying. Nothing is
+  fetched but on the press, and nothing updates itself.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

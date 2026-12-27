@@ -17,6 +17,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
   What it adds is listed under its name, and Remove deletes Tervin's copy.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
+- Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
+  The list and the row show the whole commit. Tervin connects when you press the button and never to look for an update.
 - Extensions run no programs. One that names a program is refused.
 
 ### ⌘N opens a terminal
