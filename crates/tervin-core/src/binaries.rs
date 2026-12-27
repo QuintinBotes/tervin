@@ -549,7 +549,8 @@ pub fn locate_cached(binary: &str, deadline: std::time::Instant) -> Option<Locat
 
 /// [`locate_cached`] with the resolution its worker runs given, which production passes as
 /// [`locate_with`]. A seam for the deadline tests, which stand a resolver that does not
-/// answer in for a mount that does not.
+/// answer in for a mount that does not, and for `tervin-app`'s `known_programs`, whose own
+/// file checks belong inside the same bound.
 #[doc(hidden)]
 pub fn locate_cached_over<R>(
     binary: &str,

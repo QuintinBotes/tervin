@@ -63,6 +63,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - Double-click a divider to even out the tab's panes.
 - Paste in the pane's menu no longer adds what you paste at a password prompt to the paste history.
 
+### The command is coloured as you type it
+
+- Off until you turn it on in Settings, Appearance, Command colours. Programs, options, strings, paths and operators
+  get colours from the terminal palette, in zsh and bash. Where your shell already colours the line, nothing is added.
+- In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
+  or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

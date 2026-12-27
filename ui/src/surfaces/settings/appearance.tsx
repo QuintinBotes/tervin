@@ -513,6 +513,17 @@ export function AppearanceSection() {
         />
       </Group>
 
+      {/* #971. */}
+      <Group label="Command colours">
+        <SwitchRow
+          on={a.commandColours}
+          onChange={(commandColours) => s.setAppearance({ commandColours })}
+          label="Colour the command as you type it"
+          hint="In zsh and bash, unless your shell already colours the line. In zsh a program that does not exist gets a dotted underline; where Tervin cannot tell, nothing is drawn. Nothing is sent to the shell."
+          testId="command-colours"
+        />
+      </Group>
+
       <Group
         label={t("settings.label.ligaturesInTheInterface")}
         // Two switches because they reach different text, and the hint says where the
