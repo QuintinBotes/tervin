@@ -941,7 +941,7 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
  * Take back what switching broadcast on said, once `before`, the broadcast that said it,
  * has ended. Every route that can end one calls this after its `set`.
  */
-function withdrawBroadcastNotices(
+export function withdrawBroadcastNotices(
   state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
   before: Broadcast | null,
 ): void {
@@ -961,7 +961,7 @@ function withdrawBroadcastNotices(
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
  */
-function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
+export function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
   if (!broadcast) return null;
   const tab = tabs.find((t) => t.id === broadcast.tabId);
   if (!tab?.root) return null;
@@ -9856,8 +9856,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           break;
         }
         get().pushNotice(
-          `Control mode to ${session} ended. The session and everything in it keeps ` +
-            "running under tmux; attach again from Connections.",
+          `Control mode to ${session} ended. ${t("tmux.ended")}`,
         );
         break;
       }

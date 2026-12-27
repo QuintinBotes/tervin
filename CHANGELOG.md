@@ -32,7 +32,7 @@ marked superseded. Each entry below says what a person who used one of them does
   or closed here, and a split made, resized, zoomed or closed there changes the tab the same way.
 - In such a tab, New tab, split, zoom, swap, resize and close run in tmux. Closing one now ends what runs in it, and the
   question says so. Before, it only stopped showing it. Detach in Connections, and closing Tervin, leave everything running.
-- Each pane opens with the last 10,000 lines above its screen, its cursor in place, and `vim` or `htop` still
+- Each pane opens with the last 9,900 lines above its screen, its cursor in place, and `vim` or `htop` still
   taking the mouse.
 - Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.
 - Connections, on a host's row: tmux asks that host for its sessions and opens one as tabs.

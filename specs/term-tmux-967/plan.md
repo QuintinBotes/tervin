@@ -10,7 +10,8 @@ Task's run or a kept shell is attached on a host. A session can be started today
 
 Only a session the person attached from Connections: on this Mac, on a host in their ssh config, or one just started.
 A Task's run and a kept shell (specs 045 and 057) keep what they have: there, closing a tab leaves the program running,
-and that is what those specs promise. `Attach::follow` says which kind it is.
+and that is what those specs promise. `Attach::follow` says which kind it is. A session on a host with a name Tervin gives those
+is listed there and refused here.
 
 ## tmux is the authority on the arrangement
 
@@ -28,8 +29,9 @@ and that is what those specs promise. `Attach::follow` says which kind it is.
 
 1. `tmux_cc_attach` gains `host` (an alias) and `create_in` (a directory: start a session here, on this Mac only).
 2. New `tmux_cc_run(pane_id, act)`: `newWindow`, `splitRight`, `splitDown`, `killPane`, `killWindow`, `zoom`, `unzoom`, `swap`.
-   `act` is a closed enum, the pane is one Tervin minted, and no text from the window reaches tmux's command line. Refused
-   for a pane of a Task's run or a kept shell.
+   `act` is a closed enum, and every pane and window in it is looked up in what that connection holds before tmux is given it.
+   `killWindow` names the window the question was about, since a pane can move to another. Refused for a pane of a Task's
+   run or a kept shell.
 3. New `tmux_host_sessions(alias)`: one `ssh`, one `tmux list-sessions`, on a press.
 4. `tmuxcc://event` gains `arranged`.
 
@@ -43,7 +45,7 @@ kills nothing, and is not drawn again on that connection.
 
 ## History
 
-An opened pane asks for the last 10,000 lines above its screen, the default a pane here keeps, then its screen, its cursor and its mouse and
+An opened pane asks for the last 9,900 lines above its screen (a pane here keeps 10,000 by default), then its screen, its cursor and its mouse and
 cursor-key modes. Past that bound a line says so.
 
 ## Not in this change

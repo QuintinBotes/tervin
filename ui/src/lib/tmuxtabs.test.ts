@@ -175,8 +175,37 @@ describe("what is pressed runs in tmux", () => {
     endPane(useWorkspace, "pane_1");
     await vi.waitFor(() => expect(get().panes["pane_1"]).toBeUndefined());
     endTab(useWorkspace, tab("@1").id);
-    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow" });
+    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow", window: "@1" });
     await vi.waitFor(() => expect(tab("@1")).toBeUndefined());
+  });
+
+  it("a_pane_tmux_moves_to_another_window_leaves_the_broadcast_and_takes_no_question_with_it", () => {
+    get().attachTmuxAsTabs(session({ "@0": { layout: row([26, 26, 26], leaf(0), leaf(1), leaf(2)) } }));
+    const tabId = tab("@0").id;
+    useWorkspace.setState({
+      broadcast: { tabId, paneIds: ["pane_0", "pane_1", "pane_2"] },
+      pendingClose: { scope: "pane", tabId, paneId: "pane_2", title: "sh", running: [], unobserved: ["x"] },
+    });
+    tell({ "@0": { layout: row([40, 39], leaf(0), leaf(1)) }, "@1": { layout: leaf(2) } });
+    expect(get().broadcast?.paneIds).toEqual(["pane_0", "pane_1"]);
+    expect(get().pendingClose?.paneId).toBe("pane_2");
+    tell({ "@0": { layout: leaf(0) }, "@1": { layout: leaf(1) } });
+    expect(get().broadcast).toBeNull();
+    expect(get().pendingClose).toBeNull();
+  });
+
+  it("a_pane_that_arrives_after_the_person_went_elsewhere_does_not_take_the_keyboard", async () => {
+    get().attachTmuxAsTabs(session({ "@0": { layout: leaf(0) } }));
+    get().addPane(shell("local"), get().addTab());
+    const local = get().activeTabId;
+    get().setActiveTab(tab("@0").id);
+    run.mockResolvedValueOnce("%1");
+    get().splitFocusedPane("row", shell("unused"));
+    get().setActiveTab(local!);
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    await Promise.resolve();
+    tell({ "@0": { layout: row([40, 39], leaf(0), leaf(1)) } });
+    expect(get().activeTabId).toBe(local);
   });
 
   it("zoom_and_swap_are_tmuxs_and_leaving_a_zoomed_pane_ends_the_zoom_there", () => {

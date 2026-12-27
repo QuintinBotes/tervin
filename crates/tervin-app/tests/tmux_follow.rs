@@ -406,15 +406,34 @@ fn what_is_pressed_in_a_tmux_tab_runs_in_tmux() {
 
     window.act(&split, Act::KillPane);
     window.stands("the pane is dropped", |now| drawn_as(now, 0) == "%0");
-    window.act(&tab, Act::KillWindow);
-    window.stands("the tab is dropped", |now| now.windows.len() == 1);
+    // The tab that was asked about is the one that goes, wherever its pane has gone since.
+    let id = |now: &AttachedSession, pane: &str| {
+        let pane = now.panes.iter().find(|p| p.tmux_id == pane).unwrap();
+        pane.window.clone()
+    };
+    let asked = id(&window.now(), &tab);
+    server.tmux(&["swap-pane", "-d", "-s", &tab, "-t", "%0"]);
+    window.stands("the panes changed windows", |now| id(now, "%0") == asked);
+    server.tmux(&["swap-pane", "-d", "-s", &tab, "-t", "%0"]);
+    window.stands("and back", |now| id(now, &tab) == asked);
+    server.tmux(&["split-window", "-d", "-t", &tab, "/bin/sh"]);
+    window.stands("a second pane there", |now| now.panes.len() == 3);
+    server.tmux(&["swap-pane", "-d", "-s", &tab, "-t", "%0"]);
+    window.act(&tab, Act::KillWindow { window: asked });
+    let now = window.stands("the tab is dropped", |now| now.windows.len() == 1);
+    assert_eq!(drawn_as(&now, 0), tab);
+    let gone = Act::KillWindow {
+        window: "@99".to_string(),
+    };
+    let pane = window.pane(&tab).pane_id;
+    assert!(window.cc.act(&pane, &gone).is_err());
     assert_eq!(
         server.tmux(&["list-panes", "-s", "-t", "p", "-F", "#{pane_id}"]),
-        "%0"
+        tab
     );
 
     // The last pane takes the session with it, so nothing may be said to run on.
-    window.act("%0", Act::KillPane);
+    window.act(&tab, Act::KillPane);
     let left = until("the end", || {
         window.events.lock().unwrap().iter().find_map(|e| match e {
             CcEvent::Ended { pane_ids, .. } => Some(pane_ids.clone()),
@@ -538,7 +557,7 @@ fn a_pane_opens_with_its_history_up_to_the_stated_bound_and_its_cursor_in_place(
     });
     let lines: Vec<&str> = painted.lines().collect();
     assert!(
-        lines[0].contains("Tervin asked for the last 10000"),
+        lines[0].contains("Tervin asked for the last 9900"),
         "{}",
         lines[0]
     );
@@ -547,6 +566,69 @@ fn a_pane_opens_with_its_history_up_to_the_stated_bound_and_its_cursor_in_place(
         (HISTORY_ROWS as usize..HISTORY_ROWS as usize + 24).contains(&numbers),
         "{numbers} lines"
     );
+}
+
+#[test]
+fn a_pane_opened_while_its_program_writes_has_its_cursor_after_the_last_of_it() {
+    let Some(server) = Server::with("busy") else {
+        return;
+    };
+    let window = Window::attach(server.spec("busy"));
+    let pane = window.pane("%0").pane_id;
+    // A line is written a character at a time, so a cursor from another moment is in another column.
+    let run = b"while :; do for c in a b c d e f g h i j k l; do printf $c; done; echo; done\r";
+    window.cc.write(&pane, run).unwrap().unwrap();
+    until("the screen is full", || {
+        server
+            .tmux(&["display-message", "-p", "-t", "busy", "#{history_size}"])
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n > 50)
+    });
+    let mut middles = 0;
+    for _ in 0..40 {
+        let bytes: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let sink = {
+            let bytes = Arc::clone(&bytes);
+            Arc::new(move |b: &[u8]| bytes.lock().unwrap().push(b.to_vec()))
+        };
+        assert!(window.cc.open_pane(&pane, sink).unwrap());
+        let painted = until("the capture", || bytes.lock().unwrap().first().cloned());
+        let painted = String::from_utf8(painted).unwrap();
+        let (rows, after) = painted.rsplit_once("\u{1b}[0m\r").unwrap();
+        let last = rows.rsplit("\r\n").next().unwrap();
+        let column = after
+            .strip_prefix("\u{1b}[")
+            .and_then(|rest| rest.split_once('C'))
+            .map_or(0, |(n, _)| n.parse::<usize>().unwrap());
+        assert_eq!(column, last.len(), "{last:?} {after:?}");
+        middles += usize::from(column > 0);
+    }
+    assert!(middles > 0, "no capture was taken in the middle of a line");
+}
+
+#[test]
+fn a_size_drawn_here_is_not_undone_by_a_change_elsewhere_in_the_session() {
+    let Some(server) = Server::with("d") else {
+        return;
+    };
+    let window = Window::attach(server.spec("d"));
+    window.act("%0", Act::SplitRight);
+    window.stands("the split", |now| now.panes.len() == 2);
+    window.drawn("%0", 50, 24);
+    window.drawn("%1", 50, 24);
+    until("tmux has the sizes", || {
+        let now = server.tmux(&["display-message", "-p", "-t", "%0", "#{pane_width}"]);
+        (now == "50").then_some(())
+    });
+    window.quiet();
+
+    // Another client's window arrives in the middle of a drag.
+    window.drawn("%0", 70, 24);
+    window.drawn("%1", 30, 24);
+    server.tmux(&["new-window", "-d", "-t", "d", "/bin/sh"]);
+    let now = window.stands("the new tab", |now| now.windows.len() == 2);
+    assert_eq!(drawn_as(&now, 0), "row(%0:70 %1:30)");
 }
 
 #[test]

@@ -106,6 +106,11 @@ export const STRINGS = {
   "tmux.host.none": "tmux on {host} has no sessions.",
   "tmux.host.windows": "windows: {n}",
   "tmux.host.attached": "attached",
+  "tmux.host.ours": "Kept by Tervin: open it from the Task's card or the shell's row",
+  "tmux.host.live": "{session} on {host}, open as tabs",
+  "tmux.host.lost": "Attach again from Connections, with the tmux button beside the host.",
+  "tmux.ended":
+    "Tervin ended nothing in the session. If tmux still runs it, attach again from Connections.",
   "tmux.arranges":
     "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",

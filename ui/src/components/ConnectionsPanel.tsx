@@ -49,7 +49,7 @@ import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
-import { HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
+import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 import { Badge } from "@/components/ui/badge";
@@ -692,6 +692,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
               }}
             />
           )}
+          <HostTmuxAttached />
           {c.multiplexers.map((session) => {
             const live = Object.entries(s.tmuxConnections).find(
               ([, held]) => held.session === session.name && !held.host,

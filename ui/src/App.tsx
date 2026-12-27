@@ -1630,6 +1630,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             variant="destructive"
             data-testid="close-confirm"
             onClick={() => {
+              // Answered once, whenever tmux gets to it.
+              dismiss();
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
                 return endPane(useWorkspace, pending.paneId);

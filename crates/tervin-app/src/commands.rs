@@ -2351,6 +2351,9 @@ pub async fn tmux_cc_attach(
 ) -> Result<crate::tmux_cc::AttachedSession> {
     let state = state.inner().clone();
     blocking(move || {
+        if host.is_some() {
+            crate::remote::sessions::followable(&session)?;
+        }
         let spec = session_manager::tmux_control::Attach {
             session,
             via: host,
@@ -2368,7 +2371,7 @@ pub async fn tmux_cc_attach(
 }
 
 /// Run what was pressed in a tab drawn from tmux in tmux itself (#967). `act` is one of a closed
-/// list and `pane_id` one Tervin minted, so no text of the window's reaches tmux's parser. The
+/// list, and every pane and window in it is looked up before tmux is given it. The
 /// answer is tmux's name for the pane it made, where it made one.
 #[tauri::command]
 pub async fn tmux_cc_run(

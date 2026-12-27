@@ -380,7 +380,7 @@ pub fn arranged(reply: &Reply) -> Result<Vec<Arranged>, ControlError> {
         .filter_map(|line| {
             let mut fields = line.splitn(5, ' ');
             Some(Arranged {
-                id: fields.next()?.to_string(),
+                id: tmux_id('@', fields.next()?)?,
                 active: fields.next()? == "1",
                 zoomed: fields.next()? == "1",
                 layout: Layout::parse(fields.next()?),
@@ -404,8 +404,8 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
         .filter_map(|line| {
             let mut fields = line.splitn(8, ',');
             Some(PaneRef {
-                id: fields.next()?.to_string(),
-                window: fields.next()?.to_string(),
+                id: tmux_id('%', fields.next()?)?,
+                window: tmux_id('@', fields.next()?)?,
                 active: fields.next()? == "1",
                 width: fields.next()?.parse().ok()?,
                 height: fields.next()?.parse().ok()?,
@@ -415,6 +415,13 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
             })
         })
         .collect())
+}
+
+/// tmux's own id, `@N` or `%N`. Each goes back into a command line, so a host that answers with
+/// anything else is not repeated.
+fn tmux_id(sigil: char, text: &str) -> Option<String> {
+    let digits = text.strip_prefix(sigil)?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| text.to_string())
 }
 
 /// A listing's text, refused where it has more rows than anyone works in: each becomes a value
@@ -646,11 +653,34 @@ impl ControlMode {
         self.dispatch(cmd, Box::new(on_reply))
     }
 
+    /// Two commands in one write, so that tmux reads them together and answers both before it reads
+    /// any pane again: the answers describe one moment.
+    pub fn command_pair(
+        &self,
+        first: (
+            &str,
+            impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+        ),
+        second: (
+            &str,
+            impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+        ),
+    ) -> Result<(), ControlError> {
+        self.dispatch_all(vec![
+            (first.0, Box::new(first.1)),
+            (second.0, Box::new(second.1)),
+        ])
+    }
+
     fn dispatch(&self, cmd: &str, on_reply: PendingReply) -> Result<(), ControlError> {
+        self.dispatch_all(vec![(cmd, on_reply)])
+    }
+
+    fn dispatch_all(&self, commands: Vec<(&str, PendingReply)>) -> Result<(), ControlError> {
         // A newline inside a command would desync the reply queue from the write
         // order — the one invariant reply matching rests on — so it is refused here
         // rather than trusted never to happen.
-        if cmd.contains('\n') || cmd.contains('\r') {
+        if commands.iter().any(|(cmd, _)| cmd.contains(['\n', '\r'])) {
             return Err(ControlError::Refused(
                 "a control-mode command cannot contain a newline".to_string(),
             ));
@@ -661,9 +691,13 @@ impl ControlMode {
         // The stdin lock is held across the pending push and the write so two callers
         // cannot interleave them: replies are matched to commands by order alone.
         let mut stdin = lock(&self.stdin);
-        lock(&self.pending).push_back(on_reply);
-        stdin.write_all(cmd.as_bytes())?;
-        stdin.write_all(b"\n")?;
+        let mut lines = String::new();
+        for (cmd, on_reply) in commands {
+            lines.push_str(cmd);
+            lines.push('\n');
+            lock(&self.pending).push_back(on_reply);
+        }
+        stdin.write_all(lines.as_bytes())?;
         stdin.flush()?;
         Ok(())
     }
@@ -895,7 +929,7 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
              windows are tabs and its panes are splits, and both follow what happens in tmux. \
              New tab, split, zoom, swap, resize and close in such a tab run in tmux, so \
              closing one ends what runs in it. \
-             Each pane opens with the last 10,000 lines of its history. Closing Tervin and \
+             Each pane opens with the last 9,900 lines of its history. Closing Tervin and \
              detaching leave everything running for the next attach. Not yet: floating \
              panes, moving a pane to another window, exact split geometry while another tmux \
              client holds the window at its own size, Block capture in control-mode panes, and \
@@ -1400,13 +1434,7 @@ mod tests {
         // a bare level.
         match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
             CapabilityLevel::Partial { note } => {
-                for named in [
-                    "tmux 3.7c",
-                    "tmux 3.8a",
-                    "10,000",
-                    "Block capture",
-                    "detach",
-                ] {
+                for named in ["tmux 3.7c", "tmux 3.8a", "9,900", "Block capture", "detach"] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
             }

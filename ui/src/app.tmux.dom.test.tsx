@@ -62,8 +62,8 @@ it("new_tab_in_a_tmux_tab_is_a_tmux_window_and_no_local_shell", async () => {
 });
 
 for (const [action, sent] of [
-  ["pane.close", "killPane"],
-  ["tab.close", "killWindow"],
+  ["pane.close", { do: "killPane" }],
+  ["tab.close", { do: "killWindow", window: "@0" }],
 ] as const) {
   it(`${action}_in_a_tmux_tab_asks_first_and_only_the_answer_ends_it_in_tmux`, async () => {
     const { run, view } = await attached();
@@ -71,7 +71,10 @@ for (const [action, sent] of [
     expect(run).not.toHaveBeenCalled();
     expect(view.getByRole("dialog").textContent).toContain(t("app.tabClose.endsInTmux"));
 
+    // tmux has not answered, and the question is not there to be answered again.
+    run.mockReturnValue(new Promise(() => {}));
     await act(async () => void fireEvent.click(view.getByTestId("close-confirm")));
-    expect(run.mock.calls).toEqual([["pane_0", { do: sent }]]);
+    expect(run.mock.calls).toEqual([["pane_0", sent]]);
+    expect(view.queryByRole("dialog")).toBeNull();
   });
 }

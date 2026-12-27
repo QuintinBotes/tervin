@@ -79,12 +79,43 @@ export function NewTmuxSession({ grid, onOpened }: Props) {
   );
 }
 
+/** The connections that follow a session on a host, each with the way to let go of it. */
+export function HostTmuxAttached() {
+  const connections = useWorkspace((s) => s.tmuxConnections);
+  const panes = useWorkspace((s) => s.panes);
+  const held = Object.entries(connections).filter(
+    ([id, one]) =>
+      one.host &&
+      Object.values(panes).some((pane) => pane.tmuxCc?.connectionId === id && pane.tmuxCc.tmuxId),
+  );
+  return held.map(([id, { session, host }]) => (
+    <div key={id} className="flex min-w-0 items-center gap-2 px-4 py-1.5 text-xs" data-testid="tmux-host-attached">
+      <span className="min-w-0 flex-1 truncate">{t("tmux.host.live", { session, host: host! })}</span>
+      <Button
+        size="xs"
+        variant="ghost"
+        title={t("connections.title.detach")}
+        onClick={() =>
+          void api
+            .tmuxCcDetach(id)
+            .catch((e: unknown) => useWorkspace.getState().pushNotice(describeError(e)))
+        }
+      >
+        Detach
+      </Button>
+    </div>
+  ));
+}
+
 export function HostTmuxSessions({
   alias,
   grid,
   onOpened,
   onClose,
 }: Props & { alias: string; onClose: () => void }) {
+  const connections = useWorkspace((s) => s.tmuxConnections);
+  const live = (session: string) =>
+    Object.values(connections).some((one) => one.host === alias && one.session === session);
   const [sessions, setSessions] = useState<api.TmuxHostSession[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -138,16 +169,19 @@ export function HostTmuxSessions({
           <span className="text-muted-foreground">
             {t("tmux.host.windows", { n: session.windows })}
             {session.attached && ` · ${t("tmux.host.attached")}`}
+            {session.ours && ` · ${t("tmux.host.ours")}`}
           </span>
-          <Button
-            size="xs"
-            variant="ghost"
-            title={t("connections.title.attachAsTabs")}
-            disabled={busy}
-            onClick={() => void attach(session.name)}
-          >
-            Attach as tabs
-          </Button>
+          {!session.ours && !live(session.name) && (
+            <Button
+              size="xs"
+              variant="ghost"
+              title={t("connections.title.attachAsTabs")}
+              disabled={busy}
+              onClick={() => void attach(session.name)}
+            >
+              Attach as tabs
+            </Button>
+          )}
         </div>
       ))}
     </section>

@@ -13,7 +13,15 @@
 import * as api from "./api";
 import { beginPaneMove } from "./panemove";
 import { listPanes, neighbour, nextPane, paneRects, treeOf } from "./panes";
-import { describeError, endedUnheld, type Pane, type Tab, type useWorkspace } from "./store";
+import {
+  describeError,
+  endedUnheld,
+  survivingBroadcast,
+  withdrawBroadcastNotices,
+  type Pane,
+  type Tab,
+  type useWorkspace,
+} from "./store";
 import { t } from "./strings";
 
 type Store = typeof useWorkspace;
@@ -92,7 +100,7 @@ export function endTab(store: Store, tabId: string): void {
   const tab = s.tabs.find((one) => one.id === tabId);
   const pane = tab?.root ? listPanes(tab.root).find((id) => followed(s, id)) : undefined;
   if (!pane) return s.closeTab(tabId);
-  void run(store, pane, { do: "killWindow" }).then((done) => {
+  void run(store, pane, { do: "killWindow", window: tab!.tmuxCc!.window }).then((done) => {
     if (done) store.getState().closeTab(tabId);
   });
 }
@@ -110,27 +118,29 @@ async function run(
   }
 }
 
-/** Panes asked for here, by connection, that tmux made and has not drawn yet. */
-const wanted = new Map<string, string>();
+/** Panes asked for here, by connection, that tmux made and has not drawn yet, and from which tab. */
+const wanted = new Map<string, { tmuxId: string; from: string | null }>();
 
 /** Ask tmux for a pane, and go to it once it is drawn: one made in another client is not gone to. */
 async function make(store: Store, from: Pane, act: api.TmuxCcAct): Promise<void> {
+  const tab = store.getState().activeTabId;
   const done = await run(store, from.id, act);
   if (!done?.made) return;
-  wanted.set(from.tmuxCc!.connectionId, done.made);
+  wanted.set(from.tmuxCc!.connectionId, { tmuxId: done.made, from: tab });
   goToWanted(store, from.tmuxCc!.connectionId);
 }
 
 function goToWanted(store: Store, connectionId: string): void {
-  const tmuxId = wanted.get(connectionId);
-  if (!tmuxId) return;
+  const want = wanted.get(connectionId);
+  if (!want) return;
   const s = store.getState();
   const pane = Object.values(s.panes).find(
-    (one) => one.tmuxCc?.connectionId === connectionId && one.tmuxCc.tmuxId === tmuxId,
+    (one) => one.tmuxCc?.connectionId === connectionId && one.tmuxCc.tmuxId === want.tmuxId,
   );
   if (!pane) return;
   wanted.delete(connectionId);
-  s.setActivePane(pane.id);
+  // Somebody who has gone to another tab since is typing there.
+  if (s.activeTabId === want.from) s.setActivePane(pane.id);
 }
 
 /** The last word on a session this window does not hold, or is still being handed. */
@@ -147,6 +157,7 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
       store.getState().removePane(pane.id);
     }
   }
+  const before = store.getState().broadcast;
   store.setState((s) => {
     const mine = (tab: Tab) => tab.tmuxCc?.connectionId === id;
     const panes = { ...s.panes };
@@ -189,9 +200,15 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
     });
     const fresh = drawn.filter((one) => !s.tabs.some((tab) => tab.id === one.id));
     next.splice(next.map(mine).lastIndexOf(true) + 1 || next.length, 0, ...fresh);
+    const asked = s.pendingClose;
+    const askedOf = (tab: Tab) =>
+      asked?.paneId ? !!tab.root && listPanes(tab.root).includes(asked.paneId) : tab.id === asked?.tabId;
     return {
       tabs: next,
       panes,
+      // A pane that went to another tab, and a question about a tab that went.
+      broadcast: survivingBroadcast(s.broadcast, next),
+      pendingClose: next.some(askedOf) ? asked : null,
       activeTabId: next.some((tab) => tab.id === s.activeTabId)
         ? s.activeTabId
         : (next[0]?.id ?? null),
@@ -201,6 +218,7 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
       },
     };
   });
+  withdrawBroadcastNotices(store.getState(), before);
   goToWanted(store, id);
 }
 

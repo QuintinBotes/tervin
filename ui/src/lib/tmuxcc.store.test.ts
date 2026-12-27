@@ -264,7 +264,7 @@ describe("what the tmux side does on its own", () => {
       expect(pane.exited).toBe(false);
     }
     expect(s.tmuxConnections["cc_1"]).toBeUndefined();
-    expect(s.notices.join(" ")).toMatch(/keeps running under tmux/);
+    expect(s.notices.join(" ")).toMatch(/Tervin ended nothing in the session/);
   });
 
   it("a_window_added_mid_session_is_a_stated_limit_not_a_silent_one", () => {

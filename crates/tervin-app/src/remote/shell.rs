@@ -121,7 +121,7 @@ fn key(session: &str) -> String {
 
 /// A session name this module gave: 12 hexadecimal digits, enough that no two shells meet, and
 /// nothing that tmux, `sh` or a login shell reads specially.
-fn named_here(session: &str) -> bool {
+pub(super) fn named_here(session: &str) -> bool {
     session
         .strip_prefix("tervin-")
         .is_some_and(|id| id.len() == 12 && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')))

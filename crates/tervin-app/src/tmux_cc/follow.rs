@@ -23,9 +23,10 @@ use super::{
     PaneBinding, Route, HOST_PANES,
 };
 
-/// How many lines above its screen a pane opens with: what a pane here keeps by default
-/// (`scrollback` in the window's settings). The capability note says the number.
-pub const HISTORY_ROWS: u32 = 10_000;
+/// How many lines above its screen a pane opens with. A pane here keeps 10,000 by default, and a
+/// hundred fewer leave the line saying that tmux holds more in sight. The capability note says the
+/// number.
+pub const HISTORY_ROWS: u32 = 9_900;
 
 /// How long drawn sizes are gathered before tmux is told. A dragged divider resizes both its
 /// neighbours, one report each, and half of such a pair is an arrangement nobody asked for.
@@ -43,8 +44,11 @@ pub enum Act {
     SplitDown,
     /// Ends what runs in the pane.
     KillPane,
-    /// Ends what runs in every pane of the pane's window.
-    KillWindow,
+    /// Ends what runs in every pane of the window. Named by the question that was answered: the
+    /// pane it was pressed in may have moved to another window since.
+    KillWindow {
+        window: String,
+    },
     Zoom,
     Unzoom,
     #[serde(rename_all = "camelCase")]
@@ -90,6 +94,8 @@ struct State {
     hidden: HashSet<String>,
     asking: bool,
     ask_again: bool,
+    /// An arrangement was dropped because a size drawn here was not told yet.
+    missed: bool,
 }
 
 struct Win {
@@ -140,8 +146,10 @@ impl Follow {
 
     /// Ask tmux how the session stands. One question at a time: a drag in another client is a line
     /// for every step of it.
+    ///
+    /// Sent from a thread of its own. Most callers are the connection's reader, and one that waits
+    /// for tmux to take a line cannot read what tmux must say first.
     pub(super) fn ask(self: &Arc<Self>) {
-        let Some(conn) = self.conn() else { return };
         {
             let mut state = lock(&self.state);
             if state.asking {
@@ -151,16 +159,20 @@ impl Follow {
             state.asking = true;
             state.ask_again = false;
         }
+        let me = Arc::clone(self);
+        std::thread::spawn(move || me.question());
+    }
+
+    fn question(self: &Arc<Self>) {
         let windows = Arc::new(Mutex::new(None));
         let heard = Arc::clone(&windows);
         let me = Arc::clone(self);
-        let sent = conn
-            .control
-            .command_with(ARRANGED_COMMAND, move |reply| {
-                *lock(&heard) = reply.and_then(|r| arranged(&r)).ok();
-            })
-            .and_then(|()| {
-                conn.control.command_with(PANES_COMMAND, move |reply| {
+        let sent = self.conn().map(|conn| {
+            conn.control.command_pair(
+                (ARRANGED_COMMAND, move |reply: Result<Reply, _>| {
+                    *lock(&heard) = reply.and_then(|r| arranged(&r)).ok();
+                }),
+                (PANES_COMMAND, move |reply: Result<Reply, _>| {
                     let windows = lock(&windows).take();
                     let panes = reply.and_then(|r| panes(&r)).ok();
                     if let (Some(windows), Some(panes)) = (windows, panes) {
@@ -176,27 +188,40 @@ impl Follow {
                     if again {
                         me.ask();
                     }
-                })
-            });
-        if sent.is_err() {
+                }),
+            )
+        });
+        if !matches!(sent, Some(Ok(()))) {
             lock(&self.state).asking = false;
         }
     }
 
-    /// Take in what tmux listed. `None` where the window already shows it, or where a size this side
-    /// sent is still unanswered: that answer asks again.
+    /// Take in what tmux listed. `None` where the window already shows it, or where a size drawn here
+    /// is still to be told or answered, which would undo what the person just dragged: tmux is asked
+    /// again after it.
     pub(super) fn merge(
         &self,
         windows: Vec<Arranged>,
-        listed: Vec<PaneRef>,
+        mut listed: Vec<PaneRef>,
     ) -> Option<AttachedSession> {
         if self.host && windows.len().max(listed.len()) > HOST_PANES {
             tracing::warn!(connection = %self.id, "a host listed more than {HOST_PANES} windows or panes");
             return None;
         }
         let mut state = lock(&self.state);
-        if state.windows.values().any(|w| w.telling) {
+        if state.windows.values().any(|w| w.telling || w.waiting) {
+            state.missed = true;
             return None;
+        }
+        state.missed = false;
+
+        // Where a pane is drawn is where it is acted on.
+        for window in &windows {
+            for id in window.layout.iter().flat_map(Layout::panes) {
+                if let Some(pane) = listed.iter_mut().find(|p| p.id == id) {
+                    pane.window.clone_from(&window.id);
+                }
+            }
         }
 
         // A pane tmux lists and no layout holds is a floating one, which is not drawn.
@@ -323,6 +348,13 @@ impl Follow {
                 win.waiting = false;
             }
             me.settle(&window);
+            let ask = {
+                let mut state = lock(&me.state);
+                !state.windows.values().any(|w| w.telling) && std::mem::take(&mut state.missed)
+            };
+            if ask {
+                me.ask();
+            }
         });
     }
 
@@ -383,7 +415,9 @@ impl Follow {
                 &format!("refresh-client -C {window}:{cols}x{rows}"),
                 move |reply| {
                     if let (Err(ControlError::Refused(_)), Some(conn)) = (reply, me.conn()) {
-                        let _ = conn.control.refresh_client_size(cols, rows);
+                        std::thread::spawn(move || {
+                            let _ = conn.control.refresh_client_size(cols, rows);
+                        });
                     }
                 },
             )
@@ -395,7 +429,10 @@ impl Follow {
                     Some(line) => format!("select-layout -t {window} '{line}'"),
                     None => "display-message -p ''".to_string(),
                 };
-                conn.control.command_with(&arrange, move |_| me.told(&told))
+                conn.control.command_with(&arrange, move |_| {
+                    // Off the reader, as in [`Follow::ask`].
+                    std::thread::spawn(move || me.told(&told));
+                })
             });
         if sent.is_err() {
             if let Some(win) = lock(&self.state).windows.get_mut(window) {
@@ -449,7 +486,14 @@ impl Follow {
             Act::SplitRight => format!("split-window -h -t {tmux_pane} {made}"),
             Act::SplitDown => format!("split-window -v -t {tmux_pane} {made}"),
             Act::KillPane => format!("kill-pane -t {tmux_pane}"),
-            Act::KillWindow => format!("kill-window -t {window}"),
+            Act::KillWindow { window } => {
+                if !lock(&self.state).windows.contains_key(window) {
+                    return Err(ControlError::Ended(
+                        "this window is no longer in the tmux session".to_string(),
+                    ));
+                }
+                format!("kill-window -t {window}")
+            }
             // `resize-pane -Z` turns it over, so tmux is asked which way it stands.
             Act::Zoom => format!(
                 "if-shell -F -t {tmux_pane} '#{{window_zoomed_flag}}' '' 'resize-pane -Z -t {tmux_pane}'"
@@ -474,9 +518,9 @@ impl Follow {
         // session's end, which would otherwise say of a pane just ended here that it runs on.
         let ended: Vec<String> = match act {
             Act::KillPane => vec![tmux_pane.to_string()],
-            Act::KillWindow => lock(&self.panes)
+            Act::KillWindow { window } => lock(&self.panes)
                 .iter()
-                .filter(|(_, b)| b.window == window)
+                .filter(|(_, b)| &b.window == window)
                 .map(|(id, _)| id.clone())
                 .collect(),
             _ => Vec::new(),
@@ -525,26 +569,33 @@ impl Follow {
         }
         let standing = Arc::new(Mutex::new(Standing::default()));
         let heard = Arc::clone(&standing);
-        conn.control.command_with(
-            &format!("display-message -p -t {tmux_pane} '{STANDING}'"),
-            move |reply| {
-                if let Some(read) = reply.ok().and_then(|r| Standing::read(&r.text())) {
-                    *lock(&heard) = read;
-                }
-            },
-        )?;
         let panes = Arc::clone(&self.panes);
         let pane = tmux_pane.to_string();
-        conn.control.command_with(
-            &format!("{} -S -{HISTORY_ROWS}", capture_pane_command(tmux_pane)),
-            move |reply| {
-                if let Ok(reply) = reply {
-                    sink(&painted(&reply.body, &lock(&standing)));
-                }
-                if let Some(binding) = lock(&panes).get_mut(&pane) {
-                    binding.sink = Some(sink);
-                }
-            },
+        // As a pair, or what the program writes between them is under a cursor from before it.
+        conn.control.command_pair(
+            (
+                &format!("display-message -p -t {tmux_pane} '{STANDING}'"),
+                move |reply: Result<Reply, _>| {
+                    if let Some(read) = reply.ok().and_then(|r| Standing::read(&r.text())) {
+                        *lock(&heard) = read;
+                    }
+                },
+            ),
+            (
+                &format!("{} -S -{HISTORY_ROWS}", capture_pane_command(tmux_pane)),
+                move |reply: Result<Reply, _>| {
+                    match reply {
+                        Ok(reply) => sink(&painted(&reply.body, &lock(&standing))),
+                        Err(e) => sink(
+                            format!("[What was on this screen could not be read: {e}]\r\n")
+                                .as_bytes(),
+                        ),
+                    }
+                    if let Some(binding) = lock(&panes).get_mut(&pane) {
+                        binding.sink = Some(sink);
+                    }
+                },
+            ),
         )?;
         Ok(true)
     }

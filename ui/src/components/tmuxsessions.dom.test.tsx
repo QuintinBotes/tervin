@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
+import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 
 const grid = () => ({ cols: 100, rows: 30 });
 const attached = (session: string): api.TmuxCcAttached => ({
@@ -53,7 +53,10 @@ it("a_session_is_started_in_the_folder_in_use_and_a_refusal_keeps_the_name_to_ch
 it("a_host_is_asked_only_on_the_press_and_the_session_picked_is_drawn_as_that_hosts", async () => {
   const ask = vi
     .spyOn(api, "tmuxHostSessions")
-    .mockResolvedValue([{ name: "deploy", windows: 2, attached: true }]);
+    .mockResolvedValue([
+      { name: "deploy", windows: 2, attached: true, ours: false },
+      { name: "tervin-0123456789ab", windows: 1, attached: false, ours: true },
+    ]);
   const attach = vi.spyOn(api, "tmuxCcAttach").mockResolvedValue(attached("deploy"));
   const ui = render(<HostTmuxSessions alias="box" grid={grid} onOpened={vi.fn()} onClose={vi.fn()} />);
   expect(ask).not.toHaveBeenCalled();
@@ -63,6 +66,14 @@ it("a_host_is_asked_only_on_the_press_and_the_session_picked_is_drawn_as_that_ho
   await waitFor(() =>
     expect(useWorkspace.getState().panes["p_deploy"]).toMatchObject({ remote: true, sshProfile: "box" }),
   );
+
+  // It is let go of from here, which is where the close question sends a person.
+  const detach = vi.spyOn(api, "tmuxCcDetach").mockResolvedValue(undefined);
+  const held = render(<HostTmuxAttached />);
+  expect(held.getByTestId("tmux-host-attached").textContent).toContain("deploy on box");
+  fireEvent.click(held.getByRole("button", { name: "Detach" }));
+  expect(detach).toHaveBeenCalledWith("cc_deploy");
+  expect(ui.queryByRole("button", { name: "Attach as tabs" })).toBeNull();
 });
 
 it("a_host_with_no_sessions_and_one_that_was_not_reached_are_two_sentences", async () => {

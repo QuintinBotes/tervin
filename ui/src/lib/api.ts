@@ -6427,7 +6427,8 @@ export const tmuxCcAttach = (
 
 /** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
 export type TmuxCcAct =
-  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "killWindow" | "zoom" | "unzoom" }
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" }
+  | { do: "killWindow"; window: string }
   | { do: "swap"; withPane: string };
 
 /** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
@@ -6439,6 +6440,8 @@ export interface TmuxHostSession {
   name: string;
   windows: number;
   attached: boolean;
+  /** Tervin gave it its name, for a Task's run or a kept shell. */
+  ours: boolean;
 }
 
 /** Ask one host which tmux sessions it has: one connection, made when this is called. */
