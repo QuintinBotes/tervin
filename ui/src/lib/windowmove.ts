@@ -13,7 +13,7 @@
 
 import * as api from "./api";
 import { withoutRecord } from "./layoutundo";
-import { listPanes, leaf } from "./panes";
+import { deserialise, leaf, listPanes, serialise } from "./panes";
 import { describeError, useWorkspace, type ClipboardRequest, type Pane, type RunningBlock, type Tab } from "./store";
 import { t } from "./strings";
 import type { PackedPane, PackedScreen } from "../terminal/paneparcel";
@@ -62,13 +62,18 @@ const within = <T>(ms: number, what: Promise<T>, why: () => string): Promise<T> 
 
 // ------------------------------------------------------------ giving a pane away
 
+/** Panes on their way out, and what to ask again when the host says one is held. */
 const holding = new Map<string, () => void>();
+
+/** The last move the host said each pane was held for. */
+const heldFor = new Map<string, number>();
 
 /** Host events about a pane that is leaving, until it is known whose they are. */
 const waiting = new Map<string, (() => void)[]>();
 
 /** The pane's terminal has read everything the host sent before it held the pane. */
-export function paneHeld(paneId: string): void {
+export function paneHeld(paneId: string, move: number): void {
+  heldFor.set(paneId, move);
   holding.get(paneId)?.();
 }
 
@@ -120,10 +125,7 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
   const ids = whole ? listPanes(from.root!) : [(what as { paneId: string }).paneId];
   if (ids.some((id) => holding.has(id))) return null;
 
-  // Before the host is asked, because it can say so before its own answer is back.
-  const held = Promise.all(
-    ids.filter((id) => panes[id]?.backendId).map((id) => new Promise<void>((resolve) => holding.set(id, resolve))),
-  );
+  for (const id of ids) holding.set(id, () => {});
   const stay = () => {
     for (const id of ids) {
       holding.delete(id);
@@ -135,9 +137,22 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
   let move: { id: number; window: string } | null = null;
   try {
     move = await api.paneMoveBegin(ids.flatMap((id) => panes[id]?.backendId ?? []), to);
-    await within(GIVE_UP_MS, held, () => t("windowMove.busy"));
+    // By this move: the host can say so before its own answer is back, and the word for a move
+    // that failed can be read late, with output after it that this terminal has not drawn.
+    const { id: number } = move;
+    const held = (id: string) =>
+      new Promise<void>((resolve) => {
+        const look = () => void (heldFor.get(id) === number && resolve());
+        holding.set(id, look);
+        look();
+      });
+    await within(GIVE_UP_MS, Promise.all(ids.filter((id) => panes[id]?.backendId).map(held)), () =>
+      t("windowMove.busy"),
+    );
     await Promise.all(ids.map(leaving.settled));
     // Read in one turn, so nothing is drawn between two panes, or after the first is read.
+    const now = tabOf(useWorkspace.getState().tabs, { paneId: ids[0]! });
+    if (whole && String(now?.root && listPanes(now.root)) !== String(ids)) throw new Error(t("windowMove.changed"));
     const parcel = pack(from, ids, whole, leaving);
     if (!parcel) throw new Error(t("windowMove.nothing"));
     for (const id of ids) waiting.set(id, []);
@@ -152,11 +167,18 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
     leaving.letGo(id);
     holding.delete(id);
   }
-  const store = useWorkspace.getState();
-  withoutRecord(() => (whole ? store.closeTab(from.id) : store.removePane(ids[0]!)));
+  takeDown(ids);
   for (const id of ids) waiting.delete(id);
   if (useWorkspace.getState().tabs.length === 0) void api.paneMoveEmptied().catch(() => {});
   return move.window;
+}
+
+/** Take these panes off this window's tabs, and leave whatever was opened beside them meanwhile. */
+function takeDown(ids: string[]): void {
+  const { tabs, closeTab, removePane } = useWorkspace.getState();
+  const tab = tabOf(tabs, { paneId: ids[0]! });
+  const alone = tab?.root && listPanes(tab.root).every((id) => ids.includes(id));
+  withoutRecord(() => (alone ? closeTab(tab.id) : ids.forEach(removePane)));
 }
 
 /** The window the pointer let go over, or null for none of Tervin's, which asks for a new one. */
@@ -177,7 +199,7 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8
     const drawn = leaving.pack(id);
     if (!pane || !drawn) return null;
     // What belongs to this window's own start of the pane, or is asked again where it arrives.
-    const { attachId: _a, restoreKey: _r, reopened: _o, connecting: _c, backendId, secureInput: _s, ...record } = pane;
+    const { attachId: _a, restoreKey: _r, reopened: _o, connecting: _c, backendId, ...record } = pane;
     screens.push(drawn.screen.normal, drawn.screen.rest);
     sent.push({
       pane: { ...record, bell: false },
@@ -298,9 +320,11 @@ async function arrive(move: number): Promise<void> {
     });
     const store = useWorkspace.getState();
     const id = (tabId = store.addTab());
-    const { pinned, group, ...rest } = tab;
+    const { pinned, group, root, ...rest } = tab;
+    // Node ids are counted per window, so the ones it came with can be another split's here.
+    const tree = deserialise(serialise(root!), (paneId) => paneId);
     useWorkspace.setState((s) => ({
-      tabs: s.tabs.map((at) => (at.id === id ? { ...at, ...rest } : at)),
+      tabs: s.tabs.map((at) => (at.id === id ? { ...at, ...rest, root: tree } : at)),
       panes: { ...s.panes, ...Object.fromEntries(panes.map(({ pane }) => [pane.id, pane])) },
       clipboardRequests: [...s.clipboardRequests, ...panes.flatMap((p) => p.clipboard)],
       runningBlocks: {
@@ -325,7 +349,7 @@ async function arrive(move: number): Promise<void> {
     void api.paneMoveGiveUp(move, describeError(e)).catch(() => {});
     // After the panes have heard, so none of them still holds a session that is not its own.
     await new Promise((resolve) => setTimeout(resolve));
-    if (tabId) withoutRecord(() => useWorkspace.getState().closeTab(tabId!));
+    if (tabId) takeDown(ids);
   } finally {
     for (const id of ids) arrivals.delete(id);
   }

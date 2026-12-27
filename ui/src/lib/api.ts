@@ -1623,6 +1623,8 @@ export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
 /** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
 interface Held {
   kind: "held";
+  /** Which move: one said for a move that is over can be read during the next. */
+  move: number;
 }
 
 export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
@@ -1631,7 +1633,7 @@ export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | Repla
 export function outputChannel(
   onOutput: OnOutput,
   onReplayed?: (boundary: ReplayBoundary) => void,
-  onHeld?: () => void,
+  onHeld?: (move: number) => void,
 ): OutputChannel {
   const channel: OutputChannel = new Channel();
   let signed: string[] | undefined;
@@ -1646,7 +1648,7 @@ export function outputChannel(
     } else if (message.kind === "marks") {
       signed = message.marks;
     } else if (message.kind === "held") {
-      onHeld?.();
+      onHeld?.(message.move);
     } else {
       onReplayed?.(message);
     }
@@ -1664,7 +1666,7 @@ export function outputChannel(
 export async function ptySpawn(
   request: SpawnRequest,
   onOutput: OnOutput,
-  onHeld?: () => void,
+  onHeld?: (move: number) => void,
 ): Promise<SpawnResponse> {
   return invoke<SpawnResponse>("pty_spawn", {
     request,
@@ -1752,7 +1754,7 @@ export async function ptyAttach(
   size: { cols: number; rows: number },
   onOutput: OnOutput,
   onReplayed: (boundary: ReplayBoundary) => void,
-  onHeld?: () => void,
+  onHeld?: (move: number) => void,
 ): Promise<AttachResponse> {
   return invoke<AttachResponse>("pty_attach", {
     paneId,

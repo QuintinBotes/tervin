@@ -877,24 +877,31 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    state.open_pane(
-        id.clone(),
-        PaneState {
-            builder,
-            thread_id: None,
-            // No title and no exit: the shell has been running since before this
-            // process started, so neither has been observed by it yet. The next
-            // OSC 0/2 fills the title in.
-            title: None,
-            exited: false,
-            // A pane taken back is a pane this window can see again, so whatever was
-            // recorded about losing it is over. Written by replacing the record rather
-            // than by clearing a field, because everything else about the pane — the
-            // builder, its spill directory — is new here too.
-            supervisor_lost: None,
-            window: webview.label().to_string(),
-        },
-    );
+    let record = PaneState {
+        builder,
+        thread_id: None,
+        // No title and no exit: the shell has been running since before this
+        // process started, so neither has been observed by it yet. The next
+        // OSC 0/2 fills the title in.
+        title: None,
+        exited: false,
+        // A pane taken back is a pane this window can see again, so whatever was
+        // recorded about losing it is over. Written by replacing the record rather
+        // than by clearing a field, because everything else about the pane — the
+        // builder, its spill directory — is new here too.
+        supervisor_lost: None,
+        window: webview.label().to_string(),
+    };
+    // One on its way to another window is that move's until it ends (#980).
+    if (state.moves)
+        .unless_moving(&id, || state.open_pane(id.clone(), record))
+        .is_none()
+    {
+        return Err(CommandError::new(
+            "pty_attach",
+            "This pane is moving to another window.",
+        ));
+    }
 
     let live = Arc::new(AtomicBool::new(false));
     let route = pane_sink(
@@ -2257,8 +2264,10 @@ pub fn write_to_pane(
     // write returns is still its own (#306).
     state.origins.write_in_order(pane.as_str(), origin, || {
         let written = if let Some(decided) = decided {
+            // Taken before the look, so a pane that moves is held or let go on one side of both.
+            let order = state.pane_order();
             still_there(state, pane, decided)?;
-            state.pane_write_now(&state.pane_order(), pane, data)
+            state.pane_write_now(&order, pane, data)
         } else {
             state.pane_write(pane, data)
         };
@@ -2406,8 +2415,20 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
-pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+pub fn pty_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: String,
+) -> Result<()> {
     let id = PaneId::from_external(pane_id);
+    // A pane that moved is not ended by the copy the other window is taking down (#980).
+    let elsewhere = (state.panes.read().get(&id)).is_some_and(|p| p.window != window.label());
+    if elsewhere {
+        return Err(CommandError::new(
+            "pty_close",
+            "This pane is another window's.",
+        ));
+    }
     state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());

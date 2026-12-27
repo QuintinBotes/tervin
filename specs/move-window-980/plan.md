@@ -26,8 +26,9 @@ route and never to a channel of its own.
   the queue is read, once, in order. The password gate is the exception and is current throughout.
 - What is typed meanwhile is queued and written after the output. A line Tervin itself checked a
   prompt for is refused while a pane is held, because the check would be of an old prompt.
-- Removing the move from the table is the one decision. Whoever removes it (the target taking it,
-  the deadline, a closing window, a full queue) decides, and nobody else can.
+- Setting `ending` on the move is the one decision. Whoever sets it (the target taking it, the
+  deadline, a closing window, a full queue) decides, and nobody else can. The entry goes once the
+  panes are let go.
 
 ## What goes along
 
@@ -39,8 +40,8 @@ their Block records and bookmarks), and the line numbers of prompts and commands
 
 Before the target takes the pane, every failure gives it back to the source, which kept its
 terminal all along: the target closing, never answering, or saying it cannot; 15 seconds passing;
-the queue filling. A window opened for the move and left empty is closed again. If the source
-closes after the parcel was sent, its close waits for the answer, so a pane that moved survives it.
+the queue filling. A window opened for the move and left empty is closed again. A source window
+that is closed meanwhile stays until the move is over, and stays open if the pane came back to it.
 
 ## IPC
 

@@ -1266,6 +1266,10 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    if window::waits_for_a_move(window) {
+                        api.prevent_close();
+                        return;
+                    }
                     window::closed(window.app_handle(), window.label());
                 }
                 window::CloseIntent::LetItClose => {}

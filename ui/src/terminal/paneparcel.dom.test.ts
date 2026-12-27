@@ -138,6 +138,17 @@ describe("a pane drawn again in another window", () => {
     expectAlike(one.term, two.term);
   });
 
+  it("a_line_filled_to_its_last_column_goes_on_below_and_loses_no_character", async () => {
+    for (const region of ["", "\x1b[2;3r\x1b[2;1H", "\x1b[?1049h\x1b[2;3r\x1b[2;1H"]) {
+      const one = drawn(8, 4);
+      await write(one.term, `${region}12345678`);
+      const two = await moved(one);
+      for (const pane of [one, two]) await write(pane.term, "X");
+      expectAlike(one.term, two.term);
+      expect(rows(two.term).join("|")).toContain("12345678|X");
+    }
+  });
+
   it("draws_nothing_of_a_frame_the_program_has_not_finished", async () => {
     const one = drawn();
     await write(one.term, "\x1b[?2026hhalf a frame");

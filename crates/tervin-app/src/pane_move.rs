@@ -5,13 +5,15 @@
 //! once and in order by whichever window ends up with the pane. So nothing is drawn twice, no
 //! command is recorded twice, and no exit is announced to a window that has let the pane go.
 //!
-//! **One decision.** A move is an entry in [`Moves`], and whoever removes it decides how it
+//! **One decision.** A move is an entry in [`Moves`], and whoever sets its `ending` decides how it
 //! ends: the window taking the panes, the deadline, a window closing, a full queue. Until then
 //! the pane is the source window's, which keeps its terminal, so every failure before that
-//! moment gives the pane back whole.
+//! moment gives the pane back whole. The entry goes once the panes are let go, so no second move
+//! can hold a pane the first is still reading out.
 //!
-//! Lock order: `closed_windows`, then `panes`. A route's `out` is never taken with `panes` held,
-//! because the sink holds `out` while it writes to `panes`.
+//! Lock order: `closed_windows`, `under_way`, a route's `out`, then `pane_order`, a route's `typed`
+//! or `panes`. `out` is never taken with `panes` held, because the sink holds `out` while it writes
+//! to `panes`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -63,8 +65,8 @@ struct Out {
 
 enum Hold {
     No,
-    /// At the next byte that ends outside a sequence.
-    Wanted(Arc<dyn Fn() + Send + Sync>),
+    /// By this move, at the next byte that ends outside a sequence.
+    Wanted(u64, Arc<dyn Fn() + Send + Sync>),
     Yes {
         events: Vec<PtyEvent>,
         bytes: usize,
@@ -127,34 +129,39 @@ impl Route {
         }
         (self.process)(&out.to, event);
         if out.stream.between_sequences() {
-            if let Hold::Wanted(full) = &out.hold {
-                let full = Arc::clone(full);
-                Self::held(out, full);
+            if let Hold::Wanted(id, full) = &out.hold {
+                let (id, full) = (*id, Arc::clone(full));
+                Self::held(out, id, full);
             }
         }
     }
 
-    fn held(out: &mut Out, full: Arc<dyn Fn() + Send + Sync>) {
+    fn held(out: &mut Out, id: u64, full: Arc<dyn Fn() + Send + Sync>) {
         out.hold = Hold::Yes {
             events: Vec::new(),
             bytes: 0,
             full: Some(full),
         };
         // On the output's own channel, so the window has every byte before it when it reads it.
-        let _ = out
-            .to
-            .send(InvokeResponseBody::Json(r#"{"kind":"held"}"#.into()));
+        // Naming the move, because one said for a move that is over can be read during the next.
+        let _ = out.to.send(InvokeResponseBody::Json(format!(
+            r#"{{"kind":"held","move":{id}}}"#
+        )));
     }
 
     /// Hold the pane's output and what is typed into it. `full` is called once if too much waits.
-    fn hold(&self, full: Arc<dyn Fn() + Send + Sync>) {
-        // Before the output, so nothing is written to a prompt the window has not drawn.
-        self.typed.lock().get_or_insert_default();
+    fn hold(&self, state: &AppState, id: u64, full: Arc<dyn Fn() + Send + Sync>) {
+        // Before the output, so nothing is written to a prompt the window has not drawn, and in
+        // the order of writes, so a write that found the pane not held is over.
+        {
+            let _order = state.pane_order();
+            self.typed.lock().get_or_insert_default();
+        }
         let mut out = self.out.lock();
         if out.stream.between_sequences() {
-            Self::held(&mut out, full);
+            Self::held(&mut out, id, full);
         } else {
-            out.hold = Hold::Wanted(full);
+            out.hold = Hold::Wanted(id, full);
         }
     }
 
@@ -183,14 +190,13 @@ impl Route {
     }
 }
 
-/// Whether a stream of terminal output stands between sequences and between characters.
-///
-/// Decided from the last `ESC` of each chunk, because an `ESC` ends whatever came before it.
-/// shortcut: the one-character forms of CSI, OSC and DCS (U+0080 to U+009F) are read as text;
-/// no program is known to write them in UTF-8, and one cut in half would print a few characters.
+/// Whether a stream of terminal output stands between sequences and between characters, as the
+/// parser of the window's terminal has it (xterm's `VT500_TRANSITION_TABLE`).
 #[derive(Default)]
 struct Stream {
     at: At,
+    /// The last byte was `C2`, which U+0080 to U+009F begin with: CSI and its kin in one character.
+    c2: bool,
     /// Bytes still to come of a UTF-8 character.
     owed: usize,
 }
@@ -213,22 +219,31 @@ impl Stream {
     }
 
     fn feed(&mut self, bytes: &[u8]) {
-        let rest = match bytes.iter().rposition(|b| *b == 0x1b) {
-            Some(esc) => {
-                self.at = At::Escape;
-                &bytes[esc + 1..]
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            if self.at == At::Text && !self.c2 {
+                // Text is most of what there is, and nothing else in it begins a sequence.
+                match rest.iter().position(|b| matches!(b, 0x1b | 0xc2)) {
+                    Some(next) => rest = &rest[next..],
+                    None => break,
+                }
             }
-            None => bytes,
-        };
-        for &b in rest {
+            let b = rest[0];
+            rest = &rest[1..];
+            let c1 = std::mem::replace(&mut self.c2, b == 0xc2) && (0x80..=0x9f).contains(&b);
             self.at = match (self.at, b) {
-                (At::Text, _) => break,
+                (_, 0x9b) if c1 => At::Csi,
+                (_, 0x9d) if c1 => At::Osc,
+                (_, 0x90 | 0x98 | 0x9e | 0x9f) if c1 => At::String,
                 (_, 0x18 | 0x1a) => At::Text,
+                _ if c1 => At::Text,
+                (_, 0x1b) => At::Escape,
                 (At::Escape, b'[') => At::Csi,
                 (At::Escape, b']') => At::Osc,
                 (At::Escape, b'P' | b'X' | b'^' | b'_') => At::String,
-                // `ESC ( B`: the byte after the intermediates ends it.
-                (At::Escape, 0x20..=0x2f) => At::Escape,
+                // `ESC ( B`: the byte after the intermediates ends it. A control character in the
+                // middle is carried out and ends nothing.
+                (At::Escape, 0x00..=0x2f | 0x7f | 0xc2) => At::Escape,
                 (At::Escape, _) => At::Text,
                 (At::Csi, 0x40..=0x7e) => At::Text,
                 (At::Osc, 0x07) => At::Text,
@@ -263,6 +278,8 @@ struct Move {
     target: String,
     panes: Vec<PaneId>,
     parcel: Option<Vec<u8>>,
+    /// How it ends is decided, and its panes are being let go. They are in no other move yet.
+    ending: bool,
     done: tokio::sync::watch::Sender<Option<std::result::Result<(), String>>>,
 }
 
@@ -292,6 +309,13 @@ impl Moves {
 
     pub fn forget(&self, pane: &PaneId) {
         self.routes.lock().remove(pane);
+    }
+
+    /// Do `act` for a pane that is in no move, and hold off any that would begin meanwhile.
+    pub fn unless_moving<T>(&self, pane: &PaneId, act: impl FnOnce() -> T) -> Option<T> {
+        let under_way = self.under_way.lock();
+        let moving = under_way.values().any(|m| m.panes.contains(pane));
+        (!moving).then(act)
     }
 
     fn route_of(&self, pane: &PaneId) -> Option<Arc<Route>> {
@@ -335,7 +359,14 @@ pub fn begin(
     if panes.is_empty() {
         return Err(refused("pane_move_empty", "There is no pane to move."));
     }
+    if (1..panes.len()).any(|i| panes[..i].contains(&panes[i])) {
+        return Err(refused("pane_move_twice", "This pane is already moving."));
+    }
     let (done, outcome) = tokio::sync::watch::channel(None);
+    let closed = state.closed_windows.lock();
+    if closed.contains(source) || closed.contains(target) {
+        return Err(refused("no_window", "That window is not open any more."));
+    }
     // Held across the checks and the entry, so one pane cannot be in two moves.
     let mut under_way = state.moves.under_way.lock();
     let mut routes = Vec::with_capacity(panes.len());
@@ -376,7 +407,6 @@ pub fn begin(
         }
         routes.push(route);
     }
-    let moving = panes.clone();
     let id = state.moves.next.fetch_add(1, Ordering::Relaxed) + 1;
     under_way.insert(
         id,
@@ -385,10 +415,10 @@ pub fn begin(
             target: target.to_string(),
             panes,
             parcel: None,
+            ending: false,
             done,
         },
     );
-    drop(under_way);
     let full: Arc<dyn Fn() + Send + Sync> = {
         let state = Arc::downgrade(state);
         Arc::new(move || {
@@ -402,17 +432,12 @@ pub fn begin(
             }
         })
     };
+    // With the entry still locked, so nothing ends this move before its panes are held.
     for route in &routes {
-        route.hold(Arc::clone(&full));
+        route.hold(state, id, Arc::clone(&full));
     }
-    // A window that closed since the entry was made gave back panes that were not held yet.
-    let over = !state.moves.under_way.lock().contains_key(&id);
-    if over {
-        for (pane, route) in moving.iter().zip(&routes) {
-            route.release(state, pane, None);
-        }
-        return Err(refused("pane_move_returned", "The other window closed."));
-    }
+    drop(under_way);
+    drop(closed);
     let watched = Arc::downgrade(state);
     std::thread::spawn(move || {
         std::thread::sleep(limit);
@@ -428,7 +453,7 @@ pub fn send(state: &AppState, id: u64, source: &str, parcel: Vec<u8>) -> Result<
     let mut under_way = state.moves.under_way.lock();
     let entry = under_way
         .get_mut(&id)
-        .filter(|m| m.source == source && m.parcel.is_none())
+        .filter(|m| m.source == source && m.parcel.is_none() && !m.ending)
         .ok_or_else(over)?;
     entry.parcel = Some(parcel);
     Ok((entry.target.clone(), entry.done.subscribe()))
@@ -439,7 +464,7 @@ pub fn parcel(state: &AppState, id: u64, target: &str) -> Result<Vec<u8>> {
     let mut under_way = state.moves.under_way.lock();
     under_way
         .get_mut(&id)
-        .filter(|m| m.target == target)
+        .filter(|m| m.target == target && !m.ending)
         // Left empty rather than absent, so the source's close still reads it as sent.
         .and_then(|m| m.parcel.as_mut().map(std::mem::take))
         .ok_or_else(over)
@@ -463,33 +488,38 @@ pub fn take(
     // Held until the panes say they are the target's, so a target closing now either is seen
     // here or finds them when it ends its own panes.
     let closed = state.closed_windows.lock();
-    let gone = closed.contains(target);
-    let entry = {
+    if closed.contains(target) {
+        return Err(over());
+    }
+    let (source, moved) = {
         let mut under_way = state.moves.under_way.lock();
-        let ready = under_way.get(&id).is_some_and(|m| {
-            m.target == target
-                && m.parcel.is_some()
-                && m.panes.iter().all(|p| channels.contains_key(p.as_str()))
-        });
         let mut panes = state.panes.write();
-        // One of them closed from outside meanwhile: what is left goes back, not on its own.
-        let whole = |m: &Move| m.panes.iter().all(|p| panes.contains_key(p));
-        if !ready || gone || !under_way.get(&id).is_some_and(whole) {
-            return Err(over());
-        }
-        let entry = under_way.remove(&id).ok_or_else(over)?;
+        let entry = under_way
+            .get_mut(&id)
+            .filter(|m| {
+                m.target == target
+                    && m.parcel.is_some()
+                    && !m.ending
+                    && m.panes.iter().all(|p| channels.contains_key(p.as_str()))
+                    // One closed or lost meanwhile: what is left goes back, not on its own.
+                    && m.panes
+                        .iter()
+                        .all(|p| panes.get(p).is_some_and(|p| p.supervisor_lost.is_none()))
+            })
+            .ok_or_else(over)?;
+        entry.ending = true;
         for pane in &entry.panes {
             if let Some(record) = panes.get_mut(pane) {
                 record.window = target.to_string();
             }
         }
-        entry
+        (entry.source.clone(), entry.panes.clone())
     };
     drop(closed);
-    if let Some(places) = state.pane_places.lock().get_mut(&entry.source) {
-        places.retain(|place| entry.panes.iter().all(|p| p.as_str() != place.pane_id));
+    if let Some(places) = state.pane_places.lock().get_mut(&source) {
+        places.retain(|place| moved.iter().all(|p| p.as_str() != place.pane_id));
     }
-    for pane in &entry.panes {
+    for pane in &moved {
         // The window that was showing an agent this screen has none of it to show any more.
         state
             .screens
@@ -499,48 +529,79 @@ pub fn take(
             route.release(state, pane, channels.remove(pane.as_str()));
         }
     }
-    entry.done.send_replace(Some(Ok(())));
-    Ok(entry
-        .panes
+    finished(state, id, Ok(()));
+    Ok(moved
         .iter()
         .filter(|pane| state.is_secure_input(pane))
         .map(ToString::to_string)
         .collect())
 }
 
+/// The panes are let go: they can move again, and whoever waits for the end hears it.
+fn finished(state: &AppState, id: u64, how: std::result::Result<(), String>) {
+    let entry = state.moves.under_way.lock().remove(&id);
+    if let Some(entry) = entry {
+        entry.done.send_replace(Some(how));
+    }
+}
+
 /// End a move with its panes where they were. Nothing happens where it is over already.
 pub fn give_back(state: &AppState, id: u64, why: &str) {
-    let Some(entry) = state.moves.under_way.lock().remove(&id) else {
-        return;
+    let panes = match state.moves.under_way.lock().get_mut(&id) {
+        Some(entry) if !entry.ending => {
+            entry.ending = true;
+            entry.panes.clone()
+        }
+        _ => return,
     };
-    for pane in &entry.panes {
+    for pane in &panes {
         if let Some(route) = state.moves.route_of(pane) {
             route.release(state, pane, None);
         }
     }
-    entry.done.send_replace(Some(Err(why.to_string())));
+    finished(state, id, Err(why.to_string()));
 }
 
-/// `label` is closing. What was coming to it goes back; what it had sent off is waited for, so
-/// that a pane the person moved is not ended with the window it left. Blocks for that wait.
+/// Whether anything is on its way out of `label`.
+pub fn is_leaving(state: &AppState, label: &str) -> bool {
+    let under_way = state.moves.under_way.lock();
+    under_way.values().any(|m| m.source == label)
+}
+
+/// Wait for what is on its way out of `label`. False where some of it came back, and then the
+/// window that has it must stay open: closing it would end what the person moved away to keep.
+pub fn all_left(state: &AppState, label: &str) -> bool {
+    let going: Vec<Outcome> = {
+        let under_way = state.moves.under_way.lock();
+        let of_label = under_way.values().filter(|m| m.source == label);
+        of_label.map(|m| m.done.subscribe()).collect()
+    };
+    // Every move ends by its own deadline, so this does too.
+    going.into_iter().all(|mut outcome| loop {
+        if let Some(how) = &*outcome.borrow_and_update() {
+            break how.is_ok();
+        }
+        if outcome.has_changed().is_err() {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    })
+}
+
+/// `label` is closed. What was coming to it goes back, and what it has just taken is let through
+/// first, so that its panes end whole when the window's do.
 pub fn window_closed(state: &AppState, label: &str) {
     state.moves.listening.lock().remove(label);
-    let mut going = Vec::new();
-    let mut ended = Vec::new();
-    for (id, m) in state.moves.under_way.lock().iter() {
-        if m.source == label && m.parcel.is_some() {
-            going.push(m.done.subscribe());
-        } else if m.source == label || m.target == label {
-            ended.push(*id);
-        }
-    }
-    for id in ended {
+    let touches = |m: &Move| m.source == label || m.target == label;
+    let ids: Vec<u64> = {
+        let under_way = state.moves.under_way.lock();
+        let of_label = under_way.iter().filter(|(_, m)| touches(m));
+        of_label.map(|(id, _)| *id).collect()
+    };
+    for id in ids {
         give_back(state, id, "The window closed while the pane was moving.");
-    }
-    for outcome in going {
-        let until = std::time::Instant::now() + HOLD_LIMIT;
-        while outcome.borrow().is_none() && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(20));
+        while state.moves.under_way.lock().contains_key(&id) {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -713,8 +774,22 @@ pub async fn pane_move_emptied(
 /// A window opened for a move that did not happen has nothing in it, and goes.
 fn close_if_empty(app: &AppHandle, state: &AppState, label: &str, opened: bool) {
     state.moves.awaited.lock().remove(label);
-    if !opened || state.panes.read().values().any(|p| p.window == label) {
+    if !opened {
         return;
+    }
+    {
+        // Marked closed under the lock a move is taken under, so none arrives after the look.
+        let mut closed = state.closed_windows.lock();
+        let coming = state
+            .moves
+            .under_way
+            .lock()
+            .values()
+            .any(|m| m.target == label && !m.ending);
+        if coming || state.panes.read().values().any(|p| p.window == label) {
+            return;
+        }
+        closed.insert(label.to_string());
     }
     if let Some(window) = app.get_webview_window(label) {
         crate::window::closed(app, label);
@@ -852,6 +927,9 @@ mod tests {
             &[b"\x1bP1$r0m", b"\x1b\\"],
             &[b"\x1b(", b"B"],
             &["\u{e9}".as_bytes()],
+            &["\u{9b}31m".as_bytes()],
+            &["\u{9d}0;title\u{9c}".as_bytes()],
+            &[b"\xc2", b"\xa9"],
             &[b"\xf0\x9f", b"\x98", b"\x80"],
         ] {
             assert!(after(clean), "{clean:?} ends between sequences");
@@ -864,6 +942,11 @@ mod tests {
             // BEL ends an OSC and nothing else.
             &[b"\x1bPq#0", b"\x07"],
             &[b"\x1b("],
+            // A control character inside a sequence does not end it.
+            &[b"\x1b\0"],
+            &[b"\x1b[3\r"],
+            &["\u{9b}31".as_bytes()],
+            &[b"\xc2", b"\x9b31"],
             &[b"\xc3"],
             &[b"\xf0\x9f", b"\x98"],
         ] {

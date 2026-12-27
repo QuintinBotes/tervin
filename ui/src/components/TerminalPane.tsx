@@ -521,6 +521,8 @@ interface Handles {
   kitty: ReturnType<typeof attachKittyKeyboard>["flags"];
   /** Its screen is on the way from another window, laid out for the size it had there. */
   arriving: boolean;
+  /** Until the host says it is this window's, taking it down here must not end it (#980). */
+  provisional: boolean;
   /**
    * The pane's write path for PTY bytes, and the image addon's keeper: it watches for
    * the first sixel or iTerm2 image introducer and only then loads the addon.
@@ -1781,8 +1783,7 @@ export function newlineWithoutSubmitting(event: KeyboardEvent): string | null {
  * sending keystrokes down a connection that has ended, once per character.
  */
 function writableBackendId(handles: Handles): string | null {
-  // While a pane arrives, its session is still the other window's, which refuses this one's keys.
-  return handles.supervisorLost || (handles.arriving && handles.earlyInput) ? null : handles.backendPaneId;
+  return handles.supervisorLost ? null : handles.backendPaneId;
 }
 
 /**
@@ -1957,7 +1958,7 @@ function broadcastTargets(fromPaneId: string): Handles[] {
   for (const id of broadcast.paneIds) {
     if (id === fromPaneId) continue;
     const handles = handlesByPane.get(id);
-    if (!handles || handles.disposed || !writableBackendId(handles)) continue;
+    if (!handles || handles.disposed || handles.provisional || !writableBackendId(handles)) continue;
     // The store rather than the handle: a pane whose shell has ended keeps its backend id
     // until it is asked for a new session, and writing into that is writing into nothing.
     if (state.panes[id]?.exited) continue;
@@ -2247,7 +2248,9 @@ export function reattachPane(paneId: string): boolean {
  */
 export function serialisePane(paneId: string, lines = 2000): string | null {
   const handles = handlesByPane.get(paneId);
-  if (!handles || handles.disposed) return null;
+  // One that is only arriving is saved by the window that has it, which knows whether it is at
+  // a password prompt.
+  if (!handles || handles.disposed || handles.provisional) return null;
   try {
     // The cards go first, as the terminal output they were read from, so a relaunch restores the
     // finished commands as well as the grid; they are no longer in the buffer to serialise. The
@@ -4510,6 +4513,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         serialize,
         kitty,
         arriving: false,
+        provisional: false,
         images,
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
@@ -4916,12 +4920,19 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       });
 
     /** The host holds this pane for another window: said once all it sent before is drawn. */
-    const saidHeld = () => handles.images.writeAfter("", () => paneHeld(paneId));
+    const saidHeld = (move: number) => handles.images.writeAfter("", () => paneHeld(paneId, move));
 
     /** Draw a pane that comes from another window, and take its session once it is drawn. */
     const startMoved = async (moved: ArrivingPane) => {
-      handles.arriving = true;
+      const { backendId } = moved;
+      handles.arriving = handles.provisional = true;
       handles.colours.started(undefined, false);
+      // From the start: the host keeps what is typed at a pane on its way, in one queue for both
+      // windows, and its first event can come before the answer that it is this window's.
+      handles.backendPaneId = backendId;
+      if (backendId) sendEarlyInput(backendId);
+      else handles.earlyInput = null;
+      let secure = false;
       try {
         await unpackPane(handles, moved.state, moved.screen);
         // Its events are the other window's until this one takes it, so all must be heard first.
@@ -4939,11 +4950,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           exitUnlisten,
           supervisorUnlisten,
         ]);
-        if (handles.disposed) return;
-        // Before it is taken, because its first event can come before the answer.
-        handles.backendPaneId = moved.backendId;
-        const secure = await moved.ready(
-          moved.backendId
+        secure = await moved.ready(
+          backendId
             ? api.outputChannel(
                 (bytes, signedMarks) => {
                   if (handles.disposed) return;
@@ -4956,13 +4964,6 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
               )
             : null,
         );
-        if (moved.backendId) {
-          sendEarlyInput(moved.backendId);
-          setPaneBackend(paneId, moved.backendId);
-          if (secure) markPaneSecureInput(paneId, true);
-        } else {
-          handles.earlyInput = null;
-        }
       } catch (e) {
         // It stayed where it was. Taking this copy down must not end it.
         handles.backendPaneId = null;
@@ -4970,15 +4971,50 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         void api.uiLog("info", `pane ${paneId} did not arrive: ${describeError(e)}`);
         return;
       }
+      handles.provisional = false;
+      if (handles.disposed) {
+        // Closed here while the host was handing it over, so it is this window's to end.
+        if (backendId) void api.ptyClose(backendId).catch(() => {});
+        return;
+      }
+      if (backendId) {
+        // An exit that was held is heard by now, and its session is not one to take back.
+        if (!useWorkspace.getState().panes[paneId]?.exited) setPaneBackend(paneId, backendId);
+        markPaneSecureInput(paneId, heardSecure ?? secure);
+        readMissedFinishes();
+      }
       noteOutput();
       handles.images.writeAfter("", () => {
         handles.arriving = false;
         const at = term.element?.parentElement;
         if (handles.disposed || !at) return;
         safeFit(handles, at);
-        if (moved.backendId) void api.ptyResize(moved.backendId, term.cols, term.rows);
+        if (backendId) void api.ptyResize(backendId, term.cols, term.rows);
       });
     };
+
+    /** A command that ended between the other window's reading and this one's listening. */
+    const readMissedFinishes = () => {
+      for (const { blockId, paneId: of } of Object.values(useWorkspace.getState().runningBlocks)) {
+        if (of !== paneId) continue;
+        void api
+          .blockGet(blockId)
+          .then((block) => {
+            const { runningBlocks, noteBlockFinished } = useWorkspace.getState();
+            if (!block || block.status === "running" || handles.disposed || !runningBlocks[blockId]) return;
+            finishRead.add(blockId);
+            noteBlockFinished(blockId, block.status);
+            routeBlockFinish({ ...block, preview: "" });
+          })
+          .catch(() => {});
+      }
+    };
+
+    /** What the last `pane://secure-input` said, where one came: it is newer than any answer. */
+    let heardSecure: boolean | null = null;
+
+    /** Blocks closed from the store, whose event may still be on its way. */
+    const finishRead = new Set<string>();
 
     /**
      * Take back the session this pane was running, if a supervisor still has it.
@@ -5897,6 +5933,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
      */
     const finishedUnlisten = onHost<api.BlockSummary>("block://finished", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      if (finishRead.delete(block.id)) return;
+      // The window's own list hears the event at once, and this pane can hear it later, after the
+      // start it was kept back with: a pane that stayed after a move that failed (#980).
+      const { runningBlocks, noteBlockFinished } = useWorkspace.getState();
+      if (runningBlocks[block.id]) noteBlockFinished(block.id, block.status);
       // Inside a write callback for the reason the start event's answer is: `term.write` is
       // buffered, so at the moment this event arrives the shell's own end mark may already be
       // queued and unparsed, and this Block would be held for a mark a few bytes away.
@@ -6042,7 +6083,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       } else if (typed) {
         handles.earlyInput?.push(bytes);
       }
-      if (typed) broadcastWrite(paneId, bytes);
+      // Not from a pane that is only arriving: whether it reads a password is not known here yet.
+      if (typed && !handles.provisional) broadcastWrite(paneId, bytes);
     });
 
     // Binary data from some paste and mouse paths must not be UTF-8 encoded. It never
@@ -6675,6 +6717,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         const taking = handles.takingBack;
         if (taking?.sessionId === payload.paneId) taking.secureInput = payload.active;
         if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
+        heardSecure = payload.active;
         markPaneSecureInput(paneId, payload.active);
       },
     );
@@ -6918,7 +6961,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       handles.drawing.dispose();
       // The mark has nothing left to protect once the pane is gone.
       endPaneMove(paneId);
-      if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
+      if (handles.provisional) arrivingPane(paneId)?.failed(new Error(t("windowMove.closed")));
+      else if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
       // The close above kills the shell, and the `pane://exited` that follows arrives
       // after this listener is gone. Nothing this pane started is still observable.
       clearRunningBlocks(paneId);

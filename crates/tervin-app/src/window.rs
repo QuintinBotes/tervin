@@ -163,10 +163,28 @@ pub fn closed(app: &AppHandle, label: &str) {
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
     tauri::async_runtime::spawn_blocking(move || {
-        // First, so a pane on its way out of here is another window's by the time its panes end.
+        // First, so what was on its way here is back in the window it came from.
         crate::pane_move::window_closed(&state, &label);
         forget_window(&state, &label);
     });
+}
+
+/// A pane is on its way out of `window`, so the close waits for it: true, and the window closes
+/// by itself once all of them have left. One that comes back keeps it open (#980).
+pub fn waits_for_a_move(window: &tauri::Window) -> bool {
+    let app = window.app_handle().clone();
+    let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
+    if !crate::pane_move::is_leaving(&state, window.label()) {
+        return false;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::pane_move::all_left(&state, window.label()) {
+            closed(&app, window.label());
+            let _ = window.destroy();
+        }
+    });
+    true
 }
 
 fn forget_window(state: &crate::state::AppState, label: &str) {

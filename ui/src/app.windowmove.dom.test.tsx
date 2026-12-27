@@ -15,12 +15,12 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./
 import App, { runAction } from "./App";
 import { sendToWindow, serialisePane } from "./components/TerminalPane";
 import * as api from "./lib/api";
-import { listPanes } from "./lib/panes";
+import { listPanes, type PaneNode } from "./lib/panes";
 import { useWorkspace } from "./lib/store";
 
 interface Shell {
   out: (bytes: Uint8Array) => void;
-  held: () => void;
+  held: (move: number) => void;
 }
 
 /** Each spawned pane's channel, by the host's id. */
@@ -58,7 +58,7 @@ function host(): void {
   vi.spyOn(api, "paneMoveWindows").mockResolvedValue([]);
   vi.spyOn(api, "paneMoveListening").mockResolvedValue(false);
   vi.spyOn(api, "paneMoveBegin").mockImplementation(async (panes) => {
-    for (const pane of panes) shells.get(pane)!.held();
+    for (const pane of panes) shells.get(pane)!.held(7);
     return { id: 7, window: "main-2" };
   });
   vi.spyOn(api, "paneMoveSend").mockImplementation(async (_move, sent) => {
@@ -167,6 +167,15 @@ describe("moving a running tab to another window", () => {
       // An exit while it was away is this window's to show, once the pane is back.
       heard.get("pane://exited")?.forEach((on) => on({ paneId: "backend_2", exitCode: 3 } as never));
       expect(store().panes["ui-second"]?.exited).toBe(false);
+      // And so is a command that began and ended before the answer came back.
+      const block = {
+        ...{ id: "b1", pane_id: "backend_2", thread_id: null, command: "true", cwd: "/proj", host: "local" },
+        ...{ project: null, started_at: "2026-12-28T00:00:00Z", duration_ms: 1, exit_code: 0, status: "running" },
+        ...{ bookmarked: false, tags: [], note: null, output_total: 0, output_truncated: false, git_branch: null },
+        ...{ error_count: 0, warning_count: 0, tests: null, ports: [], preview: "" },
+      };
+      heard.get("block://started")?.forEach((on) => on(block as never));
+      heard.get("block://finished")?.forEach((on) => on({ ...block, status: "succeeded" } as never));
       throw { code: "pane_move_returned", message: "The other window closed." };
     });
     await act(() => sendToWindow([{ tabId: tab }], "main-2"));
@@ -175,6 +184,7 @@ describe("moving a running tab to another window", () => {
     expect(api.paneMoveGiveUp).toHaveBeenCalledWith(7, expect.stringContaining("The other window closed."));
     expect(notices()).toContain("Not moved; it goes on here. The other window closed.");
     expect(store().panes["ui-second"]).toMatchObject({ exited: true, exitCode: 3 });
+    await waitFor(() => expect(store().runningBlocks).toEqual({}));
     expect(serialisePane("ui-second")).toContain("SAID-BEFORE");
   });
 
@@ -224,12 +234,110 @@ describe("moving a running tab to another window", () => {
       }));
     });
     await act(() => sendToWindow([{ tabId: tab }], "main-2"));
+    expect(store().clipboardRequests).toEqual([]);
     await otherWindow();
     emit("pane-move://arriving", 7);
     await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
     expect(store().panes["ui-second"]).toMatchObject({ threadId: "thread-1", bell: false });
     // A program's question that nobody answered is asked in the window its pane is in now.
     expect(store().clipboardRequests.map((r) => r.id)).toEqual(["asked"]);
+  });
+});
+
+describe("while it is on its way", () => {
+  /** The other window, with the pane drawn and the host not yet asked, or not yet answering. */
+  async function arriving() {
+    await open();
+    const tab = await secondTab();
+    await feed("backend_2", "SAID-BEFORE");
+    await act(() => sendToWindow([{ tabId: tab }], "main-2"));
+    const view = await otherWindow();
+    let answer!: (secure: string[]) => void;
+    vi.mocked(api.paneMoveTake).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    vi.mocked(api.ptyWrite).mockClear();
+    emit("pane-move://arriving", 7);
+    await waitFor(() => expect(api.paneMoveTake).toHaveBeenCalled());
+    return { view, taken: (secure: string[] = []) => act(async () => answer(secure)) };
+  }
+
+  it("what_is_typed_at_it_goes_to_the_host_at_once_and_none_of_it_is_saved_here", async () => {
+    const { view, taken } = await arriving();
+    const input = view.container.querySelector<HTMLTextAreaElement>(".terminal-surface .xterm-helper-textarea")!;
+    fireEvent.keyDown(input, { key: "a", keyCode: 65 });
+    fireEvent.keyPress(input, { key: "a", charCode: 97 });
+    // One queue for both windows, so what each types keeps its order and a failed move loses none.
+    await waitFor(() => expect(api.ptyWrite).toHaveBeenCalledWith("backend_2", bytes("a")));
+    // It may be a password prompt, and only the window that has the pane knows.
+    expect(serialisePane("ui-second")).toBeNull();
+    await taken(["backend_2"]);
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    expect(store().panes["ui-second"]?.secureInput).toBe(true);
+    expect(serialisePane("ui-second")).toContain("SAID-BEFORE");
+  });
+
+  it("closing_its_tab_in_the_other_window_ends_it_only_once_it_is_that_windows", async () => {
+    const { taken } = await arriving();
+    act(() => store().closeTab(store().tabs[0]!.id));
+    await act(async () => {});
+    expect(api.ptyClose).not.toHaveBeenCalled();
+    await taken();
+    await waitFor(() => expect(api.ptyClose).toHaveBeenCalledWith("backend_2"));
+  });
+
+  it("a_program_that_ended_meanwhile_leaves_no_session_to_take_back", async () => {
+    const { taken } = await arriving();
+    emit("pane://exited", { paneId: "backend_2", exitCode: 0 });
+    await taken();
+    await waitFor(() => expect(serialisePane("ui-second")).toContain("SAID-BEFORE"));
+    expect(store().panes["ui-second"]).toMatchObject({ exited: true });
+    expect(store().panes["ui-second"]?.backendId).toBeUndefined();
+  });
+
+  it("a_pane_opened_beside_it_meanwhile_stays_and_is_not_closed", async () => {
+    await open();
+    const tab = await secondTab();
+    vi.mocked(api.paneMoveSend).mockImplementation(async () => {
+      act(() => {
+        store().setActiveTab(tab);
+        store().splitFocusedPane("row", { id: "ui-third", title: "Shell", cwd: "/proj/third", threadId: null, exited: false, exitCode: null, bell: false });
+      });
+      await waitFor(() => expect(store().panes["ui-third"]?.backendId).toBe("backend_3"));
+    });
+    await act(() => sendToWindow([{ tabId: tab }], "main-2"));
+    expect(store().panes["ui-second"]).toBeUndefined();
+    expect(listPanes(store().tabs.find((t) => t.id === tab)!.root!)).toEqual(["ui-third"]);
+    expect(api.ptyClose).not.toHaveBeenCalled();
+  });
+
+  it("the_word_for_an_older_move_is_not_taken_for_this_one", async () => {
+    await open();
+    const tab = await secondTab();
+    vi.mocked(api.paneMoveBegin).mockImplementation(async () => {
+      shells.get("backend_2")!.held(8);
+      return { id: 9, window: "main-2" };
+    });
+    const moving = act(() => sendToWindow([{ tabId: tab }], "main-2"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.paneMoveSend).not.toHaveBeenCalled();
+    shells.get("backend_2")!.held(9);
+    await moving;
+    expect(api.paneMoveSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_command_that_ended_between_the_two_windows_is_not_shown_running", async () => {
+    await open();
+    const tab = await secondTab();
+    act(() =>
+      useWorkspace.setState({
+        runningBlocks: { b1: { blockId: "b1", paneId: "ui-second", command: "make" } as never },
+      }),
+    );
+    vi.spyOn(api, "blockGet").mockResolvedValue({ id: "b1", pane_id: "backend_2", command: "make", status: "failed", exit_code: 2 } as api.Block);
+    await act(() => sendToWindow([{ tabId: tab }], "main-2"));
+    await otherWindow();
+    emit("pane-move://arriving", 7);
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    await waitFor(() => expect(Object.keys(store().runningBlocks)).toEqual([]));
   });
 });
 
@@ -273,6 +381,23 @@ describe("what stays, and why", () => {
     expect(store().tabs).toHaveLength(2);
   });
 
+  it("a_split_that_arrives_beside_one_of_this_windows_own_does_not_share_its_divider", async () => {
+    await open();
+    await act(async () => {
+      store().splitFocusedPane("row", { id: "ui-second", title: "Shell", cwd: "/proj/second", threadId: null, exited: false, exitCode: null, bell: false });
+    });
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    const ids = (node: PaneNode): string[] => [node.id, ...(node.type === "split" ? node.children.flatMap(ids) : [])];
+    const sent = ids(store().tabs[0]!.root!);
+    await act(() => sendToWindow([{ tabId: store().tabs[0]!.id }], "main-2"));
+    await otherWindow();
+    emit("pane-move://arriving", 7);
+    await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
+    const root = store().tabs[0]!.root!;
+    expect(listPanes(root)).toHaveLength(2);
+    expect(ids(root).filter((id) => sent.includes(id))).toEqual([]);
+  });
+
   it("the_only_tab_of_a_window_does_not_go_to_a_new_one", async () => {
     await open();
     await act(async () => void runAction("tab.window", null));
@@ -296,13 +421,18 @@ describe("the ways to it", () => {
     const strip = view.container.querySelector(`[data-tab="${tab}"]`)!;
     await drag(strip, { clientX: 300, clientY: 300 });
     await drag(strip, { clientX: -200, clientY: 40 }, "Escape");
+    // Over another tab on the way out, as every drag from a strip at the window's edge is.
+    const over = view.container.querySelector(`[data-tab="${store().tabs[0]!.id}"]`)!;
+    vi.spyOn(over, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
     expect(api.paneMoveBegin).not.toHaveBeenCalled();
 
     vi.mocked(api.paneMoveWindows).mockResolvedValue([
       { label: "main-3", number: 3, folders: [], under_pointer: false },
       { label: "main-2", number: 2, folders: [], under_pointer: true },
     ]);
-    await drag(strip, { clientX: -200, clientY: 40 });
+    fireEvent.pointerDown(strip, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 60 });
+    await act(async () => void fireEvent.pointerUp(window, { pointerId: 1, clientX: -200, clientY: 40 }));
     await waitFor(() => expect(api.paneMoveBegin).toHaveBeenCalledWith(["backend_2"], "main-2"));
   });
 

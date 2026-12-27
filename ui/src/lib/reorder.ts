@@ -210,8 +210,9 @@ export function beginPointerDrag<T>(options: PointerDragOptions<T>): () => void 
       event.clientY < 0 ||
       event.clientX >= window.innerWidth ||
       event.clientY >= window.innerHeight;
-    const carried = started && over === null;
-    finish(true);
+    const carried = started;
+    // Nothing is dropped on the last target it passed on the way out.
+    finish(!outside);
     if (outside && carried) options.onOutside?.();
   }
 

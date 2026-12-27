@@ -20,7 +20,9 @@ use block_engine::{BlockBuilder, BlockEvent};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use terminal_core::daemon::server::running_daemon_pid;
 use terminal_core::{PtyConfig, PtyEvent};
-use tervin_app::pane_move::{begin, give_back, parcel, send, take, window_closed, Outcome, Route};
+use tervin_app::pane_move::{
+    all_left, begin, give_back, is_leaving, parcel, send, take, window_closed, Outcome, Route,
+};
 use tervin_app::state::{daemon_socket, AppState, PaneState};
 use tervin_core::{PaneId, SessionId};
 use throwaway_home::ThrowawayHome;
@@ -206,7 +208,7 @@ impl Window {
     }
 
     fn held(&self) -> bool {
-        self.statements().iter().any(|s| s == r#"{"kind":"held"}"#)
+        self.statements().iter().any(|s| s.contains("held"))
     }
 }
 
@@ -334,13 +336,27 @@ fn a_receiving_window_closed_midway_gives_the_pane_back() {
 }
 
 #[test]
-fn closing_the_window_a_pane_has_left_waits_for_it_to_arrive() {
+fn closing_the_window_a_pane_is_leaving_waits_for_it_and_keeps_the_window_it_came_back_to() {
     let app = App::new(false);
     let (id, _main) = app.pane("cat");
+    assert!(!is_leaving(&app.state, "main"));
+    let (n, _) = app.begin(&[&id]);
+    assert!(is_leaving(&app.state, "main"));
+    send(&app.state, n, "main", vec![1]).unwrap();
+    let closing = || {
+        let state = Arc::clone(&app.state);
+        std::thread::spawn(move || all_left(&state, "main"))
+    };
+    let failed = closing();
+    std::thread::sleep(Duration::from_millis(50));
+    give_back(&app.state, n, "it was not drawn");
+    // False is what keeps the window open: closing it would end the pane it has again.
+    assert!(!failed.join().unwrap());
+    assert_eq!(app.window_of(&id).as_deref(), Some("main"));
+
     let (n, _) = app.begin(&[&id]);
     send(&app.state, n, "main", vec![1]).unwrap();
-    let state = Arc::clone(&app.state);
-    let closing = std::thread::spawn(move || window_closed(&state, "main"));
+    let closing = closing();
     std::thread::sleep(Duration::from_millis(100));
     assert!(
         !closing.is_finished(),
@@ -348,8 +364,44 @@ fn closing_the_window_a_pane_has_left_waits_for_it_to_arrive() {
     );
     let second = Window::default();
     app.take(n, &[(&id, &second)]).unwrap();
-    closing.join().unwrap();
+    assert!(closing.join().unwrap());
     assert_eq!(app.window_of(&id).as_deref(), Some("main-2"));
+}
+
+#[test]
+fn a_second_move_waits_for_the_first_to_be_over_and_is_told_apart_from_it() {
+    let app = App::new(false);
+    let (id, main) = app.pane("cat");
+    let again = |panes: Vec<PaneId>| begin(&app.state, "main", "main-2", panes, LONG);
+    assert!(
+        again(vec![id.clone(), id.clone()]).is_err(),
+        "one pane twice"
+    );
+    let (first, _) = app.begin(&[&id]);
+    until("held", || main.held());
+    assert!(again(vec![id.clone()]).is_err());
+    // Taken back by another window's attach, its output would go past the hold.
+    assert!((app.state.moves).unless_moving(&id, || ()).is_none());
+    app.write(&id, "while held\n");
+    give_back(&app.state, first, "it could not");
+    assert!((app.state.moves).unless_moving(&id, || ()).is_some());
+    until("what was typed", || main.text().contains("while held"));
+    let (second, _) = app.begin(&[&id]);
+    until("held again", || main.statements().len() == 2);
+    for (said, n) in main.statements().iter().zip([first, second]) {
+        assert_eq!(said, &format!(r#"{{"kind":"held","move":{n}}}"#));
+    }
+}
+
+#[test]
+fn a_pane_whose_supervisor_went_while_it_moved_stays_where_that_is_said() {
+    let app = App::new(false);
+    let (id, _main) = app.pane("cat");
+    let (n, _) = app.begin(&[&id]);
+    send(&app.state, n, "main", vec![1]).unwrap();
+    (app.state.panes.write().get_mut(&id).unwrap()).supervisor_lost = Some("gone".into());
+    assert!(app.take(n, &[(&id, &Window::default())]).is_err());
+    assert_eq!(app.window_of(&id).as_deref(), Some("main"));
 }
 
 #[test]

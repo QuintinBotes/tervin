@@ -4726,16 +4726,22 @@ one window reaches another at its next launch.
 and never to a window's channel, so the process and the reader thread are not touched by a move.
 The route sends to one channel, or it holds. It begins to hold only where a chunk ended between escape
 sequences and between UTF-8 characters, since a half-read sequence is in no screen that can be sent, and
-then says `held` on the channel of the window that has the pane, which now knows it has every byte before.
+then says `held`, with the move's number, on the channel of the window that has the pane, which now knows it
+has every byte before.
 Exits, Blocks and notices are behind the held output, so each happens once and in order. A password prompt
-is the exception and is current throughout. What is typed meanwhile is kept and written after.
+is the exception and is current throughout. What is typed meanwhile, in either window, is kept in one queue
+and written after. A line Tervin checked a prompt for is refused instead.
 
 The window giving the pane away reads its terminal (`ui/src/terminal/paneparcel.ts`), sends that as one raw
 body, and keeps the terminal. The other draws all of it, registers its listeners, and only then calls
-`pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Taking the move out of
-`Moves::under_way` is the one decision**: the taking window, the 15-second limit, a closing window and a full
-hold (64 MiB) all do it, and whoever is second finds nothing. Anything but a take gives the pane back to the
-window that never put its terminal down. Terminal bytes are in the raw part of the body. The JSON beside them is
+`pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Setting a move's
+`ending` is the one decision**: the taking window, the 15-second limit, a closing window and a full hold (64
+MiB) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
+or reattach begins on a pane that is still being read out. Anything but a take gives the pane back to the
+window that never put its terminal down. That window cannot close meanwhile: `window::waits_for_a_move` holds
+its close back, and one whose pane came back stays open. Until the take, the receiving window's copy is
+provisional: taking it down ends no process, it is not saved, and typing at it is not broadcast. `pty_close`
+refuses a window that does not have the pane. Terminal bytes are in the raw part of the body. The JSON beside them is
 the tab, the pane records, the finished commands as they are already drawn, and line numbers.
 `ui/src/lib/windowmove.ts` is both windows' half.
 

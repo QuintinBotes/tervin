@@ -63,6 +63,8 @@ export interface PackedPane {
   ends: number;
   ordinals: [string, number][];
   open: boolean;
+  /** The cursor stands after a full line, and the next character goes on the one below. */
+  wraps: boolean;
   noBlocks: string | null;
   unplacedBlocks: string | null;
 }
@@ -79,7 +81,7 @@ interface Core {
     isCursorHidden: boolean;
     decPrivateModes: { cursorStyle?: string; cursorBlink?: boolean };
   };
-  buffer: { scrollTop: number; scrollBottom: number };
+  buffer: { scrollTop: number; scrollBottom: number; x: number };
 }
 
 const coreOf = (term: Terminal): Core => (term as unknown as { _core: Core })._core;
@@ -146,6 +148,7 @@ export function packPane(pane: DrawnPane): { state: PackedPane; screen: PackedSc
       ends: pane.ends.marked,
       ordinals: [...pane.ends.ordinalOf],
       open: pane.markedCommandOpen,
+      wraps: term.buffer.active.cursorX === term.cols,
       noBlocks: pane.noBlocksReason,
       unplacedBlocks: pane.unplacedBlocksReason,
     },
@@ -205,4 +208,6 @@ export async function unpackPane(pane: DrawnPane, state: PackedPane, screen: Pac
   pane.noBlocksReason = state.noBlocks;
   pane.unplacedBlocksReason = state.unplacedBlocks;
   await write(screen.rest);
+  // Past the last column, where the next character wraps: no sequence puts a cursor there.
+  if (state.wraps) coreOf(term).buffer.x = term.cols;
 }
