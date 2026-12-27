@@ -2104,6 +2104,7 @@ export const STRINGS = {
   "viewer.refused.copyPath.why": "Copies {path} so you can open it elsewhere",
 
   "viewer.find": "Find",
+  "viewer.vim.missing": "Vim keys are on in Settings and did not load, so this editor has none.",
   "viewer.find.why": "Find and replace in this file",
   "viewer.language.none": "Plain text",
   "viewer.language.none.why":
@@ -2717,6 +2718,7 @@ export const STRINGS = {
   "settings.label.globalHotkey": "Global hotkey",
   "settings.label.quickTerminalHotkey": "Quick terminal",
   "settings.label.howMuchTervinExplains": "How much Tervin explains",
+  "settings.label.editorVim": "Vim keys in the file editor",
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
@@ -3177,6 +3179,8 @@ export const STRINGS = {
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
   "settings.visualBell.hint":
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
+  "settings.editorVim.hint":
+    "In the panel that opens from the file tree. Escape leaves a mode, and in normal mode it closes the panel and keeps your edit. :w is Save.",
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":

@@ -670,7 +670,7 @@ export function MarkdownView() {
    * rail. Losing an edit to a failed write is the one outcome this panel may not have.
    */
   function save() {
-    if (path === null || file === null || draft === null) return;
+    if (path === null || file === null || draft === null || saving) return;
     const text = draft;
     setSaving(true);
     api
@@ -680,8 +680,11 @@ export function MarkdownView() {
         // the base it is compared against moves with it. Without the second half, the
         // next save would send a stale `expected` and be refused as a file that changed
         // on disk — by this panel's own write.
-        DRAFTS.delete(path);
-        setDraft(null);
+        //
+        // Only what was saved: `:w` leaves the hands on the keys, and a character typed while
+        // the write was on its way is an edit to what it wrote.
+        if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+        setDraft((now) => (now === text ? null : now));
         setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
         // The third reader of the baseline. `fs_write_text` already moved the host's —
         // `save_project_text` calls `note_written` for exactly this reason, so that
@@ -1203,6 +1206,9 @@ export function MarkdownView() {
                 text={text}
                 label={t("viewer.editable.label", { name: basename(path) })}
                 onChange={edit}
+                vim={s.appearance.editorVim}
+                onSave={save}
+                onVimMissing={() => s.pushNotice(t("viewer.vim.missing"))}
               />
             </div>
           ) : rendered ? (

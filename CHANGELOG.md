@@ -19,6 +19,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - An edit you have not saved is named first. A rename takes it along; the Trash loses it, and says so.
 - A link is not moved to the Trash, and neither is anything where macOS has no Trash. Tervin does not delete it
   another way.
+- **Vim keys** in the file panel's editor, off until you turn them on in Settings. `:w` saves. Every key of the app
+  still works, and Escape closes the panel only when Vim has nothing to leave.
 
 ### Extensions that carry palettes, workflows and saved commands
 

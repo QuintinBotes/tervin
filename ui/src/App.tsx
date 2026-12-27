@@ -165,6 +165,7 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { vimTakesEscape } from "./components/vimkeys";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -1318,6 +1319,10 @@ export default function App() {
         if ((hit.action ?? hit.id) === "approval.deny" && e.repeat) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        // Escape in the file editor is Vim's while Vim has a mode or a command to leave.
+        if ((hit.action ?? hit.id) === "overlay.close" && e.key === "Escape" && vimTakesEscape(e.target)) {
           return;
         }
         // Only a handled action consumes the key. Anything else falls through to

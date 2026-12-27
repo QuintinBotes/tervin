@@ -1281,6 +1281,8 @@ export interface Appearance {
    * their text box eating keystrokes.
    */
   composerMode: "native" | "emacs" | "vim";
+  /** Vim keys in the file panel's editor. Off, so that a box of text types. */
+  editorVim: boolean;
   /**
    * Where the tab strip lives.
    *
@@ -1583,6 +1585,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   screenReaderMode: false,
   optionAsMeta: "both",
   composerMode: "native",
+  editorVim: false,
   tabBarPosition: "top",
   explorerVisible: false,
   explorerSide: "left",

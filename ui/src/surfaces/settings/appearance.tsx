@@ -730,6 +730,12 @@ export function AppearanceSection() {
               ? t("settings.composer.emacs.note")
               : t("settings.composer.native.note")}
         </div>
+        <SwitchRow
+          on={a.editorVim}
+          onChange={(editorVim) => s.setAppearance({ editorVim })}
+          label={t("settings.label.editorVim")}
+          hint={t("settings.editorVim.hint")}
+        />
       </Group>
     </div>
   );

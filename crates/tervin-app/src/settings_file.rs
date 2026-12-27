@@ -90,6 +90,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("wordSeparators", Kind::Str),
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
+    ("editorVim", Kind::Bool),
     (
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
