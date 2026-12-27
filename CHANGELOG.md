@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### ⌘N opens a terminal
+
+- ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.
+- Settings, Layout, New terminal says where ⌘N and the + button open one: a new tab, a pane beside the one in
+  use, or a new window. New window is on ⇧⌘N. A key you set yourself for either stays as you set it.
+
 ### Review lists what a Task has changed while it is still working
 
 - What a Task started from Board has changed in its copy of the repo, and not committed, is now in Review's list

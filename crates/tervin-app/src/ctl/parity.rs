@@ -138,7 +138,7 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Open a tab",
-        actions: &["tab.new"],
+        actions: &["terminal.new", "tab.new"],
         agent: Agent::Verb("open-tab"),
     },
     Row {

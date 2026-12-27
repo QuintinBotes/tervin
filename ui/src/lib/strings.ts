@@ -1759,7 +1759,7 @@ export const STRINGS = {
   "palette.detach": "Detach this pane to its own window",
   "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
-    "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⌘N) opens a window with a fresh shell.",
+    "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⇧⌘N) opens a window with a fresh shell.",
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
@@ -2187,8 +2187,9 @@ export const STRINGS = {
     "xterm's built-in renderer. The slower of the two and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
-  "settings.title.newPane": "Split the focused pane instead of opening a tab",
-  "settings.title.newTab": "A new tab, with a shell in it",
+  "settings.newTerminal.tab": "The + button and New terminal open a new tab with a shell in it.",
+  "settings.newTerminal.pane": "The + button and New terminal split the focused pane.",
+  "settings.newTerminal.window": "The + button and New terminal open another window with a shell in it.",
   "settings.title.useAsDefault": "Use as the default",
 
   "triggers.consent.given": "This project's .tervin/ is approved.",
@@ -2804,7 +2805,7 @@ export const STRINGS = {
   "settings.changes.name.explorerSide": "File explorer side",
   "settings.changes.name.explorerShowHidden": "Hidden files in the explorer",
   "settings.changes.name.explorerShowIgnored": "Ignored files in the explorer",
-  "settings.changes.name.newButtonAction": "What the + button opens",
+  "settings.changes.name.newButtonAction": "What New terminal and the + button open",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a

@@ -12,20 +12,19 @@
  * real tab and takes every pane in it, so the pair was wrong in the direction that loses
  * work: ⌘⇧N put a pane beside yours and ⌘⇧W closed both of them.
  *
- * The `+` button was never part of this. It branches on the `newButtonAction`
- * preference and calls `addTab` then `addPane` when that says tab, which is where the
- * correct sequence was already written down. `tab.new` does not read that preference and
- * should not: it is the binding named *New tab*, not a button whose meaning is a
- * setting.
+ * `tab.new` does not read the `newButtonAction` preference and should not: it is the
+ * binding named *New tab*. The one whose meaning is that setting is `terminal.new`, which
+ * the `+` button and ⌘N share (#951).
  *
  * The chord is ⌘T since spec 051, as in iTerm2, Ghostty and Warp. It was ⇧⌘N, and ⌘T was
  * New pane, which now has no default chord and is reached here as the palette reaches it.
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
 import { runAction } from "./App";
+import * as api from "./lib/api";
 import { useWorkspace } from "./lib/store";
 
 /** xterm's hidden textarea, which is where a keystroke in a pane actually lands. */
@@ -86,5 +85,32 @@ describe("the New tab binding", () => {
     const s = useWorkspace.getState();
     expect(s.tabs).toHaveLength(tabsBefore);
     expect(Object.keys(s.panes)).toHaveLength(panesBefore + 1);
+  });
+
+  it("opens_a_terminal_and_not_a_window_on_command_n_and_where_the_setting_says_after_that", async () => {
+    // #951: the owner's rule is that new means a terminal, in a tab until they choose otherwise.
+    const opened = vi.spyOn(api, "windowNew").mockResolvedValue();
+    const { container } = await mountApp();
+    const count = () => {
+      const s = useWorkspace.getState();
+      return { tabs: s.tabs.length, panes: Object.keys(s.panes).length, windows: opened.mock.calls.length };
+    };
+    const press = () => pressKey(paneInput(container), "n", { meta: true });
+    const was = count();
+
+    press();
+    expect(count()).toEqual({ tabs: was.tabs + 1, panes: was.panes + 1, windows: 0 });
+
+    act(() => useWorkspace.getState().setAppearance({ newButtonAction: "pane" }));
+    press();
+    expect(count()).toEqual({ tabs: was.tabs + 1, panes: was.panes + 2, windows: 0 });
+
+    act(() => useWorkspace.getState().setAppearance({ newButtonAction: "window" }));
+    press();
+    expect(count()).toEqual({ tabs: was.tabs + 1, panes: was.panes + 2, windows: 1 });
+    // The + button is the same action.
+    act(() => container.querySelector<HTMLElement>('[aria-label="New window"]')!.click());
+    expect(count()).toEqual({ tabs: was.tabs + 1, panes: was.panes + 2, windows: 2 });
+    opened.mockRestore();
   });
 });

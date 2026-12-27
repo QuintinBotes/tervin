@@ -4354,7 +4354,7 @@ to the issuer address in it. `spikes.md`, "S1, finished for internet windows", h
 
 ### Workspace windows are webviews of one process (#330)
 
-⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
+⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
 (`window::build_workspace`). One process, so the store, the Rules engine and the Ledger stay
 single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
 Board and the waiting list are the process's and read the same in every window.
