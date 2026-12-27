@@ -2775,10 +2775,10 @@ async fn a_command_that_was_refused_is_never_said_to_have_started() {
     // The end 0.180 gives a refused command has an exit code and a text; a request that broke
     // ends the command as `failed` and has neither.
     let refused = json!({ "exitCode": -1, "aggregatedOutput": "exec command rejected by user" });
-    for (status, more, said) in [
-        ("declined", json!({}), &[][..]),
-        ("declined", refused, &[]),
-        ("failed", json!({}), &["command.completed"]),
+    for (status, more) in [
+        ("declined", json!({})),
+        ("declined", refused),
+        ("failed", json!({})),
     ] {
         let Some(peer) = Peer::new() else { return };
         let (mut launched, answer) = scripted(&peer).await;
@@ -2791,7 +2791,12 @@ async fn a_command_that_was_refused_is_never_said_to_have_started() {
         let end = shell("item/completed", status, more);
         say(&peer, 2, &[end, turn_over()]);
         events.extend(drain(&mut launched).await);
-        assert_eq!(of_commands(&events), said, "{status}: {events:?}");
+        assert!(of_commands(&events).is_empty(), "{status}: {events:?}");
+        // Neither a refusal nor a run by its own words, so it is kept and not guessed at.
+        let kept = kinds(&events).contains(&"runtime.unclassified");
+        assert_eq!(kept, status == "failed", "{events:?}");
+        let packet = agent_runtime::handoff::ContextBundle::from_events(&events);
+        assert!(packet.commands.is_empty(), "{:?}", packet.commands);
         let _ = launched.session.shutdown_and_wait().await;
     }
 }
@@ -2830,5 +2835,43 @@ async fn a_command_nobody_is_asked_about_starts_when_codex_shows_it_running() {
     );
     let start = events.into_iter().find(start).unwrap();
     assert!(start.ts <= announced, "{start:?}");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_command_that_failed_with_a_process_or_a_status_did_run() {
+    for more in [json!({ "processId": "4242" }), json!({ "exit_code": 7 })] {
+        let Some(peer) = Peer::new() else { return };
+        let (mut launched, _answer) = scripted(&peer).await;
+        let start = shell("item/started", "inProgress", json!({}));
+        let end = shell("item/completed", "failed", more);
+        say(&peer, 1, &[start, end, turn_over()]);
+        let events = drain(&mut launched).await;
+        let ran = ["command.started", "command.completed"];
+        assert_eq!(of_commands(&events), ran, "{events:?}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_yes_to_something_a_running_command_does_is_not_when_the_command_began() {
+    let Some(peer) = Peer::new() else { return };
+    let (mut launched, answer) = scripted(&peer).await;
+    let [start, mut asks] = announced_and_asked();
+    asks["params"]["approvalId"] = json!("inner");
+    say(&peer, 1, &[start, asks]);
+    let events = drain_until(&mut launched, waits).await;
+    let announced = events.last().unwrap().ts;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    answer.send(ArbiterDecision::Allow).unwrap();
+    let granted = |e: &TervinEvent| matches!(e.payload, EventPayload::PermissionGranted { .. });
+    drain_until(&mut launched, granted).await;
+    let done = shell("item/completed", "completed", json!({ "exitCode": 0 }));
+    say(&peer, 2, &[done, turn_over()]);
+    let events = drain(&mut launched).await;
+    let start = events
+        .iter()
+        .find(|e| e.payload.kind() == "command.started");
+    assert!(start.unwrap().ts <= announced, "{start:?}");
     let _ = launched.session.shutdown_and_wait().await;
 }

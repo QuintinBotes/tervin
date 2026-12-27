@@ -450,9 +450,6 @@ impl Shared {
         if decided {
             self.decided.lock().insert(id.to_string());
         }
-        if let Some((item, true)) = item {
-            self.normalizer.lock().allowed(item);
-        }
         let marked = item.map(|(item, allowed)| {
             let set = if allowed {
                 &self.accepted_items
@@ -1957,6 +1954,9 @@ struct Question {
     id: Value,
     action: String,
     item: Option<String>,
+    /// About something a command that already runs wants to do (`approvalId`), and not about
+    /// whether that command may start.
+    within: bool,
     command: String,
     cwd: String,
     reason: Option<String>,
@@ -2054,6 +2054,7 @@ async fn open_approval(shared: &Arc<Shared>, asked: Asked) -> Option<Question> {
         id,
         action,
         item,
+        within: params.get("approvalId").is_some_and(|v| !v.is_null()),
         command,
         cwd,
         reason,
@@ -2070,6 +2071,7 @@ async fn ask_person(
         id,
         action,
         item,
+        within,
         command,
         cwd,
         reason,
@@ -2111,6 +2113,10 @@ async fn ask_person(
         ArbiterDecision::Deny { reason, role } => (Decision::Decline, Some(false), reason, role),
         ArbiterDecision::Unanswered { .. } => (Decision::Cancel, None, String::new(), None),
     };
+    // Before the write: what the command does next can be read the moment the answer lands.
+    if let (Some(item), Some(true), false) = (&item, allowed, within) {
+        shared.normalizer.lock().allowed(item);
+    }
     let answer = ServerAnswer::Approval {
         decision: answer,
         decided: allowed.is_some(),

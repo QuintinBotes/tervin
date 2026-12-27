@@ -542,15 +542,16 @@ impl Line {
 /// Whether a shell call's result says the command ran.
 ///
 /// A command that ran and failed has an error for its result and no streams, as a refusal has
-/// (2.1.355), so those are told apart by the host's own words: that it accepted the call, or the
-/// status the command ended with.
+/// (2.1.355). What tells it apart is the status it ended with, which its text begins with: that
+/// the call was accepted says only that it might run.
 fn ran(line: &serde_json::Value, id: &str, is_error: bool, content: &serde_json::Value) -> bool {
     use crate::claude::normalize::{marked_not_run, not_run};
-    let accepted = line.pointer("/permissionDecision/decision") == Some(&"accept".into());
-    !marked_not_run(line, id)
-        && (!not_run(line, id, is_error)
-            || accepted
-            || flatten_text(content).starts_with("Exit code "))
+    let text = flatten_text(content);
+    let status = text
+        .strip_prefix("Exit code ")
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|code| code.parse::<i32>().is_ok());
+    !marked_not_run(line, id) && (status || !not_run(line, id, is_error))
 }
 
 /// The command a shell tool call ran, if this is one.
@@ -1108,7 +1109,7 @@ mod tests {
                 r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{id}","name":"Bash","input":{{"command":"rm -rf build"}}}}]}},"timestamp":"2026-08-02T15:29:00.000Z"}}"#
             )
         };
-        // The three shapes an error's line has, as 2.1.355 writes them, and an older refusal.
+        // The shapes an error's line has in 2.1.355, an older refusal, and two made up here.
         let result = |id: &str, text: &str, marks: &str| {
             format!(
                 r#"{{"type":"user","toolUseResult":"Error: {text}"{marks},"message":{{"role":"user","content":[{{"type":"tool_result","content":"{text}","is_error":true,"tool_use_id":"{id}"}}]}},"timestamp":"2026-08-02T15:29:30.000Z"}}"#
@@ -1122,7 +1123,8 @@ mod tests {
             ("Permission for this action was denied.", "", false),
             ("Exit code 1", accepted, true),
             ("Exit code 1", "", true),
-            ("Command timed out after 2m", accepted, true),
+            ("Exit code unavailable", "", false),
+            ("spawn /bin/bash ENOENT", accepted, false),
         ] {
             let path = write(&dir, "s.jsonl", &format!("{}\n", call("t9")));
             let mut reader = TranscriptReader::new(&path);

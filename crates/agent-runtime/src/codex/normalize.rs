@@ -664,7 +664,8 @@ impl CodexNormalizer {
     /// Codex sends `item/started` before it asks about the command (0.163), and its status is
     /// `inProgress` either way. What tells the two apart is `processId`, the process the
     /// command runs in: an item announced for its approval has none. Without one, the start
-    /// waits for output or for a result that a command that ran leaves.
+    /// waits for output or for a result that a command that ran leaves. A result that is
+    /// neither that nor a refusal is kept as Codex sent it.
     fn started_once_seen(
         &mut self,
         method: &str,
@@ -673,11 +674,12 @@ impl CodexNormalizer {
     ) -> Vec<TervinEvent> {
         let item = &params["item"];
         let id = item["id"].as_str().unwrap_or_default();
+        let has_process = item["processId"].as_str().is_some_and(|p| !p.is_empty());
         if method == "item/started" {
             self.unstarted.remove(id);
             let is_start =
                 |e: &TervinEvent| matches!(e.payload, EventPayload::CommandStarted { .. });
-            if item["processId"].is_null() && events.iter().any(is_start) {
+            if !has_process && events.iter().any(is_start) {
                 self.unstarted
                     .extend(events.pop().map(|start| (id.to_string(), start)));
             }
@@ -686,21 +688,29 @@ impl CodexNormalizer {
         let Some(start) = self.unstarted.remove(id) else {
             return events;
         };
-        // A decline carries an exit code and a text of Codex's own, and a request that broke is
-        // `failed` with neither.
-        let ran = item["status"] != "declined"
-            && (item["status"] == "completed"
-                || !item["exitCode"].is_null()
-                || item["aggregatedOutput"]
-                    .as_str()
-                    .is_some_and(|o| !o.trim().is_empty()));
-        if ran {
+        let ended = events.iter().find_map(|e| match &e.payload {
+            EventPayload::CommandCompleted {
+                exit_code,
+                exit_code_reported,
+                ..
+            } => Some(*exit_code_reported || *exit_code == 0),
+            _ => None,
+        });
+        let Some(shown) = ended else {
+            // Declined, which `item()` has said.
+            return events;
+        };
+        let printed = |e: &TervinEvent| matches!(e.payload, EventPayload::CommandOutput { .. });
+        if shown || has_process || events.iter().any(printed) {
             events.insert(0, start);
+            return events;
         }
-        events
+        // `failed` and nothing else, which is also how Codex ends a command whose request broke.
+        self.unrecognised += 1;
+        vec![self.unclassified(method, &params.to_string())]
     }
 
-    /// Codex is being told that `item` may run, so it did not begin before now.
+    /// Codex is about to be told that `item` may run, so it did not begin before now.
     pub(super) fn allowed(&mut self, item: &str) {
         if let Some(start) = self.unstarted.get_mut(item) {
             start.ts = tervin_core::now();

@@ -87,7 +87,7 @@ fn asks(id: u64, command: &str) -> Value {
 fn command(method: &str, status: &str, exit: Option<i32>) -> Value {
     json!({ "method": method, "params": { "threadId": SESSION, "turnId": "turn_1", "item": {
         "id": "run-1", "type": "commandExecution", "command": "cargo test", "cwd": "/",
-        "status": status, "exitCode": exit, "durationMs": exit.map(|_| 1500) } } })
+        "processId": "7", "status": status, "exitCode": exit, "durationMs": exit.map(|_| 1500) } } })
 }
 
 fn once() -> ApprovalOutcome {
@@ -545,6 +545,7 @@ async fn a_command_asked_about_across_the_quit_starts_with_the_yes_and_is_one_ru
         let mut line = command(method, status, exit);
         line["params"]["item"]["id"] = "c600".into();
         line["params"]["item"]["command"] = LINE.into();
+        line["params"]["item"]["processId"] = Value::Null;
         line
     };
     let started = |world: &World| {

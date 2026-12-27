@@ -38,7 +38,8 @@ marked superseded. Each entry below says what a person who used one of them does
   said once Codex names its process, or by its first output or its result. Where Codex names no process, as when it
   asks you first in 0.163, a command that prints nothing is on the timeline as run only when it ends.
 - A Claude Code session you started in a pane says a command ran once its result shows it, and not when it was
-  called. One that ran and failed is now in the Ledger, where it was left out as if it had been refused.
+  called. One that ended with a status other than 0 is now in the Ledger, where it was left out as if it had been
+  refused.
 - A call to one of Tervin's own MCP tools that Tervin refused is in the Ledger as refused, with its reason, and one
   that failed as failed, which includes a switch Tervin could not read. Both were recorded as succeeded, or not at all.
 
