@@ -130,40 +130,45 @@ function run(source: string, texts: string[]): Promise<Span[][] | PatternTrouble
 async function ask(): Promise<void> {
   // After this turn, so that a screen of lines is one question.
   await Promise.resolve();
-  while (wanted.size > 0) {
-    if (!covering()) {
-      wanted.clear();
-      break;
-    }
-    const batch = [...wanted].slice(0, BATCH);
-    const found: Span[][] = batch.map(() => []);
-    let whole = true;
-    for (const source of live()) {
-      const answer = await run(source, batch);
-      // The setting changed under the question: what was found is not the whole answer.
-      if (answer === null) {
-        whole = false;
+  try {
+    while (wanted.size > 0) {
+      if (!covering()) {
+        wanted.clear();
         break;
       }
-      if (typeof answer === "string") setAside(source, answer);
-      else answer.forEach((spans, i) => found[i]!.push(...spans));
+      const batch = [...wanted].slice(0, BATCH);
+      const found: Span[][] = batch.map(() => []);
+      let whole = true;
+      for (const source of live()) {
+        const answer = await run(source, batch);
+        // The setting changed under the question: what was found is not the whole answer.
+        if (answer === null) {
+          whole = false;
+          break;
+        }
+        if (typeof answer === "string") setAside(source, answer);
+        else answer.forEach((spans, i) => found[i]!.push(...spans));
+      }
+      if (!whole) continue;
+      batch.forEach((text, i) => {
+        wanted.delete(text);
+        known.set(text, found[i]!);
+      });
+      for (const text of known.keys()) {
+        if (known.size <= KNOWN) break;
+        known.delete(text);
+      }
+      const answered = new Set(batch);
+      waiters = waiters.filter((waiter) => {
+        waiter.left = waiter.left.filter((text) => !answered.has(text));
+        if (waiter.left.length === 0) waiter.resolve();
+        return waiter.left.length > 0;
+      });
+      changed();
     }
-    if (!whole) continue;
-    batch.forEach((text, i) => {
-      wanted.delete(text);
-      known.set(text, found[i]!);
-    });
-    for (const text of known.keys()) {
-      if (known.size <= KNOWN) break;
-      known.delete(text);
-    }
-    const answered = new Set(batch);
-    waiters = waiters.filter((waiter) => {
-      waiter.left = waiter.left.filter((text) => !answered.has(text));
-      if (waiter.left.length === 0) waiter.resolve();
-      return waiter.left.length > 0;
-    });
-    changed();
+  } finally {
+    // Here and not once this promise settles: a line asked about in between would wait for good.
+    asking = false;
   }
   for (const { resolve } of waiters.splice(0)) resolve();
 }
@@ -175,7 +180,7 @@ function read(texts: readonly string[]): Promise<void> {
   const done = new Promise<void>((resolve) => waiters.push({ left: [...texts], resolve }));
   if (!asking) {
     asking = true;
-    void ask().finally(() => (asking = false));
+    void ask();
   }
   return done;
 }
