@@ -12,6 +12,20 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Spaces, and docked and floating panes
+
+- A space is a whole strip of tabs with a name. ⌃⌘N makes one with a new terminal in it, and ⌃⌘] and ⌃⌘[ go to the
+  next and the one before. Their names stand before the tabs once there are two; until then nothing is drawn, and a
+  new tab is always a new terminal in the space you are in. Drop a tab or a pane on a name to move it there, or
+  use the command palette. A space ends with its last tab.
+- A name says how many panes in that space wait on you, and ⌥⌘U goes to the next one wherever it is.
+- ⌥⇧⌘F floats a pane over its tab, and puts it back. Drag its bar to move it and its corner to resize it.
+- Dock pane at the left, right or bottom keeps one beside every tab of its space. Drag a pane's header to the outer
+  edge of the terminal, or use the command palette. ⌥⌘O goes between the tab and what floats or is docked.
+- None of it restarts a shell. ⌘Z undoes a float, a dock and a move, and a restart brings the arrangement back.
+- Closing a tab leaves its floating pane open, as a tab. tmux's own panes cannot float or dock.
+- Tools using `tervin ctl` cannot make a space, move a pane to one or change the one you are looking at.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

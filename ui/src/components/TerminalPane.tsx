@@ -149,7 +149,7 @@ import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
-import { stripTabs } from "../lib/spaces";
+import { shownTabs, stripTabs } from "../lib/spaces";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -7443,7 +7443,10 @@ function PaneHead({
   // The tab's tree rather than what is on screen: a zoom hides the siblings and leaves them.
   const split = useWorkspace((s) => {
     const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
-    return tab?.root ? listPanes(tab.root).length > 1 : false;
+    if (!tab?.root) return false;
+    // One with another floating over it or docked beside it is one of several as well (#930).
+    const shown = shownTabs(s);
+    return listPanes(tab.root).length > 1 || (shown.length > 1 && shown.includes(tab));
   });
   const name = useWorkspace((s) => s.panes[paneId]?.name ?? null);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");

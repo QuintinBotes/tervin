@@ -152,7 +152,7 @@ describe("moving a pane out of its tab and back", () => {
       expect(shellOf(a)).toEqual(still);
     };
 
-    await key("f", { meta: true, alt: true });
+    await key("f", { meta: true, alt: true, shift: true });
     expect(holding(b).aside?.kind).toBe("float");
     expect(onScreen(a) && onScreen(b)).toBe(true);
     same();
@@ -163,7 +163,7 @@ describe("moving a pane out of its tab and back", () => {
       expect(paneEl(b)).toBe(mounted);
       same();
     }
-    await key("f", { meta: true, alt: true });
+    await key("f", { meta: true, alt: true, shift: true });
     expect(holding(b)).toBe(holding(a));
     same();
 
@@ -226,7 +226,9 @@ describe("moving a pane out of its tab and back", () => {
     await started(focused());
     await act(async () => s().setActivePane(b));
     await run("pane.float");
-    await act(async () => s().removePane(b));
+    // Alone in its box, it has the close button a pane of a split has.
+    await act(async () => void fireEvent.click(within(paneEl(b)).getByRole("button", { name: /^Close/ })));
+    expect(s().panes[b]).toBeUndefined();
     expect(focused()).toBe(a);
   });
 

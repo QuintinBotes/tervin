@@ -1311,6 +1311,9 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
+  "surfaces/terminal/SpaceNames.tsx": {
+    sites: false, because: "The names of the spaces, and nothing at all while there are fewer than two.",
+  },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
   },

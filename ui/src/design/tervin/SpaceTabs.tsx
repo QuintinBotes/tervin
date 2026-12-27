@@ -59,6 +59,7 @@ export function SpaceTabs({
             data-space={id}
             variant={id === here ? "secondary" : "ghost"}
             size="xs"
+            className="data-drop:ring-2 data-drop:ring-primary"
             aria-pressed={id === here}
             title={t("space.help")}
             onClick={() => onGo(id)}

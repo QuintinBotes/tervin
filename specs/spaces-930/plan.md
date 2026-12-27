@@ -46,13 +46,13 @@ is not mounted again at all. A tab in a space out of sight is `display: none`, a
 
 | Action | Default chord | What |
 |---|---|---|
-| `pane.float` | ⌥⌘F | Float the pane over its tab, or put a floating one back |
+| `pane.float` | ⌥⇧⌘F | Float the pane over its tab, or put a floating one back |
 | `pane.dock.left`, `.right`, `.bottom` | none | Dock it there, or put it back where it is docked there |
 | `pane.focus.beside` | ⌥⌘O | The keyboard to the next floating or docked pane, and back to the tab |
 | `space.new` | ⌃⌘N | A new space with one new terminal in it |
 | `space.next`, `space.prev` | ⌃⌘] and ⌃⌘[ | The space beside this one |
 
-⌃⌘ and ⌥⌘ chords are never sent to a program. The chords for moving and resizing a pane move and resize a floating
+⌃⌘ and ⌥⌘ chords are never sent to a program. (⌥⌘F was the first choice and is the editor's find and replace.) The chords for moving and resizing a pane move and resize a floating
 box, and the resize chords a dock, where the tree has nothing of its own to do. ⌥⌘ and an arrow steps out of the
 tab into a dock on that side. The palette also has a row for each space, for renaming one, and for moving a tab.
 

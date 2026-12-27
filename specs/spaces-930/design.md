@@ -1,6 +1,10 @@
 # Do workspaces need spaces, and panes a dock? (#930)
 
-**Status**: a design for the owner, 2026-12-26. Nothing here is built. Code was read at `3f571fb8`; nothing
+**Superseded**: the owner decided on 2026-12-27 that Tervin gets spaces, docked panes and floating panes, against
+the recommendation below. [plan.md](plan.md) is what was built. What this note says is not there was not there on
+2026-12-26 and is now; the rest is kept as the record of what was read then.
+
+**Status**: a design for the owner, 2026-12-26. Code was read at `3f571fb8`; nothing
 was run. What cmux does is taken from its own shipped guide (2.0.0) and was not tried. No code was copied.
 
 ## Recommendation

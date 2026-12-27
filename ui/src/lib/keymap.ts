@@ -194,11 +194,12 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
   // Docked and floating panes, and spaces (#930). ⌥⌘ and ⌃⌘ chords are never sent to a program.
-  { id: "pane.float", label: "Float pane, or put it back", keys: "mod+alt+f", when: "global" },
-  { id: "pane.dock.left", label: "Dock pane at the left, or put it back", keys: "", when: "global" },
-  { id: "pane.dock.right", label: "Dock pane at the right, or put it back", keys: "", when: "global" },
-  { id: "pane.dock.bottom", label: "Dock pane at the bottom, or put it back", keys: "", when: "global" },
-  { id: "pane.focus.beside", label: "Focus the floating or docked pane", keys: "mod+alt+o", when: "global" },
+  // Not ⌥⌘F, which is find and replace in the editor.
+  { id: "pane.float", label: "Float pane, or put back", keys: "mod+option+shift+f", when: "global" },
+  { id: "pane.dock.left", label: "Dock pane left", keys: "", when: "global" },
+  { id: "pane.dock.right", label: "Dock pane right", keys: "", when: "global" },
+  { id: "pane.dock.bottom", label: "Dock pane bottom", keys: "", when: "global" },
+  { id: "pane.focus.beside", label: "Focus floating or docked", keys: "mod+alt+o", when: "global" },
   { id: "space.new", label: "New space", keys: "mod+ctrl+n", when: "global" },
   { id: "space.next", label: "Next space", keys: "mod+ctrl+]", when: "global" },
   { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },

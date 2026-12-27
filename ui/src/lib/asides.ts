@@ -166,7 +166,7 @@ export function putBack(store: Store, paneId: string, tabId?: string): boolean {
   return true;
 }
 
-/** ⌥⌘F: float the pane over its tab, or put a floating one back. */
+/** ⌥⇧⌘F: float the pane over its tab, or put a floating one back. */
 export function toggleFloat(store: Store, paneId: string): void {
   const s = store.getState();
   const tab = holding(s, paneId);

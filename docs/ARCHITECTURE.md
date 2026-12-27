@@ -4959,6 +4959,18 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
+**A docked or floating pane is a tab record with a place of its own** (#930). `ui/src/lib/spaces.ts` keeps it in
+`tabs` with an `aside`, after the strip's tabs, and the strip does not draw it. So it holds a tree, and every rule
+that finds a pane by walking `tabs` finds it: closing, saving, the bell, undo, `ctl`. The other place it could
+have stood, a list beside the trees, would have had to be told to each of them. A space is an id on the tab, and
+which space is on screen is read from the active tab and stored nowhere, so whatever brings a pane forward brings
+its space with it. `settle` runs inside every write to the store and keeps what the two need true: a floating
+pane goes where its tab goes, and becomes a tab, with its shell, when that tab closes. With no space made and
+nothing docked or floating it gives back the state it was given. `TerminalSurface` draws its boxes in the order
+they were first shown and never in the order of `tabs`, because an element moved in the document loses its focus
+and its scroll. No verb of `tervin ctl` makes a space, moves a pane to one, floats or docks one, or changes the
+space on screen (`nothing_outside_changes_the_space_on_screen`).
+
 **There are nine surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
 History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
 exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a

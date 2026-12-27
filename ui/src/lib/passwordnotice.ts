@@ -42,6 +42,7 @@ useWorkspace.subscribe((state, previous) => {
   if (
     state.panes === previous.panes &&
     state.tabs === previous.tabs &&
+    state.spaces === previous.spaces &&
     state.activeTabId === previous.activeTabId &&
     state.surface === previous.surface
   ) {
