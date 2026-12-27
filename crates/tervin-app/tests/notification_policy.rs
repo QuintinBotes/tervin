@@ -109,6 +109,20 @@ mod notification_policy {
     }
 
     #[test]
+    fn the_length_a_person_chose_is_the_line_and_an_older_row_keeps_thirty_seconds() {
+        let prefs = NotificationPrefs {
+            long_command_secs: 300,
+            ..wanted()
+        };
+        assert!(!should_notify_long_command(Some(299_999), AWAY, prefs));
+        assert!(should_notify_long_command(Some(300_000), AWAY, prefs));
+        let older: NotificationPrefs = serde_json::from_str(r#"{"approval":false}"#).unwrap();
+        assert!(should_notify_long_command(LONG, AWAY, older));
+        assert!(!should_notify_long_command(SHORT, AWAY, older));
+        assert!(older.password && !older.dock_bounce && !older.quiet_hours.on);
+    }
+
+    #[test]
     fn a_command_with_no_recorded_duration_is_never_treated_as_a_long_one() {
         // A Block whose end was never seen — the shell exited mid-command, or shell
         // integration was turned off part-way. Tervin does not know how long it ran, and
@@ -221,13 +235,16 @@ mod notification_policy {
         // It is also the reason the two Notification Center rows in the macOS section are
         // `Partial` and not `Supported`. Delivery is not observable from here, and a
         // capability is upgraded by an observation.
-        let delivery = post(&Notification {
-            title: "Succeeded after 42s".to_string(),
-            body: "cargo test --workspace\n/tmp/somewhere".to_string(),
-            group: "tervin.long-command".to_string(),
-            category: None,
-            id: None,
-        });
+        let delivery = post(
+            &Notification {
+                title: "Succeeded after 42s".to_string(),
+                body: "cargo test --workspace\n/tmp/somewhere".to_string(),
+                group: "tervin.long-command".to_string(),
+                category: None,
+                id: None,
+            },
+            Default::default(),
+        );
 
         // **The claim is "nothing was posted, and the reason is legible", and that is
         // true on every platform — but the reason is not the same one.** This asserted

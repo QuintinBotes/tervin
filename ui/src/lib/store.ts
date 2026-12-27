@@ -10262,8 +10262,16 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
 }
 
 /**
+ * Whether a command in this pane waits on a password where it cannot be seen (#976). A pane
+ * on screen has its own strip saying so, and the person may be typing it.
+ */
+export function passwordWaits(state: WorkspaceState, paneId: string): boolean {
+  return Boolean(state.panes[paneId]?.secureInput) && !visiblePanes(state).includes(paneId);
+}
+
+/**
  * A pane asking for someone: a bell or a program's notification not yet seen, a Thread
- * in that pane waiting on you, or a program in it reporting that it is blocked on input
+ * in that pane waiting on you, a password asked for out of sight, or a program in it reporting that it is blocked on input
  * (OSC 7501). The last is the program's claim and a state rather than an event, so no
  * visit clears it: it goes when the program says otherwise or stops being there to say it.
  *
@@ -10272,6 +10280,7 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
  */
 export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
+  if (passwordWaits(state, paneId)) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
 }

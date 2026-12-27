@@ -989,6 +989,11 @@ impl Reviews {
     }
 }
 
+/// What the question before quitting calls each review running now (#976).
+pub fn running_names() -> Vec<String> {
+    vec!["a review-voice review".to_string(); RUNNING.lock().of.len()]
+}
+
 /// On quit: stop each review and wait, up to `limit`, for its Ledger row; then kill whatever
 /// review-voice child is left and start no other.
 pub fn stop_all(limit: Duration) {

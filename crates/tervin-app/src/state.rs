@@ -1812,12 +1812,29 @@ impl AppState {
     /// matters on the daemon path — an attach is told the state of a pane already
     /// holding one, and that arrival is not a new edge.
     pub fn set_secure_input(&self, pane_id: &PaneId, active: bool) -> bool {
-        let mut held = self.secure_input.write();
         if active {
-            held.insert(pane_id.clone())
-        } else {
-            held.remove(pane_id)
+            return self.secure_input.write().insert(pane_id.clone());
         }
+        let ended = self.secure_input.write().remove(pane_id);
+        if ended {
+            // Here, where every way of ending comes through: a banner about a question that
+            // was answered would send the person to a pane that asks nothing (#976).
+            crate::macos::notify::withdraw(&crate::notices::password_id(pane_id));
+        }
+        ended
+    }
+
+    /// The command running in a pane, as its shell reported it.
+    pub fn running_command(&self, pane_id: &PaneId) -> Option<String> {
+        let block = self.panes.read().get(pane_id)?.builder.open_block_id()?;
+        Some(self.blocks.get(&block)?.command)
+    }
+
+    /// Where the window last said a pane sits.
+    pub fn pane_place(&self, pane_id: &PaneId) -> Option<crate::macos::notify::program::Place> {
+        let places = self.pane_places.lock();
+        let mut all = places.values().flatten();
+        all.find(|p| p.pane_id == pane_id.as_str()).cloned()
     }
 
     /// Whether this pane is reading input it does not echo.
@@ -5325,8 +5342,13 @@ impl TervinArbiter {
                 self.recorder.queue(move |rows| {
                     use crate::macos::notify;
                     let due = banner_due(&rules, &holds, &asked.id);
-                    if notify::should_notify_approval(notification_prefs_in(&rows.store)) && due {
-                        let _ = notify::post(&notify::approval::banner(&asked));
+                    let prefs = notification_prefs_in(&rows.store);
+                    if notify::should_notify_approval(prefs) && due {
+                        crate::notices::deliver(
+                            crate::notices::Kind::Approval,
+                            &prefs,
+                            &notify::approval::banner(&asked),
+                        );
                     }
                     // Slack has its own cell, read inside; a request answered already
                     // is not announced anywhere.

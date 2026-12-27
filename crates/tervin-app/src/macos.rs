@@ -25,7 +25,7 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty-three rows against the mockup's nineteen, and the five differences are
+//! Twenty-four rows against the mockup's nineteen, and the six differences are
 //! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
 //! common but a line in a mockup: one is blocked by code signing for ever and the other
 //! is a bundle declaration with a security constraint attached to it, and a single
@@ -46,6 +46,7 @@
 //! "A program asks to notify you" answers no mockup switch either. It is spec 036's
 //! fourth notification switch, and it has a row because it is a switch: a preference
 //! with no row would have nowhere to be turned on and nowhere to state its limits.
+//! "A command asks for a password" (#976) is there for the same reason.
 //!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
@@ -265,8 +266,9 @@ fn notification_rows() -> Vec<MacosRow> {
         MacosRow::caveated(
             "notify_long_command",
             "Long command completed",
-            "For a command that ran over 30 seconds while Tervin was in the background.",
-            "Posted for a command that ran 30 seconds or longer and finished while Tervin's \
+            "For a command that ran longer than the length you choose below, while Tervin was \
+             in the background.",
+            "Posted for a command that ran that long or longer and finished while Tervin's \
              window was not focused; a command that ended in front of you is left alone, \
              because the shell has already printed the result on the screen you are looking \
              at. Delivery is observed from the built Tervin.app only: macOS gives a process \
@@ -274,6 +276,18 @@ fn notification_rows() -> Vec<MacosRow> {
              and every test binary. Whether a banner then appears is decided by your Focus \
              and per-app notification settings, which Tervin does not read. \
              Nobody has observed one from the built app.",
+        ),
+        MacosRow::caveated(
+            "notify_password",
+            "A command asks for a password",
+            "For a command waiting on a password while Tervin was in the background.",
+            "Posted when a program in a pane has been reading a line without showing it for a \
+             second and no Tervin window is in front. It names the program, the tab and the \
+             pane, and never what was typed or what the program asked; it goes when the \
+             question is answered. With Tervin in front, the tab says so instead, and so does \
+             the notice rail. A question inside a shell on another machine cannot be seen from \
+             here. Delivery is observed from the built Tervin.app only. Nobody has observed \
+             one from the built app.",
         ),
         MacosRow::caveated(
             "notify_program",
@@ -549,7 +563,7 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              \u{2318}W and \u{2318}Q are different keys. It matters more here than in most: a \
              Tervin window is holding shells, and closing one used to kill every process \
              in every pane the supervisor daemon was not carrying. \u{2318}Q still quits, \
-             and still stops the ssh forwards this window opened on its way out. Three \
+             asking first when a command or an agent is running, and still stops the ssh forwards this window opened on its way out. Three \
              routes bring it back: the Dock icon, \"Open Tervin\" in the menu bar extra, \
              and the global hotkey if you have set one. Each has a way of not being \
              there: the hotkey is unset on a fresh profile, and the status item is a \
@@ -1790,7 +1804,8 @@ pub mod notify {
 
     /// How long a command has to run before finishing it is worth an interruption.
     ///
-    /// Thirty seconds is the spec's number, and the reasoning is what makes it that
+    /// The length a profile starts with; the person's own is
+    /// [`NotificationPrefs::long_command_secs`] (#976). Thirty seconds is the spec's number, and the reasoning is what makes it that
     /// rather than five or three hundred. Below it, a banner arrives for work the user
     /// was still sitting through — `git status` in a window that happened not to be in
     /// front — and a notification for something you were about to look at anyway is the
@@ -1824,16 +1839,25 @@ pub mod notify {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(default, rename_all = "camelCase")]
     pub struct NotificationPrefs {
-        /// A command that ran longer than [`LONG_COMMAND_MS`] finishing while you were
-        /// away.
+        /// A command that ran for [`long_command_secs`](Self::long_command_secs) finishing
+        /// while you were away.
         pub long_command: bool,
+        /// How long that is, in seconds. For Slack's cell too.
+        pub long_command_secs: u32,
         /// An agent asking for permission.
         pub approval: bool,
         /// A Thread reaching a terminal state.
         pub thread_end: bool,
         /// A program in a pane asking to notify you (OSC 9, 99 or 777). See [`program`].
         pub program: bool,
-        /// The Slack column of the matrix (spec 015). The four fields above are the desktop
+        /// A command asking for a password in a pane you are away from (#976).
+        pub password: bool,
+        /// Which kinds make a sound. How a notice goes out is [`crate::notices`]'s.
+        pub sounds: crate::notices::Sounds,
+        /// The Dock icon bounces once with a notice.
+        pub dock_bounce: bool,
+        pub quiet_hours: crate::notices::QuietHours,
+        /// The Slack column of the matrix (spec 015). The fields above are the desktop
         /// column, kept flat so a row a build before the matrix wrote reads unchanged.
         pub slack: SlackCells,
     }
@@ -1842,9 +1866,14 @@ pub mod notify {
         fn default() -> Self {
             Self {
                 long_command: true,
+                long_command_secs: (LONG_COMMAND_MS / 1_000) as u32,
                 approval: true,
                 thread_end: true,
                 program: false,
+                password: true,
+                sounds: Default::default(),
+                dock_bounce: false,
+                quiet_hours: Default::default(),
                 slack: SlackCells::default(),
             }
         }
@@ -1948,15 +1977,15 @@ pub mod notify {
         if window_focused {
             return false;
         }
-        duration_ms.is_some_and(|ms| ms >= LONG_COMMAND_MS)
+        duration_ms.is_some_and(|ms| ms >= u64::from(prefs.long_command_secs) * 1_000)
     }
 
     /// How long a command took, in the shortest form that stays exact to the second.
     ///
     /// Seconds under a minute and `2m 14s` over it, because a banner is read at a
     /// glance from the corner of a screen and `134s` makes the reader do the division.
-    /// Never milliseconds: nothing reaches this that ran for less than
-    /// [`LONG_COMMAND_MS`], and three more digits would be precision the number does
+    /// Never milliseconds: nothing reaches this that ran for less than a second, and three
+    /// more digits would be precision the number does
     /// not have — a shell reports when a command ended, not when it stopped working.
     pub fn describe_duration(ms: u64) -> String {
         let seconds = ms / 1_000;
@@ -2392,12 +2421,12 @@ pub mod notify {
         use objc2::rc::Retained;
         use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
         use objc2::{define_class, msg_send, AnyThread, DefinedClass};
-        use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
+        use objc2_foundation::{NSArray, NSBundle, NSDateComponents, NSError, NSSet, NSString};
         use objc2_user_notifications::{
-            UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationAction,
-            UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-            UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter,
-            UNUserNotificationCenterDelegate,
+            UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent,
+            UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+            UNNotificationCategoryOptions, UNNotificationRequest, UNNotificationResponse,
+            UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
         };
 
         /// Asked for once per process, not once per notification.
@@ -2461,7 +2490,7 @@ pub mod notify {
             NSBundle::mainBundle().bundleIdentifier().is_some()
         }
 
-        pub fn post(notification: &Notification) -> Delivery {
+        pub fn post(notification: &Notification, how: crate::notices::How) -> Delivery {
             if !is_bundled() {
                 return Delivery::NotAttempted(NO_BUNDLE);
             }
@@ -2513,6 +2542,11 @@ pub mod notify {
                 content.setCategoryIdentifier(&NSString::from_str(category));
             }
 
+            if how.sound {
+                // macOS's own, so its volume, Focus and per-app switch all still decide.
+                content.setSound(Some(&UNNotificationSound::defaultSound()));
+            }
+
             // Unique per post unless the caller named one. A repeated identifier
             // replaces the earlier notification silently, which is the grouping
             // `threadIdentifier` does properly — a UUID here is what stops a second
@@ -2523,11 +2557,21 @@ pub mod notify {
                 .id
                 .clone()
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            let trigger = how.until.map(|end| {
+                // The clock's reading and not a number of seconds, so macOS follows a changed
+                // clock while it holds it. Five seconds past the minute, because a trigger
+                // set just as the end comes would otherwise wait for tomorrow's.
+                let at = NSDateComponents::new();
+                at.setHour(end.hour().into());
+                at.setMinute(end.minute().into());
+                at.setSecond(5);
+                UNCalendarNotificationTrigger::triggerWithDateMatchingComponents_repeats(&at, false)
+            });
             let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
                 &NSString::from_str(&identifier),
                 &content,
-                // No trigger: deliver now rather than on a schedule.
-                None,
+                // No trigger delivers now.
+                trigger.as_deref().map(|t| t.as_ref()),
             );
             // No completion handler. The only thing it reports is a request macOS
             // rejected, which is not something Tervin can act on or the user can fix,
@@ -2547,6 +2591,13 @@ pub mod notify {
             // Both: one still being added is pending, and one on screen is delivered.
             center.removePendingNotificationRequestsWithIdentifiers(&identifiers);
             center.removeDeliveredNotificationsWithIdentifiers(&identifiers);
+        }
+
+        pub fn drop_waiting() {
+            if is_bundled() {
+                UNUserNotificationCenter::currentNotificationCenter()
+                    .removeAllPendingNotificationRequests();
+            }
         }
 
         define_class!(
@@ -2608,6 +2659,9 @@ pub mod notify {
             }
 
             let center = UNUserNotificationCenter::currentNotificationCenter();
+            // Held for quiet hours by a Tervin that did not quit in order: its questions
+            // are not this one's, so their buttons would answer nothing.
+            center.removeAllPendingNotificationRequests();
             center.setNotificationCategories(&NSSet::from_retained_slice(&[
                 category(CATEGORY_GATE),
                 category(CATEGORY_OBSERVED),
@@ -2665,11 +2719,13 @@ pub mod notify {
     mod platform {
         use super::{Delivery, Installed, Notification, Responder};
 
-        pub fn post(_notification: &Notification) -> Delivery {
+        pub fn post(_notification: &Notification, _how: crate::notices::How) -> Delivery {
             Delivery::NotAttempted("Notification Center is macOS only; this build posts nothing.")
         }
 
         pub fn withdraw(_identifier: &str) {}
+
+        pub fn drop_waiting() {}
 
         pub fn install(_responder: Responder) -> Installed {
             Installed::NotAttempted(
@@ -2694,8 +2750,15 @@ pub mod notify {
     /// A caller that gets `NotAttempted` has lost nothing it needed — the same fact is
     /// already on screen in the Deck or on the tab strip, which is where it was before
     /// this module existed.
-    pub fn post(notification: &Notification) -> Delivery {
-        platform::post(notification)
+    ///
+    /// [`crate::notices::deliver`] is the one caller outside a test: it decides `how`.
+    pub fn post(notification: &Notification, how: crate::notices::How) -> Delivery {
+        platform::post(notification, how)
+    }
+
+    /// Take back every notification still waiting for quiet hours to end.
+    pub fn drop_waiting() {
+        platform::drop_waiting()
     }
 
     /// Take back the notification posted under `identifier`, on screen or still on its way.
@@ -4399,6 +4462,7 @@ mod tests {
             "notify_approval",
             "notify_thread_end",
             "notify_long_command",
+            "notify_password",
             "notify_program",
         ] {
             let status = status_on(Platform::Macos, None);

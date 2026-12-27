@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Notices for passwords, quiet hours, and a question before quitting
+
+- A command that asks for a password in a tab you are not looking at marks the tab and says so. macOS tells
+  you when Tervin is not in front. The notice names the program and the tab, never what it asked.
+- Settings, Notifications: how long a command must run to be worth a notice, a sound per kind of notice and a
+  Dock bounce, all off, and quiet hours. In quiet hours macOS shows a notice when they end. Tervin's own window
+  still shows what waits on you.
+- Quitting asks when a command or an agent is running, and names what ends and what goes on without Tervin.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

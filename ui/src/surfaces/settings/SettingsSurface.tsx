@@ -59,6 +59,7 @@ import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { NoticeOptions } from "./notices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
@@ -598,6 +599,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
       return (
         <>
           <MacosSection only="notifications" onOpenAppearance={showAppearance} />
+          <NoticeOptions />
           <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
         </>
       );

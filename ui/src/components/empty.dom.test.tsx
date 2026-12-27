@@ -1394,6 +1394,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
       "is one plain line saying which files were read, as a read that failed is.",
   },
+  "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
   "surfaces/settings/notifications.tsx": {
     sites: false,
     because:

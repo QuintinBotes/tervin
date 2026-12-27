@@ -69,7 +69,9 @@ is what the pane is and not a call for someone
 says it is waiting for input" in place of "waiting on you", and the tab's marker is `[>]` with
 "A program in this tab says it is waiting for input" as its title and its accessible name
 (`adds_the_programs_claim_to_the_panes_spoken_name_only_while_it_stands`,
-`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). Nobody has
+`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). A command that asks for
+a password in a tab not on screen marks it `[*]`, with "A command in this tab asks for a password"
+(`marks_the_tab_and_says_so_until_the_pane_is_looked_at`). Nobody has
 listened to any of it: these assert the names jsdom computes, not what VoiceOver says.
 
 **That element is the one the pane header draws, and the name announced is the name

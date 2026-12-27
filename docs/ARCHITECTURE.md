@@ -2561,7 +2561,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides and the disclosure level) into the `kv` rows the
+keybinding overrides, the disclosure level, and three things about notices: the length worth one, the sounds and
+the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2570,7 +2571,7 @@ overwrites the other; a missing file is written whole from the store, and one th
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
-or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
+or change what an agent may do, quiet hours and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
@@ -4138,8 +4139,8 @@ project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-three rows against the
-mockup's nineteen, and five differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-four rows against the
+mockup's nineteen, and six differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -4148,7 +4149,8 @@ be hiding a capability; and "Close, hide and quit" was added when the red button
 process and started putting the window away, a rule that lives in `tervin-app/src/window.rs` and is
 `Partial` because a close request reaches an application from the window server and no binary `cargo
 test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
-notification switch, which needs a row to be turned on at all.
+notification switch, which needs a row to be turned on at all; and #976's switch for a password question is a row
+for the same reason.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this
@@ -4187,6 +4189,15 @@ and pane, and the SSH profile a pane was launched from: the window sends its who
 (`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
 closes. No title is in it, because a title is the program's own words, and the session file does
 not keep the profile, because any program run as the person can write that file.
+
+**Every macOS notice leaves through `notices.rs`, and quitting is asked about in `quit.rs`** (#976).
+`notices::deliver` decides the sound, the Dock and quiet hours for a kind of notice, by comparing the
+wall clock at that moment, so midnight and a changed clock need no case of their own. A notice in quiet
+hours is given to macOS with a calendar trigger at their end; nothing in the window reads the setting.
+The banner for a password question is decided here too, from the terminal's `secure_input` edge and one
+second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
+the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
+A log out, restart or shut down is never asked about, and neither is an `e2e` build.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

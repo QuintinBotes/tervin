@@ -108,6 +108,11 @@ or session file reaches it.
 `crates/tervin-app/tests/notification_policy.rs` holds the rule and the text; nobody has watched one
 arrive from the built app.
 
+**A password banner says which program and where, and nothing it asked.** When a terminal's echo has
+been off for a second and no Tervin window is in front, the banner names the program, if the command is
+one plain command, and the tab and pane. It never carries the prompt, an argument or what was typed
+(`a_password_banner_carries_the_programs_name_and_nothing_typed`).
+
 **Touch ID can stand in front of a High or Critical approval, and it is off until asked for.**
 With `security.touch_id_high_risk` set (Settings › About › macOS), Tervin asks `LAContext` for a
 biometric confirmation before putting such a decision through. The check is inside
@@ -1270,11 +1275,12 @@ Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
-fields, keybinding overrides and the disclosure level. Nothing that
+fields, keybinding overrides, the disclosure level, and from the notices only how long a command runs
+before it is worth one, the sounds and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
-to write the clipboard, the paste history, whether pane output is saved to disk, and the notification
-switches, among them the banner for an agent's waiting request. A font family that could close the
+to write the clipboard, the paste history, whether pane output is saved to disk, quiet hours, and the switches
+that turn a notice on or off, among them the banner for an agent's waiting request. A font family that could close the
 stylesheet the DOM renderer writes it into is refused. Naming one of those, or anything else, is refused by name and line, and then nothing in the
 file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`). A keybinding from
 the file can move a built-in action to another chord, except the two that answer or change what an

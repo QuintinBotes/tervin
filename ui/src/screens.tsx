@@ -421,7 +421,14 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
       : [],
   // The host's own rows (`crates/tervin-app/src/macos.rs`), labels and summaries verbatim.
   notification_settings: () => ({
-    prefs: { longCommand: true, approval: true, threadEnd: true, program: false },
+    prefs: {
+      longCommand: true, approval: true, threadEnd: true, program: false,
+      longCommandSecs: 30,
+      password: true,
+      sounds: { approval: false, password: false, threadEnd: false, longCommand: false, program: false },
+      dockBounce: false,
+      quietHours: { on: false, from: "22:00:00", to: "07:00:00" },
+    },
     authorisation: "granted",
     systemNotice: null,
   }),
@@ -435,7 +442,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
         rows: [
           { id: "notify_approval", label: "Agent needs approval", detail: "A banner carrying Deny and Open thread; approving is done in Tervin.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_thread_end", label: "Thread finished or failed", detail: "One notification per Thread, with the outcome in the body.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
-          { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran over 30 seconds while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran longer than the length you choose below, while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_program", label: "A program asks to notify you", detail: "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 always reaches the notice rail; this also raises a macOS banner.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
         ],
       },

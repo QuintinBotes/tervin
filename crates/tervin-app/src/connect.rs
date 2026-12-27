@@ -529,6 +529,11 @@ pub fn attach(app: tauri::AppHandle) {
     let _ = WINDOW.set(app);
 }
 
+/// The application, once it is up: `None` in every test binary.
+pub(crate) fn window() -> Option<&'static tauri::AppHandle> {
+    WINDOW.get()
+}
+
 /// Raise `event` on every channel other than the desktop whose cell is on. Returns at once;
 /// the post runs on the async runtime, so no caller waits on Slack.
 pub fn notify(event: Event, context: Context) {

@@ -1190,6 +1190,15 @@ pub fn stop(host: &Host, task: &TaskId, slug: &str) -> CommandResult<()> {
     Ok(stop_entry(entry)?)
 }
 
+/// What the question before quitting calls each partner running now (#976).
+pub fn running_names() -> Vec<String> {
+    let runs = RUNS.lock();
+    runs.values()
+        .filter(|entry| entry.view.running)
+        .map(|entry| format!("{} through stack-partner", entry.view.agent.name()))
+        .collect()
+}
+
 /// On quit: stop every running partner and wait, up to `limit`, for each Run to be sealed.
 pub fn stop_all(limit: Duration) {
     for entry in RUNS.lock().values_mut() {
