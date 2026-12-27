@@ -39,6 +39,7 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extension_git;
 pub mod extension_program;
 pub mod extensions;
 pub mod gates;
@@ -1467,6 +1468,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_list,
             commands::extension_inspect,
             commands::extension_install,
+            commands::extension_fetch,
+            commands::extension_install_fetched,
             commands::extension_remove,
             commands::extension_programs,
             commands::extension_start,

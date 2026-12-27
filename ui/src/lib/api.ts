@@ -4928,9 +4928,17 @@ export interface ExtensionProgramRow {
   shown: SidecarGroup | null;
 }
 
+/** The Git address and the full commit an extension's files are from. Mirrors `extension_git::Origin`. */
+export interface ExtensionOrigin {
+  address: string;
+  commit: string;
+}
+
 /** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
 export interface ExtensionSheet {
+  /** Empty where `origin` is given: the host holds those files itself. */
   folder: string;
+  origin: ExtensionOrigin | null;
   id: string;
   version: string;
   /** Null for data alone. */
@@ -4953,6 +4961,8 @@ export interface ExtensionRow {
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
+  /** Only while it is in use. Null for one from a folder. `at` is when it was installed. */
+  origin: (ExtensionOrigin & { at: string }) | null;
 }
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
@@ -4961,13 +4971,15 @@ export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
 export const extensionInspect = (folder: string) =>
   invoke<ExtensionSheet>("extension_inspect", { folder });
 
-/** Install the folder if it still holds what the sheet listed, and replaces what it said. */
-export const extensionInstall = (sheet: ExtensionSheet) =>
-  invoke<ExtensionRow[]>("extension_install", {
-    folder: sheet.folder,
-    digest: sheet.digest,
-    replaces: sheet.replaces,
-  });
+/** Read a Git address at one commit, for the same sheet. This connects; installing does not. */
+export const extensionFetch = (address: string, revision: string) =>
+  invoke<ExtensionSheet>("extension_fetch", { address, revision });
+
+/** Install what the sheet listed, if that is still what is there, and replace what it said. */
+export const extensionInstall = ({ folder, origin, digest, replaces }: ExtensionSheet) =>
+  origin
+    ? invoke<ExtensionRow[]>("extension_install_fetched", { origin, digest, replaces })
+    : invoke<ExtensionRow[]>("extension_install", { folder, digest, replaces });
 
 export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
 

@@ -50,11 +50,13 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   program: null,
   files: FILES,
   palettes: [exported],
+  origin: null,
   ...over,
 });
 
 const sheet = (over: Partial<api.ExtensionSheet> = {}): api.ExtensionSheet => ({
   folder: "/picked/dusk",
+  origin: null,
   id: ID,
   version: "1.0.0",
   program: null,
@@ -127,6 +129,48 @@ describe("Extensions in Settings", () => {
     expect(install).toHaveBeenCalledWith(sheet());
     expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("Data only");
     expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("1 palette, 1 workflow, 1 saved command.");
+  });
+
+  it("a_git_address_connects_on_the_press_alone_and_the_sheet_and_the_row_say_the_whole_commit", async () => {
+    const origin = { address: "https://code.example.com/dusk.git", commit: "ab".repeat(20) };
+    const fetch = vi.spyOn(api, "extensionFetch").mockResolvedValue(sheet({ folder: "", origin }));
+    await show([]);
+    fireEvent.change(screen.getByLabelText("Git address"), { target: { value: origin.address } });
+    fireEvent.change(screen.getByLabelText("Commit, branch or tag"), { target: { value: "main" } });
+    expect(fetch, "opening or typing connected").not.toHaveBeenCalled();
+    await press("Install from a Git address");
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(origin.address, "main");
+    expect(screen.getByTestId("extension-origin").textContent).toBe(`From ${origin.address} at commit ${origin.commit}.`);
+    expect(screen.getAllByTestId("extension-file")).toHaveLength(FILES.length);
+
+    // The commit goes back with the digest, not the branch that was typed.
+    const invoke = vi.fn().mockResolvedValue([row({ origin: { ...origin, at: "2020-01-02T10:00:00Z" } })]);
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+    await press("Install");
+    // A folder's sheet takes the folder's route.
+    await api.extensionInstall(sheet());
+    vi.unstubAllGlobals();
+    expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+      "extension_install",
+      { folder: "/picked/dusk", digest: "d".repeat(64), replaces: false },
+    ]);
+    expect(invoke.mock.calls.map(([command, args]) => [command, args])).toContainEqual([
+      "extension_install_fetched",
+      { origin, digest: "d".repeat(64), replaces: false },
+    ]);
+    const said = screen.getByTestId(`extension-${ID}`).textContent;
+    expect(said).toContain(`From ${origin.address} at ${origin.commit},`);
+    expect(said).toMatch(/2020 \d\d:\d\d\./);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("one_from_a_folder_says_so_and_a_refused_address_is_said", async () => {
+    await show([row()]);
+    expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("From a folder on this Mac.");
+    vi.spyOn(api, "extensionFetch").mockRejectedValueOnce({ code: "extension_fetch", message: "vendor is a submodule." });
+    await press("Install from a Git address");
+    expect(screen.getByRole("status").textContent).toBe("vendor is a submodule.");
+    expect(screen.queryByTestId("extension-sheet")).toBeNull();
   });
 
   it("cancelling_the_list_installs_nothing_and_a_refusal_is_said", async () => {

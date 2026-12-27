@@ -274,17 +274,41 @@ pub fn install(
     digest: &str,
     replaces: bool,
 ) -> Result<()> {
+    replacing(state, |stop| {
+        extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)
+    })
+}
+
+/// [`install`], for files that were read from a Git address and are held.
+pub(crate) fn install_fetched(
+    state: &AppState,
+    root: &Path,
+    origin: &crate::extension_git::Origin,
+    digest: &str,
+    replaces: bool,
+) -> Result<()> {
+    let held = &state.fetched_extensions;
+    replacing(state, |stop| {
+        extensions::install_fetched(&state.store, root, held, origin, digest, replaces, stop)
+    })
+}
+
+/// Run `install`, which calls what it is given with the id of the program to stop, once nothing
+/// else can refuse it.
+fn replacing(
+    state: &AppState,
+    install: impl FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<()>,
+) -> Result<()> {
     let _changing = CHANGING.lock();
     let replaced = std::cell::RefCell::new(String::new());
-    let stop = |id: &str| {
+    install(&|id| {
         *replaced.borrow_mut() = id.to_string();
         stopped(
             state,
             id,
             "Stopped because the extension was installed again.",
         )
-    };
-    extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)?;
+    })?;
     state.programs.forget(&replaced.borrow());
     Ok(())
 }

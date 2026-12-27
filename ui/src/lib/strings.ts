@@ -615,11 +615,20 @@ export const STRINGS = {
   "workspace.member.policy": "Rules for Tervin Rules",
   "workspace.policy.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.section.sidecars": "Programs this project's .tervin/sidecars.toml asks Tervin to keep running.",
-  "settings.section.extensions": "Palettes, workflows, saved commands and programs you installed from a folder.",
+  "settings.section.extensions":
+    "Palettes, workflows, saved commands and programs you installed from a folder or a Git address.",
   "extensions.about":
     "An extension is a folder of files that Tervin copies and keeps for you, whichever project is open. One can also run a program, which starts only when you press Start. A workflow from one is started by you, and each step goes through Tervin Rules.",
   "extensions.none": "No extensions are installed.",
   "extensions.pick": "Install from a folder",
+  "extensions.git.address": "Git address",
+  "extensions.git.revision": "Commit, branch or tag",
+  "extensions.git.pick": "Install from a Git address",
+  "extensions.git.about":
+    "Tervin contacts that address only when you press the button. It sends no sign-in, and does not look for a newer commit later.",
+  "extensions.git.reading": "Reading {address}",
+  "extensions.fromFolder": "From a folder on this Mac.",
+  "extensions.fromGit": "From {address} at {commit}, {when}.",
   "extensions.dataOnly": "Data only",
   "extensions.runsProgram": "Runs a program",
   "extensions.program.warning": "Runs a program as you. Tervin does not stop what that program does on its own.",
@@ -644,7 +653,7 @@ export const STRINGS = {
   "extensions.remove": "Remove",
   "extensions.remove.label": "Remove {id}",
   "extensions.installed": "Installed {id}.",
-  "extensions.removed": "Removed {id}. Tervin deleted the copy it had made, and did not touch the folder you installed it from.",
+  "extensions.removed": "Removed {id}. Tervin deleted the copy it had made, and nothing else.",
   "extensions.bytes": "{n, plural, one {# byte} other {# bytes}}",
   "extensions.adds.manifest": "Names the extension.",
   "extensions.adds.program": "The program it runs.",
@@ -655,6 +664,9 @@ export const STRINGS = {
   "extensions.sheet.title": "Install {id} {version}?",
   "extensions.sheet.what":
     "{n, plural, one {This is the # file} other {These are all # files}} in the folder. Tervin copies them, and nobody has reviewed them for you. If one of the copies changes later, Tervin stops using the extension and asks you again.",
+  "extensions.sheet.from": "From {address} at commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {This is the # file} other {These are all # files}} at that commit. Tervin copies them, and nobody has reviewed them for you. If one of the copies changes later, Tervin stops using the extension and asks you again.",
   "extensions.sheet.replaces": "You already have {id}. Installing this replaces that copy.",
   "extensions.sheet.digest": "SHA-256 over every name, every byte and which files can be run: {digest}",
   "extensions.sheet.install": "Install",

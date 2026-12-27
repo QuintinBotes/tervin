@@ -3580,6 +3580,41 @@ pub async fn extension_install(
     .await
 }
 
+/// Read an extension from a Git address, at one commit, for the sheet. Connects, and installs
+/// nothing: what was read is held until [`extension_install_fetched`] is asked for it.
+#[tauri::command]
+pub async fn extension_fetch(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    revision: String,
+) -> Result<crate::extensions::Sheet> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let fetched = crate::extension_git::fetch(&address, &revision, &Default::default())?;
+        let sheet = crate::extensions::sheet_of_fetched(&crate::extensions::dir(), &fetched)?;
+        state.fetched_extensions.keep(fetched);
+        Ok(sheet)
+    })
+    .await
+}
+
+/// Install what [`extension_fetch`] read, if it is still what the sheet showed. Does not connect.
+#[tauri::command]
+pub async fn extension_install_fetched(
+    state: State<'_, Arc<AppState>>,
+    origin: crate::extension_git::Origin,
+    digest: String,
+    replaces: bool,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extension_program::install_fetched(&app, &root, &origin, &digest, replaces)?;
+        crate::extensions::list(&app.store, &root)
+    })
+    .await
+}
+
 /// Stop an extension's program, then delete the installed copy and the answer about it.
 #[tauri::command]
 pub async fn extension_remove(
@@ -13841,6 +13876,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
+    (crate::extensions::ORIGIN_PREFIX, "extension_install"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
