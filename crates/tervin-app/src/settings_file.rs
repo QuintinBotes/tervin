@@ -81,6 +81,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("inlineSuggestions", Kind::Bool),
     ("commandColours", Kind::Bool),
     ("shellSuggestions", Kind::Bool),
+    ("completions", Kind::OneOf(&["key", "tab", "typing"])),
     (
         "suggestionAcceptKey",
         Kind::OneOf(&["right", "end", "ctrl+f"]),

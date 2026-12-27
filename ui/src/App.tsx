@@ -92,7 +92,6 @@ import {
   checkpointSerialiser,
   clearPane,
   copyJoined,
-  currentLine,
   goToBlock,
   goToBookmark,
   paneIdForBackendPane,
@@ -100,6 +99,7 @@ import {
   scrollbackKey,
   hintKey,
   ignoreSuggested,
+  lineToComplete,
   takeSuggestedWord,
   toggleHints,
   togglePaneMouse,
@@ -4356,7 +4356,7 @@ export function dispatchAction(
       if (!pane) return "unhandled";
       s.setCompletionMenu({
         paneId: pane,
-        line: currentLine(pane),
+        line: lineToComplete(pane),
         // The pane's own directory, not the project's: `git checkout ` completes to the
         // branches of the repository it was asked from.
         cwd: s.panes[pane]?.cwd ?? null,

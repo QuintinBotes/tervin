@@ -12631,7 +12631,7 @@ pub async fn path_complete(
 /// it off has to take effect on the next keystroke rather than on the next launch.
 ///
 /// **Never while somebody is only typing.** `while_typing` is the inline suggestion asking at
-/// a pause (#972): that setting was turned on for a menu opened by a key, so it is not read, and
+/// a pause (#972), and completions on Tab or while typing (#993): that setting was turned on for a menu opened by a key, so it is not read, and
 /// the shell itself is started where it can reach no network.
 #[tauri::command]
 pub async fn shell_complete(

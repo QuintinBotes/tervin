@@ -403,6 +403,16 @@ mod completion {
         let answer = zsh_completions("git chec", &here, &search_path(), true, TEST_TIMEOUT)
             .expect("an answer");
         assert!(answer.iter().any(|c| c.value == "checkout"), "{answer:?}");
+
+        // Tab opens Tervin's menu on two answers that each continue the word, and is the shell's
+        // otherwise (#993), so both halves are held against what zsh answers.
+        let several = zsh_completions("git che", &here, &search_path(), true, TEST_TIMEOUT)
+            .expect("an answer");
+        assert!(several.len() > 1, "{several:?}");
+        assert!(
+            several.iter().all(|c| c.value.starts_with("che")),
+            "{several:?}"
+        );
     }
 
     #[test]

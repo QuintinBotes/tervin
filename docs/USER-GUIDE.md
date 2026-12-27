@@ -25,6 +25,11 @@ Every command you run becomes a **Block**: its output, exit code, duration and a
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
 
+**Completions.** ⌘E lists what your shell completes the line with; type there to narrow the list.
+Settings › Keyboard › Completions can open it on Tab as well, or list the answers under the line while
+you type. Both ask a shell Tervin starts in the pane's folder, so your completion scripts run then too.
+In `settings.toml` it is `completions` under `[appearance]`: `"key"`, `"tab"` or `"typing"`.
+
 **Terminal profiles** are kept in `terminals.toml` in Tervin's configuration directory: a program,
 its arguments, a starting directory, environment and a theme. A new pane opens with the default
 profile.

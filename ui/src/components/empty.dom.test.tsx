@@ -701,9 +701,9 @@ const SITES: Site[] = [
     says: null,
     kind: "unavailable",
     because:
-      "`EmptyReason` in the same file, which is five branches: no readable command line, " +
-      "an empty prompt, a shell still answering, a driver that failed, and a shell that " +
-      "answered with nothing. Each carries its own reason, which is what this kind owes.",
+      "`EmptyReason` in the same file, which is six branches: no readable command line, " +
+      "an empty prompt, a shell still answering, a driver that failed, a filter that matches " +
+      "no row, and a shell that answered with nothing. Each carries its own reason, which is what this kind owes.",
   },
 
   {

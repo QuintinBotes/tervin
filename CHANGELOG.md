@@ -12,6 +12,21 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Completions on Tab, or while you type
+
+- Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by
+  default; on Tab; or while you type.
+- On Tab, two answers or more open the menu. With one or none, or where Tervin cannot tell, your shell gets the Tab,
+  after a wait of a second at most. Tab again in the menu gives it to your shell.
+- While you type, the list is under the line once you pause inside a word. ↓ goes into it, Escape closes it for that
+  prompt, and Return runs what you typed unless you marked a row.
+- The menu has a field that narrows the rows, also by letters in order: `crpk` finds `cherry-pick`. A chosen row types
+  the rest of the word and no Return.
+- Nothing is asked in full-screen programs, at password questions, on another machine, in a terminal profile that runs
+  another program than your login shell, or while text follows the cursor, which includes the grey text of
+  zsh-autosuggestions. Tab and typing do not complete a path below another folder under zsh, or a name that needs
+  quoting: Tab leaves those to your shell.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

@@ -1194,6 +1194,8 @@ export interface CompletionSubject {
   line: string | null;
   /** The pane's directory. Half the question: `git checkout ` answers about a repository. */
   cwd: string | null;
+  /** The shell's answer, where Tab opened the menu and had it already (#993). */
+  answer?: api.ShellCompletions;
 }
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
@@ -1245,6 +1247,12 @@ export interface Appearance {
    * pause in typing, and a completion script can run programs in the pane's folder.
    */
   shellSuggestions: boolean;
+  /**
+   * When the shell's completions are drawn (#993): on ⌘E and nothing else, on Tab as well
+   * (`terminal/heldtab`), or as well at a pause in typing (`terminal/typedmenu`). ⌘E alone by
+   * default: Tab is the shell's, and asking at a pause runs completion scripts nobody asked for.
+   */
+  completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
   /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
@@ -1646,6 +1654,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   inlineSuggestions: false,
   commandColours: false,
   shellSuggestions: false,
+  completions: "key",
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",
