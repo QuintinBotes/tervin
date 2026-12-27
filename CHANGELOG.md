@@ -44,7 +44,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - Type `/` at the start of a prompt to a running agent to see the commands it reported. Choosing one fills the box and
   sends nothing.
 - `@` also offers finished commands, past conversations, commits and workflows. You see the text and its size before you
-  send it. Text over 32 KiB is cut and says so.
+  send it. Text over 32 KiB is cut and says so. Only commands this window saw start are offered; the rest are in History.
+- Codex takes attachments, as text ahead of your prompt, on the first and on later turns. An image is still refused.
 - A Thread shows the agent's own task list as a count in words, where the agent reports one.
 - Copy as Markdown and Save as Markdown give a Thread as Tervin recorded it. The first lines say what is left out.
 

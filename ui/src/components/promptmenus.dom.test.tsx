@@ -10,6 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import * as clipboard from "../lib/clipboard";
+import { watchStarts } from "../lib/attach";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { Composer } from "../surfaces/terminal/Composer";
 import { ThreadPanel } from "./ThreadPanel";
@@ -80,6 +81,12 @@ beforeEach(() => {
   cleanup();
   vi.restoreAllMocks();
   chooseDestination.mockReset();
+  // Every command below is one this window saw start, but where a test says otherwise.
+  vi.spyOn(api, "on").mockImplementationOnce((_event, handler) => {
+    handler({ id: "b1", pane_id: "thread:t" } as never);
+    return Promise.resolve(() => {});
+  });
+  watchStarts();
   vi.spyOn(api, "pathComplete").mockResolvedValue([]);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   vi.spyOn(api, "threadsRecent").mockResolvedValue([]);
@@ -223,6 +230,17 @@ describe.each(COMPOSERS)("in %s", (_name, mount) => {
     vi.spyOn(api, "threadInfo").mockResolvedValue(withdrawn.info);
     await type("/");
     await waitFor(() => expect(screen.queryByTestId("slash-menu")).toBeNull());
+  });
+
+  it("a_command_from_before_this_window_is_not_offered_and_the_menu_says_where_it_is", async () => {
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([
+      { id: "stored", pane_id: "p1", command: "cargo test", exit_code: 0, status: "succeeded" } as unknown as api.BlockSummary,
+    ]);
+    hold(thread("thr_a", []));
+    mount();
+    await type("@cargo");
+    expect((await screen.findByTestId("at-older")).textContent).toContain("are in History");
+    expect(options()).toEqual([]);
   });
 
   it("a_kind_that_could_not_be_read_is_named_and_not_drawn_as_none", async () => {

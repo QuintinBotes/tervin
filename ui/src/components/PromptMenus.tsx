@@ -14,7 +14,7 @@ import {
   conversationRows,
   slashMatches,
   slashQuery,
-  watchPasswordQuestions,
+  watchStarts,
   workflowRows,
   type AtRow,
   type PickedText,
@@ -49,6 +49,7 @@ export function AtSources({
   onAccept: (picked: PickedText) => void;
 }) {
   const [commands, setCommands] = useState<AtRow[]>([]);
+  const [older, setOlder] = useState(false);
   const [listed, setListed] = useState<AtRow[][]>([]);
   /** Which kinds could not be read, and why: a kind that is missing is not a kind with none. */
   const [unread, setUnread] = useState<Record<string, string>>({});
@@ -81,9 +82,11 @@ export function AtSources({
     // The file list's own debounce, for its own reason: calls to the host, not disk.
     const timer = setTimeout(() => {
       void commandRows(query, EACH)
-        .catch((e: unknown) => failed(t("thread.at.commands"), e))
-        .then((rows) => {
-          if (mine === turn.current) setCommands(rows);
+        .catch((e: unknown) => ({ rows: failed(t("thread.at.commands"), e), older: false }))
+        .then((found) => {
+          if (mine !== turn.current) return;
+          setCommands(found.rows);
+          setOlder(found.older);
         });
     }, 60);
     return () => {
@@ -120,7 +123,7 @@ export function AtSources({
   };
 
   const problems = Object.entries(unread);
-  if (count === 0 && problems.length === 0) return null;
+  if (count === 0 && problems.length === 0 && !older) return null;
   return (
     <div className={POPUP} data-testid="at-sources">
       <div className="border-b px-3 py-1.5 text-xs text-muted-foreground">{t("thread.at.lead")}</div>
@@ -145,6 +148,11 @@ export function AtSources({
               <span className={`${CLIP} max-w-40`}>{reading === row.key ? t("thread.at.reading") : row.detail}</span>
             </button>
           ))}
+        </div>
+      )}
+      {older && (
+        <div className="px-3 py-1 text-xs text-muted-foreground" data-testid="at-older">
+          {t("thread.at.older")}
         </div>
       )}
       {problems.map(([kind, why]) => (
@@ -252,7 +260,7 @@ export function usePromptMenus({
   const stage = useWorkspace((s) => s.stageAttachment);
   const [slash, setSlash] = useState<string | null>(null);
   const [sources, setSources] = useState(0);
-  useEffect(watchPasswordQuestions, []);
+  useEffect(watchStarts, []);
 
   const place = useRef({ keys: [] as string[], before, files });
   place.current.before = before;

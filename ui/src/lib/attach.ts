@@ -8,6 +8,7 @@
 
 import * as api from "./api";
 import { plainText } from "./plaintext";
+import { useWorkspace } from "./store";
 
 /**
  * The most text one attachment carries, in bytes: about eight thousand tokens, which is a long
@@ -82,45 +83,43 @@ function ended(block: api.BlockSummary): string {
   return block.exit_code === null ? block.status : `exit ${block.exit_code}`;
 }
 
-/* ------------------------------------------------------------ password questions */
+/* ------------------------------------------------------ commands seen starting */
 
-/** Host pane ids reading input they do not echo, and the Blocks that started in one meanwhile. */
-const secretPanes = new Set<string>();
-const typedAtPassword = new Set<string>();
+/** Blocks this window saw start, in a pane that was not reading a password at the time. */
+const seenStarting = new Set<string>();
 
 /**
- * Remember which commands started while their pane was reading a password: what was typed there
- * may be one. Held in this window's memory only, so a command from before it opened is not known.
+ * Remember which commands may be offered: what was typed at a password question may be one, and
+ * only a start seen here says it was not. Memory only, so a command from before is not offered.
  */
-export function watchPasswordQuestions(): () => void {
-  const listening = [
-    api.on<api.PaneSecureInput>("pane://secure-input", ({ paneId, active }) => {
-      if (active) secretPanes.add(paneId);
-      else secretPanes.delete(paneId);
-    }),
-    api.on<api.BlockSummary>("block://started", (block) => {
-      if (secretPanes.has(block.pane_id)) typedAtPassword.add(block.id);
-    }),
-  ];
-  return () => {
-    for (const one of listening) void one.then((stop) => stop()).catch(() => {});
-  };
+export function watchStarts(): () => void {
+  const listening = api.on<api.BlockSummary>("block://started", (block) => {
+    // An agent's own command has no keyboard, so nobody typed at it.
+    const agents = block.pane_id.startsWith("thread:");
+    // Another window's pane is not one whose questions this window hears of.
+    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.backendId === block.pane_id);
+    if (agents || (pane && !pane.secureInput)) seenStarting.add(block.id);
+  });
+  return () => void listening.then((stop) => stop()).catch(() => {});
 }
 
 /* --------------------------------------------------------------- the four sources */
 
-/** Finished commands whose line holds `query`, newest first. */
-export async function commandRows(query: string, most: number): Promise<AtRow[]> {
+/**
+ * Finished commands whose line holds `query`, newest first, and whether some were held back
+ * because this window cannot say how they were typed.
+ */
+export async function commandRows(query: string, most: number): Promise<{ rows: AtRow[]; older: boolean }> {
   const blocks = await api.blocksQuery({
     command_contains: query || null,
     statuses: ["succeeded", "failed", "interrupted", "unknown"],
-    // More than are drawn, for the ones left out below.
-    limit: most * 4,
+    // More than are drawn: the ones left out below can be newer than those offered.
+    limit: 100,
   });
-  return blocks
-    .filter((block) => !typedAtPassword.has(block.id) && block.command.trim() !== "")
+  const rows: AtRow[] = blocks
+    .filter((block) => seenStarting.has(block.id) && block.command.trim() !== "")
     .slice(0, most)
-    .map((block) => ({
+    .map((block): AtRow => ({
       key: `block:${block.id}`,
       kind: "Command",
       name: oneLine(block.command),
@@ -143,6 +142,7 @@ export async function commandRows(query: string, most: number): Promise<AtRow[]>
         };
       },
     }));
+  return { rows, older: blocks.some((block) => !seenStarting.has(block.id)) };
 }
 
 /** Recorded conversations but the one the prompt goes to, most recently touched first. */

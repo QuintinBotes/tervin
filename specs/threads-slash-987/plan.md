@@ -32,5 +32,5 @@ Protected surface touched: the IPC commands. One command is added and one argume
 - The slash menu reads `SessionMetadata.slash_commands` of the Thread the prompt goes to. Choosing fills the composer.
 - `@` offers finished commands, conversations, commits and workflows from `blocks_query`, `threads_recent`, `git_graph`
   and `workflows`. Text is cut at 32 KiB and says so inside the text.
-- A command whose Block started while its pane was reading input it does not echo is not offered. That is held in
-  this window's memory: the store has no column for it.
+- A finished command is offered only when this window saw its Block start while the pane was not reading input it does not
+  echo. That is held in this window's memory: the store has no column for it.

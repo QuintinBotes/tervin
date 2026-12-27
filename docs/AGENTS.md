@@ -1716,13 +1716,14 @@ carries no marker.
 
 Nothing reaches a provider that you did not attach. Attach a Block, a diff, a
 selection, or a file with `@path` in the composer. Every attachment appears in the
-timeline as `context.attached`, so the transcript records what was shared.
+timeline as `context.attached`, so the transcript records what was shared; Codex and Muse get it as text ahead of the
+prompt, and there it is in the prompt's own row.
 
 `@` also offers finished commands, past conversations, commits of the open project and its workflows. Picking one
 puts its text above your prompt with its size; open it to read exactly what will be sent. Text over 32 KiB is cut and says
-so. A commit is its subject and its diff against its first parent. A command that started while its pane was reading a
-password is not offered; Tervin knows that only for commands run since this window opened. Codex takes no attachment from
-Tervin yet, at a launch or later: the send is refused and says so.
+so. A commit is its subject and its diff against its first parent. A command is offered only when this
+window saw it start, in a pane that was not reading a password; the rest are in History. An image is refused in a Codex or
+Muse Thread, with the reason.
 
 ## The agent's own slash commands
 

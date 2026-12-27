@@ -22,3 +22,19 @@ Verdict: request changes. It ran no builds or tests. Each fix below is in the co
 | 15 P2 | A resumed idle session shows its old list as live | Fixed: `is_not_live_once_the_turn_ended_the_process_went_or_a_prompt_came_after_it` |
 | 16 P3 | U+2800 is not written out; the two emoji rules differ | U+2800 fixed in both. The emoji rules still differ, in a selector that draws nothing |
 | 17 P3 | "Marks the cut" is not true of every adapter, and failed writes are not said | Fixed: the sentence claims only the shortening, and events that could not be stored are named |
+
+## After the review
+
+No second review was made. Both of these were asked for once the table above was written, and replace what rows 4 and 5 say.
+
+- **Row 4, closed without a schema change.** A finished command is offered only when this window saw it start in one of its own
+  panes, while that pane was not reading a password, or when an agent ran it. After a restart, in another window, or where the
+  start was missed, it is not offered, and the menu says it is in History:
+  `offers_a_command_only_when_its_start_was_seen_here_and_not_at_a_password_question`,
+  `a_command_from_before_this_window_is_not_offered_and_the_menu_says_where_it_is`.
+- **Row 5, Codex takes attachments.** They go as text ahead of the prompt, through the function Muse uses (moved to
+  `runtime.rs`), at a launch, on a later turn and into a running one, over the app-server and `codex exec`. An image is refused
+  with the reason: `an_attachment_goes_ahead_of_the_prompt_as_its_exact_text_on_every_turn`,
+  `a_prompt_during_a_turn_is_steered_with_the_active_turn_id`,
+  `an_exec_turn_sends_an_attachment_as_text_first_or_later_and_refuses_an_image`. Several attachments now go in the order they
+  are shown; Muse sent them in reverse. `codex exec` no longer claims images on a first prompt, which Tervin never sent.

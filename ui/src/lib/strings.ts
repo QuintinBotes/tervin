@@ -1865,6 +1865,7 @@ export const STRINGS = {
   "thread.at.conversations": "conversations",
   "thread.at.commits": "commits",
   "thread.at.workflows": "workflows",
+  "thread.at.older": "Commands this window did not see start are in History.",
   "thread.at.reading": "Reading",
   "thread.at.unread": "Could not read {kind}: {reason}",
   "thread.at.staged": "{label} · {name} · {size}",
