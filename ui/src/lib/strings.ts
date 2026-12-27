@@ -835,7 +835,7 @@ export const STRINGS = {
   "ledger.seal.checkRunning": "the walk is running",
   "ledger.seal.export": "Export the ledger",
   "ledger.seal.exportRefused":
-    "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
+    "No route exports the ledger as a whole; one trace can be copied in Runs, as Markdown or an unsigned in-toto statement.",
   "ledger.seal.state.checking": "seal checking",
   "ledger.seal.detail.checking": "walking every row",
   "ledger.seal.why.checking": "Nothing has been verified until the walk ends.",
@@ -2842,7 +2842,7 @@ export const STRINGS = {
     "Names the first row that disagrees with the one before it, or a last row that is not the recorded end. Tamper-evident, not signed: what can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
-    "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",
+    "No route exports the ledger as a whole; one trace can be copied in Runs, as Markdown or an unsigned in-toto statement. The seal is tamper-evident, and proof is the one word it may not be described with.",
   "settings.export.control": "Export",
 
   "settings.aboutKeyboard.hint":

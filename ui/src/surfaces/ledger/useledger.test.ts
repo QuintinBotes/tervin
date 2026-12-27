@@ -121,6 +121,8 @@ describe("Ledger rules through the Tauri boundary", () => {
       "exit 0", "ended, no exit status", "exit 101", "failed, no exit status",
       "stopped partway", "no result reported", "stopped before it ran",
     ]);
+    // The tooltip too: "Succeeded" is said only beside an exit status.
+    expect(hook.result.current.rows.map((row) => row.end.why.includes("Succeeded")).slice(0, 2)).toEqual([true, false]);
     expect(hook.result.current.rows.map((row) => row.end.state)).toEqual([
       "done", "held", "failed", "failed", "clarifying", "held", "clarifying",
     ]);

@@ -533,7 +533,10 @@ fn a_stale_task_cannot_start_and_an_unmet_tier_says_what_the_probe_observed() {
     )
     .unwrap();
     // Spec 009 owns the cost basis; this test keeps its claim.
-    assert!(preview.view.cost_basis.contains("Phase 4"));
+    assert!(preview
+        .view
+        .cost_basis
+        .contains("does not estimate what a launch will cost"));
     assert!(!preview.view.cost_basis.contains("history"));
     for option in preview.view.isolation_options.iter().skip(1) {
         let unmet = option.unmet.as_deref().unwrap();

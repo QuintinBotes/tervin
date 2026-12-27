@@ -2342,6 +2342,11 @@ export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
   unreadable: "An ending this build cannot read",
 };
 
+/** A row's ending in words. `ok` with no exit status is a runtime's report, not a success seen. */
+export function outcomeLabel(run: Pick<SealedRun, "outcome" | "exit_code">): string {
+  return run.outcome === "ok" && run.exit_code === null ? "Ended, no exit status" : OUTCOME_LABEL[run.outcome];
+}
+
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
 
 /**
